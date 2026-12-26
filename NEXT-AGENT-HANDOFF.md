@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [TV launch and return](#home).** Two muted Qt menus opened and watched their own native helpers. Refused an unapproved relay before launch. Direct and relay calls passed in isolated trials on macOS. Changed contact details now reset risky TV actions. Fixed game rescans and repeated snooze alerts. Check both Fedora TV jobs before claiming Linux readiness. Keep all tests silent and offscreen.
+
 **December 26 · [TV checks and appliance changes](#home).** The latest two-TV relay and direct calls passed on this Mac with speakers muted. Both Fedora jobs timed out in an earlier build. Check the new private bridge run on x86 and ARM before counting Linux as verified. Fixed stale Smart Home choices on desktop and web and stale game focus on TV. Keep all trials silent, isolated and offscreen.
 
 **December 26 · [One-call relay consent](#home).** In a two-TV simulation a blocked direct call stayed private when only the caller allowed a relay. Both households approved the next call, exchanged synthetic audio and video, then redialed directly without a saved relay grant. Home also recovers interrupted game setup, remembers dismissed snoozes across restart and accepts manual adjustments from between thermostat steps. Check the two Fedora jobs and the installed launcher next. Keep all tests silent.
@@ -2168,6 +2170,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Native child processes.** Follow [Check two TVs](os/poc/visit/README.md#check-two-tvs). Both remote modes use real owner actions and the Qt session’s launch and completion path. Each Qt process starts its own test WebEngine helper, passes the private profile on stdin and sends the result back for the correct attempt. Tested fresh attempts after a decline and an unauthorized relay pass, refusal on one side, a single approved relay and a direct redial. The original direct helper check also passed. On macOS a blocking read in the remote driver lost the next command to SIGCHLD. The Qt event loop now watches stdin and child exits together. Keep the control socket private and never log its contents.
+
+Verified the saved three-TV helper call separately, including both guest answers, mic and camera permissions and device recovery. The 84 TV service checks passed. The Home binary built for Apple silicon. The display and silent Calendar checks passed, along with 913 device-kit checks, 1,010 offscreen checks per Qt style and npm run verify. The 53 Agenda checks passed in UTC, New York and Lord Howe. Published Parity 0.1.0-alpha.2 passed all 19 web visit UI checks, the isolated desktop visit, seven Calendar alert checks, Calendar logic on all four clients, desktop household logic and UI, and both phone review logic checks.
+
+[The previous OS build](https://github.com/CruxGarden/crux-garden/actions/runs/51937235938) passed both architectures and the ARM disk job. The new tests still substitute a sibling executable and loopback services. Check the newest Home source and Fedora TV jobs and both OS architectures. The fixed system path, Wayland, physical remotes, speaker output and real inter-home reachability still need separate verification.
 
 **December 26 · Private test network.** In [the earlier Home run](https://github.com/CruxGarden/crux-garden/actions/runs/51934169400) both Fedora jobs reached contact verification and timed out. The old two-TV container had only loopback. The [workflow](.github/workflows/home-desktop.yml) now gives the two test screens a single disposable internal bridge. The installed program keeps normal address masking. On this Mac the [direct and one-call relay trials](os/poc/visit/README.md#check-two-tvs) passed with simulated inputs. Four container recipe tests, YAML parsing, a bridge cleanup shell double on success and failure, and a timeout redaction check passed. The local Docker VM ran out of writable space, so the bridge itself still needs the hosted jobs. Leave unrelated Docker data alone.
 

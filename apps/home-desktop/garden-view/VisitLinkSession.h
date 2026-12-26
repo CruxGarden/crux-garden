@@ -47,8 +47,8 @@ public:
     explicit VisitLinkSession(std::unique_ptr<VisitMicrophone> source=std::make_unique<VisitMicrophone>(),
                               std::unique_ptr<VisitCamera> lens=std::make_unique<VisitCamera>(),
                               std::unique_ptr<VisitPlayback::Audio> audio=nullptr,
-                              int shortcutMs=30*60*1000)
-        : mic(std::move(source)), output(std::move(audio)), camera(std::move(lens)) {
+                              int shortcutMs=30*60*1000, TvCall::ContactProgram contacts={})
+        : contactProgram(std::move(contacts)), mic(std::move(source)), output(std::move(audio)), camera(std::move(lens)) {
         shortcut.setSingleShot(true);
         shortcut.setTimerType(Qt::PreciseTimer);
         shortcut.setInterval(qBound(1,shortcutMs,30*60*1000));
@@ -280,6 +280,7 @@ private:
         expectedCall.clear();
         expectedAttempt.clear();
     }
+    const TvCall::ContactProgram contactProgram;
     QByteArray contactInput;
     bool contactHost=false,temporaryGroup=false,temporaryRelay=false;
     TvCall::Window call{[this]{ return canCallFromTV() && !setup.active(); },[this](bool ok) {
@@ -289,11 +290,12 @@ private:
         emit changed();
         emit tvCallFinished(ok);
     },[this](QProcess &child,const QStringList &args) {
-        if (!activeAttempt.isEmpty()) TvCall::launchContact(child,contactHost,contactInput,temporaryGroup);
+        if (!activeAttempt.isEmpty()) TvCall::launchContact(contactProgram,child,contactHost,contactInput,temporaryGroup);
         else TvCall::launchHelper(child,args);
     }};
     bool launchTV(const QStringList &args) {
-        if (!TvCall::installed() || !call.open(args)) return false;
+        const bool ready=activeAttempt.isEmpty() ? TvCall::installed() : contactProgram.available();
+        if (!ready || !call.open(args)) return false;
         emit changed();
         return true;
     }

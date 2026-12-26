@@ -77,6 +77,13 @@ int main(int argc, char **argv) {
         if (contact.isEmpty()) return 2;
     }
 #else
+#ifdef TV_EXCHANGE_LOOPBACK_TEST
+    // Only check-tv-pair can receive control keys on a second test pipe.
+    if (qEnvironmentVariableIsSet("CG_TV_TEST_CONTROL")) {
+        extern bool prepareRemoteProbe(int, char **);
+        if (!prepareRemoteProbe(argc, argv)) return 2;
+    }
+#endif
     if (argc != 2 || argv[1][0] != '/') {
         qCritical("Usage: crux-visit /absolute/path/to/test-assets");
         return 2;

@@ -715,8 +715,11 @@ C.Popup {
             // A player can also finish between highlighting Home and pressing
             // OK. The running client is already gone, but the title is still here.
             const leavingTitle=fromTitle && (status==="starting" || (exitFocused && status==="returned"))
-            const launcher=leavingTitle ? client : runningClient
-            const gameId=leavingTitle ? titles[tvGames.currentIndex]?.id : runningGameId
+            // Back cancels the rescan. Keep the original ID until a fresh
+            // result can restore it or require a new selection.
+            const scanId=status==="checking" && !checkSource ? retryGameId : ""
+            const launcher=leavingTitle || scanId ? client : runningClient
+            const gameId=leavingTitle ? titles[tvGames.currentIndex]?.id : scanId || runningGameId
             if (launcher || pendingGameReturn?.client!==returnInstallClient)
                 pendingGameReturn=gameId && host.gardenNavPartners.games?.includes(launcher)
                     ? {client:launcher,id:gameId} : null

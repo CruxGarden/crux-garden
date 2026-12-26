@@ -4265,6 +4265,8 @@ Item {
             return [{tag:"Steam controller Back",index:3,key:Qt.Key_Escape},
                     {tag:"Heroic Back button",index:2,button:true},
                     {tag:"Heroic game removed",index:2,key:Qt.Key_Back,removed:true},
+                    {tag:"Steam interrupted rescan",index:3,key:Qt.Key_Back,interrupt:true},
+                    {tag:"Heroic interrupted rescan and game removed",index:2,key:Qt.Key_Escape,interrupt:true,removed:true},
                     {tag:"Steam launcher removed",index:3,key:Qt.Key_Back,dropLauncher:true},
                     {tag:"Heroic still installing",index:3,key:Qt.Key_Back,installing:true}]
         }
@@ -4308,6 +4310,21 @@ Item {
             compare(panel.client,data.dropLauncher ? "gog" : launcher)
             compare(root.requests,1)
             if (data.dropLauncher) return
+            if (data.interrupt) {
+                session.deferLibrary=true
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                compare(session.status,"checking")
+                keyClick(data.key)
+                tryCompare(panel,"visible",false)
+                session.finishLibrary()
+                session.deferLibrary=false
+                tv()
+                compare(session.launches,0)
+                compare(root.requests,2)
+                compare(panel.client,launcher)
+            }
             focused("companion_"+launcher)
             keyClick(Qt.Key_Right)
             keyClick(Qt.Key_Down)
@@ -4316,7 +4333,7 @@ Item {
             compare(control("tvGames").currentIndex,data.removed ? -1 : 2)
             if (data.removed) keyClick(Qt.Key_Select)
             compare(session.launches,0)
-            compare(root.requests,2)
+            compare(root.requests,data.interrupt ? 3 : 2)
             if (data.installing) {
                 session.finishInstall(true)
                 focused("tvGames")

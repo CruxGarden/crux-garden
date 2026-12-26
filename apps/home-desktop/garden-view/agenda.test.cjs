@@ -405,6 +405,11 @@ test('a failed write never acknowledges a reminder and corrupt settings are not 
   assert.equal(live.due[0].id, id);
   assert.equal(live.history[0].state, 'due');
   const [key] = rows.keys();
+  const saved = JSON.parse(rows.get(key));
+  for (const earlierSnoozes of [null, [-1], Array(201).fill(friday)]) {
+    rows.set(key, JSON.stringify({ ...saved, earlierSnoozes }));
+    await assert.rejects(run(reminder), /could not be read/);
+  }
   rows.set(key, JSON.stringify({ profile: 'other', items: [], history: [] }));
   await assert.rejects(run(reminder), /could not be read/);
   assert.equal(writes(), 2);
@@ -879,6 +884,83 @@ test('a dismissed OS snooze stays retired through another owner restart', async 
   const packet = { op: 'chime', deadlines };
   assert.deepEqual(await third.run(packet), { play: true, approvedAt: [delivery + 1] });
   assert.deepEqual(await third.run(packet), { play: false });
+});
+
+test('a second snooze cannot rearm an earlier OS delivery after restart', async (t) => {
+  const reopen = storedAgenda(t);
+  let now = friday - minute;
+  const start = () => reopen(() => now);
+  const first = await start();
+  const { items: [{ id }] } = await first.run(reminder);
+  const snooze = ({ occurrence, revision }) => ({
+    op: 'snooze', id, occurrence, revision, seconds: 600,
+  });
+  now = friday;
+  const { due: [original] } = await first.run(tick);
+  await first.run(snooze(original));
+  const earlier = friday + 10 * minute;
+  assert.deepEqual(await first.quitDeadlines(now), [earlier / 1000]);
+
+  // Home was closed for the first snooze, then open for the second.
+  now = earlier;
+  const second = await start();
+  const { due: [once] } = await second.run(tick);
+  await second.run(snooze(once));
+  now += 10 * minute;
+  const { due: [twice] } = await second.run(tick);
+  assert.equal(twice.at, now);
+  assert.deepEqual(
+    await second.run({ op: 'chime', deadlines: [{ id, at: now }] }),
+    { play: true },
+  );
+
+  // The clock corrects while the reminder is visible. Another ten
+  // minutes lands on the first OS delivery. Only its neighbour is new.
+  now = friday;
+  await second.run(snooze(twice));
+  await second.run({ ...reminder, at: earlier + 1 });
+  const expected = [earlier / 1000 + 1];
+  assert.deepEqual(await second.quitDeadlines(now), expected);
+  const third = await start();
+  const plan = await third.quitDeadlines(now);
+  now = earlier + 1;
+  const { due, history } = await third.run(tick);
+  assert.equal(due.length, 2);
+  assert.equal(history.length, 2);
+  const claim = { op: 'chime', deadlines: due.map(({ id, at }) => ({ id, at })) };
+  assert.deepEqual(
+    { plan, result: await third.run(claim) },
+    { plan: expected, result: { play: true, approvedAt: [earlier + 1] } },
+  );
+  assert.deepEqual(await third.run(claim), { play: false });
+});
+
+test('earlier snoozes stay private, bounded and atomic with the due receipt', async () => {
+  const { run, at, rows, fail, open } = fixture();
+  const key = 'home:agenda:1:home';
+  const { items: [{ id }] } = await run(reminder);
+  at(friday);
+  await run(tick);
+  for (let i = 1; i <= 202; i++) {
+    const deadline = friday + i * minute;
+    await run({ op: 'snooze', id, at: deadline });
+    at(deadline);
+    if (i === 202) {
+      const pending = rows.get(key);
+      fail(true);
+      await assert.rejects(run(tick), /Disk full/);
+      assert.equal(rows.get(key), pending);
+      fail(false);
+    }
+    await run(tick);
+  }
+  const recent = JSON.parse(rows.get(key)).earlierSnoozes;
+  assert.equal(recent.length, 200);
+  assert.equal(recent[0], friday + 2 * minute);
+  assert.equal(recent.at(-1), friday + 201 * minute);
+  const snapshot = await open()(list);
+  assert.equal(snapshot.history.length, 1);
+  assert.doesNotMatch(JSON.stringify(snapshot), /earlierSnoozes|lastDelivery/);
 });
 
 test('cancelling a pending snooze retires only the reminder already delivered', async () => {

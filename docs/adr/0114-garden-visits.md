@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 26 · Confirm the person on screen.** When a saved contact's displayed identity or the reviewed route changes, discard the old press. Incoming invitations return to Decline. Outgoing choices return to the status row. Changes unrelated to that choice leave focus alone. Name the selected group again before relay confirmation.
+
+The [remote test](../../os/poc/visit/README.md#check-two-tvs) now uses the [native session](../../apps/home-desktop/garden-view/VisitLinkSession.h) to open, watch and finish each helper process. The fixture supplies a sibling test executable in its C++ constructor. Installed Home retains the fixed executable, ownership checks and restricted environment. No path or program selection comes from the caller, QML or a service response.
+
 **December 26 · Two-TV test isolation.** Use a private network interface for synthetic direct calls in CI. Only the two-screen test executable inside the isolated fixture opts into numeric local candidates. Keep normal address masking for installed clients. Report connection progress as counts and booleans without addresses, invitation codes or screen contents.
 
 Test one-call relay approval on two independent menus. With direct negotiation blocked, an offer alone must produce no passes or capture. After both approve a fresh call, verify a relay-only retry and removal of both temporary grants before the following direct call. Preserve the households’ existing settings.

@@ -865,6 +865,38 @@ Item {
             verify(!!item("GardenSaved0"))
             compare(service.actions,[])
         }
+        function test_changedSavedTV_data() {
+            return [{tag:"private",key:"Call",action:"call"},
+                    {tag:"forget",page:"Forget",key:"Remove",held:true,action:"forget"},
+                    {tag:"one call relay",page:"Fallback",key:"CallFallback",held:true,action:"call-fallback"},
+                    {tag:"group relay",page:"GroupRelay",key:"RingRelay",group:true,action:"call-group-relay"}]
+        }
+        function test_changedSavedTV(row) {
+            const tv=Object.assign({},family,{group:!!row.group})
+            saved({contacts:[tv]})
+            show()
+            pick("Saved0")
+            if (row.page) pick(row.page)
+            const button=item("Garden"+row.key)
+            focusMenu("Garden"+row.key)
+            saved({contacts:[tv],online:true})
+            verify(button.activeFocus)
+            const point=button.mapToItem(root,button.width/2,button.height/2)
+            if (row.held) {
+                mousePress(root,point.x,point.y)
+                verify(button.down)
+            }
+            saved({contacts:[Object.assign({},tv,{name:"Cousins"})]})
+            if (row.held) mouseRelease(root,point.x,point.y)
+            else keyClick(Qt.Key_Select)
+            compare(service.actions,[])
+            focused("Status")
+            verify(item("Status").Accessible.name.includes("Cousins"))
+            keyClick(Qt.Key_Select)
+            compare(service.actions,[])
+            pick(row.key)
+            compare(service.actions,[{action:row.action,id:tv.id}])
+        }
         function test_gardenUniqueNamePair() {
             const others=[{id:"1",name:"family",avatar:2},{id:"2",name:"Family  2",avatar:1},
                           {id:"3",name:"Parents",avatar:3},{id:"4",name:"a",avatar:4}]
@@ -900,7 +932,8 @@ Item {
             compare(service.actions[1],{action:"confirm",name:"Parents 2",avatar:0,safety:"10452378"})
         }
         function test_gardenExistingNames() {
-            saved({contacts:[{id:"first",name:family.name,avatar:family.avatar},family]})
+            const first={id:"first",name:family.name,avatar:family.avatar}
+            saved({contacts:[first,family]})
             show()
             compare(item("GardenSaved0").text,"Grandma (TV 1)")
             compare(item("GardenSaved1").text,"Grandma (TV 2)")
@@ -915,7 +948,24 @@ Item {
             incoming()
             tryVerify(()=>!!item("GardenDecline")?.activeFocus)
             verify(item("Status").Accessible.name.includes("Grandma (TV 2)"))
+            focusMenu("GardenAnswer")
+            garden("incoming",{contacts:[family,first]})
+            tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+            verify(item("Status").Accessible.name.includes("Grandma (TV 1)"))
+            compare(service.rings,1)
             compare(service.actions,[])
+        }
+        function test_changedSavedRoute() {
+            saved()
+            show()
+            pick("Saved0")
+            focusMenu("GardenCall")
+            saved({relay:true})
+            focused("Status")
+            keyClick(Qt.Key_Select)
+            compare(service.actions,[])
+            pick("CallDirect")
+            compare(service.actions,[{action:"call-direct",id:family.id}])
         }
         function test_gardenUniqueNameEdit() {
             saved({contacts:[{id:"1",name:"Parents",avatar:0},{id:"2",name:"Family",avatar:1}]})

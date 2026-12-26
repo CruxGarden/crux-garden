@@ -182,10 +182,19 @@ C.Popup {
         // A repeated owner snapshot should leave the remote alone. A changed
         // audience or route requires the viewer to choose Answer again.
         readonly property string reviewDetails:invitation && caller ? JSON.stringify([
-            caller.name,caller.avatar,caller.group,caller.seat,data.callerSeat,
+            who(caller),caller.avatar,caller.group,caller.seat,data.callerSeat,
             data.groupRelay,data.relayOffered,data.relay
         ]) : ""
         onReviewDetailsChanged:if (incoming) focusDecline()
+        // A saved TV can keep its ID while its displayed identity changes.
+        // Require a fresh choice before calling, granting relay access
+        // or forgetting that TV. Unrelated snapshots keep remote focus.
+        readonly property string targetDetails:contact ? JSON.stringify([
+            contact.id,who(contact),contact.avatar,!!contact.group,contact.seat,
+            !!contact.silenced,!contact.group && !!data.relay
+        ]) : ""
+        onTargetDetailsChanged:if (panel.visible && primary &&
+            ["contact","forget","fallback","groupRelay"].includes(screen)) panel.reset()
         readonly property bool canFallback:!caller?.group && data.relayOffered===true && !data.relay
         readonly property bool incoming:!!reviewing && reviewing===invitation && reviewing!==handled
         readonly property bool canRing:!!invitation && !reviewing && invitation!==handled &&
@@ -290,7 +299,7 @@ C.Popup {
             case "fallback":return card("Allow a relay for this call?",
                 "Try "+current+" directly first. If both TVs agree and direct fails, connect.crux.garden may forward the encrypted call. It sees addresses and timing. Your settings stay the same.",
                 [back,["CallFallback","Allow once and call",null,selected]])
-            case "groupRelay":return card("Call through a relay?",
+            case "groupRelay":return card("Call "+current+" through a relay?",
                 "For this call, connect.crux.garden forwards encrypted media and sees addresses and timing. Both other TVs must agree.",
                 [["RingRelay","Ring both via relay",null,selected],back])
             case "relayTrio":return card("Can’t connect directly?",

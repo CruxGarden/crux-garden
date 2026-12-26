@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -16,20 +17,26 @@ import time
 
 
 class TV:
-    def __init__(self, binary, assets, *, group=None, pipe=None):
+    def __init__(self, binary, assets, *, group=None, pipe=None, channel=None):
         self.intermediate = False
         self.state = {}
         self.review = False
         self.approvals = 0
-        self.proc = subprocess.Popen(
+        self.channel = channel
+        self.proc = None if channel else subprocess.Popen(
             [binary, assets], stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             pass_fds=(pipe,) if pipe is not None else (),
             env=dict(os.environ, **(group or {}), QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software',
                      QT_FORCE_STDERR_LOGGING='1', QT_LOGGING_RULES='*.info=true'))
-        threading.Thread(target=self.read, daemon=True).start()
+        self.reader = threading.Thread(target=self.read, daemon=True)
+        self.reader.start()
 
     def read(self):
-        for line in self.proc.stderr:
+        with self.channel.makefile('r') if self.channel else self.proc.stderr as stream:
+            self.read_states(stream)
+
+    def read_states(self, stream):
+        for line in stream:
             if 'PAIR-STATE ' in line:
                 self.state = json.loads(line.split('PAIR-STATE ', 1)[1])
                 if self.state.get('numbers') or any(label in self.state['buttons'] for label in
@@ -44,25 +51,40 @@ class TV:
                 self.review = False
 
     def close(self):
+        if self.channel:
+            self.channel.close()
+            return
         self.proc.stdin.close()
         if self.proc.poll() is None:
             self.proc.terminate()
             self.proc.wait(timeout=5)
 
     def key(self, key):
+        if self.channel:
+            self.channel.sendall(key.encode())
+            return
         self.proc.stdin.write(key)
         self.proc.stdin.flush()
+
+    def expect_exit(self):
+        if self.channel:
+            # The Qt parent checks the actual exit code and completion ID.
+            self.reader.join(timeout=5)
+            if self.reader.is_alive():
+                raise RuntimeError('Native helper kept its test socket open')
+        elif self.proc.wait(timeout=5):
+            raise RuntimeError('Call window did not exit cleanly')
 
     def wait(self, condition, operation, timeout=35):
         deadline = time.monotonic() + timeout
         while not condition(self.state):
-            if self.proc.poll() is not None or time.monotonic() >= deadline:
+            if not self.reader.is_alive() or time.monotonic() >= deadline:
                 # Never print UI text, session details, candidates or codes.
                 counts = {key: value for key, value in self.state.items()
                           if key in ('peerCount', 'gathered', 'connected', 'forwards', 'captures')
                           and type(value) in (int, bool)}
                 raise RuntimeError(f'TV stopped or timed out during {operation} '
-                                   f'(exit={self.proc.poll()}, counts={counts})')
+                                   f'(exit={self.proc.poll() if self.proc else None}, counts={counts})')
             time.sleep(0.035)
 
     def press(self, label):
@@ -84,8 +106,7 @@ class TV:
 
     def back(self):
         self.key('x')
-        if self.proc.wait(timeout=5) != 0:
-            raise RuntimeError('Back did not exit the call window cleanly')
+        self.expect_exit()
 
 
 def run(a, b):
@@ -224,10 +245,21 @@ def run_contact(binary, assets, cleanup, mode):
     grants.mkdir(mode=0o700)
     args = ['node', Path(__file__).with_name('contact-fixture.cjs'), folder, mode]
     remote = mode in ('remote', 'remote-relay')
+    env = os.environ.copy()
     if remote:
         args.append(binary.with_name('check-tv-remote').resolve(strict=True))
+        # Keep AF_UNIX paths short even when the checkout path is long.
+        controls = cleanup.enter_context(tempfile.TemporaryDirectory(dir='/tmp'))
+        listeners = []
+        for index in range(2):
+            listener = cleanup.enter_context(socket.socket(socket.AF_UNIX))
+            listener.bind(f'{controls}/{index}')
+            listener.listen(1)
+            listener.settimeout(12)
+            listeners.append(listener)
+        env.update(CG_TV_TEST_SOCKET_DIR=controls, CG_TV_TEST_ASSETS=str(assets))
     broker = cleanup.enter_context(subprocess.Popen(
-        args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+        args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env))
     cleanup.callback(broker.terminate)
     if remote:
         # Keep the initial refusal and relay retry on the same two menus.
@@ -237,18 +269,21 @@ def run_contact(binary, assets, cleanup, mode):
         for turn, outcome in enumerate(outcomes):
             with contextlib.ExitStack() as helpers:
                 line = broker.stdout.readline()
-                if not line:
+                if line != 'ready\n':
                     raise RuntimeError(f'TV chooser stopped before the {outcome} call')
-                launch = json.loads(line)
                 expected = 2 if outcome == 'fallback' else 0
                 if len(list(grants.iterdir())) != expected:
                     raise RuntimeError('Unexpected number of relay grants')
-                if turn == len(outcomes) - 1:
-                    launch['calls'].reverse()  # Swap who grants audio first and who hangs up.
                 forced = outcome != 'direct'
                 (assets / 'visit.js').write_bytes((b'window.blockDirect = true;\n' if forced else b'') + normal)
                 relay = start_relay(helpers, grants) if forced else None
-                check_contact(binary, assets, helpers, outcome, launch, relay, remote=True)
+                broker.stdin.write((relay or 'direct') + '\n')
+                broker.stdin.flush()
+                tvs = [helpers.enter_context(contextlib.closing(
+                    TV(binary, assets, channel=listener.accept()[0]))) for listener in listeners]
+                if turn == len(outcomes) - 1:
+                    tvs.reverse()  # Swap who grants audio first and who hangs up.
+                exercise_contact(tvs, outcome, remote=True)
             broker.stdin.write('finished\n')
             broker.stdin.flush()
         if broker.stdout.readline() != 'complete\n':
@@ -261,11 +296,11 @@ def run_contact(binary, assets, cleanup, mode):
     check_contact(binary, assets, cleanup, mode, launch, relay)
 
 
-def check_contact(binary, assets, cleanup, mode, launch, relay, remote=False):
+def check_contact(binary, assets, cleanup, mode, launch, relay):
     tvs = []
     for call in launch['calls']:
         profile = call['profile']
-        if not remote and mode in ('one-pass', 'blocked') and not call['host']:
+        if mode in ('one-pass', 'blocked') and not call['host']:
             del profile['pass']
         if mode == 'wrong-key':
             profile['peerKey'] = '1' * 64
@@ -281,6 +316,10 @@ def check_contact(binary, assets, cleanup, mode, launch, relay, remote=False):
             if relay:
                 group['CG_TV_TEST_RELAY_ADDRESS'] = relay
             tvs.append(cleanup.enter_context(contextlib.closing(TV(binary, assets, group=group, pipe=reader))))
+    exercise_contact(tvs, mode)
+
+
+def exercise_contact(tvs, mode, remote=False):
     if mode in ('saved', 'saved-relay', 'temporary', 'temporary-relay'):
         for i, tv in enumerate(tvs):
             tv.wait(lambda d: 'Start together' in d.get('buttons', []), 'temporary group review')
@@ -306,8 +345,7 @@ def check_contact(binary, assets, cleanup, mode, launch, relay, remote=False):
                 if hint not in tv.state['text']:
                     raise RuntimeError('Missing recovery steps for this household')
             tv.press('Return Home')
-            if tv.proc.wait(timeout=5):
-                raise RuntimeError('Return Home did not exit cleanly')
+            tv.expect_exit()
         return
     for tv in tvs:
         tv.wait(lambda d: 'Call connected' in d.get('text', ''), 'verified contact connection')
@@ -355,8 +393,7 @@ def check_contact(binary, assets, cleanup, mode, launch, relay, remote=False):
         a.press('Start video')
         a.wait(lambda _: a.review, 'camera review before hang-up')
     b.press('End call')
-    if b.proc.wait(timeout=5):
-        raise RuntimeError('End call did not exit')
+    b.expect_exit()
     a.wait(lambda d: 'Return Home' in d['buttons'] and d['live'] == 0, 'contact disconnected')
     if remote:
         a.wait(lambda _: not a.review, 'pending camera review dismissed')

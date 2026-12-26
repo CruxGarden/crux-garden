@@ -140,7 +140,9 @@ The [Home workflow](../../../.github/workflows/home-desktop.yml) runs the two sc
 
 On timeout, check `peerCount` and `gathered` first. Zero candidates after a peer starts can indicate missing interfaces. The `connected` field reports whether any peer is currently connected. Avoid logging addresses, codes, offers or screen text.
 
-The optional `--contact remote` check drives two offscreen Qt menus and the native call windows with simulated remotes. It enters and compares the codes, restarts both Homes, declines a call and answers twice with lost invitation replies. It checks microphone refusal, separate grants, mute and hangup during camera review. Speakers stay muted. The test passes launch profiles through pipes and uses a local introduction service. Test the installed launcher and separate networks on hardware as well.
+The optional `--contact remote` check drives two offscreen Qt menus and the native call windows with simulated remotes. It enters and compares the codes, restarts both Homes, declines a call and answers twice with lost invitation replies. It checks microphone refusal, separate grants, mute and hangup during camera review. Speakers stay muted. Both menus reject an unexpected relay pass before starting a helper. The next call requires fresh decisions.
+
+Each [Qt menu](RemoteCheck.cpp) starts its own sibling test helper through Home’s contact launch code. The launch profile goes through the private standard input pipe. The parent reports the real exit result for that attempt. The [Python driver](check_pair.py) sends keys and observes the simulated screen over a local control socket inside a temporary private directory. The test uses a loopback introduction service. The installed Fedora executable, Wayland session, separate networks and physical devices still need hardware checks.
 
 For this check, set `KIT` to the assembled kit’s absolute `src` directory containing `tv/Palettes.js`. Use a Qt SDK with WebEngine and Multimedia. From the repository root, run the following in a scratch environment.
 

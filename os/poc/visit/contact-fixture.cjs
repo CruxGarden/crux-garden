@@ -88,7 +88,7 @@ async function run() {
     const { remotePair } = require('./remote-fixture.cjs');
     const exerciseRelay = mode === 'remote-relay';
     await remotePair(process.argv[4], clients, until, port, exerciseRelay);
-    if (rings !== (exerciseRelay ? 4 : 3) || lookups !== rings) throw Error();
+    if (rings !== (exerciseRelay ? 5 : 4) || lookups !== rings) throw Error();
     process.stdout.write('complete\n');
     return;
   }

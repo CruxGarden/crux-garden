@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · Interrupted rescans.** Back during a game rescan keeps the originating launcher and game ID. The next manual scan can restore that game if it still exists. If it was removed, wait for a new choice. Neither path starts a game automatically.
+
 **December 26 · Returning from play.** Once a launcher leaves the catalog it loses its pending return focus. Restoring that launcher during play cannot redirect the remote back to its installation screen. An already approved installation can finish in the background.
 
 Leaving an owner check or installation review with Home or Back preserves the interrupted launcher and game selection. Recheck approval and begin a fresh review on Cancel. Never resume a confirmation, start an install or displace another installation when the panel opens.

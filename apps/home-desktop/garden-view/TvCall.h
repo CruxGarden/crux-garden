@@ -50,8 +50,14 @@ inline void prepare(QProcess &child,const QProcessEnvironment &session,bool read
 
 // The private profile is never a command-line argument, environment variable
 // or a web page parameter. The helper validates it again before connecting.
-inline void launchContact(QProcess &child,bool host,QByteArray &input,bool temporaryGroup) {
-    prepare(child,QProcessEnvironment::systemEnvironment(),false,true);
+struct ContactProgram {
+    bool (*available)()=installed;
+    std::function<void(QProcess &)> configure=[](QProcess &child) {
+        prepare(child,QProcessEnvironment::systemEnvironment(),false,true);
+    };
+};
+inline void launchContact(const ContactProgram &program,QProcess &child,bool host,QByteArray &input,bool temporaryGroup) {
+    program.configure(child);
     child.setArguments({temporaryGroup ? "--invited-trio" : host ? "--contact-host" : "--contact-guest"});
     child.start();
     if (child.write(input)!=input.size()) child.kill();

@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+**December 26 · Repeated snoozes.** A later snooze can replace a previous delivery in Activity. If the clock then moves back across a restart, the older instant can ring again. Keep up to 200 displaced delivery times across the household in the same private Calendar write. These receipts contain no titles or identifiers. Load them before checking reminders and preparing the OS shutdown plan. A fresh deadline even one millisecond later remains eligible.
+
 Restore the original and latest due instant from each new reminder receipt on the first read, including a shutdown read. A subsequent dismissal or cancellation must preserve an earlier delivery without marking a future snooze as delivered. Store this privately on the existing 200 Activity entries. Older records without this information and intermediate snoozes have no reconstructed timestamp.
 
 Catch up recurring occurrences before recording a failed poll’s cutoff. Retain that cutoff when checking sound eligibility so quitting or rolling the clock back cannot ring an expired occurrence. An occurrence exactly at the fifteen-second limit remains eligible once.

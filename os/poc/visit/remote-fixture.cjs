@@ -10,10 +10,13 @@ async function remotePair(binary, clients, until, port, exerciseRelay) {
   const completions = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   const children = [];
   try {
-    for (const client of clients) {
+    for (const [index, client] of clients.entries()) {
       const child = spawn(binary, [], {
         env: {
           ...process.env,
+          CG_TV_TEST_CONTROL: process.env.CG_TV_TEST_SOCKET_DIR + '/' + index,
+          CG_TV_TEST_GROUP_PORT: String(port),
+          QT_FORCE_STDERR_LOGGING: '1',
           QT_QPA_PLATFORM: 'offscreen',
           QT_QUICK_BACKEND: 'software',
           QT_QUICK_CONTROLS_STYLE: 'Basic',
@@ -23,14 +26,16 @@ async function remotePair(binary, clients, until, port, exerciseRelay) {
       await once(child, 'spawn');
       children.push(child);
       const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-      client.press = async (key, expected) => {
-        child.stdin.write(JSON.stringify({ view: client.state.view, key }) + '\n');
+      client.press = async (key, expected, extra = {}) => {
+        child.stdin.write(JSON.stringify({ view: client.state.view, key, ...extra }) + '\n');
         const { value } = await replies.next();
         assert.ok(value, 'Remote chooser exited');
         const { action, focus, rings } = JSON.parse(value);
         assert.equal(action.action, expected);
         if (expected) {
-          if (action.attempt) {
+          if (expected === 'finished') {
+            assert.ok(action.ok === !extra.reject && action.attempt === client.attempt);
+          } else if (action.attempt) {
             assert.notEqual(action.attempt, client.attempt);
             client.attempt = action.attempt;
           }
@@ -71,8 +76,8 @@ async function remotePair(binary, clients, until, port, exerciseRelay) {
     // withhold one TV's permission, then grant on both TVs for one call.
     // The final redial must still be direct without any relay offer.
     const attempts = exerciseRelay
-      ? ['decline', 'refuse', 'once', 'direct']
-      : ['decline', 'direct', 'direct'];
+      ? ['decline', 'unexpected-pass', 'refuse', 'once', 'direct']
+      : ['decline', 'unexpected-pass', 'direct', 'direct'];
     for (const [index, choice] of attempts.entries()) {
       const offer = choice === 'refuse' || choice === 'once';
       if (offer) {
@@ -105,12 +110,36 @@ async function remotePair(binary, clients, until, port, exerciseRelay) {
         assert.ok(!launch.trio && !c.state.view.relay);
         await c.press();
       }
-      const calls = clients.map((c) => c.state.launch);
-      process.stdout.write(JSON.stringify({ port, calls }) + '\n');
-      // Acknowledge the same attempt only after both helpers have exited.
+      if (choice === 'unexpected-pass') {
+        // Neither household approved a relay. Even a matching attempt
+        // cannot insert a relay grant after these decisions.
+        for (const c of clients) {
+          const { launch } = c.state;
+          await c.press(undefined, 'finished', {
+            launch: { ...launch, profile: { ...launch.profile, pass: {} } },
+            reject: true,
+          });
+          delete c.state.launch;
+          assert.equal(c.state.view.state, 'error');
+          await c.press(c === a ? 'Return' : 'Cancel', 'cancel');
+          await c.press();
+        }
+        continue;
+      }
+      // Each menu owns its helper. The driver handles synthetic keys
+      // and screen observations only, never a launch profile or receipt.
+      process.stdout.write('ready\n');
+      const relay = (await completions.next()).value;
+      assert.ok(relay === 'direct' || /^turn:127\.0\.0\.1:\d+\?transport=tcp$/.test(relay));
+      for (const c of clients) {
+        await c.press(undefined, undefined, {
+          launch: c.state.launch,
+          relay: relay === 'direct' ? '' : relay,
+        });
+      }
       assert.equal((await completions.next()).value, 'finished');
       for (const c of clients) {
-        await c.owner.action({ action: 'finished', attempt: c.attempt, ok: true });
+        await c.press(undefined, 'finished', { finish: true });
         delete c.state.launch;
         assert.equal(c.state.view.state, 'idle');
         assert.equal(c.state.view.relay, false);

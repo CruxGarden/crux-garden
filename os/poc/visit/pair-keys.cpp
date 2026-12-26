@@ -5,6 +5,34 @@
 #include <QTimer>
 #include <QWindow>
 #include <unistd.h>
+#include <cstring>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include "TvEntry.h"
+
+// In the two-menu test the *real* owner pipe is stdin. Keep it for
+// tvReadContact and use a separate local socket for test keys and state.
+bool prepareRemoteProbe(int argc, char **argv) {
+    const auto entry = TvEntry::parse(argc, argv);
+    const auto path = qgetenv("CG_TV_TEST_CONTROL");
+    static auto assets = qgetenv("CG_TV_TEST_ASSETS");
+    sockaddr_un address{};
+    if (!entry.contact() || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+        !assets.startsWith('/') || !path.startsWith('/') || size_t(path.size()) >= sizeof(address.sun_path) ||
+        qEnvironmentVariable("QT_QPA_PLATFORM") != "offscreen") return false;
+    address.sun_family = AF_UNIX;
+    std::memcpy(address.sun_path, path.constData(), path.size());
+    const int profile = ::dup(STDIN_FILENO);
+    const int control = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    if (profile < 3 || control < 3 ||
+        ::connect(control, reinterpret_cast<sockaddr *>(&address), sizeof(address)) ||
+        ::dup2(control, STDIN_FILENO) < 0 || ::dup2(control, STDERR_FILENO) < 0) return false;
+    ::close(control);
+    if (entry.mode == TvEntry::ContactHost) qputenv("CG_TV_TEST_CALLER", "1");
+    else qunsetenv("CG_TV_TEST_CALLER");
+    argv[1] = assets.data();
+    return qputenv("CG_TV_TEST_CONTACT_FD", QByteArray::number(profile));
+}
 
 static void exercise() {
     auto *reader = new QSocketNotifier(STDIN_FILENO, QSocketNotifier::Read, qApp);

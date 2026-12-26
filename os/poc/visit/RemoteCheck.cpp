@@ -1,5 +1,5 @@
-// Synthetic owner views in, actual remote choices out. Only check-tv-pair
-// receives a launch profile. Never start the installed call helper here.
+// Synthetic owner packets in, actual remote actions and completion out.
+// Only the sibling check-tv-pair receives the private launch profile.
 #include "VisitLinkSession.h"
 #include <QGuiApplication>
 #include <QQmlContext>
@@ -7,12 +7,29 @@
 #include <QQuickView>
 #include <QTest>
 #include <iostream>
+#include <QEventLoop>
+#include <QSocketNotifier>
+#include <unistd.h>
 
 int main(int argc, char **argv) {
     if (argc != 1 || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
         qEnvironmentVariable("QT_QPA_PLATFORM") != "offscreen") return 2;
     QGuiApplication app(argc, argv);
-    VisitLinkSession owner;
+    const auto helper = QCoreApplication::applicationDirPath() + "/check-tv-pair";
+    int starts = 0;
+    TvCall::ContactProgram program;
+    program.available = [] { return true; };
+    program.configure = [&](QProcess &child) {
+        ++starts;
+        child.setProgram(helper);
+        child.setStandardErrorFile(QProcess::nullDevice());
+        child.setStandardOutputFile(QProcess::nullDevice());
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert("QT_LOGGING_RULES", "*.info=true");
+        child.setProcessEnvironment(environment);
+    };
+    VisitLinkSession owner(std::make_unique<VisitMicrophone>(), std::make_unique<VisitCamera>(),
+                           nullptr, 30*60*1000, program);
     owner.permitTV = [] { return true; };
     QJsonObject action;
     owner.postGardens = [&](const QJsonObject &command) {
@@ -33,13 +50,35 @@ int main(int argc, char **argv) {
         return view.isExposed() && view.rootObject()->property("ready").toBool();
     }, 5000)) return 2;
 
-    std::string line;
-    while (std::getline(std::cin, line)) {
+    // Keep servicing QProcess while the driver operates the other TV.
+    // A blocking getline can lose the next command to SIGCHLD on macOS.
+    QSocketNotifier inputReady(STDIN_FILENO, QSocketNotifier::Read);
+    QEventLoop waiting;
+    QObject::connect(&inputReady, &QSocketNotifier::activated, &waiting, &QEventLoop::quit);
+    for (;;) {
+        inputReady.setEnabled(true);
+        waiting.exec();
+        inputReady.setEnabled(false);
+        std::string line;
+        if (!std::getline(std::cin, line)) return std::cin.eof() ? 0 : 6;
         const auto input = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
         if (!input.value("view").isObject()) return 2;
         owner.receiveGardens({{"view", input.value("view")}});
         // Let deferred QML focus changes (especially Decline) settle first.
         QTest::qWait(35);
+        if (input.contains("launch")) {
+            if (owner.tvCalling()) return 4;
+            const auto relay = input.value("relay").toString();
+            if (relay.isEmpty()) qunsetenv("CG_TV_TEST_RELAY_ADDRESS");
+            else qputenv("CG_TV_TEST_RELAY_ADDRESS", relay.toLatin1());
+            const int before = starts;
+            owner.receiveGardens({{"launch", input.value("launch")}});
+            if (input.value("reject").toBool()) {
+                if (starts != before || owner.tvCalling()) return 4;
+            } else if (starts != before + 1 || !owner.tvCalling() || !action.isEmpty()) return 4;
+        }
+        if (input.value("finish").toBool() &&
+            !QTest::qWaitFor([&] { return !owner.tvCalling() && !action.isEmpty(); }, 5000)) return 5;
         const auto key = input.value("key").toString();
         if (!key.isEmpty()) {
             if (key != "Select") {

@@ -179,6 +179,15 @@ function record(state, s, status, now) {
   const previous = i >= 0 ? state.history.splice(i, 1)[0] : undefined;
   const lastDelivery =
     s.kind === 'reminder' && s.due ? s.at : previous?.lastDelivery;
+  // Activity has one row per occurrence. When another snooze replaces
+  // its delivery, retain the displaced instant for restart deduplication.
+  // Bound these across the whole Home, without copying titles or IDs.
+  const prior = previous?.lastDelivery;
+  if (prior !== undefined && prior !== s.occurrence && prior !== lastDelivery) {
+    const earlier = (state.earlierSnoozes ?? []).filter((at) => at !== prior);
+    earlier.push(prior);
+    state.earlierSnoozes = earlier.slice(-maxHistory);
+  }
   state.history.unshift({
     id: s.id,
     kind: s.kind,
@@ -423,7 +432,11 @@ function createAgenda({ db, profile, now = Date.now }) {
         new Set(state.items.map((i) => i.id)).size === state.items.length &&
         Array.isArray(state.history) &&
         state.history.length <= maxHistory &&
-        state.history.every(validRecord),
+        state.history.every(validRecord) &&
+        (state.earlierSnoozes === undefined ||
+          (Array.isArray(state.earlierSnoozes) &&
+            state.earlierSnoozes.length <= maxHistory &&
+            state.earlierSnoozes.every(time))),
       'The saved schedule could not be read.',
     );
     // Storage can stall across a deadline, even on the first edit while
@@ -437,6 +450,7 @@ function createAgenda({ db, profile, now = Date.now }) {
     // Restore prior receipts oldest first, before this read can record a
     // new delivery. A dismissed item is no longer in the active OS plan.
     if (!opened) {
+      for (const at of state.earlierSnoozes ?? []) played.add(at);
       for (let i = state.history.length - 1; i >= 0; i--) {
         const { occurrence, lastDelivery } = state.history[i];
         if (lastDelivery === undefined) continue;
