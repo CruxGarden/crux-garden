@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · Direct TV calls.** The [installed x86 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52068340936/job/161006968237) reached Open TV calls from Welcome. The call window still crashed before the invitation screen with the extra browser resources. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52061670912/job/160987139912) passed direct calls, saved contacts and a return call after restart. No installed call or household trial yet.
+**December 26 · Direct TV calls.** [Two isolated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52070902298/job/161023037992) completed a direct return call. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52070902326/job/161015764964) still stopped before pairing. The packaged browser in the separate container started but failed its second startup handshake. The new checks distinguish that failure from a general window crash. No confirmed fix or real household trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,14 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Locate the direct TV failure.** On 2b0e4bd, remote navigation on the installed VM reached Open TV calls and then stopped while building the screen. The isolated Linux simulation passed matching digits, mutual save, separate microphone and camera consent, two-way media, restart and callback without an operator, DNS, STUN or TURN. Blocking the route caused no capture or assistance. Separate assisted tests covered one-sided refusal and mutual opt-in.
+
+On [b66e64b](https://github.com/CruxGarden/crux-garden/actions/runs/52074433223/job/161017854942) the isolated Fedora control loaded. Both attempts inside the unprivileged packaged container reached the [second browser handshake](https://github.com/qt/qtwebengine-chromium/blob/bcc09a68b50a40c60d8dc83f0e6b6dc872614812/chromium/content/browser/zygote_host/zygote_host_impl_linux.cc#L210-L225). The child had already reported boot. [Chromium initializes its sandbox between these messages](https://github.com/qt/qtwebengine-chromium/blob/bcc09a68b50a40c60d8dc83f0e6b6dc872614812/chromium/content/zygote/zygote_main_linux.cc#L192-L235). This narrows the timing. It does not establish that a security policy blocked it. The [installed b66e64b run](https://github.com/CruxGarden/crux-garden/actions/runs/52074433223/job/161025011760) is separate.
+
+The direct launcher now distinguishes an explicit fatal browser startup message at TQAL from a general crash. It checks at most 16 KiB in memory and discards stderr on overflow or when the window exists. All other helper modes retain null stderr. Only a fixed status reaches QML. The VM test stops on either terminal launcher message. Inside the disposable Fedora builder only, the second-handshake failure now checks for a matching kernel event during the test instead of repeating the loader trace. Only a fixed classification leaves the runner.
+
+Next, compare the guest event with the actual installed message. If the VM still shows a generic crash, do not assume the container failed for the same reason. No evidence supports adding more browser packages or weakening isolation. Passed five native TV client runs, 199 offscreen VisitLink cases under each of Basic and Fusion, 216 OS tests and 20 release and boot harness tests. The kernel event cases used fixtures. No cloud activation or household access.
 
 **December 26 · Verified installed failure.** The VM on 59d53fc passed Welcome, Visit family, Call directly and Open TV calls. The corrected screen reader exposed the same crash while building the call screen (TQAL) even with the extra DevTools resource pack. Removed that additional dependency. The x86 build still requires the browser executable and four core resources. The package test executes those checks, including a non-executable helper and each empty asset.
 

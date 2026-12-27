@@ -430,6 +430,33 @@ int main(int argc,char **argv) {
             ? 28 : 29+prefix.size();
         if (window.startupFailure()!=expected) return 171;
     }
+    // The direct window may classify a fatal browser startup failure. A
+    // warning, malformed output, other launches and a running call must
+    // never acquire that verdict.
+    for (const auto &which : QStringList{"fatal","warning","late","invalid","contact","long","noise"}) {
+        bool done=false;
+        TvCall::Window window([]{return true;},[&](bool ok){done=!ok;},
+            [&](QProcess &child,const QStringList &){
+                TvCall::prepare(child,{},which=="contact" ? TvCall::Channels::Silent : TvCall::Channels::DirectStartup);
+                child.setWorkingDirectory(QDir::tempPath());
+                child.start("/bin/sh",{"-c",R"(
+                    case "$1" in
+                        late) printf TQALWR ;;
+                        noise) printf TQALWR; printf '%80000s' ' ' >&2 ;;
+                        invalid) printf TQA! ;;
+                        long) printf TQAL; printf '%20000s\n' ' ' >&2 ;;
+                        *) printf TQAL ;;
+                    esac
+                    if [ "$1" = warning ]; then printf 'WARNING:' >&2; else printf 'FATAL:' >&2; fi
+                    printf 'content/browser/zygote_host/zygote_host_impl_linux.cc:224] private\n' >&2
+                    kill -KILL $$
+                )","sh",which});
+            });
+        if (!window.open(which=="contact" ? QStringList{"--contact-guest"} : QStringList{}) ||
+            !waitFor([&]{ return done; })) return 172;
+        const int expected=which=="fatal" ? 35 : (which=="long" || which=="warning") ? 33 : 28;
+        if (window.startupFailure()!=expected) return 173;
+    }
 #endif
     // Only an explicitly reviewed trio host may reopen the pinned review.
     // Simulate closing the old process, including cancel and permission loss.

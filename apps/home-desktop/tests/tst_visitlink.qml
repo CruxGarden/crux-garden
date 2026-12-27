@@ -336,6 +336,22 @@ Item {
             keyClick(Qt.Key_Back)
             verify(!!item(row.enabled ? "GardenCheck" : "GardenPair"))
         }
+        function test_protectedWindowFailed() {
+            saved({enabled:false,contacts:[]})
+            show()
+            pick("Local")
+            pick("OpenLocal")
+            service.finishCall(false,35)
+            focused("Status")
+            verify(item("Status").Accessible.name.includes("protected call window"))
+            keyClick(Qt.Key_Select)
+            compare(service.launches,1)
+            pick("OpenLocal")
+            compare(service.launches,2)
+            verify(!service.launchedTrio)
+            compare(service.actions,[])
+            service.finishCall(true)
+        }
         function test_pairFromLocalReturn_data() {
             return [{tag:"first setup",enabled:false},{tag:"another TV",enabled:true}]
         }
@@ -2207,6 +2223,7 @@ Item {
                     {tag:"TV connection",ok:false,failure:31,expected:"TV display"},
                     {tag:"local call setup",ok:false,failure:32,expected:"local call"},
                     {tag:"component crash",ok:false,failure:33,expected:"building the call screen"},
+                    {tag:"call browser",ok:false,failure:35,expected:"protected call window"},
                     {tag:"page startup",ok:false,failure:34,expected:"opening the call screen"},
                     {tag:"unknown",ok:false,failure:102,expected:"couldn’t start or keep"}]
         }

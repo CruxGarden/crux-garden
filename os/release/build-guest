@@ -60,7 +60,7 @@ else
   os/poc/make-iso "$w/image" "$w/everything.iso"
   # Container sandbox policy may differ from the installed kernel. Preserve
   # the ISO for the mandatory offline boot test even if this probe fails.
-  python3 -IB os/poc/visit/check_window.py ||
+  python3 -IB os/poc/visit/check_window.py --guest-image ||
     echo 'TV window probe inconclusive. Check the installed call window in the boot test.' >&2
   cd image
   tag=localhost/crux-garden/home:poc

@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · Direct TV calls.** The [installed x86 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52068340936/job/161006968237) reached Open TV calls from Welcome. The call window still crashed before the invitation screen with the extra browser resources. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52061670912/job/160987139912) passed direct calls, saved contacts and a return call after restart. No installed call or household trial yet.
+**December 26 · Direct TV calls.** [Two isolated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52070902298/job/161023037992) completed a direct return call. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52070902326/job/161015764964) still stopped before pairing. The packaged browser in the separate container started but failed its second startup handshake. The new checks distinguish that failure from a general window crash. No confirmed fix or real household trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Verify the installed call browser.** Both the launcher and the [boot test](os/release/test-installed-home) now distinguish a protected browser startup failure from a general crash. The [two isolated networks](os/poc/visit/routed_pair.py) passed the direct return call. The installed invitation screen remains the next milestone before two installed TVs can complete the same sequence. Keep assistance off unless both homes opt in.
 
 **December 26 · Installed TV startup remains open.** A fresh x86 VM reached the remote launcher and crashed before the first invitation. The additional DevTools pack did not fix the crash. The [isolated image check](os/poc/visit/check_window.py) observed browser startup. Compare its version-specific startup result with the installed VM. Keep remote pairing, answer, separate permissions, two-way media and a saved return call after restart as acceptance criteria. The two-home test is still pending.
 

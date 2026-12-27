@@ -810,7 +810,8 @@ C.Popup {
                 31: "Calls stopped while connecting to the TV display.",
                 32: "Calls stopped while preparing the local call service.",
                 33: "Calls stopped while building the call screen.",
-                34: "Calls stopped while opening the call screen."
+                34: "Calls stopped while opening the call screen.",
+                35: "Home couldn’t start the protected call window."
             }
             panel.warning=ok ? "" : reason[failure] || "Home couldn’t start or keep the call open. Try again."
             if (garden.primary && garden.screen==="local") garden.localNotice=panel.warning

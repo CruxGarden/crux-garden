@@ -192,6 +192,22 @@ class InstalledHome(unittest.TestCase):
                 else:
                     fallback.assert_not_called()
 
+    def test_call_startup_failure_stops_immediately_without_transcribing_the_screen(self):
+        wait = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["wait_for_screen"]
+        for text, expected in (("Home couldn’t start the protected call window.", "protected window startup"),
+                               ("Calls stopped while building the call screen.", "call screen construction")):
+            with self.subTest(expected=expected):
+                clock, proc = Mock(), Mock()
+                clock.monotonic.side_effect = [0, 1, 100]
+                proc.poll.return_value = None
+                with patch.dict(wait.__globals__, dict(time=clock, screen=Mock(), screen_text=Mock(return_value=""),
+                        panel_text=Mock(return_value="Call directly\nOpen TV calls\nprivate fixture\n" + text))), \
+                        patch("builtins.print") as output:
+                    with self.assertRaisesRegex(RuntimeError, "Could not verify tv-chooser: " + expected):
+                        wait("tv-chooser", proc, "Call from TV|Join a visit", 90)
+                self.assertEqual(clock.monotonic.call_count, 2)
+                self.assertNotIn("private", str(output.call_args_list))
+
     def test_inactive_display_reports_only_serial_milestones(self):
         wait = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["wait_for_screen"]
         with tempfile.TemporaryDirectory() as scratch:

@@ -27,7 +27,8 @@ inline bool installed() {
     return false;
 #endif
 }
-inline void prepare(QProcess &child,const QProcessEnvironment &session,bool readOutput=false,bool privateInput=false) {
+enum class Channels { Silent, ProfileInput, StatusOutput, DirectStartup };
+inline void prepare(QProcess &child,const QProcessEnvironment &session,Channels channels=Channels::Silent) {
     QProcessEnvironment env;
     for (const auto *key:{"HOME","LANG","LC_ALL","LC_CTYPE","LC_MESSAGES","XDG_RUNTIME_DIR",
                           "WAYLAND_DISPLAY","DBUS_SESSION_BUS_ADDRESS"})
@@ -46,9 +47,10 @@ inline void prepare(QProcess &child,const QProcessEnvironment &session,bool read
 #ifdef Q_OS_LINUX
     child.setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors);
 #endif
-    if (!privateInput) child.setStandardInputFile(QProcess::nullDevice());
-    if (!readOutput) child.setStandardOutputFile(QProcess::nullDevice());
-    child.setStandardErrorFile(QProcess::nullDevice());
+    if (channels!=Channels::ProfileInput) child.setStandardInputFile(QProcess::nullDevice());
+    if (channels!=Channels::StatusOutput && channels!=Channels::DirectStartup)
+        child.setStandardOutputFile(QProcess::nullDevice());
+    if (channels!=Channels::DirectStartup) child.setStandardErrorFile(QProcess::nullDevice());
 }
 
 // The private profile is never a command-line argument, environment variable
@@ -56,7 +58,7 @@ inline void prepare(QProcess &child,const QProcessEnvironment &session,bool read
 struct ContactProgram {
     bool (*available)()=installed;
     std::function<void(QProcess &)> configure=[](QProcess &child) {
-        prepare(child,QProcessEnvironment::systemEnvironment(),false,true);
+        prepare(child,QProcessEnvironment::systemEnvironment(),Channels::ProfileInput);
     };
 };
 inline void launchContact(const ContactProgram &program,QProcess &child,bool host,QByteArray &input,bool temporaryGroup) {
@@ -121,8 +123,9 @@ inline Destinations destinations(const QByteArray &output,bool trio=false) {
 
 using Launch=std::function<void(QProcess &,const QStringList &)>;
 inline void launchHelper(QProcess &child,const QStringList &args) {
-    const bool readOutput=args.isEmpty() || args.last()=="--family-name" || args.last()=="--setup-status";
-    prepare(child,QProcessEnvironment::systemEnvironment(),readOutput);
+    const auto channels=args.isEmpty() ? Channels::DirectStartup :
+        (args.last()=="--family-name" || args.last()=="--setup-status") ? Channels::StatusOutput : Channels::Silent;
+    prepare(child,QProcessEnvironment::systemEnvironment(),channels);
     child.setArguments(args);
     child.start();
 }
@@ -136,6 +139,7 @@ class Window final : public QObject {
     Launch launch;
     QProcess *task=nullptr;
     bool stopped=false;
+    static constexpr int startupLimit=16384;
     int failure=0;
 public:
     int startupFailure() const { return failure; }
@@ -159,6 +163,23 @@ public:
         failure=0;
         auto *child=new QProcess(this);
         task=child;
+        if (args.isEmpty()) {
+            // Only the local chooser has a startup channel. Discard stderr
+            // once the window exists (W), or if startup is unusually noisy.
+            // Never forward diagnostics, names or addresses to the UI or logs.
+            const auto limit=[child] {
+                const bool built=child->bytesAvailable()>=5;
+                child->setReadChannel(QProcess::StandardError);
+                const bool overflow=child->bytesAvailable()>startupLimit;
+                child->setReadChannel(QProcess::StandardOutput);
+                if (built || overflow) {
+                    child->closeReadChannel(QProcess::StandardError);
+                    child->readAllStandardError();
+                }
+            };
+            connect(child,&QProcess::readyReadStandardOutput,child,limit);
+            connect(child,&QProcess::readyReadStandardError,child,limit);
+        }
         TvSession::watch(child,this,[this,child,args](bool ok) {
             child->deleteLater();
             task=nullptr;
@@ -179,6 +200,13 @@ public:
                         const auto prefix=child->read(6);
                         if (!prefix.isEmpty() && QByteArrayLiteral("TQALWR").startsWith(prefix))
                             failure=29+int(prefix.size());
+                        if (prefix=="TQAL") {
+                            const auto startup=child->readAllStandardError();
+                            static const QRegularExpression browser(
+                                R"(FATAL:(?:[a-zA-Z0-9_./-]{1,120}/)?zygote_host_impl_linux\.cc[:(])");
+                            if (startup.size()<=startupLimit && browser.match(QString::fromLatin1(startup)).hasMatch())
+                                failure=35;
+                        }
                     }
                 } else if (child->exitCode()>=20 && child->exitCode()<=27) failure=child->exitCode();
             }

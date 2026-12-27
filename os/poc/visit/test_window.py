@@ -103,6 +103,45 @@ class WindowTest(unittest.TestCase):
             self.assertFalse(probe.check(native=True))
         self.assertEqual(output.getvalue(), 'Offline Fedora TV window probe: service setup exit 125\n')
 
+    def test_builder_guest_hello_failure_checks_only_browser_events(self):
+        failed = b'FATAL:zygote_host_impl_linux.cc] Check failed: kZygoteHelloMessage'
+        for event, expected in (
+                (b'type=1400 avc: denied { sys_chroot } comm="QtWebEngineProc" permissive=0', 'policy denied chroot'),
+                (b'type=1400 avc: denied comm="QtWebEngineProc" permissive=1', 'no matching kernel event'),
+                (b'type=1326 comm="QtWebEngineProc" sig=31', 'system call blocked'),
+                (b'type=1326 comm="other" sig=31', 'no matching kernel event'),
+                (b'traps: QtWebEngineProc[23] general protection fault', 'browser fault'),
+                (b'QtWebEngineProc[23]: segfault at private', 'browser fault'),
+                (b'', 'no matching kernel event')):
+            with self.subTest(expected=expected), patch.object(subprocess, 'run', side_effect=[
+                    subprocess.CompletedProcess([], 0, stdout=failed),
+                    subprocess.CompletedProcess([], 0, stdout=event + b' private')]) as invoke, \
+                    patch('sys.stdout', new_callable=io.StringIO) as output:
+                self.assertFalse(probe.check(guest=True))
+                command = invoke.call_args.args[0]
+                self.assertEqual(command[0], 'journalctl')
+                self.assertIn('--grep=QtWebEngineProc', command)
+                self.assertIn('--boot', command)
+                self.assertIn('--since', command)
+                self.assertIn(expected, output.getvalue())
+                self.assertNotIn('private', output.getvalue())
+
+    def test_unavailable_guest_journal_preserves_the_original_failure(self):
+        failed = b'FATAL:zygote_host_impl_linux.cc] Check failed: kZygoteHelloMessage'
+        with patch.object(subprocess, 'run', side_effect=[
+                subprocess.CompletedProcess([], 0, stdout=failed), OSError('private error')]), \
+                patch('sys.stdout', new_callable=io.StringIO) as output:
+            self.assertFalse(probe.check(guest=True))
+        self.assertIn('guest journal unavailable', output.getvalue())
+        self.assertNotIn('private', output.getvalue())
+
+    def test_no_journal_access_outside_builder_guest(self):
+        failed = b'FATAL:zygote_host_impl_linux.cc] Check failed: kZygoteHelloMessage'
+        with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess(
+                [], 1, stdout=failed)) as invoke, patch('sys.stdout', new_callable=io.StringIO):
+            self.assertFalse(probe.check())
+            invoke.assert_called_once()
+
     def test_loader_retry_keeps_the_original_session_and_cannot_hide_failure(self):
         fatal = b'FATAL:zygote_host_impl_linux.cc] Check failed: No such file'
         trace = (b'      521:    transferring control: /usr/libexec/crux-home/crux-tv-call\n'

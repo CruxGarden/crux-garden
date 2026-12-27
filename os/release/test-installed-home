@@ -105,6 +105,13 @@ def wait_for_screen(phase, process, pattern, timeout):
         if (phase in ("first-desktop", "family", "direct", "family-consent", "first", "second")
                 or phase.startswith("tv-")) and not re.search(pattern, result, re.I):
             result = panel_text(phase) or result
+        # A terminal error returns to the launcher. Waiting 90 more seconds
+        # cannot open a new window without another explicit remote action.
+        if phase == "tv-chooser" and re.search(r"Open TV calls", result, re.I):
+            if re.search(r"start the protected call window", result, re.I):
+                raise RuntimeError("Could not verify tv-chooser: protected window startup")
+            if re.search(r"stopped while building the call screen", result, re.I):
+                raise RuntimeError("Could not verify tv-chooser: call screen construction")
         if re.search(pattern, result, re.I):
             print(result[:1300], flush=True)
             return

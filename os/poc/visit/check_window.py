@@ -2,6 +2,7 @@
 import re
 import subprocess
 import sys
+import time
 
 IMAGE = 'localhost/crux-garden/home:poc'
 
@@ -198,10 +199,40 @@ def run_window(name, command, *, trace=False):
     return verdict
 
 
-def check(native=False):
+def guest_browser_event(start):
+    # Inside build-guest's disposable Fedora VM only. Look for an event
+    # during the failed handshake, without exposing the journal to CI.
+    try:
+        result = subprocess.run([
+            'journalctl', '--boot', '--since', '@' + str(start), '--no-pager',
+            '--grep=QtWebEngineProc', '--lines=32', '--output=cat',
+            '_TRANSPORT=kernel', '_TRANSPORT=audit',
+        ], capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return 'guest journal unavailable'
+    if result.returncode not in (0, 1) or (result.returncode and result.stderr):
+        return 'guest journal unavailable'
+    for line in result.stdout.splitlines():
+        if b'comm="QtWebEngineProc"' in line:
+            if re.search(rb'avc:\s+denied\b', line) and b'permissive=0' in line:
+                return 'policy denied chroot' if b' sys_chroot ' in line else 'policy denial'
+            if b'type=1326 ' in line and b'sig=31' in line.split():
+                return 'system call blocked'
+        if b'QtWebEngineProc[' in line and (b'segfault' in line or b'general protection' in line):
+            return 'browser fault'
+    return 'no matching kernel event'
+
+
+def check(native=False, *, guest=False):
+    start = int(time.time())
     name = 'Offline Fedora TV window probe:' if native else 'Offline TV window probe:'
     verdict = run_window(name, command_for(native))
-    if not native and verdict.startswith(('zygote ', 'browser exec', 'browser launch')):
+    if not native and verdict == 'zygote hello handshake':
+        # The child has already sent the boot message. Repeating the loader
+        # trace cannot explain why it stopped before the ready message.
+        if guest:
+            print(name, guest_browser_event(start), flush=True)
+    elif not native and verdict.startswith(('zygote ', 'browser exec', 'browser launch')):
         # Repeat in the identical unprivileged container. A zygote error
         # can carry stale errno, so check whether glibc reached the browser
         # executable. The original launch remains the only pass criterion.
@@ -210,6 +241,6 @@ def check(native=False):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] not in ([], ['--builder']):
+    if sys.argv[1:] not in ([], ['--builder'], ['--guest-image']):
         sys.exit(2)
-    sys.exit(0 if check(native=bool(sys.argv[1:])) else 1)
+    sys.exit(0 if check(native=sys.argv[1:] == ['--builder'], guest=sys.argv[1:] == ['--guest-image']) else 1)
