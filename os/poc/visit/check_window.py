@@ -1,4 +1,5 @@
 """Diagnose the installed x86 call window before booting the offline VM."""
+from pathlib import Path
 import subprocess
 import sys
 
@@ -42,13 +43,27 @@ def diagnosis(result):
         return 'container launch'
     if b'tv session started' in log and b'tv display ready' not in log:
         return 'display setup'
+    # Prefer the fatal line to any unrelated warnings. Only constant
+    # labels leave the runner, never the line or an extracted path.
+    fatal = [line for line in log.splitlines() if b'fatal:' in line or b'check failed:' in line]
+    if fatal:
+        log = b'\n'.join(fatal)
+    # The zygote host can also log nonfatal warnings (e.g. OOM score).
+    # Only classify a sandbox failure when the message actually says so.
     for reason, indicators in (
-        ('browser sandbox', (b'no usable sandbox', b'failed to move to new namespace', b'zygote_host_impl_linux')),
+        ('browser namespace', (b'failed to move to new namespace', b'failed to create a new namespace')),
+        ('browser sandbox', (b'no usable sandbox', b'suid sandbox helper binary')),
+        ('browser helper launch', (b'failed to launch zygote', b'could not launch child process')),
         ('browser resources', (b'could not find qtwebengineprocess', b'icudtl.dat', b'qtwebengine_resources')),
         ('Qt imports', (b'failed to load component', b'is not installed', b'cannot load library')),
         ('Wayland display', (b'failed to create wl_display', b'could not connect to display', b'could not load the qt platform')),
         ('graphics context', (b'failed to create opengl', b'failed to initialize graphics', b'gpu process isn')),
         ('shared memory', (b'shared_memory_region_posix', b'failed to create shared memory')),
+        ('browser process limit', (b'resource temporarily unavailable', b'too many open files')),
+        ('zygote host', (b'zygote_host_impl_linux',) if fatal else ()),
+        ('zygote channel', (b'zygote_communication_linux',) if fatal else ()),
+        ('graphics startup', (b'gpu_data_manager',) if fatal else ()),
+        ('process credentials', (b'credentials.cc',) if fatal else ()),
         ('browser startup', (b'fatal:', b'check failed:')),
         ('illegal instruction', (b'tv helper exited 132',)),
         ('trace trap', (b'tv helper exited 133',)),
@@ -58,28 +73,61 @@ def diagnosis(result):
         ('process crash', (b'core dumped', b'segmentation fault', b'aborted')),
     ):
         if any(marker in log for marker in indicators):
+            if fatal:
+                for marker, detail in (
+                    (b'operation not permitted', 'operation denied'),
+                    (b'permission denied', 'permission denied'),
+                    (b'no such file', 'missing file'),
+                    (b'invalid argument', 'invalid argument'),
+                    (b'function not implemented', 'unsupported operation'),
+                ):
+                    if marker in log:
+                        return reason + ': ' + detail
             return reason
     return 'timeout before load' if result.returncode == 124 else 'window startup'
 
 
-def check():
-    command = [
+def command_for(native):
+    if native:
+        # Only in the disposable Fedora builder. Test the same binary outside
+        # Podman's process policy, still without a real seat, bus or network.
+        # Use only its executable and four static assets, never a Home profile.
+        payload = Path.cwd() / 'payload/usr/libexec/crux-home'
+        target = '/usr/libexec/crux-home'
+        return [
+            'systemd-run', '--quiet', '--wait', '--pipe', '--collect', '--uid=nobody',
+            '--property=PrivateNetwork=yes', '--property=PrivateDevices=yes',
+            '--property=PrivateTmp=yes', '--property=ProtectHome=tmpfs',
+            '--property=ProtectSystem=strict', '--property=ProtectProc=invisible',
+            '--property=TemporaryFileSystem=/run', '--property=NoNewPrivileges=yes',
+            '--property=CapabilityBoundingSet=', '--property=RuntimeMaxSec=32s',
+            f'--property=BindReadOnlyPaths={payload}/crux-tv-call:{target}/crux-tv-call',
+            f'--property=BindReadOnlyPaths={payload}/tv-call:{target}/tv-call',
+            f'--working-directory={target}', '/bin/bash', '-seu',
+        ]
+    return [
         # Match the profile check in check-image. Feed only this script
         # to the shell, never a terminal or the calling user's stdin.
         'podman', 'run', '--rm', '--arch', 'amd64', '--pull=never', '--network=none',
         '--cap-drop=ALL', '--user', 'greetd', '-i', '-w', '/usr/libexec/crux-home',
         '--entrypoint', '/bin/bash', 'localhost/crux-garden/home:poc', '-seu',
     ]
+
+
+def check(native=False):
+    name = 'Offline Fedora TV window probe:' if native else 'Offline TV window probe:'
     try:
-        completed = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        completed = subprocess.run(command_for(native), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    input=SESSION.encode(), timeout=45)
     except (OSError, subprocess.TimeoutExpired):
-        print('Offline TV window probe: runner unavailable')
+        print(name, 'runner unavailable')
         return False
-    verdict = diagnosis(completed)
-    print('Offline TV window probe:', verdict, 'exit', completed.returncode, flush=True)
+    verdict = diagnosis(completed) if not native or b'TV session started' in completed.stdout else 'service setup'
+    print(name, verdict, 'exit', completed.returncode, flush=True)
     return verdict == 'loaded'
 
 
 if __name__ == '__main__':
-    sys.exit(0 if check() else 1)
+    if sys.argv[1:] not in ([], ['--builder']):
+        sys.exit(2)
+    sys.exit(0 if check(native=bool(sys.argv[1:])) else 1)

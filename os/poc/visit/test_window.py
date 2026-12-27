@@ -23,6 +23,39 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(test(1, b'FATAL: No usable sandbox!'), 'browser sandbox')
         self.assertEqual(test(1, b'Failed to create wl_display'), 'Wayland display')
 
+    def test_warning_is_not_a_sandbox_failure(self):
+        def diagnosis(log):
+            return probe.diagnosis(subprocess.CompletedProcess([], 0, stdout=log))
+        warning = b'ERROR:zygote_host_impl_linux.cc(304)] Failed to adjust OOM score\n'
+        self.assertEqual(diagnosis(warning + b'TV helper exited 139'), 'segmentation fault')
+        self.assertEqual(diagnosis(warning + b'FATAL:gpu_data_manager_impl_private.cc] failure'),
+                         'graphics startup')
+        self.assertEqual(diagnosis(b'FATAL:zygote_host_impl_linux.cc] Check failed: /private: No such file'),
+                         'zygote host: missing file')
+        self.assertEqual(diagnosis(b'Failed to move to new namespace: operation not permitted'),
+                         'browser namespace')
+
+    def test_builder_has_private_devices_and_network_and_no_raw_output(self):
+        log = b'TV session started\nTV display ready\nFATAL:zygote_host_impl_linux.cc private: Permission denied'
+        with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess(
+                [], 0, stdout=log)) as invoke, patch('sys.stdout', new_callable=io.StringIO) as output:
+            self.assertFalse(probe.check(native=True))
+        self.assertEqual(output.getvalue(), 'Offline Fedora TV window probe: zygote host: permission denied exit 0\n')
+        args = invoke.call_args.args[0]
+        self.assertEqual(args[0], 'systemd-run')
+        self.assertIn('--uid=nobody', args)
+        for setting in ('PrivateNetwork=yes', 'PrivateDevices=yes', 'PrivateTmp=yes', 'ProtectHome=tmpfs',
+                        'ProtectSystem=strict', 'NoNewPrivileges=yes', 'CapabilityBoundingSet=',
+                        'TemporaryFileSystem=/run'):
+            self.assertIn('--property=' + setting, args)
+        binds = [item.split(':')[-1] for item in args if 'BindReadOnlyPaths=' in item]
+        self.assertEqual(binds, ['/usr/libexec/crux-home/crux-tv-call', '/usr/libexec/crux-home/tv-call'])
+        self.assertEqual(invoke.call_args.kwargs['input'], probe.SESSION.encode())
+        with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess(
+                [], 125, stdout=b'private service error')), patch('sys.stdout', new_callable=io.StringIO) as output:
+            self.assertFalse(probe.check(native=True))
+        self.assertEqual(output.getvalue(), 'Offline Fedora TV window probe: service setup exit 125\n')
+
     def test_container_failure_is_distinct_from_call_failure(self):
         def diagnose(output):
             return probe.diagnosis(subprocess.CompletedProcess([], 125, stdout=output))

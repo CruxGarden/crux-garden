@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · Direct TV calls.** The [keypad](apps/home-web/src/tv-call.tsx) now starts on 4 and rejects invalid first digits immediately. Muted Qt checks passed pairing, saving, restart and a direct video callback. [Installed x86-64 startup](https://github.com/CruxGarden/crux-garden/actions/runs/52043562778) is still under investigation. No household trial yet.
+**December 26 · Direct TV calls.** The [installed x86-64 test](https://github.com/CruxGarden/crux-garden/actions/runs/52043562778/job/160940204868) got through Welcome and Call directly. The TV app crashed building the call screen before either person could pair. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52046508864/job/160940394024) passed direct video and a saved return call on separate networks. The cause of the installed crash remains open. No household trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Installed call screen.** On 1b6b798 the offline x86 VM showed “Calls stopped while building the call screen.” Startup reached TQAL, after preparing the local page and before the window was available. Reproduced a false sandbox diagnosis by combining an unrelated browser process warning with a crash. The original container result alone cannot establish the cause. The updated check distinguishes fatal startup errors from warnings and compares the packaged helper with the same binary in the disposable Fedora builder, with private devices and network. Only fixed categories reach CI. Local checks passed 205 OS tests and 18 release and boot harness tests. The new Fedora comparison needs Linux CI. Compare both offline window results in the x86 build, fix the confirmed cause without weakening isolation, then request another install with the branch commit marker [test-install]. Keep AWS idle. The latest routed simulation on 6980e60 passed without external discovery or relay, with blocked paths and mutual fallback consent exercised separately.
 
 **December 26 · Remote code entry.** Reproduced the impossible initial focus on 1 with the offscreen Qt guide. [The keypad](apps/home-web/src/tv-call.tsx) now starts on 4, ignores a wrong first digit and restores focus after deleting the last digit or clearing. The installed check uses Right then OK to try 5. The [remote exercise](os/poc/visit/check_pair.py) verifies an empty code without a peer, assistance or capture before completing pairing. Local root verification, strict desktop Home visits, eight boot assertions, a muted browser direct test, Qt guide and keypad, blocked direct, mutual save and return video call, LAN and separate opt-in assistance with packaged services passed.
 

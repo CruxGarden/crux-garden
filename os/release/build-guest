@@ -32,9 +32,12 @@ else
   dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwebengine-devel openssl-devel \
     wayland-devel pkgconf-pkg-config rpm qt6-qtwayland-devel qt6-qtsvg qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel poppler-utils \
     speexdsp-devel ffmpeg-free woff2-tools nodejs22 gcc-c++ cmake ninja-build git patch \
-    xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers
+    xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers cage
   os/poc/compile "$w"
   os/poc/check "$w"
+  # Compare the same unprivileged window on Fedora before and after packaging.
+  python3 -IB os/poc/visit/check_window.py --builder ||
+    echo 'Offline Fedora call window did not load. Compare the image probe and installed VM.' >&2
   # Exercise real graphics and the separate service-backed startup marker
   # with disposable state. No live seat or real readiness directory is used.
   check_graphics() {

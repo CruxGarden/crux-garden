@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · Direct TV calls.** The [keypad](apps/home-web/src/tv-call.tsx) now starts on 4 and rejects invalid first digits immediately. Muted Qt checks passed pairing, saving, restart and a direct video callback. [Installed x86-64 startup](https://github.com/CruxGarden/crux-garden/actions/runs/52043562778) is still under investigation. No household trial yet.
+**December 26 · Direct TV calls.** The [installed x86-64 test](https://github.com/CruxGarden/crux-garden/actions/runs/52043562778/job/160940204868) got through Welcome and Call directly. The TV app crashed building the call screen before either person could pair. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52046508864/job/160940394024) passed direct video and a saved return call on separate networks. The cause of the installed crash remains open. No household trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Installed acceptance blocked.** Reaching the direct menu now has separate evidence from loading the installed call screen. The second step failed in the offline VM. Compare the [isolated Fedora and packaged window checks](os/poc/visit/check_window.py) before changing the TV runtime. Keep pairing, matching digits, saved contacts, explicit answer, separate device permissions, two-way media and a return call after restart open for installed TVs in two homes.
 
 **December 26 · Direct code entry.** The keypad previously started on 1, which no direct code can use. Start on 4, two moves from 6. Discard a wrong first digit, give the two valid choices and return focus to 4. Keep explicit Connect, the independent comparison and separate device permissions. The [installed check](os/release/test-installed-home) presses Right then OK to exercise an invalid first digit without a connection.
 
