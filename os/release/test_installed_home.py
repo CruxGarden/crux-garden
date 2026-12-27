@@ -35,6 +35,99 @@ class InstallerReuse(unittest.TestCase):
                 repo.assert_called_with("diff", "--no-renames", "--name-only", "-z", "previous", "HEAD", "--")
 
 
+class InstalledPair(unittest.TestCase):
+    def setUp(self):
+        here = Path(__file__).resolve().parent
+        self.wire = runpy.run_path(str(here / 'tv_wire.py'))
+        self.ui = runpy.run_path(str(here / 'installed_pair.py'))
+
+    def test_virtual_pair_only_inherits_one_private_socket(self):
+        start = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["vm"]
+        with tempfile.TemporaryDirectory() as scratch, contextlib.chdir(scratch):
+            base = ["qemu-system-x86_64", "-m", "6144", "-smp", "4", "-nic", "none"]
+            with patch.dict(start.__wrapped__.__globals__, {"base": base, "cpu": "x86_64",
+                            "evidence": Path(scratch)}), patch("subprocess.Popen") as launch, self.wire["cable"]() as ports:
+                with self.assertRaises(RuntimeError), start("first", [], port=ports[0]):
+                    pass
+                launch.assert_not_called()
+                with start("paired", [], port=ports[0]):
+                    self.assertEqual(launch.call_args.kwargs["pass_fds"], (ports[0].fileno(),))
+                    self.assertNotIn("-nic", launch.call_args.args[0])
+                    self.assertIn("null", launch.call_args.args[0])
+                self.assertEqual(base[-2:], ["-nic", "none"])
+
+    def test_two_closed_ports_with_dhcp_and_no_other_destinations(self):
+        from struct import pack, unpack
+        wire = self.wire
+        with wire['cable']() as ports:
+            streams = [wire['receive'](p) for p in ports]
+            try:
+                for i, port in enumerate(ports):
+                    port.settimeout(2)
+                    self.assertEqual(port.family, socket.AF_UNIX)
+                    mac = wire['MAC'][i]
+                    client = wire['TV'][i]
+                    router = wire['ROUTER']
+                    gateway = wire['GATEWAY'][i]
+                    for message, expected in ((1, 2), (3, 5)):
+                        discover = (b'\xff'*6 + mac + b'\x08\0\x45' + bytes(8) + b'\x11' + bytes(10)
+                                    + pack('!4H', 68, 67, 0, 0) + b'\x01\x01\x06\0abcd' + bytes(20)
+                                    + mac + bytes(202) + b'\x63\x82\x53\x63\x35\x01' + bytes([message, 255]))
+                        port.sendall(pack('!I', len(discover)) + discover)
+                        ack = next(streams[i])
+                        self.assertEqual(ack[46:50], b'abcd')
+                        self.assertEqual(ack[58:66], client + gateway)
+                        self.assertEqual(ack[282:285], bytes([53, 1, expected]))
+                        self.assertEqual(sum(unpack('!10H', ack[14:34])) % 65535, 0)
+                    arp = (b'\xff'*6 + mac + bytes.fromhex('08060001080006040001')
+                           + mac + client + bytes(6) + gateway)
+                    port.sendall(pack('!I', len(arp)) + arp)
+                    self.assertEqual(next(streams[i])[22:], router + gateway + mac + client)
+                    header = router + mac + b'\x08\0\x45' + bytes(8) + b'\x11' + bytes(2) + client
+                    other = wire['TV'][1-i]
+                    for target, dest_port in ((other, 53), (bytes(4), 50000), (gateway, 50000)):
+                        blocked = header + target + pack('!4H', 50001, dest_port, 8, 0)
+                        self.assertIsNone(wire['forward'](i, blocked))
+                    frame = header + other + pack('!4H', 50001, 50000, 8, 0)
+                    port.sendall(pack('!I', len(frame)) + frame)
+                    self.assertEqual(next(streams[1-i]), wire['MAC'][1-i] + router + frame[12:])
+            finally:
+                for stream in streams:
+                    stream.close()
+
+    def test_digits_only_remote_path_and_compare_before_saving(self):
+        body = '4123456789054321'
+        code = body + '%02d' % (int(body) % 97)
+        extract = self.ui['extract']
+        self.assertEqual(extract('Direct visit\n' + ' '.join(code[i:i+6] for i in range(0, 18, 6)), 18), code)
+        self.assertIsNone(extract(body + '99', 18))
+        self.assertEqual(extract('Compare both screens\n0001 0002', 8), '00010002')
+        cursor, output = 3, ''
+        for key in self.ui['keypad'](code):
+            if key == 'ret':
+                output += '123456789.0'[cursor]
+            else:
+                cursor += {'right': 1, 'left': -1, 'up': -3, 'down': 3}[key]
+        self.assertEqual(output, code)
+        for matching in (False, True):
+            a, b = Mock(), Mock()
+            a.expect.side_effect = [code, '11112222', None, None, None]
+            b.expect.side_effect = [None, '11112222' if matching else '11112223', None, None]
+            if matching:
+                self.ui['pair'](a, b)
+                for tv in (a, b):
+                    self.assertEqual(tv.expect.call_args.args[0], 'saved')
+                    self.assertEqual(tv.press.call_args.args, ('left', 'ret'))
+            else:
+                with self.assertRaisesRegex(RuntimeError, 'Different verification numbers'):
+                    self.ui['pair'](a, b)
+                self.assertEqual(a.press.call_count, 1)
+                self.assertEqual(b.press.call_count, 3)
+        a, b = Mock(), Mock()
+        self.ui['callback'](a, b)
+        self.assertEqual(a.expect.call_args.args[0], 'decline')
+
+
 class InstalledBrowserEvidence(unittest.TestCase):
     def setUp(self):
         self.read = runpy.run_path(str(Path(__file__).with_name("inspect-tv-boot")))["inspect"]
@@ -193,7 +286,8 @@ class InstalledHome(unittest.TestCase):
                 wait_for_screen=verify, screen=Mock(), monitor=Mock(),
                 time=Mock(monotonic=time.monotonic), iso="test.iso", stock=stock, press=keys
             )):
-                check()
+                with patch.dict("os.environ", CHECK_TV_PAIR="0"):
+                    check()
             self.assertEqual([phase for phase, _ in calls], ["interactive", "first", "second"])
             self.assertIn("file=test.iso,if=none,id=media,format=raw,readonly=on", calls[0][1])
             self.assertEqual(calls[1][1], [])
@@ -270,7 +364,8 @@ class InstalledHome(unittest.TestCase):
                 with self.subTest(cpu=cpu, phase=phase), socket.socket(socket.AF_UNIX) as guest:
                     interactive = cpu == "aarch64" and phase == "interactive"
 
-                    def launch(args):
+                    def launch(args, *, pass_fds):
+                        self.assertEqual(pass_fds, ())
                         device = args[args.index("-serial") + 1]
                         if interactive:
                             self.assertEqual(device, "unix:installer.sock")

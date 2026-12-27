@@ -71,6 +71,7 @@ jobs:
         run: /usr/bin/python3 -IB os/release/test_installed_home.py
       - name: Verify media, install and boot without network access
         env:
+          CHECK_TV_PAIR: ${{ inputs.tv_only && matrix.arch == 'x86_64' && '1' || '0' }}
           CHECK_RUNNER: ${{ runner.environment }}
           CHECK_TV_BOOT: ${{ steps.tv_evidence.outcome == 'success' && '1' || '0' }}
         run: |

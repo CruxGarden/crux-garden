@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [The installed x86 VM passed](https://github.com/CruxGarden/crux-garden/actions/runs/52109643081/job/161138721727) on 3adafa3. The call window opened from Welcome, rejected a bad code and returned to Home. Both disk boots passed. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed direct video and restart callback. Two installed TVs and the real internet trial remain unverified.
+**December 27 · Direct TV calls.** [The installed x86 VM passed](https://github.com/CruxGarden/crux-garden/actions/runs/52109643081/job/161138721727) through the direct keypad and two boots. A two-installation test now checks pairing and a saved return ring with no outside route. Its first result is pending. [Two-way media](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed in simulation. No physical or internet trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 27 · Installed TV pair.** The TV-only branch workflow reuses the x86 installer from 52109643081 when still available. It preserves the first install before its offline smoke test, makes a second installation from the ISO, then boots those distinct disks with [two private Unix socketpairs](os/release/tv_wire.py) and no host uplink. Only the two guest destinations on the isolated fixture can communicate. The [driver](os/release/installed_pair.py) uses the actual Welcome flow, reads the private code in scratch, navigates the keypad with arrows and OK, stops if the displayed comparison differs and requires both sides to save. After a full power cycle it tries Apps → Visit family and a saved video call declined at the receiving TV. No physical or synthetic capture device is attached to these installed VMs. Treat this as pairing and ringing evidence only. Keep confirmation and media testing in the isolated synthetic clients.
+
+Verified the selection against the actual artifact listing and a temporary local commit. All 218 OS, 31 release and installation, 22 preview and root checks passed. Actionlint passed for both workflows using the existing ARM runner label. The test exercises the actual Unix sockets and DHCP fixtures locally. The installed pair requires the hosted Linux VM job. Watch only the fixed Installed pair milestones. Never print private codes or raw paired frames.
 
 **December 27 · Installed call window recovered.** The [x86 build](https://github.com/CruxGarden/crux-garden/actions/runs/52109643081/job/161131519857) compiled and listed the namespace-only SELinux rule. The [offline installation](https://github.com/CruxGarden/crux-garden/actions/runs/52109643081/job/161138721727) verified the ISO checksum, installed onto a new disk, followed Welcome → Visit family → Call directly → Open TV calls, opened the actual chooser and direct keypad, rejected an invalid first digit, returned to Home, backed out of optional assistance and responded after a second boot. Keep the x86 rule. The container probe still fails under its own restrictions. Do not pursue that as an installed failure.
 

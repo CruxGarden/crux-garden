@@ -5,6 +5,8 @@ import subprocess
 import sys
 
 TEST_FILES = {
+    b"os/release/tv_wire.py", b"os/release/installed_pair.py", b"os/release/tv_recheck.py",
+    b".github/workflows/os-boot.yml",
     b"NEXT-AGENT-HANDOFF.md", b"ROADMAP.md", b"os/release/inspect-tv-boot",
     b"os/release/test-installed-home", b"os/release/test_installed_home.py",
 }

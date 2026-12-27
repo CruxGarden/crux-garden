@@ -45,7 +45,7 @@ def screen(name):
 
 
 @contextmanager
-def vm(phase, extra):
+def vm(phase, extra, *, port=None):
     log = evidence / (phase + ".log")
     Path("monitor").unlink(missing_ok=True)
     # Hosted runners can recreate /dev/kvm after the previous VM exits.
@@ -62,8 +62,19 @@ def vm(phase, extra):
             listener.listen(1)
             listener.settimeout(30)
             serial = "unix:installer.sock"
-        process = sp.Popen([*base, "-qmp", "unix:monitor,server=on,wait=off",
-                            "-serial", serial, *extra])
+        args = base.copy()
+        if port is not None:
+            if phase != "paired" or port.family != socket.AF_UNIX or cpu != "x86_64":
+                raise RuntimeError("Expected a private TV test socket")
+            serial = "null"
+            index = args.index("-nic")
+            if args[index+1] != "none":
+                raise RuntimeError("Unexpected VM network")
+            del args[index:index+2]
+            args[args.index("-m")+1] = "4096"
+            args[args.index("-smp")+1] = "2"
+        process = sp.Popen([*args, "-qmp", "unix:monitor,server=on,wait=off",
+                            "-serial", serial, *extra], pass_fds=() if port is None else (port.fileno(),))
         try:
             console = resources.enter_context(listener.accept()[0]) if listener else None
             yield process, console
@@ -211,7 +222,7 @@ def report_tv_failure(process):
     print("Installed TV evidence unavailable", flush=True)
 
 
-def check():
+def install():
     # Only expose the disposable, blank test disk and the read-only installer.
     run("bsdtar", "-xf", iso, "home.ks")
     if Path("home.ks").read_bytes() != stock:
@@ -234,6 +245,17 @@ def check():
             press("ret")
         if process.wait(timeout=180) != 0:
             raise RuntimeError("Installer did not exit cleanly")
+
+
+def check():
+    install()
+    paired = cpu == "x86_64" and os.getenv("CHECK_TV_PAIR") == "1"
+    if paired:
+        # Keep the initial installation pristine for the pair. The existing
+        # networkless boot checks write only to a separate disposable copy.
+        Path("first-tv").mkdir(mode=0o700)
+        shutil.copyfile("vars.fd", "first-tv/vars.fd")
+        run("qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", "blank.qcow2", "first-tv/blank.qcow2")
     # Each boot starts a new QEMU process without the ISO. Verify a live input
     # response in Home without injecting services or changing the installed OS.
     for phase in ("first", "second"):
@@ -288,6 +310,11 @@ def check():
                 monitor({"execute": "system_powerdown"})
                 if process.wait(timeout=180) != 0:
                     raise RuntimeError("First boot did not power down cleanly")
+    if paired:
+        import runpy
+        here = Path(__file__).resolve().parent
+        wire = runpy.run_path(str(here / "tv_wire.py"))
+        runpy.run_path(str(here / "installed_pair.py"))["check"](globals(), wire)
 
 
 if __name__ == "__main__":

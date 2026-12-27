@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [The installed x86 VM passed](https://github.com/CruxGarden/crux-garden/actions/runs/52109643081/job/161138721727) on 3adafa3. The call window opened from Welcome, rejected a bad code and returned to Home. Both disk boots passed. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed direct video and restart callback. Two installed TVs and the real internet trial remain unverified.
+**December 27 · Direct TV calls.** [The installed x86 VM passed](https://github.com/CruxGarden/crux-garden/actions/runs/52109643081/job/161138721727) through the direct keypad and two boots. A two-installation test now checks pairing and a saved return ring with no outside route. Its first result is pending. [Two-way media](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed in simulation. No physical or internet trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 27 · Two-installation trial.** The [remote driver](os/release/installed_pair.py) now attempts an invitation, comparison, mutual save, reboot, saved callback and decline over [a closed link](os/release/tv_wire.py). A pass covers ringing only. Check actual media with separate synthetic devices, then seek permission for real households.
 
 **December 27 · First installed call window pass.** [3adafa3](https://github.com/CruxGarden/crux-garden/actions/runs/52109643081/job/161138721727) passed the offline x86 installation, direct keypad, invalid-code recovery and second boot. Next verify a valid direct invitation between two isolated installations, then remote-only two-way video and a return call. The single-VM run had no network or capture devices.
 

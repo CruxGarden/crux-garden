@@ -1,0 +1,163 @@
+"""Remote-only, offline, installed TV invitation and saved return ring."""
+from contextlib import ExitStack, chdir
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import time
+
+
+def keypad(number):
+    row, col = 1, 0  # Direct entry focuses 4.
+    for digit in number:
+        target, across = divmod('123456789.0'.index(digit), 3)
+        yield from ['up' if target < row else 'down'] * abs(target - row)
+        yield from ['left' if across < col else 'right'] * abs(across - col)
+        yield 'ret'
+        row, col = target, across
+
+
+def extract(text, length):
+    # Require the complete visible code on one line. Never log OCR text.
+    for line in text.splitlines():
+        number = re.sub(r'\s+', '', line)
+        if re.fullmatch('[0-9]{%d}' % length, number):
+            if length == 18 and (not number.startswith('4') or
+                                 int(number[:-2]) % 97 != int(number[-2:])):
+                continue
+            return number
+
+
+class Screen:
+    def __init__(self, path, process, controller):
+        self.path = path
+        self.process = process
+        self.controller = controller
+
+    def press(self, *keys):
+        if any(k not in ('left', 'right', 'up', 'down', 'ret', 'esc') for k in keys):
+            raise ValueError('Only remote navigation is allowed')
+        with chdir(self.path):
+            self.controller['press'](*keys)
+
+    def expect(self, name, pattern, digits=0, timeout=65):
+        from PIL import Image, ImageOps
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and self.process.poll() is None:
+            time.sleep(1.5)
+            with chdir(self.path):
+                self.controller['monitor']({'execute': 'screendump', 'arguments': {'filename': 'display.ppm'}})
+                with Image.open('display.ppm') as frame:
+                    mono = frame.convert('L')
+                for image, mode in ((mono, '3'), (mono, '6'),
+                                    (ImageOps.invert(mono).point(lambda v: 255 if v > 105 else 0), '6')):
+                    image.save('view.png')
+                    result = subprocess.run(['tesseract', 'view.png', 'stdout', '--psm', mode],
+                                            capture_output=True, timeout=10, check=True)
+                    text = result.stdout.decode('utf-8', 'replace')
+                    if re.search(pattern, text, re.I):
+                        if digits:
+                            number = extract(text, digits)
+                            if not number:
+                                continue
+                        print('Installed pair:', self.path.name, name, flush=True)
+                        return number if digits else None
+                    if 'No connection service or relay was used' in text:
+                        raise RuntimeError('Installed direct route failed without assistance')
+        raise RuntimeError('Installed pair did not reach ' + name + ' on ' + self.path.name)
+
+    def home(self, saved):
+        if not saved:
+            self.expect('Welcome', r'Welcome to Crux Garden|Explore Home', timeout=180)
+            self.press('down', 'down', 'down', 'ret')
+        else:
+            # The guide appears only on a fresh profile. Visit family is
+            # the last tile in the second row of Apps.
+            self.expect('Home after restart', r'Apps|Library', timeout=180)
+            self.press('right')
+            time.sleep(2)
+            self.press('right')
+            self.expect('Apps', r'Visit family')
+            self.press('down', 'down', *(['right'] * 10), 'ret')
+        self.expect('family menu', r'Try a direct visit|Call directly')
+        self.press('down', 'ret')
+        self.expect('launcher', r'Open TV calls')
+        self.press('ret')
+        self.expect('chooser', r'Call from TV|Join a visit')
+        self.press('ret')
+        self.expect('saved choices' if saved else 'direct menu',
+                    r'Wait for saved TV|Connect to saved TV' if saved else r'Host directly')
+
+    def shutdown(self):
+        self.press('esc')
+        self.expect('back in Home', r'Open TV calls')
+        with chdir(self.path):
+            self.controller['monitor']({'execute': 'system_powerdown'})
+
+
+def pair(first, second):
+    second.press('right', 'ret')
+    second.expect('keypad', r'someone you trust|Clear\s+0\s+Delete')
+    first.press('ret')
+    code = first.expect('private invitation', r'Share these digits|within five minutes', 18)
+    second.press(*keypad(code))
+    second.press('ret')  # final explicit Connect, before comparison
+    values = [tv.expect('comparison', r'Numbers match|Compare both screens', 8) for tv in (first, second)]
+    if values[0] != values[1]:
+        raise RuntimeError('Different verification numbers. Both TVs stopped before confirmation.')
+    for tv in (first, second):
+        tv.press('left', 'ret')  # Leave visit is the safe default.
+    for tv in (first, second):
+        tv.expect('save choice', r'Save this TV')
+    first.press('left', 'ret')
+    first.expect('waiting for consent', r'Waiting for the other person')
+    second.press('left', 'ret')
+    for tv in (first, second):
+        tv.expect('saved', r'TV saved on this device')
+
+
+def callback(first, second):
+    first.press('ret')
+    first.expect('waiting', r'Waiting for your saved TV')
+    second.press('ret')
+    for tv in (first, second):
+        tv.expect('verified saved connection', r'TV connected')
+    second.press('right', 'right', 'ret')
+    first.expect('incoming video call', r'Answer with video')
+    # These VMs have no capture devices. Confirm decline, never fake media.
+    first.press('ret')
+    for tv in (first, second):
+        tv.expect('decline', r'Call declined')
+
+
+def check(controller, wire):
+    root = Path.cwd()
+    first, second = root / 'first-tv', root / 'second-tv'
+    second.mkdir(mode=0o700)
+    with chdir(second):
+        shutil.copyfile(str(controller['firmware']).replace('_CODE', '_VARS'), 'vars.fd')
+        controller['install']()
+    for saved in (False, True):
+        with ExitStack() as stack:
+            ports = stack.enter_context(wire['cable']())
+            screens = []
+            for i, path in enumerate((first, second)):
+                with chdir(path):
+                    endpoint = ports[i]
+                    mac = wire['MAC'][i].hex(':')
+                    proc, _ = stack.enter_context(controller['vm'](
+                        'paired', ['-netdev', f'socket,id=private,fd={endpoint.fileno()}',
+                                   '-device', 'virtio-net-pci,netdev=private,mac=' + mac],
+                        port=endpoint))
+                    screens.append(Screen(path, proc, controller))
+            time.sleep(65)
+            for tv in screens:
+                tv.home(saved)
+            (callback if saved else pair)(*screens)
+            for tv in screens:
+                tv.shutdown()
+            for tv in screens:
+                if tv.process.wait(timeout=180) != 0:
+                    raise RuntimeError('Installed TV did not shut down cleanly')
+    print('PASS: two installed TV profiles, direct pairing, restart and incoming video invitation declined',
+          flush=True)
