@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52074433190/job/161030442256) completed a direct callback after restart. On the [last finished x86 installation test](https://github.com/CruxGarden/crux-garden/actions/runs/52074433223/job/161025011760), the call window stopped before pairing. The separate [container check](https://github.com/CruxGarden/crux-garden/actions/runs/52078074592/job/161029123124) now confirms a browser process fault. The cause in the installed OS remains open. No real household calls yet.
+**December 27 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52078074609/job/161040215732) completed the direct call and callback. The [packaged call window](https://github.com/CruxGarden/crux-garden/actions/runs/52081246952/job/161039650292) faulted in the C runtime while the same program opened on Fedora. The x86 installer build now requests the same C runtime as the working control. The installed window and real household calls remain unverified.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 27 · x86 TV installation.** The [installer build](os/release/build-guest) now aligns its C runtime with the Fedora session that opened the call window. Require the packaged window to load, then verify the installed TV reaches the direct keypad and returns to Home. A remote-only return call on two installed TVs is still open.
 
 **December 27 · TV pairing.** After choosing Call directly, press OK again to open the call window. Holding the key does nothing. The menu sends no connection request. Offscreen tests cover this shorter path. Verify the installed chooser before trying pairing on two real TVs. Keep any hosted help optional and require both households to agree.
 

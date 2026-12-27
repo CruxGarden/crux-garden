@@ -292,6 +292,34 @@ echo "home $XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE $WAYLAND_DISPLAY $DISPLAY ${DB
             asset.write_bytes(b'ok')
         self.assertNotIn('QTWEBENGINE_REMOTE_DEBUGGING', recipe)
 
+    def test_call_window_uses_the_control_runtime(self):
+        recipe = (HERE / 'Containerfile.deps').read_text()
+        layer = recipe.split('RUN set -eu;', 1)[1].split('    python3 -IB', 1)[0]
+        version = 'glibc-2.43-10.fc44.x86_64'
+        script = """
+set -eu
+rpm() {
+    case "$1" in
+        --eval) echo "$arch" ;;
+        -q) test "$2" = glibc.x86_64 && echo "$installed" ;;
+        *) return 1 ;;
+    esac
+}
+dnf() { printf '%s\\n' "$@" > requested; }
+""" + layer + 'echo finished'
+        for arch, requested, installed, ok in (
+                ('x86_64', version, version, True),
+                ('x86_64', version, 'glibc-2.43-9.fc44.x86_64', False),
+                ('x86_64', '', '', True),
+                ('aarch64', '', '', True)):
+            with self.subTest(arch=arch, installed=installed):
+                result = subprocess.run(['/bin/sh', '-c', script], cwd=self.root,
+                    env=dict(PATH=os.defpath, TMPDIR=str(self.root), TV_GLIBC=requested,
+                             arch=arch, installed=installed), capture_output=True, text=True)
+                packages = (self.root / 'requested').read_text().splitlines()
+                self.assertEqual(version in packages, bool(requested))
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+
     def test_dependency_layer_retries_mirror_lookup_only(self):
         recipe = (HERE / 'Containerfile.deps').read_text()
         # Run the actual build loop with no network, package manager or waits.

@@ -55,7 +55,11 @@ else
   mkdir deps image
   cp os/poc/Containerfile.deps deps/Containerfile
   podman pull "$(awk '/^FROM / {print $2}' deps/Containerfile)"
-  podman build --network=host --pull=never -t localhost/crux-deps:44 deps
+  # The bootc base can retain an older libc than the Fedora control above.
+  # Use the same runtime for the installed browser without adding the SDK.
+  tv_glibc=$(rpm -q glibc.x86_64)
+  [[ $tv_glibc =~ ^glibc-[[:alnum:].+_~-]+\.x86_64$ ]] || exit 1
+  podman build --network=host --pull=never --build-arg "TV_GLIBC=$tv_glibc" -t localhost/crux-deps:44 deps
   cp -a payload os/poc/{Containerfile,session,greetd.toml,home.ks} image/
   os/poc/make-iso "$w/image" "$w/everything.iso"
   # Container sandbox policy may differ from the installed kernel. Preserve

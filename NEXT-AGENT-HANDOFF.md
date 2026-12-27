@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52074433190/job/161030442256) completed a direct callback after restart. On the [last finished x86 installation test](https://github.com/CruxGarden/crux-garden/actions/runs/52074433223/job/161025011760), the call window stopped before pairing. The separate [container check](https://github.com/CruxGarden/crux-garden/actions/runs/52078074592/job/161029123124) now confirms a browser process fault. The cause in the installed OS remains open. No real household calls yet.
+**December 27 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52078074609/job/161040215732) completed the direct call and callback. The [packaged call window](https://github.com/CruxGarden/crux-garden/actions/runs/52081246952/job/161039650292) faulted in the C runtime while the same program opened on Fedora. The x86 installer build now requests the same C runtime as the working control. The installed window and real household calls remain unverified.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,14 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 27 · Align the x86 TV browser runtime.** The [4d38519 build](https://github.com/CruxGarden/crux-garden/actions/runs/52081246952/job/161039650292) found a C runtime fault in QtWebEngineProcess before the second Chromium handshake in the isolated container. The unprivileged Fedora control ran the same helper successfully. Both use Qt WebEngine 6.11.3. Fedora’s [pinned bootc manifest](https://registry.fedoraproject.org/v2/fedora-bootc/manifests/sha256:5382399ba1bceda449481a86231553088c67947d305a6a97a131d4027a3ea082) identifies glibc 2.43-9 in the first layer’s OSTree commit. The image transaction did not update it. The builder updated to [2.43-10](https://packages.fedoraproject.org/pkgs/glibc/glibc/fedora-44-updates.html). The version difference alone does not establish the cause.
+
+The x86 installer now supplies the builder’s exact glibc package to the normal Fedora transaction and checks the installed RPM. No browser flags, device permissions, network access or assistance settings changed. The shell fixture failed against the old recipe before passing with the matching package. It also rejects an older package and checks the unchanged path without a build argument. Verified forwarding and three invalid inputs, 217 OS checks, 20 release and boot tests, 22 preview checks and root verification. The signed package transaction and window behavior require Fedora CI.
+
+The [035b67b installer](https://github.com/CruxGarden/crux-garden/actions/runs/52078074592/job/161037280000) timed out at switch root before disk selection. The GitHub integration returned 403 on retry. The [4d38519 installed test](https://github.com/CruxGarden/crux-garden/actions/runs/52081246952/job/161047546425) covers that same path. Check it separately from the container. In the new run look for both window probes to load and the installed chooser to accept remote input. If the container still faults with matching libc, compare the isolated runtime environments before changing any further packages.
+
+The 035b67b routed test passed with a saved direct return video call without operator, DNS, STUN or TURN. Blocking the route started neither assistance nor capture. Separate assisted tests checked refusal and mutual opt-in. No real homes or AWS services were used.
 
 **December 27 · Direct TV entry and startup.** On a new TV, choose Visit family from Welcome. Press Down, OK, OK to reach the call window. Choosing Call directly now moves focus to Open TV calls once. A held key cannot open it. Returning or recovering from a failed launch puts focus on the status. Both the native remote driver and x86 boot test use the shorter sequence. The VM still has to show the real chooser, direct keypad, rejected prefix, return to Home and second boot.
 
