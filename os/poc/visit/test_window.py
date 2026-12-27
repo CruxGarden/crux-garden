@@ -35,6 +35,18 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(diagnosis(b'Failed to move to new namespace: operation not permitted'),
                          'browser namespace')
 
+    def test_child_error_survives_a_failed_handshake(self):
+        fatal = b'\nFATAL:zygote_host_impl_linux.cc] Check failed: ReceiveFixedMessage(fds[0], kZygoteHelloMessage): No such file'
+        for log, expected in (
+                (b'TV engine unavailable', 'missing browser executable'),
+                (b'TV engine library check failed', 'browser dependency check failed'),
+                (b'QtWebEngineProcess: error while loading shared libraries: private.so', 'browser library loading'),
+                (b'Failed to move to new namespace: Operation not permitted', 'browser namespace'),
+                (b'', 'zygote hello handshake')):
+            with self.subTest(expected=expected):
+                self.assertEqual(probe.diagnosis(subprocess.CompletedProcess([], 0, stdout=log + fatal)), expected)
+        self.assertIn('ld-linux-x86-64.so.2 --list', probe.SESSION)
+
     def test_builder_has_private_devices_and_network_and_no_raw_output(self):
         log = b'TV session started\nTV display ready\nFATAL:zygote_host_impl_linux.cc private: Permission denied'
         with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess(
@@ -44,17 +56,31 @@ class WindowTest(unittest.TestCase):
         args = invoke.call_args.args[0]
         self.assertEqual(args[0], 'systemd-run')
         self.assertIn('--uid=nobody', args)
-        for setting in ('PrivateNetwork=yes', 'PrivateDevices=yes', 'PrivateTmp=yes', 'ProtectHome=tmpfs',
+        for setting in ('PrivateNetwork=yes', 'PrivateDevices=yes', 'PrivateTmp=yes', 'ProtectHome=yes',
                         'ProtectSystem=strict', 'NoNewPrivileges=yes', 'CapabilityBoundingSet=',
                         'TemporaryFileSystem=/run'):
             self.assertIn('--property=' + setting, args)
-        binds = [item.split(':')[-1] for item in args if 'BindReadOnlyPaths=' in item]
-        self.assertEqual(binds, ['/usr/libexec/crux-home/crux-tv-call', '/usr/libexec/crux-home/tv-call'])
+        self.assertIn('--working-directory=/usr/libexec/crux-home', args)
+        self.assertFalse(any('Bind' in arg for arg in args))
         self.assertEqual(invoke.call_args.kwargs['input'], probe.SESSION.encode())
         with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess(
                 [], 125, stdout=b'private service error')), patch('sys.stdout', new_callable=io.StringIO) as output:
             self.assertFalse(probe.check(native=True))
         self.assertEqual(output.getvalue(), 'Offline Fedora TV window probe: service setup exit 125\n')
+
+    def test_explicit_browser_path_is_only_a_comparison(self):
+        with patch.object(subprocess, 'run', side_effect=[
+                subprocess.CompletedProcess([], 0, stdout=b'FATAL:zygote_host_impl_linux.cc] kZygoteBootMessage'),
+                subprocess.CompletedProcess([], 124, stdout=b'qml: TV call screen loaded')]) as invoke, \
+                patch('sys.stdout', new_callable=io.StringIO) as output:
+            self.assertFalse(probe.check())
+        normal, comparison = invoke.call_args_list
+        self.assertEqual(normal.args, comparison.args)
+        override = b'QTWEBENGINEPROCESS_PATH=/usr/lib64/qt6/libexec/QtWebEngineProcess '
+        self.assertNotIn(override, normal.kwargs['input'])
+        self.assertIn(override, comparison.kwargs['input'])
+        self.assertEqual(comparison.kwargs['input'].replace(override, b''), normal.kwargs['input'])
+        self.assertIn('explicit browser path: loaded', output.getvalue())
 
     def test_container_failure_is_distinct_from_call_failure(self):
         def diagnose(output):

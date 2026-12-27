@@ -35,7 +35,12 @@ else
     xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers cage
   os/poc/compile "$w"
   os/poc/check "$w"
-  # Compare the same unprivileged window on Fedora before and after packaging.
+  # Stage only the TV files in this throwaway VM, outside the private
+  # build user's home. The read-only probe must not bind through /home.
+  tv=/usr/libexec/crux-home
+  mkdir "$tv"
+  install -m 755 "payload$tv/crux-tv-call" "$tv/"
+  install -Dm 644 -t "$tv/tv-call" "payload$tv/tv-call"/{visit.html,visit.css,visit.js,face.ttf}
   python3 -IB os/poc/visit/check_window.py --builder ||
     echo 'Offline Fedora call window did not load. Compare the image probe and installed VM.' >&2
   # Exercise real graphics and the separate service-backed startup marker

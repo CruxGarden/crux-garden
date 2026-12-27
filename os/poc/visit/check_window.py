@@ -1,5 +1,4 @@
 """Diagnose the installed x86 call window before booting the offline VM."""
-from pathlib import Path
 import subprocess
 import sys
 
@@ -9,6 +8,12 @@ import sys
 SESSION = r"""
 umask 077
 echo "TV session started"
+engine=/usr/lib64/qt6/libexec/QtWebEngineProcess
+if ! test -x "$engine"; then
+  echo "TV engine unavailable"
+elif ! /lib64/ld-linux-x86-64.so.2 --list "$engine" >/dev/null 2>&1; then
+  echo "TV engine library check failed"
+fi
 HOME=$(mktemp -d)
 export HOME
 export XDG_RUNTIME_DIR="$HOME"
@@ -43,6 +48,25 @@ def diagnosis(result):
         return 'container launch'
     if b'tv session started' in log and b'tv display ready' not in log:
         return 'display setup'
+    # A failed zygote handshake may report stale errno. Keep a specific
+    # child startup error even if Chromium later reports a generic failure.
+    if b'zygote_host_impl_linux' in log:
+        for marker, reason in (
+            (b'tv engine unavailable', 'missing browser executable'),
+            (b'tv engine library check failed', 'browser dependency check failed'),
+            (b'error while loading shared libraries', 'browser library loading'),
+            (b'symbol lookup error', 'browser symbol lookup'),
+            (b'failed to move to new namespace', 'browser namespace'),
+            (b'failed to create a new namespace', 'browser namespace'),
+            (b'failed to exec', 'browser exec'),
+            (b'launch_posix.cc', 'browser launch'),
+            (b'could not find qtwebengineprocess', 'browser path lookup'),
+            (b'icudtl.dat', 'browser ICU data'),
+            (b'failed to load locale', 'browser locale'),
+            (b'zygote_linux.cc', 'browser child initialization'),
+        ):
+            if marker in log:
+                return reason
     # Prefer the fatal line to any unrelated warnings. Only constant
     # labels leave the runner, never the line or an extracted path.
     fatal = [line for line in log.splitlines() if b'fatal:' in line or b'check failed:' in line]
@@ -60,6 +84,8 @@ def diagnosis(result):
         ('graphics context', (b'failed to create opengl', b'failed to initialize graphics', b'gpu process isn')),
         ('shared memory', (b'shared_memory_region_posix', b'failed to create shared memory')),
         ('browser process limit', (b'resource temporarily unavailable', b'too many open files')),
+        ('zygote boot handshake', (b'kzygotebootmessage',) if fatal else ()),
+        ('zygote hello handshake', (b'kzygotehellomessage',) if fatal else ()),
         ('zygote host', (b'zygote_host_impl_linux',) if fatal else ()),
         ('zygote channel', (b'zygote_communication_linux',) if fatal else ()),
         ('graphics startup', (b'gpu_data_manager',) if fatal else ()),
@@ -73,7 +99,7 @@ def diagnosis(result):
         ('process crash', (b'core dumped', b'segmentation fault', b'aborted')),
     ):
         if any(marker in log for marker in indicators):
-            if fatal:
+            if fatal and not reason.endswith('handshake'):
                 for marker, detail in (
                     (b'operation not permitted', 'operation denied'),
                     (b'permission denied', 'permission denied'),
@@ -92,18 +118,14 @@ def command_for(native):
         # Only in the disposable Fedora builder. Test the same binary outside
         # Podman's process policy, still without a real seat, bus or network.
         # Use only its executable and four static assets, never a Home profile.
-        payload = Path.cwd() / 'payload/usr/libexec/crux-home'
-        target = '/usr/libexec/crux-home'
         return [
             'systemd-run', '--quiet', '--wait', '--pipe', '--collect', '--uid=nobody',
             '--property=PrivateNetwork=yes', '--property=PrivateDevices=yes',
-            '--property=PrivateTmp=yes', '--property=ProtectHome=tmpfs',
+            '--property=PrivateTmp=yes', '--property=ProtectHome=yes',
             '--property=ProtectSystem=strict', '--property=ProtectProc=invisible',
             '--property=TemporaryFileSystem=/run', '--property=NoNewPrivileges=yes',
             '--property=CapabilityBoundingSet=', '--property=RuntimeMaxSec=32s',
-            f'--property=BindReadOnlyPaths={payload}/crux-tv-call:{target}/crux-tv-call',
-            f'--property=BindReadOnlyPaths={payload}/tv-call:{target}/tv-call',
-            f'--working-directory={target}', '/bin/bash', '-seu',
+            '--working-directory=/usr/libexec/crux-home', '/bin/bash', '-seu',
         ]
     return [
         # Match the profile check in check-image. Feed only this script
@@ -114,16 +136,26 @@ def command_for(native):
     ]
 
 
-def check(native=False):
+def check(native=False, *, explicit_path=False):
     name = 'Offline Fedora TV window probe:' if native else 'Offline TV window probe:'
+    script = SESSION
+    if explicit_path:
+        # Compare only the Fedora-packaged helper location. No flags or
+        # environment from the runner cross into the call process.
+        name = 'Offline TV window probe: explicit browser path:'
+        script = SESSION.replace('env -i HOME=', 'env -i QTWEBENGINEPROCESS_PATH=/usr/lib64/qt6/libexec/QtWebEngineProcess HOME=')
     try:
         completed = subprocess.run(command_for(native), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   input=SESSION.encode(), timeout=45)
+                                   input=script.encode(), timeout=45)
     except (OSError, subprocess.TimeoutExpired):
         print(name, 'runner unavailable')
         return False
     verdict = diagnosis(completed) if not native or b'TV session started' in completed.stdout else 'service setup'
     print(name, verdict, 'exit', completed.returncode, flush=True)
+    if not native and not explicit_path and verdict.startswith(('zygote ', 'browser exec', 'browser launch')):
+        # The comparison is diagnostic only. It cannot turn a failed
+        # launch of the normal installed configuration into a pass.
+        check(explicit_path=True)
     return verdict == 'loaded'
 
 
