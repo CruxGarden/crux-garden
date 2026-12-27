@@ -68,7 +68,10 @@ def stage(target):
         require(path.stat().st_size <= limit, "Oversized input")
 
     client["stage"].__globals__.update(ROOT=tmp, download=local)
-    client["stage"]({}, False)
+    # The real command owns the state directory, lock and umask. A freshly
+    # installed image has no update state before its first scheduled check.
+    sys.argv = ["crux-update", "stage"]
+    client["main"]()
     require(digest(status(), "staged") == image["digest"], "Candidate not staged")
     print("CG staged", flush=True)
 
