@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Two x86 installations](https://github.com/CruxGarden/crux-garden/actions/runs/52116707933/job/161154144233) completed. The first VM reached the direct menu. The runner denied KVM access to the second VM at launch. The test now waits for each launch to finish before starting the next. Installed pairing and ringing remain unverified. [Two-way media](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed in simulation only. No hardware or internet test yet.
+**December 27 · Direct TV calls.** [Both VMs started](https://github.com/CruxGarden/crux-garden/actions/runs/52122506860/job/161172404944). Reading Welcome exceeded ten seconds. The test now drops a slow frame and reads a fresh one within the existing screen deadline. Installed pairing and ringing are still open. [Two-way media](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed in simulation only. No hardware or internet test yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 27 · Both installed VMs started.** The [test](os/release/installed_pair.py) now retries slow screen reads within the original deadline. Require both Welcome screens, invitations, matching numbers, saved contacts and a return ring after reboot. The installed test has no camera or microphone.
 
 **December 27 · Two installations completed.** The [runner](os/release/test-installed-home) now sequences KVM startup after the second TV was denied access. Verify invitations and saved callback on both systems before advancing to a household trial.
 

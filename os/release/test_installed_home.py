@@ -129,6 +129,25 @@ class InstalledPair(unittest.TestCase):
                 for stream in streams:
                     stream.close()
 
+    def test_slow_frame_cannot_confirm_digits_or_repeat_input(self):
+        import sys
+        from unittest.mock import MagicMock
+        slow = subprocess.TimeoutExpired("test", 10, output=b"Numbers match\n11112222")
+        good = subprocess.CompletedProcess([], 0, stdout=b"Numbers match\n33334444")
+        with tempfile.TemporaryDirectory() as scratch, patch.dict(sys.modules, {"PIL": MagicMock()}), \
+                patch("time.sleep"), patch("builtins.print") as log, \
+                patch("subprocess.run", side_effect=[slow, good]) as read:
+            controller = {"monitor": Mock(), "press": Mock()}
+            process = Mock()
+            process.poll.return_value = None
+            tv = self.ui["Screen"](Path(scratch), process, controller)
+            self.assertEqual(tv.expect("comparison", "Numbers match", 8), "33334444")
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(read.call_args.kwargs["env"]["OMP_THREAD_LIMIT"], "1")
+            self.assertEqual(controller["monitor"].call_count, 2)
+            controller["press"].assert_not_called()
+            self.assertNotRegex(str(log.call_args_list), r"11112222|33334444")
+
     def test_digits_only_remote_path_and_compare_before_saving(self):
         body = '4123456789054321'
         code = body + '%02d' % (int(body) % 97)

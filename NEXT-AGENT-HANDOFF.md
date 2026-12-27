@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Two x86 installations](https://github.com/CruxGarden/crux-garden/actions/runs/52116707933/job/161154144233) completed. The first VM reached the direct menu. The runner denied KVM access to the second VM at launch. The test now waits for each launch to finish before starting the next. Installed pairing and ringing remain unverified. [Two-way media](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed in simulation only. No hardware or internet test yet.
+**December 27 · Direct TV calls.** [Both VMs started](https://github.com/CruxGarden/crux-garden/actions/runs/52122506860/job/161172404944). Reading Welcome exceeded ten seconds. The test now drops a slow frame and reads a fresh one within the existing screen deadline. Installed pairing and ringing are still open. [Two-way media](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed in simulation only. No hardware or internet test yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 27 · Screen reading under load.** [Both QMP startup checks passed](https://github.com/CruxGarden/crux-garden/actions/runs/52122506860/job/161172404944) before Tesseract timed out while reading Welcome. The [test](os/release/installed_pair.py) limits OCR to one thread and gives it up to 25 seconds within the original screen deadline. A timeout discards partial text. A fresh capture is required and no keypress repeats. A regression test rejected the timed-out digits and accepted only the second frame, with no codes in logs. OS, release and installation, preview, root and actionlint checks passed. No changes to the installer or TV permissions. Confirm both TVs reach Welcome and pair before counting a saved return ring.
 
 **December 27 · Second TV launch.** [The paired run](https://github.com/CruxGarden/crux-garden/actions/runs/52116707933/job/161154144233) reused the installer from 52109643081, repeated the offline checks and completed both installations. QEMU reported a KVM permission denial before the second TV could boot. The [runner](os/release/test-installed-home) now waits for a QMP status reply from the first paired VM before refreshing the same per-user device permission for the second. Only the observed permission error gets one retry. No guest changes or access to host networking or media. The local regression test covers launch order, a second denial and unrelated errors. OS, release and boot, preview, root and workflow checks passed. Verify the next run gets both TVs to Welcome, then follow the installed pair milestones.
 

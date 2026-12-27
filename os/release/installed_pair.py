@@ -1,6 +1,7 @@
 """Remote-only, offline, installed TV invitation and saved return ring."""
 from contextlib import ExitStack, chdir
 from pathlib import Path
+import os
 import re
 import shutil
 import subprocess
@@ -52,8 +53,20 @@ class Screen:
                 for image, mode in ((mono, '3'), (mono, '6'),
                                     (ImageOps.invert(mono).point(lambda v: 255 if v > 105 else 0), '6')):
                     image.save('view.png')
-                    result = subprocess.run(['tesseract', 'view.png', 'stdout', '--psm', mode],
-                                            capture_output=True, timeout=10, check=True)
+                    # Both guests are rendering on the same small runner.
+                    # Limit OCR parallelism and discard partial output on a
+                    # timeout. Retry a fresh frame without replaying input.
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    try:
+                        result = subprocess.run(
+                            ['tesseract', 'view.png', 'stdout', '--psm', mode],
+                            env={**os.environ, 'OMP_THREAD_LIMIT': '1'},
+                            capture_output=True, timeout=min(25, remaining), check=True)
+                    except subprocess.TimeoutExpired:
+                        print('Installed pair:', self.path.name, 'slow frame during', name, flush=True)
+                        break
                     text = result.stdout.decode('utf-8', 'replace')
                     if re.search(pattern, text, re.I):
                         if digits:
@@ -150,6 +163,7 @@ def check(controller, wire):
                                    '-device', 'virtio-net-pci,netdev=private,mac=' + mac],
                         port=endpoint))
                     screens.append(Screen(path, proc, controller))
+            print('Installed pair: both virtual machines started', flush=True)
             time.sleep(65)
             for tv in screens:
                 tv.home(saved)
