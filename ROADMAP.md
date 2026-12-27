@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52058858233/job/160978199978) passed a direct call, restart and return call without a server. The [installed x86 test](https://github.com/CruxGarden/crux-garden/actions/runs/52058858242) has been waiting on the other architecture for over 30 minutes. A focused branch check can now test an x86 installer independently. The installed call window remains unverified. No household test yet.
+**December 26 · Direct TV calls.** The [x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52058858242/job/160988627458) reached Visit family from Welcome. The automated check missed the visible menu and stopped before opening the call window. Replaying the captured screen now passes. The [simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52061670912/job/160987139912) passed direct calls and restart. The installed call window still needs verification. No household trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Visit family verified on the installed screen.** The [offline boot check](os/release/test-installed-home) can recover a low-contrast menu from the original frame. Its regression checks still reject an early crash. Confirm the actual chooser and keypad on the next x86 boot before proceeding to two installed TVs.
 
 **December 26 · Faster TV verification.** The [x86-only candidate check](docs/projects/os/README.md) avoids waiting on an unrelated build while investigating the TV call window. The [installed test](os/release/test-installed-home) and requirements are unchanged. Passing the remote simulation is insufficient for a two-home test.
 

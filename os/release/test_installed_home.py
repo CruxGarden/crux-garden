@@ -32,7 +32,9 @@ class InstalledHome(unittest.TestCase):
                     raise RuntimeError("first-desktop")
                 if phase == "family":
                     self.assertNotRegex("Visit family\nPair TVs or call someone on your network.", pattern)
+                    self.assertNotRegex("Call directly\nOpen TV calls\nConnect TVs", pattern)
                     self.assertRegex("Visit family\nCall directly\nConnect TVs", pattern)
+                    self.assertRegex("Visit farnily\nTry a direct visit first.", pattern)
                 if phase == "direct":
                     self.assertNotRegex("Visit family\nCall directly\nConnect TVs", pattern)
                     self.assertRegex("Call directly\nOpen TV calls", pattern)
@@ -63,7 +65,9 @@ class InstalledHome(unittest.TestCase):
                     raise RuntimeError(phase)
 
             keys = Mock()
+            # Only an actual QEMU boot should print installed milestones to CI.
             with patch.dict(check.__globals__, dict(
+                print=Mock(),
                 cpu="aarch64" if serial else "x86_64", vm=vm, run=Mock(), wait_for_screen=verify, screen=Mock(), monitor=Mock(),
                 time=Mock(monotonic=time.monotonic), iso="test.iso", stock=stock, press=keys
             )):
@@ -160,6 +164,33 @@ class InstalledHome(unittest.TestCase):
                             self.assertEqual(stream.recv(4), b"test")
                         else:
                             self.assertIsNone(stream)
+
+    def test_panel_retry_uses_the_same_frame_and_never_combines_screens(self):
+        wait = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["wait_for_screen"]
+        for phase, plain, contrast, retry, passed in (
+                ("family", "Understory", "Try a direct visit first.", True, True),
+                ("family", "Try a direct visit first.", "unused", False, True),
+                ("family", "Try a direct", "visit first.", True, False),
+                ("tv-chooser", "Call directly", "Calls stopped while building the call screen.", True, False),
+                ("selection", "Understory", "Try a direct visit first.", False, False)):
+            with self.subTest(phase=phase, plain=plain):
+                clock, frame, fallback = Mock(), Mock(), Mock(return_value=contrast)
+                clock.monotonic.side_effect = [0, 1, 10]
+                proc = Mock()
+                proc.poll.return_value = None
+                with patch.dict(wait.__globals__, dict(time=clock, screen=frame,
+                        screen_text=Mock(return_value=plain), panel_text=fallback)), patch("builtins.print"):
+                    pattern = "Call from TV|Join a visit" if phase == "tv-chooser" else "Try a direct visit"
+                    if passed:
+                        wait(phase, proc, pattern, 5)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "Could not verify " + phase):
+                            wait(phase, proc, pattern, 5)
+                frame.assert_called_once_with(phase)
+                if retry:
+                    fallback.assert_called_once_with(phase)
+                else:
+                    fallback.assert_not_called()
 
     def test_inactive_display_reports_only_serial_milestones(self):
         wait = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["wait_for_screen"]

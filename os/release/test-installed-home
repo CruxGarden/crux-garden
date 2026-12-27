@@ -82,12 +82,29 @@ def screen_text(phase):
                capture_output=True, text=True).stdout
 
 
+def panel_text(phase):
+    # Automatic text detection can skip a light-on-dark panel entirely.
+    # Retry the same untouched frame as dark text on a plain background.
+    from io import BytesIO
+    from PIL import Image
+
+    with Image.open(evidence / (phase + ".png")) as image:
+        ink = image.convert("L").point(lambda value: 255 if value < 150 else 0)
+        data = BytesIO()
+        ink.save(data, format="PNG")
+    return run("tesseract", "stdin", "stdout", "--psm", "6",
+               input=data.getvalue(), capture_output=True).stdout.decode("utf-8", "replace")
+
+
 def wait_for_screen(phase, process, pattern, timeout):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and process.poll() is None:
         time.sleep(4)
         screen(phase)
         result = screen_text(phase)
+        if (phase in ("first-desktop", "family", "direct", "family-consent", "first", "second")
+                or phase.startswith("tv-")) and not re.search(pattern, result, re.I):
+            result = panel_text(phase) or result
         if re.search(pattern, result, re.I):
             print(result[:1300], flush=True)
             return
@@ -185,7 +202,7 @@ def check():
                 # service configuration, acceptance, camera or microphone.
                 wait_for_screen("first-desktop", process, r"Welcome to Crux Garden[\s\S]*Explore Home", 180)
                 press("down", "down", "down", "ret")
-                wait_for_screen("family", process, r"Call directly|Try a direct visit", 45)
+                wait_for_screen("family", process, r"Visit family[\s\S]*Call directly|Try a direct visit", 45)
                 press("down", "ret")
                 wait_for_screen("direct", process, r"Open TV calls|No service or relay", 45)
                 if cpu == "x86_64":
