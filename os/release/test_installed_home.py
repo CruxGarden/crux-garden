@@ -129,6 +129,33 @@ class InstalledPair(unittest.TestCase):
                 for stream in streams:
                     stream.close()
 
+    def test_read_only_digits_on_identified_invitation_screen(self):
+        import sys
+        from unittest.mock import MagicMock
+        body = "4123456789054321"
+        code = body + "%02d" % (int(body) % 97)
+        def read(*args, **kwargs):
+            if "tessedit_char_whitelist=0123456789" in args[0]:
+                return subprocess.CompletedProcess([], 0, stdout=code.encode())
+            return subprocess.CompletedProcess([], 0, stdout=b"Direct visit\n4I23456789O54321\n")
+        with tempfile.TemporaryDirectory() as scratch, patch.dict(sys.modules, {"PIL": MagicMock()}), \
+                patch("time.sleep"), patch("builtins.print") as log, \
+                patch("subprocess.run", side_effect=read) as recognize:
+            controller = {"monitor": Mock(), "press": Mock()}
+            process = Mock()
+            process.poll.side_effect = [None, 1]
+            tv = self.ui["Screen"](Path(scratch), process, controller)
+            self.assertEqual(tv.expect("private invitation", "Direct visit", 18), code)
+            self.assertEqual(controller["monitor"].call_count, 1)
+            self.assertNotIn(code, str(log.call_args_list))
+            controller["press"].assert_not_called()
+            process.poll.side_effect = [None, 1]
+            recognize.reset_mock()
+            with self.assertRaisesRegex(RuntimeError, "did not reach comparison"):
+                tv.expect("comparison", "Numbers match", 8)
+            self.assertTrue(all("tessedit_char_whitelist=0123456789" not in call.args[0]
+                                for call in recognize.call_args_list))
+
     def test_slow_frame_cannot_confirm_digits_or_repeat_input(self):
         import sys
         from unittest.mock import MagicMock

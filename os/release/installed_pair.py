@@ -29,6 +29,18 @@ def extract(text, length):
             return number
 
 
+def read_frame(mode, deadline, numeric=False):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return ''
+    command = ['tesseract', 'view.png', 'stdout', '--psm', mode]
+    if numeric:
+        command += ['-c', 'tessedit_char_whitelist=0123456789']
+    result = subprocess.run(command, env={**os.environ, 'OMP_THREAD_LIMIT': '1'},
+                            capture_output=True, timeout=min(25, remaining), check=True)
+    return result.stdout.decode('utf-8', 'replace')
+
+
 class Screen:
     def __init__(self, path, process, controller):
         self.path = path
@@ -44,6 +56,7 @@ class Screen:
     def expect(self, name, pattern, digits=0, timeout=65):
         from PIL import Image, ImageOps
         deadline = time.monotonic() + timeout
+        saw_prompt = False
         while time.monotonic() < deadline and self.process.poll() is None:
             time.sleep(1.5)
             with chdir(self.path):
@@ -56,27 +69,27 @@ class Screen:
                     # Both guests are rendering on the same small runner.
                     # Limit OCR parallelism and discard partial output on a
                     # timeout. Retry a fresh frame without replaying input.
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        break
                     try:
-                        result = subprocess.run(
-                            ['tesseract', 'view.png', 'stdout', '--psm', mode],
-                            env={**os.environ, 'OMP_THREAD_LIMIT': '1'},
-                            capture_output=True, timeout=min(25, remaining), check=True)
-                    except subprocess.TimeoutExpired:
-                        print('Installed pair:', self.path.name, 'slow frame during', name, flush=True)
-                        break
-                    text = result.stdout.decode('utf-8', 'replace')
-                    if re.search(pattern, text, re.I):
+                        text = read_frame(mode, deadline)
+                        if re.search(r'No connection service or relay was used|Try hosting on the other TV|Visit ended', text, re.I):
+                            raise RuntimeError('Installed direct route failed during ' + name)
+                        if not re.search(pattern, text, re.I):
+                            continue
+                        saw_prompt = True
                         if digits:
-                            number = extract(text, digits)
+                            # A wide-spaced zero in Outfit can be read as O.
+                            # Read the same frame as digits only. Never guess
+                            # a replacement or bypass the invitation checksum.
+                            number = extract(text, digits) or extract(read_frame('6', deadline, True), digits)
                             if not number:
                                 continue
                         print('Installed pair:', self.path.name, name, flush=True)
                         return number if digits else None
-                    if 'No connection service or relay was used' in text:
-                        raise RuntimeError('Installed direct route failed without assistance')
+                    except subprocess.TimeoutExpired:
+                        print('Installed pair:', self.path.name, 'slow frame during', name, flush=True)
+                        break
+        if saw_prompt and digits:
+            raise RuntimeError('Installed pair could not read digits for ' + name + ' on ' + self.path.name)
         raise RuntimeError('Installed pair did not reach ' + name + ' on ' + self.path.name)
 
     def home(self, saved):
@@ -112,7 +125,7 @@ def pair(first, second):
     second.press('right', 'ret')
     second.expect('keypad', r'someone you trust|Clear\s+0\s+Delete')
     first.press('ret')
-    code = first.expect('private invitation', r'Share these digits|within five minutes', 18)
+    code = first.expect('private invitation', r'\bDirect visit\b|Share these digits|within five minutes|Compare the next numbers', 18)
     second.press(*keypad(code))
     second.press('ret')  # final explicit Connect, before comparison
     values = [tv.expect('comparison', r'Numbers match|Compare both screens', 8) for tv in (first, second)]
