@@ -3,6 +3,7 @@ import contextlib
 from pathlib import Path
 import runpy
 import socket
+import subprocess
 import tempfile
 from threading import Thread
 import time
@@ -19,6 +20,7 @@ class InstalledBrowserEvidence(unittest.TestCase):
             ["/ostree/deploy/default/var/log/"] if path == "/ostree/deploy/*/var/log"
             else ["/ostree/deploy/default/var/log/journal/" + "a"*32] if path.endswith("journal/*") else [])
         self.disk.is_file.return_value = False
+        self.disk.journal_skip.return_value = 2
         self.disk.journal_next.return_value = False
 
     def test_uses_only_own_read_only_offline_image(self):
@@ -33,7 +35,37 @@ class InstalledBrowserEvidence(unittest.TestCase):
         self.disk.add_drive_opts.assert_called_once_with("blank.qcow2", format="qcow2", readonly=True)
         self.disk.mount_ro.assert_called_once_with("/dev/fake", "/")
         self.disk.umount_all.assert_called_once()
-        self.disk.journal_close.assert_called_once()
+        self.disk.journal_skip.assert_called_once_with(1 << 30)
+        self.assertEqual(self.disk.journal_close.call_count, 2)
+
+    def test_long_journal_seeks_to_shutdown_and_keeps_only_unique_labels(self):
+        self.disk.journal_skip.side_effect = [30000, 28976]
+        self.disk.journal_next.return_value = True
+        self.disk.journal_get.return_value = [
+            {"attrname": "_TRANSPORT", "attrval": b"kernel"},
+            {"attrname": "MESSAGE", "attrval": b"QtWebEngineProc[42]: segfault at private"}]
+        events = []
+        self.assertEqual(self.read(self.disk, events.append), {"browser fault"})
+        self.disk.journal_skip.assert_called_with(28976)
+        self.assertEqual(self.disk.journal_get.call_count, 1024)
+        self.assertEqual(events, ["launch", "filesystems", "journal", "browser fault"])
+
+    def test_stalled_reader_keeps_confirmed_labels_without_disclosing_raw_output(self):
+        report = runpy.run_path(
+            str(Path(__file__).with_name("test-installed-home")))["report_tv_failure"]
+        proc = Mock()
+        proc.wait.return_value = 0
+        for error, expected in (
+                (subprocess.TimeoutExpired("test", 180, output=b"launch\naudit\nbrowser denied chroot\njournal\n",
+                                           stderr=b"private"), "browser denied chroot (journal timeout)"),
+                (subprocess.CalledProcessError(1, "test", output=b"launch\n", stderr=b"private"),
+                 "unavailable (launch error)"),
+                (subprocess.TimeoutExpired("test", 180, output=b"private\n"), "unavailable")):
+            with patch.dict(report.__globals__, run=Mock(side_effect=error), monitor=Mock()), \
+                    patch.dict("os.environ", CHECK_TV_BOOT="1"), patch("builtins.print") as output:
+                report(proc)
+            self.assertIn(expected, str(output.call_args_list))
+            self.assertNotIn("private", str(output.call_args_list))
 
     def test_only_matching_enforced_denials(self):
         self.disk.is_file.return_value = True

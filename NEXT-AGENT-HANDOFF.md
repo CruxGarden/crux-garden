@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52092419542/job/161087195017) passed the shorter direct return call after restarting, including the matching Wait and Connect choices. Blocking the route contacted no service. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52088608794/job/161073828581) still failed before pairing. No physical or internet trial yet.
+**December 27 · Direct TV calls.** [The x86 installation](https://github.com/CruxGarden/crux-garden/actions/runs/52098057366/job/161103905514) still failed opening the protected call window. The reader returned no evidence. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) completed the direct call and restart callback. Blocking the route triggered no service or capture. No physical or internet trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 27 · Offline TV reader.** [The installed test](https://github.com/CruxGarden/crux-garden/actions/runs/52098057366/job/161103905514) prepared the reader successfully. The launcher appeared at 11:44:43 UTC and the generic unavailable message at 11:47:56. This is consistent with the 180-second reader timeout but does not establish where it stopped. No change to the TV or security policy is justified by this result.
+
+The offline reader now uses [journal_skip](https://libguestfs.org/guestfs.3.html#guestfs_journal_skip) inside the appliance, limiting transfers to the last 1,024 events per journal on this fresh installation. It flushes each distinct finding as it is detected. The runner keeps only fixed labels, including the stage on failure or timeout. Check the Installed TV evidence line. The absence of a matching event is inconclusive. A startup error remains a failed installation test even when the reader succeeds.
+
+Verified 218 OS tests, 26 release and boot tests, 22 preview checks and root verification. Fixtures cover a 30,000-entry journal, duplicate events, partial output, timeout and suppression of untrusted content. The real image still requires another isolated run.
 
 **December 27 · Installed TV evidence.** [The x86 build](https://github.com/CruxGarden/crux-garden/actions/runs/52093586054/job/161079351738) identified __internal_syscall_cancel in the container. All three library comparisons failed at service setup with exit 203, before they could run the app. Removed those comparisons. A container failure cannot identify the installed cause. Keep the browser sandbox, service policy and permissions intact.
 

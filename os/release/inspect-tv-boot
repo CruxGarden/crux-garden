@@ -20,27 +20,45 @@ def classify(line):
     return None
 
 
-def journal(disk, directory, results):
+def journal(disk, directory, record):
+    # journal_get is a separate file transfer per entry. Seek inside the
+    # appliance, then read just the tail around the failed call and shutdown.
+    disk.journal_open(directory)
+    try:
+        count = disk.journal_skip(1 << 30)
+    finally:
+        disk.journal_close()
+    limit = 1024
     disk.journal_open(directory)
     try:
         disk.journal_set_data_threshold(4096)
-        # Only the first boot of the synthetic TV. Never inspect app messages.
-        for _ in range(20000):
+        if count > limit:
+            disk.journal_skip(count - limit)
+        for _ in range(limit):
             if not disk.journal_next():
                 break
             fields = {f['attrname']: f['attrval'] for f in disk.journal_get()}
             if fields.get('_TRANSPORT') in (b'kernel', b'audit'):
-                results.add(classify(fields.get('MESSAGE', b'')))
+                record(fields.get('MESSAGE', b''))
     finally:
         disk.journal_close()
 
 
-def inspect(disk):
+def inspect(disk, emit=lambda label: None):
     results = set()
+
+    def record(line):
+        label = classify(line)
+        if label and label not in results:
+            results.add(label)
+            emit(label)
+
+    emit('launch')
     disk.set_backend('direct')
     disk.set_network(False)
     disk.add_drive_opts('blank.qcow2', format='qcow2', readonly=True)
     disk.launch()
+    emit('filesystems')
     for device, fs in disk.list_filesystems().items():
         if fs not in ('xfs', 'btrfs', 'ext4'):
             continue
@@ -57,18 +75,20 @@ def inspect(disk):
                     logs = logs.rstrip('/')
                     audit = logs + '/audit/audit.log'
                     if disk.is_file(audit):
+                        emit('audit')
                         tail = disk.pread(audit, 2**20, max(0, disk.filesize(audit) - 2**20))
                         for line in tail.splitlines():
-                            results.add(classify(line))
+                            record(line)
                     for directory in disk.glob_expand(logs + '/journal/*'):
                         if re.fullmatch(r'[a-f0-9]{32}', Path(directory).name):
                             try:
-                                journal(disk, directory, results)
+                                emit('journal')
+                                journal(disk, directory, record)
                             except RuntimeError:
                                 pass
         finally:
             disk.umount_all()
-    return results - {None}
+    return results
 
 
 if __name__ == '__main__':
@@ -81,6 +101,8 @@ if __name__ == '__main__':
     import guestfs
     instance = guestfs.GuestFS(python_return_dict=True)
     try:
-        print(', '.join(sorted(inspect(instance))) or 'no matching persistent event')
+        # Preserve a confirmed event even if a later journal read times out.
+        if not inspect(instance, lambda label: print(label, flush=True)):
+            print('no matching persistent event', flush=True)
     finally:
         instance.close()

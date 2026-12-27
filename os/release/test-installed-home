@@ -186,13 +186,25 @@ def report_tv_failure(process):
         if process.wait(timeout=90) != 0:
             return
         helper = Path(__file__).with_name("inspect-tv-boot")
-        result = run(sys.executable, "-IB", helper, capture_output=True, timeout=180)
-        labels = result.stdout.strip().split(b", ")
+        status = "complete"
+        try:
+            data = run(sys.executable, "-IB", helper, capture_output=True, timeout=180).stdout
+        except sp.TimeoutExpired as error:
+            status, data = "timeout", error.stdout or b""
+        except sp.CalledProcessError as error:
+            status, data = "error", error.stdout or b""
+        stages = {b"launch", b"filesystems", b"audit", b"journal"}
         allowed = {b"browser fault in libc", b"browser fault", b"browser system call blocked",
                    b"browser denied chroot", b"greeter denied namespace chroot",
                    b"browser policy denial", b"no matching persistent event"}
-        if set(labels) <= allowed:
-            print("Installed TV evidence:", ", ".join(sorted({label.decode() for label in labels})), flush=True)
+        lines = data.splitlines()
+        labels = set(lines) - stages
+        if labels <= allowed:
+            stage = next((s.decode() for s in reversed(lines) if s in stages), "start")
+            if status != "complete":
+                labels.discard(b"no matching persistent event")
+            result = ", ".join(sorted(s.decode() for s in labels)) or "unavailable"
+            print(f"Installed TV evidence: {result} ({stage} {status})", flush=True)
             return
     except (OSError, RuntimeError, sp.SubprocessError, ValueError):
         pass
