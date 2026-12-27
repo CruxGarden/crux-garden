@@ -89,10 +89,15 @@ jobs:
           # Public application identifiers ONLY. Both ship in the source kit.
           HOME_DROPBOX_APP_KEY: ${{ vars.HOME_DROPBOX_APP_KEY }}
           HOME_ONEDRIVE_CLIENT_ID: ${{ vars.HOME_ONEDRIVE_CLIENT_ID }}
-          REQUIRE_MIGRATE_CLIENTS: ${{ github.repository == 'CruxGarden/crux-garden' && github.ref == 'refs/heads/main' }}
+          # A reviewed preview can explicitly omit unavailable cloud sign-ins.
+          # All supplied public IDs are still validated. No effect on trust or signing.
+          REQUIRE_MIGRATE_CLIENTS: ${{ github.repository == 'CruxGarden/crux-garden' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[preview-local-imports]') }}
         run: |
           source os/poc/migrate-clients
           validate_migrate_clients
+          if [[ -z $HOME_DROPBOX_APP_KEY || -z $HOME_ONEDRIVE_CLIENT_ID ]]; then
+            echo "::warning::Missing sign-in IDs. The release notes will list unavailable connectors."
+          fi
           npm ci
           printf '%s\n' "$GITHUB_RUN_NUMBER" > os/poc/sequence
           python3 -m venv "$RUNNER_TEMP/synthesis"
@@ -214,8 +219,14 @@ jobs:
           os/poc/check
           python3 -B os/release/test_release.py
           python3 -B os/release/test_preview.py
+  upgrade:
+    needs: build
+    if: github.repository == 'CruxGarden/crux-garden' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.target == 'installers')
+    uses: ./.github/workflows/os-upgrade.yml
+    with:
+      candidate: true
   publish:
-    needs: [build, arm-disk, validate]
+    needs: [build, arm-disk, validate, upgrade]
     if: github.repository == 'CruxGarden/crux-garden' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.target == 'installers')
     concurrency:
       group: os-signed-preview

@@ -62,6 +62,21 @@ Resources:
                 Condition:
                   StringEquals:
                     s3:if-none-match: '*'
+              # Only the setup and part uploads lack If-None-Match. Final
+              # creation still requires the conditional write above.
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/os-v0.2.0-alpha.*/*.iso'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/os-v0.2.0-alpha.*/*.raw.zst'
+                Condition:
+                  Bool:
+                    s3:ObjectCreationOperation: 'false'
+              - Effect: Allow
+                Action: s3:AbortMultipartUpload
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/os-v0.2.0-alpha.*/*.iso'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/os-v0.2.0-alpha.*/*.raw.zst'
               - Effect: Allow
                 Action: s3:GetObject
                 Resource:

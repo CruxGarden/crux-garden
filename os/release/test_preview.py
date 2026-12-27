@@ -15,6 +15,69 @@ import preview
 client = preview.client
 
 
+class PublisherTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name) / "candidate.iso"
+        self.path.write_bytes(b"abcdefg")
+        self.sent = []
+        self.options = ["--bucket", "fixture", "--key", "candidate.iso"]
+
+    def send(self, args):
+        self.assertEqual(args[:2], ["aws", "s3api"])
+        self.assertEqual(args[3:7], self.options)
+        if args[2] == "create-multipart-upload":
+            return b'{"UploadId":"test"}'
+        if args[2] == "upload-part":
+            chunk = Path(args[args.index("--body") + 1]).read_bytes()
+            self.sent.append(chunk)
+            checksum = preview.encoded(hashlib.sha256(chunk).digest())
+            self.assertEqual(args[args.index("--checksum-sha256") + 1], checksum)
+            return json.dumps({"ChecksumSHA256": checksum, "ETag": str(len(self.sent))})
+        if args[2] == "complete-multipart-upload":
+            self.assertEqual(args[args.index("--if-none-match") + 1], "*")
+            parts = json.loads(args[args.index("--multipart-upload") + 1])["Parts"]
+            self.assertEqual([p["PartNumber"] for p in parts], [1, 2, 3])
+            if hasattr(self, "existing"):
+                raise subprocess.CalledProcessError(1, args)
+            return b""
+        if args[2] == "get-object":
+            Path(args[7]).write_bytes(self.existing)
+            return b""
+        self.fail(args[2])
+
+    def test_large_upload_is_conditional_and_checks_all_parts(self):
+        with patch.object(subprocess, "check_output", self.send), patch.object(subprocess, "run") as abort:
+            preview.multipart(self.options, self.path, "immutable", part_size=3)
+            self.assertEqual(self.sent, [b"abc", b"def", b"g"])
+            abort.assert_not_called()
+
+    def test_existing_object_must_match_exactly_and_abort_only_our_parts(self):
+        with patch.object(subprocess, "check_output", self.send), patch.object(subprocess, "run") as abort:
+            self.existing = b"wrong"
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                preview.multipart(self.options, self.path, "immutable", part_size=3)
+            self.sent.clear()
+            self.existing = self.path.read_bytes()
+            preview.multipart(self.options, self.path, "immutable", part_size=3)
+            self.assertEqual(abort.call_count, 2)
+            for call in abort.call_args_list:
+                self.assertEqual(call.args[0], ["aws", "s3api", "abort-multipart-upload",
+                                                *self.options, "--upload-id", "test"])
+
+    def test_release_notes_match_supplied_sign_ins(self):
+        import tarfile
+        import io
+        for data, expected in [(b"\n\n", ["Dropbox", "OneDrive"]), (b"id\n\n", ["OneDrive"]),
+                               (b"\nid\n", ["Dropbox"]), (b"a\nb\n", [])]:
+            with tarfile.open(self.path, "w:gz") as kit:
+                entry = tarfile.TarInfo("os/migrate-clients.txt")
+                entry.size = len(data)
+                kit.addfile(entry, io.BytesIO(data))
+            self.assertEqual(preview.missing_clients(self.path), expected)
+
+
 class UpdateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

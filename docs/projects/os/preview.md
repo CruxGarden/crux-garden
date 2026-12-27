@@ -4,13 +4,21 @@
 
 **Already made a USB stick for a new Intel or AMD PC?** Follow the [blank-drive walkthrough](first-install.md#install) from step 2. Keep your verified USB. The PC will run from its internal drive after installation.
 
+### Already running Home on a TV?
+
+Leave the installer USB unplugged. Back up your [Home library](#protect-the-library) before updating. Connect the installed PC to the internet and leave it on. It starts a check 10–20 minutes after startup, then about every 12 hours. Downloads can take longer. A signed update takes effect on the **next restart after the download finishes**. On the TV press **F12 → Restart**.
+
+If you want to check progress, press **Ctrl+Alt+F2** and sign in with your local administrator account. Run `cat /usr/share/crux-os/sequence` for the running build number and `sudo crux-update status` for pending updates. Use [the update commands](#administrator-commands) to request an immediate check. Return to Home with **Ctrl+Alt+F1**. If the version file is missing, stop and identify the installed image first.
+
+The updater only accepts signed releases newer than the installed sequence and previously attempted updates. The December 23 x86 test installer carried sequence 210 and the December 27 test installer carried 392. Neither could receive signed preview 48. A newer signed build can reach both through the same channel. A new test ISO on Downloads alone does not trigger automatic delivery.
+
 ### Existing alpha.5 direct disks
 
 For a fresh install, use a preview newer than 0.2.0-alpha.5. If you already wrote the alpha.5 **raw disk**, press **Ctrl+Alt+F2**, sign in as **owner**, run `sudo systemctl mask boot.automount` and restart before checking for updates. This keeps the OS boot mount available during shutdown. Skip this step on ISO installs and newer disks. If the upgrade did not take, check `cat /usr/share/crux-os/sequence` and `sudo crux-update status`. An attempted release number can be higher than the installed one. A newer signed release can still install.
 
 ## Download and verify
 
-Start with a virtual machine (VM) or a spare drive. This 0.2 preview opens a scripted Home and Gyro demo. Back up your files before installing. **0.1.0-alpha.1** has no updater and needs a fresh install.
+Start with a virtual machine (VM) or a spare drive. Earlier 0.2 previews opened a scripted demo. Later builds run local Home services. Back up your files before installing. **0.1.0-alpha.1** has no updater and needs a fresh install.
 
 ### Pick an image
 

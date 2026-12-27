@@ -105,6 +105,16 @@ For version 0.2 use [the main workflow](../../.github/workflows/os-build.yml), [
 - On a bad rollout, pause the workflow, ship the previous known-good code as a higher sequence after verification and leave older signatures intact. Never advertise a lower number. On a machine use `sudo crux-update rollback` if the prior image is healthy. An owner should retain a separate backup and installer.
 - Inspect `journalctl -b -u crux-update.service -u crux-health.service`, `systemctl list-timers crux-update.timer` and `sudo crux-update status`. The installed preview checks at startup and about twice daily. A writable staging cache lives in /var/lib/crux-os. Keep at least 6 GiB free for staging. The read-only live runner skips the timer.
 
+### Test an upgrade before publication
+
+The [upgrade job](../../.github/workflows/os-upgrade.yml) runs on an unprivileged x86 KVM runner before the main publisher gets AWS credentials. It installs the digest-pinned December 23 test image (sequence 210) on a disposable virtual disk. It then loads the new ISO as a read-only source for the installed updater. This exercises a real bootc transaction without attaching the guest to a network. A one-use key and file transport exist only inside the test process. The installed trust key is unchanged. After shutdown, a new QEMU process boots the same disk without the ISO. The test requires the new sequence, the previous deployment in the rollback slot, a retained Home profile marker, first-boot health confirmation and a response to F12. The marker is a persistence check, not a full household restore test.
+
+Edits to the harness on a feature branch replay the two pinned test images (210 to 392). Keep both test URLs available until the baseline fixtures are deliberately replaced. Main always tests its own candidate. After promotion run [the public check](../verify_public.py) for the actual production signature and download links.
+
+For a preview explicitly approved with incomplete cloud sign-ins, include `[preview-local-imports]` in the main commit message. Missing IDs produce a build warning and the unavailable services are listed in the release notes. Supplied IDs must always validate. Other main releases still require both IDs.
+
+For disk images above 5 GB the publisher sends checksummed parts, then completes with `If-None-Match: *`. The publisher role can only start or abort multipart uploads for versioned preview images. A retry verifies any existing object's full SHA-256 before accepting it.
+
 ### December 12 · KVM recovery exercise
 
 The 20 GiB sparse x86-64 disk built from bootc passed partition and compression checks, first-boot password creation, local administrator login and reboot on four virtual CPUs with 8 GiB of RAM. The active timer and first-frame marker were present. The health test used an ephemeral RSA test key and an offline file transport in a disposable guest. The installed updater's signature checks, blob cache, deployment code and boot health service ran in the guest. Production key material stayed separate.
