@@ -37,6 +37,34 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("qt6-qtwebengine", runtime)
         self.assertNotIn("qt6-qtwebengine-devel", runtime)
 
+    def test_installed_tv_policy_is_only_namespace_chroot(self):
+        image = (Path(__file__).resolve().parents[1] / "poc/Containerfile").read_text()
+        # Exercise the image command without accessing a real policy store.
+        import subprocess
+        script, = (part.split("\n# ", 1)[0] for part in image.split("\nRUN ")[1:]
+                   if "crux_tv_sandbox.cil" in part)
+        with tempfile.TemporaryDirectory() as scratch:
+            script = script.replace("/tmp/crux_tv_sandbox.cil", "./crux_tv_sandbox.cil")
+            stubs = r"""
+rpm() { echo "$arch"; }
+semodule() {
+    case "$*" in
+        "-s targeted --noreload -i ./crux_tv_sandbox.cil") cat "$5" > checked ;;
+        "-s targeted -l") echo crux_tv_sandbox ;;
+        *) exit 3 ;;
+    esac
+}
+"""
+            for arch in ("aarch64", "x86_64"):
+                subprocess.run(["/bin/sh", "-c", stubs + script], cwd=scratch,
+                               env={"arch": arch, "PATH": "/usr/bin:/bin"}, check=True)
+                checked = Path(scratch, "checked")
+                if arch == "aarch64":
+                    self.assertFalse(checked.exists())
+                else:
+                    self.assertEqual(checked.read_text(), "(allow xdm_t self (cap_userns (sys_chroot)))\n")
+                self.assertFalse(Path(scratch, "crux_tv_sandbox.cil").exists())
+
     def test_only_numbered_prereleases(self):
         for tag in ["v1", "os-v1.0.0", "os-v0.1.0-rc.0", "os-v1.0.1-rc.2/other", "../alpha"]:
             with self.assertRaises(ValueError):

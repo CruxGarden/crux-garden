@@ -2,6 +2,17 @@ FROM localhost/crux-deps:44
 COPY payload/ /
 COPY session /usr/libexec/crux-home/session
 COPY greetd.toml /etc/greetd/config.toml
+# In the installed x86 session the Qt browser inherits greetd's xdm_t.
+# Chromium restricts its own filesystem root inside a new user namespace.
+# Allow that single namespace check only, never host capability:sys_chroot.
+RUN set -eu; \
+  if [ "$(rpm --eval '%{_arch}')" = x86_64 ]; then \
+    module=/tmp/crux_tv_sandbox.cil; \
+    printf '%s\n' '(allow xdm_t self (cap_userns (sys_chroot)))' > "$module"; \
+    semodule -s targeted --noreload -i "$module"; \
+    rm -f "$module"; \
+    semodule -s targeted -l | grep -Eq '^crux_tv_sandbox([[:space:]]|$)'; \
+  fi
 # OSTree provides boot.mount. A second GPT-generated boot.automount can
 # detach the bind mount before ostree-finalize-staged finishes on shutdown.
 RUN set -eu; \

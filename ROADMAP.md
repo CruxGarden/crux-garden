@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [The x86 installation](https://github.com/CruxGarden/crux-garden/actions/runs/52098057366/job/161103905514) still failed before pairing. [The next run](https://github.com/CruxGarden/crux-garden/actions/runs/52104454342/job/161122037535) is testing the installed window. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed direct video and restart callback. No physical or internet trial yet.
+**December 27 · Direct TV calls.** [The installed VM](https://github.com/CruxGarden/crux-garden/actions/runs/52104454342/job/161122037535) recorded an enforced SELinux denial when the call browser tried to isolate its filesystem. The x86 image now allows that operation in a child user namespace. Verify the installed chooser before claiming a fix. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed direct video and restart callback. No physical or internet trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 27 · Installed browser isolation.** [The offline x86 boot](https://github.com/CruxGarden/crux-garden/actions/runs/52104454342/job/161122037535) confirmed an enforced namespace chroot denial for Qt under the greeter. The [candidate image](os/poc/Containerfile) adds one SELinux permission inside user namespaces. Require a fresh boot test before testing two installations. No trial service or personal device involved.
 
 **December 27 · TV test turnaround.** [The installer selection check](os/release/tv_recheck.py) can reuse a matching x86 installer for offline test edits alone. The installed test still starts with a blank disk. This changes test turnaround only. Verify the call window itself before a trial.
 
