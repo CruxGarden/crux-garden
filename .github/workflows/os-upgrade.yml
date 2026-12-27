@@ -1,0 +1,58 @@
+name: Rehearse installed OS upgrade
+on:
+  push:
+    branches: ['codex/**']
+    paths: ['tools/os-upgrade/**', '.github/workflows/os-upgrade.yml']
+  workflow_call:
+    inputs:
+      candidate:
+        type: boolean
+        required: true
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Prepare disposable KVM runner
+        run: |
+          tools/distribution/ubuntu-deps --no-install-recommends acl libarchive-tools python3-pil tesseract-ocr tesseract-ocr-eng qemu-utils ovmf qemu-system-x86
+          test -c /dev/kvm
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          cd "$RUNNER_TEMP"
+          curl -fsS --retry 3 -o Crux-Garden-OS-x86_64.iso https://iso.crux.garden/testing/os/51431216629/x86_64/Crux-Garden-OS-x86_64.iso
+          echo '8c73c8588f9d46c710c37f4c945d04b030ac5fee0b532f4e21cea4c0ff8ab667  Crux-Garden-OS-x86_64.iso' | sha256sum -c -
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: inputs.candidate
+        with:
+          name: installer-x86_64
+          path: ${{ runner.temp }}/kit
+      - name: Replay published test builds on a branch
+        if: "!inputs.candidate"
+        run: |
+          mkdir -p "$RUNNER_TEMP/kit/result"
+          cd "$RUNNER_TEMP/kit/result"
+          curl -fsS --retry 3 -o Crux-Garden-OS-x86_64.iso https://iso.crux.garden/testing/os/52165624700/x86_64/Crux-Garden-OS-x86_64.iso
+          echo 'ef88d1261e11c3ede356a7ff5170a3fd385cf46e91ab9793951b1f8a67d35701  Crux-Garden-OS-x86_64.iso' > SHA256SUMS-x86_64
+      - name: Stage offline, reboot the same disk and require a healthy Home
+        env:
+          CHECK_RUNNER: ${{ runner.environment }}
+          CHECK_UPGRADE_SEQUENCE: ${{ inputs.candidate && github.run_number || 392 }}
+        run: |
+          cd "$RUNNER_TEMP/kit/result"
+          sha256sum -c SHA256SUMS-x86_64
+          export CHECK_UPGRADE_ISO="$PWD/Crux-Garden-OS-x86_64.iso"
+          /usr/bin/python3 -IB "$GITHUB_WORKSPACE/os/release/test-installed-home" "$RUNNER_TEMP/Crux-Garden-OS-x86_64.iso" "$RUNNER_TEMP/evidence"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: offline-upgrade-evidence
+          path: |
+            ${{ runner.temp }}/evidence/*.png
+            ${{ runner.temp }}/evidence/stage.log
+            ${{ runner.temp }}/evidence/confirm.log
+          retention-days: 3

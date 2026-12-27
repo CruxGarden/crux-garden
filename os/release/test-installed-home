@@ -370,4 +370,9 @@ if __name__ == "__main__":
         os.chdir(scratch)
         shutil.copyfile(str(firmware).replace("_CODE", "_VARS"), "vars.fd")
         print(iso.name, "KVM" if kvm else "TCG", flush=True)
-        check()
+        if os.getenv("CHECK_UPGRADE_ISO"):
+            import runpy
+            harness = Path(__file__).resolve().parents[2] / "tools/os-upgrade/host.py"
+            runpy.run_path(str(harness))["exercise"](globals())
+        else:
+            check()
