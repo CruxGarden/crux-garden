@@ -883,13 +883,29 @@ function SaveDirect({ peer }: { peer: GardenPeer }) {
   );
 }
 
+const directInstructions = {
+  wait: 'Choose Wait for saved TV first. Then ask the other person to connect within five minutes.',
+  call: 'Ask the other person to choose Wait for saved TV first. Then choose Connect to saved TV.',
+  unspecified:
+    'Choose Wait on one TV, then connect from the other. If either address changes, forget the saved TV on both screens and pair again.',
+  new: 'Host for five minutes or enter the other TV’s code. The code shares the host’s network address. Share it privately.',
+};
+
 function TVCall() {
-  const [directSaved, setDirectSaved] = useState(false);
+  const [directChoice, setDirectChoice] =
+    useState<keyof typeof directInstructions>('new');
+  const directSaved = directChoice !== 'new';
   async function directMenu(forget = false) {
     try {
       if (forget) await exchange({ action: 'direct-forget' });
       const result = await exchange({ action: 'direct-status' });
-      setDirectSaved(result.saved === true);
+      setDirectChoice(
+        result.saved !== true
+          ? 'new'
+          : result.suggestion === 'wait' || result.suggestion === 'call'
+            ? result.suggestion
+            : 'unspecified',
+      );
       show({ state: 'direct' });
     } catch {
       show({
@@ -1235,19 +1251,21 @@ function TVCall() {
         {view.state === 'direct' && (
           <>
             <h2>Visit another home directly</h2>
-            <p>
-              {directSaved
-                ? 'Choose Wait on one TV, then connect from the other. If either address changes, forget the saved TV on both screens and pair again.'
-                : 'Host for five minutes or enter the other TV’s code. The code shares the host’s network address. Share it privately.'}
-            </p>
+            <p>{directInstructions[directChoice]}</p>
             <p>No service or relay. Both networks must allow the connection.</p>
             <div className="visit-choices">
               {directSaved && (
                 <>
-                  <button data-default onClick={() => start({ saved: 'wait' })}>
+                  <button
+                    data-default={directChoice !== 'call' || undefined}
+                    onClick={() => start({ saved: 'wait' })}
+                  >
                     Wait for saved TV
                   </button>
-                  <button onClick={() => start({ saved: 'call' })}>
+                  <button
+                    data-default={directChoice === 'call' || undefined}
+                    onClick={() => start({ saved: 'call' })}
+                  >
                     Connect to saved TV
                   </button>
                   <button onClick={() => show({ state: 'forgetDirect' })}>
@@ -1398,6 +1416,8 @@ function TVCall() {
           data-default={
             view.state !== 'start' &&
             view.state !== 'enter' &&
+            view.state !== 'direct' &&
+            view.state !== 'forgetDirect' &&
             view.state !== 'directEnter' &&
             view.state !== 'loading'
               ? true

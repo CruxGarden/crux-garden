@@ -3,6 +3,7 @@
 #include "TvExchange.h"
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QTemporaryDir>
 #include <cstdio>
 
 #define CHECK(cond) do { if (!(cond)) qFatal("exchange check failed at line %d", __LINE__); } while (false)
@@ -54,6 +55,53 @@ struct Fixture {
         return result.object();
     }
 };
+
+static void checkSavedChoices() {
+    QTemporaryDir home;
+    CHECK(home.isValid());
+    QFile marker(home.filePath(".crux-home-profile"));
+    CHECK(marker.open(QIODevice::WriteOnly));
+    CHECK(marker.setPermissions(QFile::ReadOwner | QFile::WriteOwner));
+    CHECK(marker.write(QByteArray(64, 'a')) == 64);
+    marker.close();
+    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
+        EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "prime256v1"), EVP_PKEY_free);
+    CHECK(key);
+    const int size = i2d_PrivateKey(key.get(), nullptr);
+    CHECK(size > 0);
+    QByteArray secret(size, Qt::Uninitialized);
+    auto *cursor = reinterpret_cast<unsigned char *>(secret.data());
+    CHECK(i2d_PrivateKey(key.get(), &cursor) == size);
+    TvDirectContact contacts;
+    contacts.enable(home.path());
+    Fixture fixture;
+    fixture.exchange.enableDirectContact(home.path());
+    const auto status = [&] { return fixture.post({{"action", "direct-status"}}); };
+    const QJsonObject absent{{"saved", false}};
+    CHECK(status() == absent);
+    for (auto hosted : {true, false}) {
+        CHECK(contacts.save({QHostAddress::LocalHost, 50000, QByteArray(64, 'b'), secret, hosted}));
+        const QJsonObject expected{{"saved", true}, {"suggestion", hosted ? "wait" : "call"}};
+        CHECK(status() == expected);
+        CHECK(contacts.forget());
+    }
+    // Profiles saved before suggestions were added remain usable.
+    CHECK(contacts.save({QHostAddress::LocalHost, 50000, QByteArray(64, 'b'), secret}));
+    const QJsonObject original{{"saved", true}};
+    CHECK(status() == original);
+    QFile file(home.filePath(".crux-tv-direct"));
+    CHECK(file.open(QIODevice::ReadOnly));
+    auto data = QJsonDocument::fromJson(file.readAll()).object();
+    file.close();
+    for (const QString field : {"hosted", "unexpected"}) {
+        auto bad = data;
+        bad.insert(field, field == "hosted" ? QJsonValue("false") : QJsonValue(true));
+        CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        CHECK(file.write(QJsonDocument(bad).toJson()) > 0);
+        file.close();
+        CHECK(status() == absent);
+    }
+}
 
 static void checkContact() {
     const auto bytes = [](QJsonObject config) {
@@ -423,6 +471,7 @@ int main(int argc, char **argv) {
             CHECK(TvDirect::decode(wrong, port).isNull());
         }
     }
+    checkSavedChoices();
     checkContact();
     checkTrioSlot();
     QJsonObject config{{"origin", "https://family.example:8443"}, {"token", QString(64, 'a')}};

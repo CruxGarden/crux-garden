@@ -136,15 +136,18 @@ def direct_home(parent, slot):
 
 
 def callback(a, b, refused=False):
-    for tv in (a, b):
-        tv.press('Direct visit')
-        tv.wait(lambda d: 'Connect to saved TV' in d['buttons'], 'reload direct contact')
-        if tv.state['captures'] or tv.review or tv.state['peerCount']:
+    for tv, suggestion in ((a, 'Wait for saved TV'), (b, 'Connect to saved TV')):
+        tv.wait(lambda d: d.get('focus') == 'Direct visit', 'direct visit after restart')
+        tv.key('o')
+        tv.wait(lambda d: d.get('focus') == suggestion and
+                {'Wait for saved TV', 'Connect to saved TV'}.issubset(d['buttons']),
+                'complementary saved TV choices')
+        if tv.state['captures'] or tv.review or tv.state['peerCount'] or tv.approvals or tv.state['assisted']:
             raise RuntimeError('Unexpected automatic connection on restart')
-    # The original guest initiates the return call without re-entering a code.
-    a.press('Wait for saved TV')
+    # Both people still have to press OK, with no directional keys or new code.
+    a.key('o')
     a.wait(lambda d: 'Waiting for your saved TV' in d['text'], 'listening after restart')
-    b.press('Connect to saved TV')
+    b.key('o')
     if refused:
         for tv in (a, b):
             tv.wait(lambda d: 'No connection service or relay was used.' in d['text'],

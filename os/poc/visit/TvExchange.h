@@ -52,7 +52,7 @@ class TvExchange final : private QTcpServer {
         const auto own = TvDirectContact::pin(config.localCertificate());
         const auto port = state == Offering ? wire->localPort() : wire->peerPort();
         if (other.isEmpty() || own.isEmpty() || own == other || port < 49152) return;
-        candidate = {wire->peerAddress(), port, other, config.privateKey().toDer()};
+        candidate = {wire->peerAddress(), port, other, config.privateKey().toDer(), state == Offering};
         ownPin = own;
     }
     bool discovery = false;
@@ -461,8 +461,12 @@ class TvExchange final : private QTcpServer {
             return;
         }
         if (state != Idle) return respond(s, 409);
-        if (action == "direct-status" && data.size() == 1)
-            return respond(s, 200, {{"saved", bool(contacts.load().port)}});
+        if (action == "direct-status" && data.size() == 1) {
+            const auto route = contacts.load();
+            QJsonObject status{{"saved", bool(route.port)}};
+            if (route.hosted.has_value()) status.insert("suggestion", *route.hosted ? "wait" : "call");
+            return respond(s, 200, status);
+        }
         if (action == "direct-forget" && data.size() == 1)
             return respond(s, contacts.forget() ? 200 : 409);
         if (action == "direct-card" && data.size() == 1)

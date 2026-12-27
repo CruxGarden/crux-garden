@@ -80,7 +80,7 @@ If the short code doesn't work across your network, try **Network details** and 
 #### Return call without a service
 
 1. After restarting, both people open **Visit family → Call directly → Open TV calls → Direct visit**.
-2. On the original host choose **Wait for saved TV**. Within five minutes choose **Connect to saved TV** on the second TV. No new code is needed.
+2. On the original host choose **Wait for saved TV**. Within five minutes choose **Connect to saved TV** on the second TV. Newly saved TVs highlight the matching choice on each screen. Each person still presses **OK**. No new code is needed.
 3. Choose **Video call** or **Audio call**. The other person answers or declines. Device permissions start fresh.
 
 This preview remembers one direct TV per Home profile. Both people need to be in the call screen. There is no background ringing for direct contacts. To remove the contact choose **Forget saved TV → Forget TV**. If a network address changes, forget the contact on both TVs and use a new invitation.

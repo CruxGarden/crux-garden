@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52081246934/job/161050389449) completed a direct callback with the shorter remote sequence. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52081246952/job/161047546425) confirmed that the protected browser stopped before pairing. [Matching the C runtime](https://github.com/CruxGarden/crux-garden/actions/runs/52084435729/job/161049729894) did not resolve the container crash. No real household trial yet.
+**December 27 · Direct TV calls.** [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52081246934/job/161050389449) completed pairing and a return video call without a service. Newly saved TVs now suggest complementary actions after restart. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52084435729/job/161059966605) still failed before pairing. The isolated image also failed with both startup adjustments. No real household test yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 27 · Saved TV return call.** [Direct visits](apps/home-desktop/README.md#return-call-without-a-service) now put focus on Wait on the original host and Connect on the guest for new pairs. Each requires explicit confirmation. The [restart test](os/poc/visit/check_pair.py) requires this without directional keys, including on a failed identity check. Both people must be in the call screen. The installed x86 window remains the gate before testing on real TVs.
 
 **December 27 · Installed browser startup.** The remote reaches Open TV calls. The protected browser crashes before the invitation. The [offline check](os/poc/visit/check_window.py) compares startup conditions on the same packaged image. Preserve the sandbox and separate device consent. Require the installed chooser, then a saved callback between two installed TVs.
 

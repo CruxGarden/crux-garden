@@ -10,6 +10,7 @@
 #include <QSslKey>
 #include <QTemporaryFile>
 #include <fcntl.h>
+#include <optional>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -48,6 +49,8 @@ public:
         QHostAddress peer;
         quint16 port = 0;
         QByteArray pin, secret;
+        // Only a focus hint. Never authorizes a connection or selects a route.
+        std::optional<bool> hosted = std::nullopt;
     };
     void enable(const QString &home) {
         const QFileInfo dir(home);
@@ -79,7 +82,9 @@ public:
     Route load() const {
         if (!current()) return {};
         const auto obj = QJsonDocument::fromJson(read(path())).object();
-        if (obj.size() != 5 || obj.value("profile").toString() != QString::fromLatin1(profile)) return {};
+        const auto hosted = obj.value("hosted");
+        if ((!hosted.isUndefined() && !hosted.isBool()) || obj.size() != (hosted.isBool() ? 6 : 5) ||
+            obj.value("profile").toString() != QString::fromLatin1(profile)) return {};
         const QHostAddress peer(obj.value("peer").toString());
         const auto port = obj.value("port").toInt();
         const auto pin = obj.value("pin").toString().toLatin1();
@@ -88,16 +93,20 @@ public:
         if (!allowed(peer) || port < 49152 || port > 65535 ||
             pin.size() != 64 || QByteArray::fromHex(pin).toHex() != pin ||
             der.isEmpty() || der.size() > 512 || QSslKey(der, QSsl::Ec, QSsl::Der).isNull()) return {};
-        return {peer, quint16(port), pin, der};
+        Route route{peer, quint16(port), pin, der};
+        if (hosted.isBool()) route.hosted = hosted.toBool();
+        return route;
     }
     bool save(const Route &route) const {
         if (!vacant() || !allowed(route.peer) || route.port < 49152 ||
             route.pin.size() != 64 || route.secret.isEmpty()) return false;
-        const auto bytes = QJsonDocument(QJsonObject{
+        QJsonObject obj{
             {"profile", QString::fromLatin1(profile)}, {"peer", route.peer.toString()},
             {"port", int(route.port)}, {"pin", QString::fromLatin1(route.pin)},
             {"secret", QString::fromLatin1(route.secret.toBase64())}
-        }).toJson(QJsonDocument::Compact);
+        };
+        if (route.hosted.has_value()) obj.insert("hosted", *route.hosted);
+        const auto bytes = QJsonDocument(obj).toJson(QJsonDocument::Compact);
         // Install the complete 0600 record without replacing a previous pair.
         QTemporaryFile temp(path() + ".XXXXXX");
         if (!temp.open() || temp.write(bytes) != bytes.size() || !temp.flush() ||
