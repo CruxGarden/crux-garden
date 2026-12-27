@@ -23,6 +23,16 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(test(1, b'FATAL: No usable sandbox!'), 'browser sandbox')
         self.assertEqual(test(1, b'Failed to create wl_display'), 'Wayland display')
 
+    def test_container_failure_is_distinct_from_call_failure(self):
+        def diagnose(output):
+            return probe.diagnosis(subprocess.CompletedProcess([], 125, stdout=output))
+        self.assertEqual(diagnose(b'Error: no space left on device'), 'container storage')
+        self.assertEqual(diagnose(b'Error: crun: operation not permitted'), 'container permissions')
+        self.assertEqual(diagnose(b'Error: shm-size conflicts with ipc'), 'container shared memory')
+        self.assertEqual(diagnose(b'Error: other'), 'container launch')
+        self.assertEqual(diagnose(b'TV session started\n'), 'display setup')
+        self.assertEqual(diagnose(b'TV session started\nTV display ready\nTV helper exited 134'), 'abort')
+
     def test_runner_timeout_does_not_print_arguments(self):
         with patch.object(subprocess, 'run', side_effect=subprocess.TimeoutExpired('private fixture', 45)), \
                 patch('sys.stdout', new_callable=io.StringIO) as output:
@@ -41,10 +51,14 @@ class WindowTest(unittest.TestCase):
         self.assertIn('--pull=never', args)
         self.assertEqual(args[args.index('--user')+1], 'greetd')
         self.assertFalse(any(x.startswith(('--device', '-v', '--mount', '--privileged')) for x in args))
-        self.assertNotIn('DISABLE_SANDBOX', args[-1])
-        self.assertNotIn('CHROMIUM_FLAGS', args[-1])
-        self.assertIn('/usr/libexec/crux-home/crux-tv-call', args[-1])
-        self.assertEqual(invoke.call_args.kwargs['stdin'], subprocess.DEVNULL)
+        self.assertIn('-i', args)
+        self.assertEqual(args[-2:], ['localhost/crux-garden/home:poc', '-seu'])
+        script = invoke.call_args.kwargs['input'].decode()
+        self.assertNotIn('DISABLE_SANDBOX', script)
+        self.assertNotIn('CHROMIUM_FLAGS', script)
+        self.assertIn('/usr/libexec/crux-home/crux-tv-call', script)
+        self.assertIn('</dev/null', script)
+        subprocess.run(['bash', '-n'], input=script, text=True, check=True)
 
 
 if __name__ == '__main__':

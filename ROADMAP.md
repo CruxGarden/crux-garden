@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · TV call startup.** The [x86-64 builder](https://github.com/CruxGarden/crux-garden/actions/runs/52033715987/job/160887918462) built c6584e6. Its separate offline window probe exited with 125 before confirming the page. The [installed screen check](https://github.com/CruxGarden/crux-garden/actions/runs/52033715987/job/160904065978) is still running.
+
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
 **December 26 · [Direct callback passed in simulation](https://github.com/CruxGarden/crux-garden/actions/runs/52016748538/job/160847173871).** Two remote-driven TVs on separate isolated networks saved each other, restarted the call helpers and made a direct return call with two-way audio and video. No operator, DNS, STUN or TURN. Blocking the route started neither assistance nor capture. The [installed x86-64 test](https://github.com/CruxGarden/crux-garden/actions/runs/52013038573/job/160844864528) reached Welcome and Call directly, then the call window failed to open. Retest the installed window before a household trial.
@@ -2160,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Installed call window.** Track the [offline probe](os/poc/visit/check_window.py) separately from the installed remote test. Exit 125 on c6584e6 left the cause unknown. The installed TV must still reach the chooser and keypad from Welcome and return to Home before the two-household trial.
 
 **December 26 · [Call window startup](os/poc/visit/check_window.py).** The installed launcher was missing the fullscreen Wayland setting used by Home and the successful Cage test. Pin it at launch and retest. The x86 builder now also opens the actual packaged helper in a disposable, networkless container under the TV account. The probe checks for an active loaded page and reports a fixed failure category without publishing process output. The container test has different sandbox conditions and cannot replace the required [offline VM test](os/release/test-installed-home). Keep the sandbox on and the ISO private.
 
