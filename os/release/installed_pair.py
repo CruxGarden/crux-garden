@@ -73,6 +73,10 @@ def comparison_line(image):
     return result
 
 
+class MissingScreen(RuntimeError):
+    pass
+
+
 class Screen:
     def __init__(self, path, process, controller):
         self.path = path
@@ -95,8 +99,16 @@ class Screen:
                 self.controller['monitor']({'execute': 'screendump', 'arguments': {'filename': 'display.ppm'}})
                 with Image.open('display.ppm') as frame:
                     mono = frame.convert('L')
-                for image, mode in ((mono, '3'), (mono, '6'),
-                                    (ImageOps.invert(mono).point(lambda v: 255 if v > 105 else 0), '6')):
+                frames = [(mono, '3'), (mono, '6'),
+                          (ImageOps.invert(mono).point(lambda v: 255 if v > 105 else 0), '6')]
+                if name == 'Apps':
+                    # Sparse text mode separates the small second-row labels
+                    # from the icons and the animated background.
+                    w, h = mono.size
+                    shelf = mono.crop((w//2, h//2, w, h)).resize((w, h))
+                    frames.insert(0, (shelf, '11'))
+                    frames.append((frames[-1][0], '11'))
+                for image, mode in frames:
                     image.save('view.png')
                     # Both guests are rendering on the same small runner.
                     # Limit OCR parallelism and discard partial output on a
@@ -132,20 +144,26 @@ class Screen:
                         break
         if saw_prompt and digits:
             raise RuntimeError('Installed pair could not read digits for ' + name + ' on ' + self.path.name)
-        raise RuntimeError('Installed pair did not reach ' + name + ' on ' + self.path.name)
+        raise MissingScreen('Installed pair did not reach ' + name + ' on ' + self.path.name)
 
     def home(self, saved):
         if not saved:
             self.expect('Welcome', r'Welcome to Crux Garden|Explore Home', timeout=180)
             self.press('down', 'down', 'down', 'ret')
         else:
-            # The guide appears only on a fresh profile. Visit family is
-            # the last tile in the second row of Apps.
-            self.expect('Home after restart', r'Apps|Library', timeout=180)
-            self.press('right')
-            time.sleep(2)
-            self.press('right')
-            self.expect('Apps', r'Visit family')
+            # The breadcrumb shows only Home at startup. Right moves
+            # through Library to Apps and stops at the last section. The
+            # first press may only wake the TV. Never retry a selection.
+            for attempt in range(6):
+                self.press('right')
+                time.sleep(2)
+                self.press('right')
+                try:
+                    self.expect('Apps', r'Visit\s*family', timeout=24)
+                    break
+                except MissingScreen:
+                    if attempt == 5 or self.process.poll() is not None:
+                        raise
             self.press('down', 'down', *(['right'] * 10), 'ret')
         self.expect('family menu', r'Try a direct visit|Call directly')
         self.press('down', 'ret')

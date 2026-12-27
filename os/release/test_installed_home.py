@@ -147,6 +147,37 @@ class InstalledPair(unittest.TestCase):
                 for stream in streams:
                     stream.close()
 
+    def test_returning_home_navigates_to_apps_before_selecting(self):
+        controller = {"press": Mock()}
+        with tempfile.TemporaryDirectory() as scratch, patch("time.sleep"):
+            tv = self.ui["Screen"](Path(scratch), Mock(), controller)
+            def check(name, pattern, *args, **kwargs):
+                if name == "Apps":
+                    self.assertRegex("Visit\nfamily", pattern)
+                    self.assertNotRegex("Home", pattern)
+                    self.assertNotRegex("Library", pattern)
+                    self.assertNotRegex("Apps", pattern)
+                    self.assertTrue(controller["press"].called)
+                    for keys in controller["press"].call_args_list:
+                        self.assertEqual(keys.args, ("right",))
+            tv.expect = Mock(side_effect=check)
+            tv.home(True)
+            self.assertEqual(tv.expect.call_args_list[0].args[0], "Apps")
+            self.assertEqual(tv.expect.call_args_list[-1].args[0], "saved choices")
+
+    def test_returning_tv_never_selects_an_unrecognized_tile(self):
+        controller = {"press": Mock()}
+        with tempfile.TemporaryDirectory() as scratch, patch("time.sleep"):
+            tv = self.ui["Screen"](Path(scratch), Mock(), controller)
+            tv.process.poll.return_value = None
+            tv.expect = Mock(side_effect=self.ui["MissingScreen"]("Missing Apps"))
+            with self.assertRaisesRegex(RuntimeError, "Missing Apps"):
+                tv.home(True)
+            self.assertGreater(tv.expect.call_count, 1)
+            self.assertLess(tv.expect.call_count, 10)
+            for keys in controller["press"].call_args_list:
+                self.assertEqual(keys.args, ("right",))
+
     def test_read_only_digits_on_identified_invitation_screen(self):
         import sys
         from unittest.mock import MagicMock

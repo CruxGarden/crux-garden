@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Two fresh x86 guests](https://github.com/CruxGarden/crux-garden/actions/runs/52143504829/job/161249354801) exchanged a remote-entered invitation, direct signaling and packets both ways on a disconnected wire. The first comparison screen appeared. OCR failed before confirmation. Retry the same ISO with a separate eight-digit line reader. [x86](https://github.com/CruxGarden/crux-garden/actions/runs/52143504770/job/161254918851) and [ARM](https://github.com/CruxGarden/crux-garden/actions/runs/52143504770/job/161254918731) simulations passed direct audio and video callback after restart. Hardware and real internet still untested.
+**December 27 · Direct TV calls.** [Two installed x86 TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52152163774/job/161265486548) paired on an isolated wire, matched all eight digits, saved on both sides and shut down. Both got leases after cold restart. The test waited for Apps or Library before moving off Home. Retry with the real remote path. No evidence yet of an installed callback or real household call.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 27 · First installed mutual save.** [b2323e6](https://github.com/CruxGarden/crux-garden/actions/runs/52152163774/job/161265486548) verified both comparison screens, separate consent and both saves on f78e780. The [trail](apps/home-desktop/garden-view/GardenTrail.qml) shows only the active root. The [installed remote](os/release/installed_pair.py) now moves Right through Library to Apps, waits for Visit family, then selects the last tile in row two. Only Right may repeat to wake or wait for boot. Stop before selecting an unrecognized tile. All 61 release, preview and install tests passed. Require saved choices after restart, incoming video and explicit decline. See the preceding entries for the synthetic two-way media checks.
 
 **December 27 · Direct invitation worked on installed x86.** f78e780 passed both routed Qt simulations, blocking without help or capture, and the independent opt-in assisted run. The [two installed guests](https://github.com/CruxGarden/crux-garden/actions/runs/52143504829/job/161249354801) both got addresses, used the real Welcome flow, exchanged a valid invitation and sent direct datagrams. The test recognized the first comparison page but could not read its digits. A full-frame digit pass also dropped characters on synthetic screens with the actual font and styles.
 
