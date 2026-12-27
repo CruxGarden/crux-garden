@@ -126,7 +126,9 @@ class WindowTest(unittest.TestCase):
                     subprocess.CompletedProcess([], 0, stdout=failed),
                     subprocess.CompletedProcess([], 0, stdout=event + b' private')]) as invoke, \
                     patch('sys.stdout', new_callable=io.StringIO) as output:
-                self.assertFalse(probe.check(guest=True))
+                with patch.object(probe, 'compare_runtime') as compare:
+                    self.assertFalse(probe.check(guest=True))
+                    self.assertEqual(compare.called, expected == 'browser fault in C runtime')
                 command = invoke.call_args.args[0]
                 self.assertEqual(command[0], 'journalctl')
                 self.assertIn('--grep=QtWebEngineProc', command)
@@ -134,6 +136,48 @@ class WindowTest(unittest.TestCase):
                 self.assertIn('--since', command)
                 self.assertIn(expected, output.getvalue())
                 self.assertNotIn('private', output.getvalue())
+
+    def test_crash_comparisons_keep_isolation_and_cannot_hide_failure(self):
+        crash = b'FATAL:zygote_host_impl_linux.cc] Check failed: kZygoteHelloMessage'
+        loaded = b'qml: TV call screen loaded'
+        event = b'QtWebEngineProc[23]: segfault at private in libc.so.6[abcd]'
+        with patch.object(subprocess, 'run', side_effect=[
+                subprocess.CompletedProcess([], 0, stdout=crash),
+                subprocess.CompletedProcess([], 0, stdout=event),
+                *[subprocess.CompletedProcess([], 124, stdout=loaded)] * 3]) as invoke, \
+                patch('sys.stdout', new_callable=io.StringIO) as output:
+            self.assertFalse(probe.check(guest=True))
+        normal, _, account, privileges, linker = invoke.call_args_list
+        baseline = normal.args[0]
+        self.assertIn('--network=none', baseline)
+        self.assertIn('--cap-drop=ALL', baseline)
+        self.assertEqual(account.args[0], ['nobody' if arg == 'greetd' else arg for arg in baseline])
+        self.assertEqual(privileges.args[0], baseline[:2] + ['--security-opt=no-new-privileges'] + baseline[2:])
+        self.assertEqual(linker.args, normal.args)
+        self.assertEqual(account.kwargs, normal.kwargs)
+        self.assertEqual(privileges.kwargs, normal.kwargs)
+        self.assertEqual(linker.kwargs['input'], normal.kwargs['input'].replace(
+            b'env -i HOME=', b'env -i LD_BIND_NOW=1 HOME='))
+        self.assertEqual(output.getvalue().count('loaded exit 124'), 3)
+        self.assertNotIn('private', output.getvalue())
+
+    def test_runtime_symbol_requires_an_exact_range_and_never_logs_addresses(self):
+        table = b"""  LOAD 0x1000 0x2000 0x2000 0x1000 0x1200 R E 0x1000
+          13: 00002100    16 FUNC GLOBAL DEFAULT 4 __libc_fork@@GLIBC_PRIVATE
+          14: 00002110    40 OBJECT GLOBAL DEFAULT 4 other
+          15: 00002110    ?? FUNC GLOBAL DEFAULT 4 unexpected
+        """
+        for marker, wanted in ((b'1100,abc+def', '__libc_fork'), (b'110f,abc+def', '__libc_fork'),
+                               (b'1110,abc+def', None), (b'2100,abc+def', None),
+                               (b'1100+abc', None), (b'private', None)):
+            with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess(
+                    [], 0, stdout=table)) as read:
+                line = b'QtWebEngineProc[1]: segfault at private in libc.so.6[' + marker + b']'
+                self.assertEqual(probe.runtime_symbol(line), wanted)
+                if read.called:
+                    self.assertEqual(read.call_args.args[0][-1], '/usr/lib64/libc.so.6')
+        with patch.object(subprocess, 'run', side_effect=OSError('private')):
+            self.assertIsNone(probe.runtime_symbol(b' in libc.so.6[1100,abc+def]'))
 
     def test_unavailable_guest_journal_preserves_the_original_failure(self):
         failed = b'FATAL:zygote_host_impl_linux.cc] Check failed: kZygoteHelloMessage'

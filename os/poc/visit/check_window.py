@@ -181,8 +181,9 @@ def loader_stage(log):
     return stage
 
 
-def run_window(name, command, *, trace=False):
-    script = SESSION.replace('env -i HOME=', 'env -i LD_DEBUG=libs HOME=') if trace else SESSION
+def run_window(name, command, *, trace=False, script=SESSION):
+    if trace:
+        script = script.replace('env -i HOME=', 'env -i LD_DEBUG=libs HOME=')
     try:
         completed = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    input=script.encode(), timeout=45)
@@ -197,6 +198,40 @@ def run_window(name, command, *, trace=False):
         print(name, loader_stage(completed.stdout), flush=True)
     print(name, verdict, 'exit', completed.returncode, flush=True)
     return verdict
+
+
+def runtime_symbol(line):
+    # Newer Linux kernels include the file offset before the mapping.
+    # Resolve it against the matching Fedora builder RPM, never a path
+    # from the journal. Omit hidden functions and legacy address formats.
+    match = re.search(rb' in libc\.so\.6\[([0-9a-f]{1,16}),[0-9a-f]+\+[0-9a-f]+\]', line)
+    if not match:
+        return None
+    offset = int(match[1], 16)
+    try:
+        table = subprocess.run(['readelf', '--wide', '--program-headers', '--dyn-syms',
+                                '/usr/lib64/libc.so.6'], capture_output=True, check=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    pc = None
+    for row in table.stdout.splitlines():
+        fields = row.split()
+        if len(fields) >= 8 and fields[0] == b'LOAD' and b'E' in fields:
+            try:
+                start, address, _, size = (int(value, 16) for value in fields[1:5])
+            except ValueError:
+                continue
+            if start <= offset < start + size:
+                pc = address + offset - start
+        elif pc is not None and len(fields) >= 8 and fields[3] == b'FUNC':
+            try:
+                start, size = int(fields[1], 16), int(fields[2], 0)
+            except ValueError:
+                continue
+            name = fields[7].split(b'@')[0]
+            if start <= pc < start + size and re.fullmatch(rb'[a-zA-Z_]\w{0,63}', name):
+                return name.decode('ascii')
+    return None
 
 
 def guest_browser_event(start):
@@ -228,9 +263,28 @@ def guest_browser_event(start):
                 (b'libcap', 'capabilities library'),
             ):
                 if re.search(rb' in ' + re.escape(library) + rb'\.so(?:\.\d+)*\[', line):
+                    if library == b'libc':
+                        symbol = runtime_symbol(line)
+                        if symbol:
+                            return 'browser fault in C runtime: ' + symbol
                     return 'browser fault in ' + label
             return 'browser fault'
     return 'no matching kernel event'
+
+
+def compare_runtime():
+    # Only in the disposable builder after a confirmed browser libc fault.
+    # Change one variable per fresh, offline container. The first two match
+    # the working systemd control. The last resolves symbols before sandbox
+    # startup. None of these trials can replace the original launch result.
+    base = command_for(False)
+    account = base.copy()
+    account[account.index('--user') + 1] = 'nobody'
+    run_window('Offline TV window probe: account:', account)
+    run_window('Offline TV window probe: no new privileges:',
+               base[:2] + ['--security-opt=no-new-privileges'] + base[2:])
+    run_window('Offline TV window probe: eager linking:', base,
+               script=SESSION.replace('env -i HOME=', 'env -i LD_BIND_NOW=1 HOME='))
 
 
 def check(native=False, *, guest=False):
@@ -241,7 +295,10 @@ def check(native=False, *, guest=False):
         # The child has already sent the boot message. Repeating the loader
         # trace cannot explain why it stopped before the ready message.
         if guest:
-            print(name, guest_browser_event(start), flush=True)
+            event = guest_browser_event(start)
+            print(name, event, flush=True)
+            if event.startswith('browser fault in C runtime'):
+                compare_runtime()
     elif not native and verdict.startswith(('zygote ', 'browser exec', 'browser launch')):
         # Repeat in the identical unprivileged container. A zygote error
         # can carry stale errno, so check whether glibc reached the browser

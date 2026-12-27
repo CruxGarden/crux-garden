@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52078074609/job/161040215732) completed the direct call and callback. The [packaged call window](https://github.com/CruxGarden/crux-garden/actions/runs/52081246952/job/161039650292) faulted in the C runtime while the same program opened on Fedora. The x86 installer build now requests the same C runtime as the working control. The installed window and real household calls remain unverified.
+**December 27 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52081246934/job/161050389449) completed a direct callback with the shorter remote sequence. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52081246952/job/161047546425) confirmed that the protected browser stopped before pairing. [Matching the C runtime](https://github.com/CruxGarden/crux-garden/actions/runs/52084435729/job/161049729894) did not resolve the container crash. No real household trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 27 · Installed browser startup.** The remote reaches Open TV calls. The protected browser crashes before the invitation. The [offline check](os/poc/visit/check_window.py) compares startup conditions on the same packaged image. Preserve the sandbox and separate device consent. Require the installed chooser, then a saved callback between two installed TVs.
 
 **December 27 · x86 TV installation.** The [installer build](os/release/build-guest) now aligns its C runtime with the Fedora session that opened the call window. Require the packaged window to load, then verify the installed TV reaches the direct keypad and returns to Home. A remote-only return call on two installed TVs is still open.
 
