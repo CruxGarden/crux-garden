@@ -6,6 +6,9 @@ on:
       build:
         type: string
         required: true
+      tv_only:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       build:
@@ -17,14 +20,12 @@ permissions:
   contents: read
 jobs:
   boot:
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x86_64, runner: ubuntu-24.04, packages: 'ovmf qemu-system-x86' }
-          - { arch: arm64, runner: ubuntu-24.04-arm, packages: 'qemu-efi-aarch64 qemu-system-arm' }
+        arch: ${{ fromJSON(inputs.tv_only && '["x86_64"]' || '["x86_64","arm64"]') }}
     env:
       BUILD: ${{ inputs.build }}
       ARCH: ${{ matrix.arch }}
@@ -42,7 +43,7 @@ jobs:
             (.event == "push" or .event == "workflow_dispatch")'
       - name: Prepare isolated runner
         run: |
-          tools/distribution/ubuntu-deps --no-install-recommends acl libarchive-tools python3-pil tesseract-ocr tesseract-ocr-eng qemu-utils ${{ matrix.packages }}
+          tools/distribution/ubuntu-deps --no-install-recommends acl libarchive-tools python3-pil tesseract-ocr tesseract-ocr-eng qemu-utils ${{ matrix.arch == 'arm64' && 'qemu-efi-aarch64 qemu-system-arm' || 'ovmf qemu-system-x86' }}
           if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$USER:rw" /dev/kvm; fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:

@@ -43,6 +43,10 @@ permissions:
 jobs:
   source:
     runs-on: ubuntu-24.04
+    # On a TV-only candidate, test the installed x86 call window as
+    # soon as its ISO exists. An explicit full install always wins.
+    outputs:
+      tv_only: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/') && contains(github.event.head_commit.message, '[test-tv-install]') && !contains(github.event.head_commit.message, '[test-install]') }}
     steps:
       - name: Require an explicit package check on a feature branch
         if: github.event_name == 'workflow_dispatch' && inputs.target != 'installers'
@@ -112,7 +116,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, arm64]
+        arch: ${{ fromJSON(needs.source.outputs.tv_only == 'true' && '["x86_64"]' || '["x86_64","arm64"]') }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -137,18 +141,19 @@ jobs:
           retention-days: 7
   installed-home:
     # Opt into the long offline test on a candidate push. The current
-    # run ID fixes the exact pair of installer artifacts under test.
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/') && contains(github.event.head_commit.message, '[test-install]')
-    needs: build
+    # run ID fixes the exact installer artifacts under test.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/') && (needs.source.outputs.tv_only == 'true' || contains(github.event.head_commit.message, '[test-install]'))
+    needs: [source, build]
     permissions:
       actions: read
       contents: read
     uses: ./.github/workflows/os-boot.yml
     with:
       build: ${{ format('{0}', github.run_id) }}
+      tv_only: ${{ needs.source.outputs.tv_only == 'true' }}
   arm-disk:
-    if: github.event_name == 'push' || inputs.target == 'installers'
-    needs: build
+    if: needs.source.outputs.tv_only != 'true' && (github.event_name == 'push' || inputs.target == 'installers')
+    needs: [source, build]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:

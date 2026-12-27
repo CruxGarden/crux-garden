@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · Direct TV calls.** The [x86 builder](https://github.com/CruxGarden/crux-garden/actions/runs/52058858242/job/160968305137) produced the ISO. The TV call window opened in isolated Fedora but still failed in the container after the browser resources were matched. The [installed VM test](https://github.com/CruxGarden/crux-garden/actions/runs/52058858242) is pending. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52055927349/job/160968995739) passed direct video and a saved return call. No household trial yet.
+**December 26 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52058858233/job/160978199978) passed a direct call, restart and return call without a server. The [installed x86 test](https://github.com/CruxGarden/crux-garden/actions/runs/52058858242) has been waiting on the other architecture for over 30 minutes. A focused branch check can now test an x86 installer independently. The installed call window remains unverified. No household test yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Shorten installed TV testing.** The x86 ISO from 72a07ba completed at 05:12 UTC. The full installation job was still waiting on its sibling build at 05:49. For this journey use the marker [test-tv-install] on a codex branch. Only the x86 installer is built, and its exact artifact goes to the existing offline VM test. It still has to open the actual call screen, reach direct code entry using remote keys, reject a bad prefix, return to Home, and pass the boot checks. The full install marker takes precedence. Default pushes, release and manual boot targets stay unchanged.
+
+Checked the workflow with actionlint 1.7.4 and the existing GitHub ARM runner label configured, 48 local expression cases, both runner and package choices, unchanged publication and build steps, 210 OS tests and 18 release and boot harness tests. This change tests the workflow itself. There is no new runtime fix. Compare the [packaged filesystem and account checks](https://github.com/CruxGarden/crux-garden/actions/runs/52061670922/job/160978001144) with the installed VM before changing the runtime. If the installed VM still fails, remove the extra DevTools pack unless there is evidence it is needed. Keep browser isolation enabled.
+
+The 72a07ba simulated TV test passed direct audio and video with saved callback, blocked direct without assistance or capture, and separate relay consent scenarios. Keep simulated, installed and household evidence separate.
 
 **December 26 · Isolate the packaged TV fault.** On 72a07ba the call window loaded under systemd in the Fedora builder. The container still reported a missing file during Chromium startup even when given the explicit helper path. The [last installed VM](https://github.com/CruxGarden/crux-garden/actions/runs/52043562778/job/160940204868) crashed before the chooser. The two failures may have different causes. Check the 72a07ba installed VM separately. If it also fails, remove the added DevTools resource pack unless evidence shows it is needed.
 
