@@ -190,7 +190,7 @@ def check():
                 wait_for_screen("direct", process, r"Open TV calls|No service or relay", 45)
                 if cpu == "x86_64":
                     # Enter the actual installed helper, not just its launcher.
-                    # No network adapter or media devices. A leading 1 cannot
+                    # No network adapter or media devices. A leading 5 cannot
                     # form an invitation, even if OK is pressed again.
                     press("down", "ret")
                     wait_for_screen("tv-chooser", process, r"Call from TV|Join a visit", 90)
@@ -198,7 +198,7 @@ def check():
                     wait_for_screen("tv-direct", process, r"Host directly|Enter direct code", 45)
                     press("right", "ret")
                     wait_for_screen("tv-keypad", process, r"someone you trust|Clear\s+0\s+Delete", 45)
-                    press("ret")
+                    press("right", "ret")
                     wait_for_screen("tv-invalid", process, r"Check the code", 45)
                     press("esc")
                     wait_for_screen("tv-closed", process, r"Open TV calls", 45)

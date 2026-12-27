@@ -71,7 +71,7 @@ If the short code doesn't work across your network, try **Network details** and 
 
 1. On both TVs, choose **Visit family → Call directly → Open TV calls → Direct visit**.
 2. Choose **Host directly** on one TV. Privately read the code to the other person. It contains your network address. It expires within five minutes.
-3. On the second TV, choose **Enter direct code**, enter the digits and press **OK** on **Connect**. A mistyped code can put the focus on **Delete** instead. Check the last digits and correct them. Only use a code from someone you trust.
+3. On the second TV, choose **Enter direct code**. Only use a code from someone you trust. Start with **4** or **6**. If you press another digit first, try again without deleting it. Check the digits if **Delete** lights up. Press **OK** on **Connect** when ready.
 4. Compare the new eight digits together. If they differ, exit. If they match, confirm on both screens.
 5. Choose **Video call**. The other person chooses **Answer with video**. Each TV asks about the microphone first and the camera second. Press Right, then OK for each device you agree to share. Cancelling either prompt leaves both devices off. To talk without video, choose **Audio call** instead.
 

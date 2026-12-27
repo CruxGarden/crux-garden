@@ -495,7 +495,19 @@ for (const routeName of routes)
           '',
         );
         await press(b, 'Enter direct code');
-        await b.getByRole('button', { name: '1', exact: true }).waitFor();
+        await b.getByRole('button', { name: '4', exact: true }).waitFor();
+        // Some remotes send number keys. A bad prefix must not consume
+        // the next valid digit, and clearing must return to a valid start.
+        await b.keyboard.press('0');
+        await b.getByText(/Start with 4 or 6/).waitFor();
+        await b.keyboard.press('6');
+        assert.equal(await b.getByLabel('Join code').innerText(), '6');
+        await press(b, 'Clear');
+        assert.equal(await b.locator(':focus').innerText(), '4');
+        assert.equal(
+          await b.getByRole('button', { name: 'Connect' }).isEnabled(),
+          false,
+        );
         for (const digit of code) await b.keyboard.press(digit);
         await press(b, 'Connect');
         // Media negotiation can finish before the joining TV receives its

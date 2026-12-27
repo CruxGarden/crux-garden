@@ -189,6 +189,14 @@ def run(a, b, direct=False, blocked=False, networks=None, homes=None):
         pattern = r'4[0-9]{17}' if networks else r'6[0-9]{47}'
         a.wait(lambda d: re.fullmatch(pattern, d.get('code', '')), 'direct code')
         b.press('Enter direct code')
+        b.wait(lambda d: d.get('focus') == '4', 'direct keypad starts on a valid prefix')
+        b.key('r')
+        b.wait(lambda d: d.get('focus') == '5', 'invalid prefix button')
+        b.key('o')
+        b.wait(lambda d: d.get('focus') == '4' and d.get('entered') == '' and
+               'Start with 4 or 6' in d['text'], 'reject invalid prefix without manual deletion')
+        if b.state['peerCount'] or b.state['assisted'] or b.state['captures'] or 'Connect' in b.state['buttons']:
+            raise RuntimeError('Invalid prefix started a connection')
     else:
         b.press('Assisted setup')
         b.wait(lambda d: all(word in d['text'] for word in ('Connect TVs', 'Pair a TV', 'eight digits')),

@@ -50,7 +50,7 @@ class InstalledHome(unittest.TestCase):
                     self.assertRegex("Enter direct code\nOnly enter a code from someone you trust.", pattern)
                 if phase == "tv-invalid":
                     self.assertNotRegex("Enter direct code\nClear 0 Delete", pattern)
-                    self.assertRegex("Enter direct code\n1\nCheck the code.", pattern)
+                    self.assertRegex("Enter direct code\nCheck the code. Start with 4 or 6.", pattern)
                 if phase == "tv-closed":
                     self.assertNotRegex("TV call\nUse the call window to manage your visit.", pattern)
                     self.assertRegex("Call directly\nOpen TV calls", pattern)
@@ -78,7 +78,7 @@ class InstalledHome(unittest.TestCase):
             # In particular, never accept pairing in a boot test.
             disk_keys = [key for event in keys.call_args_list for key in event.args]
             start = disk_keys.index("down")
-            helper_keys = [] if serial else ["down", "ret", "ret", "right", "ret", "ret", "esc"]
+            helper_keys = [] if serial else ["down", "ret", "ret", "right", "ret", "right", "ret", "esc"]
             self.assertEqual(disk_keys[start:], [
                 "down", "down", "down", "ret", "down", "ret", *helper_keys,
                 "esc", "down", "down", "ret", "esc", "esc",

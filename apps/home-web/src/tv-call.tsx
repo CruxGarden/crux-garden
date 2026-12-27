@@ -460,6 +460,8 @@ function Keypad({
   direct?: boolean;
 }) {
   const [text, set] = useState('');
+  const [badPrefix, warnPrefix] = useState(false);
+  const firstDigit = useRef<HTMLButtonElement>(null);
   const [address, save] = useState('');
   const [step, next] = useState<'code' | 'address' | 'port'>('code');
   const [local, setLocal] = useState('');
@@ -494,7 +496,12 @@ function Keypad({
   const connectButton = useRef<HTMLButtonElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (!direct || text.length !== length) return;
+    if (!direct) return;
+    if (!text) {
+      firstDigit.current?.focus();
+      return;
+    }
+    if (text.length !== length) return;
     // A long code should take just one more OK. Never dial on the final digit.
     (enabled ? connectButton : deleteButton).current?.focus();
   }, [direct, text, length, enabled]);
@@ -504,6 +511,13 @@ function Keypad({
     document.querySelector<HTMLButtonElement>('.tv-pad button')?.focus();
   }
   function press(value: string) {
+    // A mistyped prefix must never turn into a dead end 48 digits later.
+    if (direct && !text && /^[0-9]$/.test(value) && !/^[46]$/.test(value)) {
+      warnPrefix(true);
+      firstDigit.current?.focus();
+      return;
+    }
+    warnPrefix(false);
     if (value === 'Delete') return set(text.slice(0, -1));
     if (value === 'Clear') return set('');
     if (value === '.') {
@@ -555,11 +569,10 @@ function Keypad({
         >
           {(direct ? directDigits(text) : code ? group(text) : text) || '—'}
         </output>
-        {code &&
-          (direct
-            ? text.length === length || (text && !/^[46]/.test(text))
-            : text.length === 7 && local) &&
-          !enabled && <p role="alert">Check the code.</p>}
+        {badPrefix && <p role="alert">Check the code. Start with 4 or 6.</p>}
+        {code && text.length === length && (direct || local) && !enabled && (
+          <p role="alert">Check the code.</p>
+        )}
       </div>
       <div className="tv-pad">
         {pad.map((digit, i) => {
@@ -567,8 +580,14 @@ function Keypad({
           return (
             <button
               key={i}
-              ref={value === 'Delete' ? deleteButton : undefined}
-              autoFocus={!i}
+              ref={
+                value === 'Delete'
+                  ? deleteButton
+                  : value === '4'
+                    ? firstDigit
+                    : undefined
+              }
+              autoFocus={!direct && !i}
               onClick={() => press(value)}
             >
               {value}

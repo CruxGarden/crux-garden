@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · Direct TV calls.** On c6584e6 the [installed x86-64 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52033715987/job/160904065978) reached Welcome and Call directly, then the call app crashed before the chooser. [Simulated TVs on separate networks](https://github.com/CruxGarden/crux-garden/actions/runs/52033715963/job/160904394663) passed two-way video and a saved return call without an operator, DNS, STUN or TURN. The next installed test distinguishes five startup stages. No household trial yet.
+**December 26 · Direct TV calls.** The [keypad](apps/home-web/src/tv-call.tsx) now starts on 4 and rejects invalid first digits immediately. Muted Qt checks passed pairing, saving, restart and a direct video callback. [Installed x86-64 startup](https://github.com/CruxGarden/crux-garden/actions/runs/52043562778) is still under investigation. No household trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Remote code entry.** Reproduced the impossible initial focus on 1 with the offscreen Qt guide. [The keypad](apps/home-web/src/tv-call.tsx) now starts on 4, ignores a wrong first digit and restores focus after deleting the last digit or clearing. The installed check uses Right then OK to try 5. The [remote exercise](os/poc/visit/check_pair.py) verifies an empty code without a peer, assistance or capture before completing pairing. Local root verification, strict desktop Home visits, eight boot assertions, a muted browser direct test, Qt guide and keypad, blocked direct, mutual save and return video call, LAN and separate opt-in assistance with packaged services passed.
+
+Check [1b6b798 installed startup](https://github.com/CruxGarden/crux-garden/actions/runs/52043562778) before another install run. It predates this keypad change. On b1de207 the [Fedora container probe](https://github.com/CruxGarden/crux-garden/actions/runs/52039916354/job/160907860734) reported a browser sandbox problem inside Podman. The installed cause remains unconfirmed. Preserve sandboxing. [Simulated TVs on separate networks](https://github.com/CruxGarden/crux-garden/actions/runs/52039916324/job/160920192986) passed direct, blocked and assisted trials.
 
 **December 26 · Installed TV crash.** Matching the Wayland decoration setting did not fix the VM failure. [The direct helper](os/poc/visit/main.cpp) now reserves a six-byte startup sequence for [Home](apps/home-desktop/garden-view/TvCall.h). The channel closes before the first local page response. No visitor logs reach Home. Read the latest installed screenshot after Welcome and compare against the [builder probe](https://github.com/CruxGarden/crux-garden/actions/runs/52039916354). The labels distinguish engine initialization, TV display, local service setup, building the screen and opening it. A later failure keeps the generic message. No change to the sandbox or route policy.
 
