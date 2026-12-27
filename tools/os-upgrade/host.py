@@ -15,7 +15,9 @@ TimeoutStartSec=25min
 StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/ttyS0
-ExecStart=/usr/bin/python3 -IBu /run/credentials/@system/upgrade.py {phase} {target}
+# Keep the old updater on pipes as it runs in the systemd service. An
+# interactive stderr can cause bootc to write a spinner to its JSON pipe.
+ExecStart=/usr/bin/bash -o pipefail -c '/usr/bin/python3 -IBu /run/credentials/@system/upgrade.py {phase} {target} 2>&1 | /usr/bin/cat'
 """
     data = {"systemd.unit-dropin.graphical.target": b"[Unit]\nWants=exercise.service\n",
             "systemd.extra-unit.exercise.service": unit.encode(),

@@ -154,7 +154,15 @@ def materialize(root, manifest, arch):
 
 
 def status():
-    return json.loads(subprocess.check_output(["bootc", "status", "--json"]))["status"]
+    # A terminal on stderr enables bootc progress even when stdout is a
+    # JSON pipe. Keep both off the terminal during manual checks.
+    try:
+        raw = subprocess.check_output(["bootc", "status", "--json"], stderr=subprocess.PIPE)
+    except subprocess.CalledProcessError as error:
+        if error.stderr:
+            print(error.stderr.decode(errors="replace").strip(), file=sys.stderr)
+        raise
+    return json.loads(raw)["status"]
 
 
 def digest(st, slot):

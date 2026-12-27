@@ -305,6 +305,11 @@ class UpdateTests(unittest.TestCase):
                 client.main()
             confirm.assert_called_once_with({"sequence": 8})
 
+    def test_interactive_status_keeps_progress_out_of_json(self):
+        with patch.object(subprocess, "check_output", return_value=b'{"status":{"staged":null}}') as command:
+            self.assertEqual(client.status(), {"staged": None})
+            command.assert_called_once_with(["bootc", "status", "--json"], stderr=subprocess.PIPE)
+
     def test_replay_downgrade_and_pending(self):
         st = {"booted": {"image": {"imageDigest": "old"}}}
         self.assertIsNone(client.decide(st, {}, 3, 4, "new"))
