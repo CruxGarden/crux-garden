@@ -76,19 +76,40 @@ class WindowTest(unittest.TestCase):
             self.assertFalse(probe.check(native=True))
         self.assertEqual(output.getvalue(), 'Offline Fedora TV window probe: service setup exit 125\n')
 
-    def test_explicit_browser_path_is_only_a_comparison(self):
+    def test_compare_packaged_root_in_the_same_isolation_without_hiding_failure(self):
+        root = b'/var/lib/containers/storage/overlay/' + b'a' * 64 + b'/merged\n'
         with patch.object(subprocess, 'run', side_effect=[
                 subprocess.CompletedProcess([], 0, stdout=b'FATAL:zygote_host_impl_linux.cc] kZygoteBootMessage'),
-                subprocess.CompletedProcess([], 124, stdout=b'qml: TV call screen loaded')]) as invoke, \
+                subprocess.CompletedProcess([], 124, stdout=b'qml: TV call screen loaded'),
+                subprocess.CompletedProcess([], 0, stdout=root),
+                subprocess.CompletedProcess([], 124, stdout=b'TV session started\nqml: TV call screen loaded'),
+                subprocess.CompletedProcess([], 0)]) as invoke, \
                 patch('sys.stdout', new_callable=io.StringIO) as output:
             self.assertFalse(probe.check())
-        normal, comparison = invoke.call_args_list
-        self.assertEqual(normal.args, comparison.args)
-        override = b'QTWEBENGINEPROCESS_PATH=/usr/lib64/qt6/libexec/QtWebEngineProcess '
-        self.assertNotIn(override, normal.kwargs['input'])
-        self.assertIn(override, comparison.kwargs['input'])
-        self.assertEqual(comparison.kwargs['input'].replace(override, b''), normal.kwargs['input'])
-        self.assertIn('explicit browser path: loaded', output.getvalue())
+        normal, user, mount, comparison, cleanup = invoke.call_args_list
+        self.assertEqual(user.args[0], ['nobody' if item == 'greetd' else item for item in normal.args[0]])
+        self.assertEqual(normal.kwargs, user.kwargs)
+        self.assertEqual(mount.args[0], ['podman', 'image', 'mount', probe.IMAGE])
+        self.assertEqual(cleanup.args[0], ['podman', 'image', 'unmount', probe.IMAGE])
+        args = comparison.args[0].copy()
+        args.remove('--property=RootDirectory=' + root.decode().strip())
+        args.remove('--property=MountAPIVFS=yes')
+        self.assertEqual(args, probe.command_for(True))
+        self.assertEqual(comparison.kwargs['input'], normal.kwargs['input'])
+        self.assertIn('packaged root: loaded', output.getvalue())
+        self.assertNotIn(root.decode().strip(), output.getvalue())
+
+    def test_packaged_comparison_cleans_up_and_rejects_unexpected_mounts(self):
+        for path in (b'/', b'/private', b'/var/lib/containers/storage/overlay/../../merged', b'',
+                     b'/var/lib/containers/storage/overlay/' + b'f'*64 + b'/merged'):
+            with self.subTest(path=path), patch.object(subprocess, 'run', side_effect=[
+                    subprocess.CompletedProcess([], 0, stdout=path),
+                    *([subprocess.TimeoutExpired('private', 45)] if path.endswith(b'f/merged') else []),
+                    subprocess.CompletedProcess([], 0)]) as invoke, \
+                    patch('sys.stdout', new_callable=io.StringIO) as output:
+                probe.compare_image()
+                self.assertEqual(invoke.call_args.args[0], ['podman', 'image', 'unmount', probe.IMAGE])
+                self.assertNotIn('private', output.getvalue())
 
     def test_container_failure_is_distinct_from_call_failure(self):
         def diagnose(output):

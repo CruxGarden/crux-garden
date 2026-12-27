@@ -3,6 +3,8 @@ import re
 import subprocess
 import sys
 
+IMAGE = 'localhost/crux-garden/home:poc'
+
 # Run the same unprivileged binary from the completed OS image. Cage supplies
 # the private Wayland socket. No devices, owner directory, input or network.
 # Keep the outer shell alive so Cage's child never has PID 1 as its parent.
@@ -141,30 +143,59 @@ def command_for(native):
         # to the shell, never a terminal or the calling user's stdin.
         'podman', 'run', '--rm', '--arch', 'amd64', '--pull=never', '--network=none',
         '--cap-drop=ALL', '--user', 'greetd', '-i', '-w', '/usr/libexec/crux-home',
-        '--entrypoint', '/bin/bash', 'localhost/crux-garden/home:poc', '-seu',
+        '--entrypoint', '/bin/bash', IMAGE, '-seu',
     ]
 
 
-def check(native=False, *, explicit_path=False):
-    name = 'Offline Fedora TV window probe:' if native else 'Offline TV window probe:'
-    script = SESSION
-    if explicit_path:
-        # Compare only the Fedora-packaged helper location. No flags or
-        # environment from the runner cross into the call process.
-        name = 'Offline TV window probe: explicit browser path:'
-        script = SESSION.replace('env -i HOME=', 'env -i QTWEBENGINEPROCESS_PATH=/usr/lib64/qt6/libexec/QtWebEngineProcess HOME=')
+def compare_image():
+    # The disposable Fedora VM already built and ran this local image.
+    # Change only the filesystem under the isolated systemd-run test.
+    # Never use a directory supplied on the command line or a host device.
     try:
-        completed = subprocess.run(command_for(native), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   input=script.encode(), timeout=45)
+        mount = subprocess.run(['podman', 'image', 'mount', IMAGE], capture_output=True, timeout=15)
+        if mount.returncode:
+            print('Offline TV window probe: packaged root unavailable')
+            return
+        try:
+            root = mount.stdout.strip()
+            if not re.fullmatch(rb'/var/lib/containers/storage/overlay/[0-9a-f]{64}/merged', root):
+                print('Offline TV window probe: unrecognized image mount')
+                return
+            command = command_for(True)
+            command[1:1] = ['--property=RootDirectory=' + root.decode('ascii'), '--property=MountAPIVFS=yes']
+            run_window('Offline TV window probe: packaged root:', command)
+        finally:
+            subprocess.run(['podman', 'image', 'unmount', IMAGE], capture_output=True, check=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        print('Offline TV window probe: packaged root comparison unavailable')
+
+
+def run_window(name, command):
+    try:
+        completed = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   input=SESSION.encode(), timeout=45)
     except (OSError, subprocess.TimeoutExpired):
         print(name, 'runner unavailable')
-        return False
-    verdict = diagnosis(completed) if not native or b'TV session started' in completed.stdout else 'service setup'
+        return 'unavailable'
+    if command[0] == 'systemd-run' and b'TV session started' not in completed.stdout:
+        verdict = 'service setup'
+    else:
+        verdict = diagnosis(completed)
     print(name, verdict, 'exit', completed.returncode, flush=True)
-    if not native and not explicit_path and verdict.startswith(('zygote ', 'browser exec', 'browser launch')):
-        # The comparison is diagnostic only. It cannot turn a failed
-        # launch of the normal installed configuration into a pass.
-        check(explicit_path=True)
+    return verdict
+
+
+def check(native=False):
+    name = 'Offline Fedora TV window probe:' if native else 'Offline TV window probe:'
+    verdict = run_window(name, command_for(native))
+    if not native and verdict.startswith(('zygote ', 'browser exec', 'browser launch')):
+        # Change only the container account, then hold it fixed while
+        # comparing the packaged filesystem with the Fedora builder.
+        # Neither comparison can turn a failed default launch into a pass.
+        command = command_for(False)
+        command[command.index('--user') + 1] = 'nobody'
+        run_window('Offline TV window probe: container as nobody:', command)
+        compare_image()
     return verdict == 'loaded'
 
 

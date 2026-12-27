@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · Direct TV calls.** [The same x86 call app](https://github.com/CruxGarden/crux-garden/actions/runs/52055927427/job/160958914129) opened in isolated Fedora but failed inside the packaged image, even with the browser path set explicitly. The next installation test checks a verified difference in the browser files. The crash fix is unconfirmed. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52052989860/job/160959587078) passed direct calls and restart. No household trial yet.
+**December 26 · Direct TV calls.** The [x86 builder](https://github.com/CruxGarden/crux-garden/actions/runs/52058858242/job/160968305137) produced the ISO. The TV call window opened in isolated Fedora but still failed in the container after the browser resources were matched. The [installed VM test](https://github.com/CruxGarden/crux-garden/actions/runs/52058858242) is pending. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52055927349/job/160968995739) passed direct video and a saved return call. No household trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Isolate the packaged TV fault.** On 72a07ba the call window loaded under systemd in the Fedora builder. The container still reported a missing file during Chromium startup even when given the explicit helper path. The [last installed VM](https://github.com/CruxGarden/crux-garden/actions/runs/52043562778/job/160940204868) crashed before the chooser. The two failures may have different causes. Check the 72a07ba installed VM separately. If it also fails, remove the added DevTools resource pack unless evidence shows it is needed.
+
+The build check now varies only the container account, then runs the packaged filesystem under the same restricted service as the successful Fedora check. If both accounts fail but the packaged root loads, investigate container policy separately from the installed crash. If the packaged root also fails during browser startup, compare its runtime dependencies with Fedora. A service setup failure gives no browser verdict. The comparison cannot override the original failure. No change to production or the browser sandbox.
+
+Passed 210 OS tests including 10 window tests and 18 additional release and boot harness tests in an isolated checkout. The mount and service calls were simulated locally. Check their actual execution on the next x86 builder. The two simulated TVs also covered blocked direct calls with assistance off and separate mutual consent for fallback. No real devices or hosted trial.
 
 **December 26 · x86 call window comparison.** On b8ec071 the unprivileged Fedora session loaded the actual call window and stayed open to the timeout. The packaged helper failed at Chromium startup twice. Pointing directly to the packaged QtWebEngineProcess made no difference. The executable and its linked libraries passed preflight. The earlier [installed test](https://github.com/CruxGarden/crux-garden/actions/runs/52043562778/job/160940204868) stopped building the window before the chooser.
 
