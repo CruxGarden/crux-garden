@@ -11,6 +11,9 @@ IMAGE = 'localhost/crux-garden/home:poc'
 SESSION = r"""
 umask 077
 echo "TV session started"
+if test "$(rpm -q --qf '%{VERSION}' qt6-qtwebengine 2>/dev/null)" = 6.11.3; then
+  echo "TV WebEngine 6.11.3"
+fi
 engine=/usr/lib64/qt6/libexec/QtWebEngineProcess
 if ! test -x "$engine"; then
   echo "TV engine unavailable"
@@ -55,10 +58,13 @@ def diagnosis(result):
     # child startup error even if Chromium later reports a generic failure.
     fatal = [line for line in log.splitlines() if b'fatal:' in line or b'check failed:' in line]
     if any(b'zygote_host_impl_linux' in line for line in fatal):
+        # LD_DEBUG also describes optional lookups caught by the caller
+        # as "(fatal)". Keep actual linker errors, which lack its PID prefix.
+        log = b'\n'.join(line for line in log.splitlines() if not re.match(rb'\s*\d+:\s+', line))
         # Fedora release builds can omit the failed assertion's expression.
-        # Match only the two known call sites in Chromium 140, never echo
-        # arbitrary line numbers, arguments or text from the browser.
-        site = re.search(rb'zygote_host_impl_linux\.cc[:(](192|204)\b', b'\n'.join(fatal))
+        # Qt WebEngine 6.11.3 pins qtwebengine-chromium bcc09a68.
+        # Its two ReceiveFixedMessage checks differ from stock Chromium.
+        site = re.search(rb'zygote_host_impl_linux\.cc[:(](210|224)\b', b'\n'.join(fatal))
         for marker, reason in (
             (b'tv engine unavailable', 'missing browser executable'),
             (b'tv engine library check failed', 'browser dependency check failed'),
@@ -77,8 +83,16 @@ def diagnosis(result):
         ):
             if marker in log:
                 return reason
-        if site:
-            return 'zygote host site 192' if site[1] == b'192' else 'zygote host site 204'
+        for source, reason in (
+            (b'zygote_main_linux.cc', 'browser child initialization'),
+            (b'credentials.cc', 'process credentials'),
+            (b'namespace_sandbox.cc', 'browser namespace'),
+            (b'sandbox_linux.cc', 'browser sandbox'),
+        ):
+            if any(source in line for line in fatal):
+                return reason
+        if site and b'tv webengine 6.11.3' in log.splitlines():
+            return 'zygote boot handshake' if site[1] == b'210' else 'zygote hello handshake'
     # Prefer the fatal line to any unrelated warnings. Only constant
     # labels leave the runner, never the line or an extracted path.
     if fatal:

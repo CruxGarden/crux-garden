@@ -1,8 +1,6 @@
 FROM quay.io/fedora/fedora-bootc@sha256:5382399ba1bceda449481a86231553088c67947d305a6a97a131d4027a3ea082
 # On x86, newer NVIDIA GPUs use Mesa Zink over NVK for Home's OpenGL context.
 # Keep Fedora's ABI stub and test the actual media reader in the finished image.
-# Match the tested x86 Qt WebEngine resource set. Fedora splits the
-# DevTools .pak from the other data files. No debugging port is enabled.
 # Cage starts Xwayland on demand. Check that Fedora built that path into Cage.
 # Weak dependencies are off, so explicitly select the portal and its GTK backend.
 # The Cisco binary has separate delivery terms and cannot ride in an image
@@ -10,7 +8,7 @@ FROM quay.io/fedora/fedora-bootc@sha256:5382399ba1bceda449481a86231553088c67947d
 # Retry Fedora mirror discovery only. Keep package and signature failures fatal.
 RUN set -eu; \
     extra=""; \
-    if [ "$(rpm --eval '%{_arch}')" = x86_64 ]; then extra="mesa-vulkan-drivers qt6-qtwebengine-devtools"; fi; \
+    if [ "$(rpm --eval '%{_arch}')" = x86_64 ]; then extra=mesa-vulkan-drivers; fi; \
     log=$(mktemp); attempt=1; \
     while :; do \
       if LC_ALL=C dnf -y install --setopt=install_weak_deps=False --exclude='openh264*' --exclude='mozilla-openh264' --exclude='gstreamer1-plugin-openh264' noopenh264 \
@@ -52,7 +50,7 @@ RUN set -eu; \
     dnf clean all; \
     if [ -n "$extra" ]; then \
       test -x /usr/lib64/qt6/libexec/QtWebEngineProcess; \
-      for asset in qtwebengine_resources.pak qtwebengine_resources_100p.pak qtwebengine_resources_200p.pak qtwebengine_devtools_resources.pak v8_context_snapshot.bin; do \
+      for asset in qtwebengine_resources.pak qtwebengine_resources_100p.pak qtwebengine_resources_200p.pak v8_context_snapshot.bin; do \
         test -s "/usr/share/qt6/resources/$asset" || { echo "Missing TV browser resource $asset" >&2; exit 1; }; \
       done; \
       test -s /usr/lib64/dri/radeonsi_dri.so; \

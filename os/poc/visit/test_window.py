@@ -49,11 +49,38 @@ class WindowTest(unittest.TestCase):
                 self.assertEqual(probe.diagnosis(subprocess.CompletedProcess([], 0, stdout=log + fatal)), expected)
         self.assertIn('ld-linux-x86-64.so.2 --list', probe.SESSION)
 
-    def test_official_browser_failure_sites_are_bounded(self):
-        for site, expected in ((b'(192)', 'zygote host site 192'), (b':204]', 'zygote host site 204'),
-                               (b'(999)', 'zygote host')):
-            log = b'FATAL:zygote_host_impl_linux.cc' + site + b' private error'
-            self.assertEqual(probe.diagnosis(subprocess.CompletedProcess([], 0, stdout=log)), expected)
+    def test_qt_webengine_release_handshakes_do_not_blame_stale_errno(self):
+        for site, expected in ((b'(210)', 'zygote boot handshake'), (b':224]', 'zygote hello handshake'),
+                               (b'(192)', 'zygote host'), (b':204]', 'zygote host'), (b'(999)', 'zygote host')):
+            log = b'TV WebEngine 6.11.3\nFATAL:content/browser/zygote_host/zygote_host_impl_linux.cc' + site
+            if 'handshake' in expected:
+                log += b' Check failed: . : No such file or directory (2)'
+            with self.subTest(site=site):
+                self.assertEqual(probe.diagnosis(subprocess.CompletedProcess([], 0, stdout=log)), expected)
+        log = b'TV WebEngine 6.12.0\nFATAL:zygote_host_impl_linux.cc:210] private'
+        self.assertEqual(probe.diagnosis(subprocess.CompletedProcess([], 0, stdout=log)), 'zygote host')
+        log = b'TV WebEngine 6.11.3\nFailed to create a new namespace\nFATAL:zygote_host_impl_linux.cc:210] No such file'
+        self.assertEqual(probe.diagnosis(subprocess.CompletedProcess([], 0, stdout=log)), 'browser namespace')
+
+    def test_loader_debug_messages_are_not_fatal_symbol_errors(self):
+        parent = b'TV WebEngine 6.11.3\nFATAL:zygote_host_impl_linux.cc:210] No such file\n'
+        for line, expected in (
+            (b'   16: /private.so: error: symbol lookup error: undefined symbol: optional (fatal)', 'zygote boot handshake'),
+            (b'QtWebEngineProcess: symbol lookup error: private.so: undefined symbol: required', 'browser symbol lookup'),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(probe.diagnosis(subprocess.CompletedProcess([], 0, stdout=parent + line)), expected)
+
+    def test_child_fatal_precedes_parent_handshake(self):
+        for child, reason in ((b'zygote_main_linux.cc', 'browser child initialization'),
+                              (b'credentials.cc', 'process credentials'),
+                              (b'namespace_sandbox.cc', 'browser namespace'),
+                              (b'sandbox_linux.cc', 'browser sandbox')):
+            with self.subTest(child=child):
+                host = b'FATAL:zygote_host_impl_linux.cc:210] No such file'
+                for level, expected in ((b'FATAL:', reason), (b'WARNING:', 'zygote boot handshake')):
+                    log = b'TV WebEngine 6.11.3\n' + level + child + b':3] private\n' + host
+                    self.assertEqual(probe.diagnosis(subprocess.CompletedProcess([], 1, stdout=log)), expected)
 
     def test_builder_has_private_devices_and_network_and_no_raw_output(self):
         log = b'TV session started\nTV display ready\nFATAL:zygote_host_impl_linux.cc private: Permission denied'

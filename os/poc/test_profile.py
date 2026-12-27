@@ -258,16 +258,38 @@ echo "home $XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE $WAYLAND_DISPLAY $DISPLAY ${DB
 
     def test_x86_call_browser_runtime(self):
         recipe = (HERE / 'Containerfile.deps').read_text()
-        # Exercise the package selection as shipped, including the separate
-        # Fedora resource pack. No Qt SDK or browser debugging flags.
+        # Exercise the shipped package selection without installing the SDK
+        # or the extra browser debugging resources.
         select = recipe.split('RUN set -eu;', 1)[1].split('log=$(mktemp)', 1)[0]
         for arch in ('x86_64', 'aarch64'):
             command = 'rpm() { echo ' + arch + '; }\n' + select + 'printf "%s" "$extra"'
             packages = subprocess.check_output(['/bin/sh', '-ec', command], text=True).split()
-            self.assertEqual('qt6-qtwebengine-devtools' in packages, arch == 'x86_64')
+            self.assertEqual('mesa-vulkan-drivers' in packages, arch == 'x86_64')
+            self.assertNotIn('qt6-qtwebengine-devtools', packages)
             self.assertNotIn('qt6-qtwebengine-devel', packages)
-        self.assertIn('test -x /usr/lib64/qt6/libexec/QtWebEngineProcess', recipe)
-        self.assertIn('qtwebengine_devtools_resources.pak', recipe)
+        checks = recipe.split('if [ -n "$extra" ]; then', 1)[1].split('test -s /usr/lib64/dri/', 1)[0]
+        checks = checks.replace('/usr/', './usr/') + 'true'
+        engine = self.root / 'usr/lib64/qt6/libexec/QtWebEngineProcess'
+        engine.parent.mkdir(parents=True)
+        engine.touch(mode=0o700)
+        resources = self.root / 'usr/share/qt6/resources'
+        resources.mkdir(parents=True)
+        assets = [resources / name for name in ('qtwebengine_resources.pak', 'qtwebengine_resources_100p.pak',
+                                                'qtwebengine_resources_200p.pak', 'v8_context_snapshot.bin')]
+        for asset in assets:
+            asset.write_bytes(b'ok')
+
+        def passes():
+            return subprocess.run(['/bin/sh', '-ec', checks], cwd=self.root, capture_output=True).returncode == 0
+
+        self.assertTrue(passes())
+        engine.chmod(0o600)
+        self.assertFalse(passes())
+        engine.chmod(0o700)
+        for asset in assets:
+            asset.write_bytes(b'')
+            self.assertFalse(passes(), asset.name)
+            asset.write_bytes(b'ok')
         self.assertNotIn('QTWEBENGINE_REMOTE_DEBUGGING', recipe)
 
     def test_dependency_layer_retries_mirror_lookup_only(self):
