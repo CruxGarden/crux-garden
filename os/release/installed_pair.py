@@ -183,7 +183,7 @@ class Screen:
 
 def pair(first, second):
     second.press('right', 'ret')
-    second.expect('keypad', r'someone you trust|Clear\s+0\s+Delete')
+    second.expect('keypad', r'someone\s+you\s+trust|Clear\s+0\s+Delete')
     first.press('ret')
     code = first.expect('private invitation', r'\bDirect visit\b|Share these digits|within five minutes|Compare the next numbers', 18)
     second.press(*keypad(code))

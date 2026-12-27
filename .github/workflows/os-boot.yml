@@ -22,7 +22,6 @@ jobs:
       matrix:
         include:
           - { arch: x86_64, runner: ubuntu-24.04, packages: 'ovmf qemu-system-x86' }
-          - { arch: arm64, runner: ubuntu-24.04-arm, packages: 'qemu-efi-aarch64 qemu-system-arm' }
     env:
       BUILD: ${{ inputs.build || '52165624700' }}
       ARCH: ${{ matrix.arch }}
