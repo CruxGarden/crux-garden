@@ -456,11 +456,13 @@ int main(int argc,char **argv) {
     for (const auto *key:{"QTWEBENGINE_CHROMIUM_FLAGS","QTWEBENGINE_DISABLE_SANDBOX",
                           "CRUX_API_TOKEN","HOME_RUNTIME","LD_LIBRARY_PATH","PATH","DISPLAY"})
         input.insert(key,"private");
+    input.insert("QT_WAYLAND_DISABLE_WINDOWDECORATION","0");
     QProcess call;
     call.setArguments({"secret"});
     TvCall::prepare(call,input);
     const auto clean=call.processEnvironment();
-    if (clean.keys().size()!=5 || clean.value("WAYLAND_DISPLAY")!="fixture" ||
+    if (clean.keys().size()!=6 || clean.value("WAYLAND_DISPLAY")!="fixture" ||
+        clean.value("QT_WAYLAND_DISABLE_WINDOWDECORATION")!="1" ||
         clean.value("QT_QPA_PLATFORM")!="wayland" || clean.value("XDG_SESSION_TYPE")!="wayland" ||
         clean.value("CRUX_OS_SESSION")!="1" || clean.value("PATH")!="/usr/bin:/bin" ||
         call.program()!="/usr/libexec/crux-home/crux-tv-call" ||

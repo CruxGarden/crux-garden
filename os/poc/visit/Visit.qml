@@ -53,6 +53,9 @@ Window {
         onLoadingChanged: request => {
             if (request.status === WebEngineLoadingInfo.LoadFailedStatus)
                 Qt.exit(27)
+            else if (request.status === WebEngineLoadingInfo.LoadSucceededStatus &&
+                     window.active && page.url.toString() === visitOrigin + "/")
+                console.info("TV call screen loaded")
         }
         onContextMenuRequested: request => request.accepted = true
         // The user already chose this relay and started this visit.

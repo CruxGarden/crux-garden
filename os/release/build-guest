@@ -50,6 +50,10 @@ else
   podman build --network=host --pull=never -t localhost/crux-deps:44 deps
   cp -a payload os/poc/{Containerfile,session,greetd.toml,home.ks} image/
   os/poc/make-iso "$w/image" "$w/everything.iso"
+  # Container sandbox policy may differ from the installed kernel. Preserve
+  # the ISO for the mandatory offline boot test even if this probe fails.
+  python3 -IB os/poc/visit/check_window.py ||
+    echo 'TV window probe inconclusive. Check the installed call window in the boot test.' >&2
   cd image
   tag=localhost/crux-garden/home:poc
 fi

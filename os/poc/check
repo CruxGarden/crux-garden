@@ -13,6 +13,7 @@ python3 -IB visit/test_family_profile.py
 python3 -IB visit/test_family_store.py
 python3 -IB visit/test_family_usb.py
 python3 -IB visit/test_tvfamily.py
+python3 -IB visit/test_window.py
 python3 -IB test_clients.py
 python3 -IB test_profile.py
 python3 -IB test_owner.py

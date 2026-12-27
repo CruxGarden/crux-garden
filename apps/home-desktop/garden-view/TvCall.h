@@ -35,6 +35,9 @@ inline void prepare(QProcess &child,const QProcessEnvironment &session,bool read
     env.insert("CRUX_OS_SESSION","1");
     env.insert("XDG_SESSION_TYPE","wayland");
     env.insert("QT_QPA_PLATFORM","wayland");
+    // Match the fullscreen Cage session and the Wayland TV checks without
+    // inheriting Qt options or plugin paths from the caller.
+    env.insert("QT_WAYLAND_DISABLE_WINDOWDECORATION","1");
     env.insert("PATH","/usr/bin:/bin");
     child.setProcessEnvironment(env);
     child.setProgram(executable());
