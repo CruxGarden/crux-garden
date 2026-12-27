@@ -34,6 +34,7 @@ class TvExchange final : private QTcpServer {
     enum State { Idle, Listening, Offering, Joining, Answering, Confirming, Ready,
                  FamilyConnecting, FamilyAnswering, GroupRinging };
     const bool trio;
+    bool peerOnly = false;
     TvMeeting meeting;
     // A contact helper has one fixed role and one possible second ICE
     // attempt. Never let web input select a different contact or route.
@@ -194,6 +195,17 @@ class TvExchange final : private QTcpServer {
         for (const auto &line : sdp.split("\r\n")) {
             if (line.contains('\n') || line.contains('\r')) return false;
             if (line.startsWith("a=remote-candidates:", Qt::CaseInsensitive)) continue;
+            // Chromium may also repeat a default interface outside the ICE
+            // candidate list. Direct calls use ICE exclusively. Leave no
+            // alternative interface in the legacy connection or RTCP fields.
+            if (peerOnly && line.startsWith("c=IN IP")) {
+                kept.append("c=IN IP4 0.0.0.0");
+                continue;
+            }
+            if (peerOnly && line.startsWith("a=rtcp:")) {
+                kept.append("a=rtcp:9 IN IP4 0.0.0.0");
+                continue;
+            }
             if (line.startsWith("a=candidate:", Qt::CaseInsensitive)) {
                 const auto match = candidate.match(line);
                 if (!match.hasMatch() || !match.captured(2).toUShort()) continue;
@@ -414,6 +426,14 @@ class TvExchange final : private QTcpServer {
     }
     void request(QTcpSocket *s, const QJsonObject &data) {
         const auto action = data.value("action").toString();
+        if (peerOnly) {
+            if (action == "options" && data.size() == 1) return respond(s, 200);
+            // A newly installed family grant takes effect in a new window.
+            // This process can only exchange over its direct or LAN socket.
+            if (action != "stop" && action != "local" && action != "host" && action != "join" &&
+                action != "poll" && action != "reply" && !action.startsWith("direct-"))
+                return respond(s, 403);
+        }
         if (state != Idle && expired()) reset();
         if (action == "stop" && data.size() == 1) {
             candidate = {};
@@ -608,6 +628,7 @@ public:
         timer.setTimerType(Qt::PreciseTimer);
         connect(&timer, &QTimer::timeout, this, [this] { reset(); });
     }
+    void restrictToPeers() { peerOnly = true; }
     void enableDirectContact(const QString &home) { contacts.enable(home); }
     ~TvExchange() override { reset(); }
     // Only TV 1 can begin a group ring. A successful ring leaves the
@@ -624,7 +645,7 @@ public:
     bool isContact() const { return contact != Contact::Off; }
     bool groupExchanged() const { return meeting.groupExchanged(); }
     QJsonObject relayGrant(const QString &address) const {
-        if (isContact() && contact != Contact::Relay) return {};
+        if (peerOnly || (isContact() && contact != Contact::Relay)) return {};
         return meeting.relayGrant(address);
     }
     // Only the native helper can authorize an answer on the selected route.

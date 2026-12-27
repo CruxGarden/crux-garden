@@ -57,6 +57,12 @@ class RemoteKeys final : public QObject {
     }
 };
 
+#if defined(VISIT_DEVICE) || defined(TV_DIRECT_ROUTED_TEST)
+static constexpr char directNetworkFlags[] =
+    "--disable-features=WebRtcHideLocalIpsWithMdns "
+    "--force-webrtc-ip-handling-policy=default_public_and_private_interfaces";
+#endif
+
 int main(int argc, char **argv) {
     if (qEnvironmentVariableIsSet("QTWEBENGINE_DISABLE_SANDBOX"))
         return 2;
@@ -70,6 +76,15 @@ int main(int argc, char **argv) {
         parent <= 1 || prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent)
         return 2;
     TvStartup startup(argc == 1);
+    // Without prior capture permission a masked local name can leave the
+    // installed browser with no host candidates. Only the built-in page in
+    // an unprovisioned, no-argument window can use numeric interfaces.
+    // Keep external browser flags rejected and all hosted clients unchanged.
+    bool peerOnly = false;
+    if (argc == 1 && entry.mode == TvEntry::Visit && !entry.trio) {
+        tvProvision("tv-call.json", &peerOnly);
+        if (peerOnly && !qputenv("QTWEBENGINE_CHROMIUM_FLAGS", directNetworkFlags)) return 2;
+    }
     const QDir assets(QStringLiteral("/usr/libexec/crux-home/tv-call"));
     QJsonObject contact;
     const bool temporary = entry.mode == TvEntry::InvitedTrio;
@@ -97,9 +112,11 @@ int main(int argc, char **argv) {
     // Only the standalone probe permits test inputs and simulated capture.
     // Fake microphones generate a periodic tone. Keep it off the host speakers.
     QByteArray flags("--use-fake-device-for-media-stream --mute-audio");
-#ifdef TV_EXCHANGE_LOOPBACK_TEST
-    // Only the offline two-TV fixture needs numeric candidates on its
-    // dummy interface. Leave local address masking alone on real networks.
+#if defined(TV_DIRECT_ROUTED_TEST)
+    flags += ' ';
+    flags += directNetworkFlags;
+#elif defined(TV_EXCHANGE_LOOPBACK_TEST)
+    // The isolated assisted fixture uses a dummy interface.
     if (qgetenv("CG_TV_TEST_ISOLATED") == "1")
         flags += " --disable-features=WebRtcHideLocalIpsWithMdns";
 #endif
@@ -198,6 +215,7 @@ int main(int argc, char **argv) {
         return 22;
 #ifdef VISIT_DEVICE
     TvExchange exchange(entry.trio, entry.groupTag);
+    if (peerOnly) exchange.restrictToPeers();
     if (!directHome.isEmpty()) exchange.enableDirectContact(directHome);
     if (temporary && !exchange.useTemporaryGroup(contact)) return 2;
     if (entry.contact() && !exchange.useContact(contact, entry.mode == TvEntry::ContactHost)) return 2;
@@ -208,6 +226,9 @@ int main(int argc, char **argv) {
     const auto slot = QString::fromLatin1(qgetenv("CG_TV_TEST_TRIO_TAG"));
     const bool temporary = qEnvironmentVariableIsSet("CG_TV_TEST_TEMPORARY");
     TvExchange exchange(temporary || !slot.isEmpty(), slot);
+#ifdef TV_DIRECT_ROUTED_TEST
+    exchange.restrictToPeers();
+#endif
     if (qEnvironmentVariableIsSet("CG_TV_TEST_DIRECT_HOME"))
         exchange.enableDirectContact(qEnvironmentVariable("CG_TV_TEST_DIRECT_HOME"));
     if (qEnvironmentVariableIsSet("CG_TV_TEST_CONTACT_FD")) {

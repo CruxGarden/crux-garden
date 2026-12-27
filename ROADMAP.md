@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** Both x86 installations reached the direct menu, then [the host TV reported a connection failure](https://github.com/CruxGarden/crux-garden/actions/runs/52131503395/job/161201433322) before an invitation. The TV now distinguishes a missing address, missing media route and setup failures. Check the new installer logs for the specific cause. [Two-way media](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) and saved callback passed in simulation only. No hardware or internet test yet.
+**December 27 · Direct TV calls.** Both installed x86 guests reached Direct visit, but [the host had no WebRTC media route](https://github.com/CruxGarden/crux-garden/actions/runs/52136455242/job/161225968122) before issuing an invitation. Test numeric host candidates in the dedicated peer window on two fresh installations. [Simulated x86](https://github.com/CruxGarden/crux-garden/actions/runs/52136455092/job/161229268470) and [simulated ARM](https://github.com/CruxGarden/crux-garden/actions/runs/52136455092/job/161229268485) passed two-way media and saved callback on the preceding revision. Installed pairing, hardware and real internet remain unconfirmed.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 27 · Direct media route test.** [Installed x86 guests](https://github.com/CruxGarden/crux-garden/actions/runs/52136455242/job/161225968122) reached both remotes but failed to gather media routes before the first code. Test numeric host candidates in the dedicated peer window with hosted help disabled and capture still off. Require a fresh installation check before reporting a saved callback. Real calls between households remain a separate test.
 
 **December 27 · Installed invitation blocked.** The first TV reported a failed direct visit before it showed a usable code. The [call screen](apps/home-web/src/tv-call.tsx) now identifies the failed step, and the isolated [wire](os/release/tv_wire.py) reports fixed milestones. Follow the next x86 result. Keep the direct path independent of assisted services and the real household test separate.
 

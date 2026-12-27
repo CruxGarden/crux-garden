@@ -495,6 +495,15 @@ int main(int argc, char **argv) {
     config.insert("token", "short");
     CHECK(tvMeetingOptions(config).isEmpty());
     Fixture b;
+    b.exchange.restrictToPeers();
+    tvTestGrants["tv-call.json"] = QJsonDocument({{"origin", "https://family.example"},
+                                                 {"token", QString(64, 'b')}}).toJson();
+    CHECK(b.post({{"action", "options"}}).isEmpty());
+    for (auto action : {"family-host", "family-join", "ring", "group-host", "group-ring", "contact-start"})
+        b.post({{"action", action}, {"family", "family.example"}}, 403);
+    CHECK(b.exchange.relayGrant("turns:family.example:5349").isEmpty());
+    CHECK(b.post({{"action", "direct-status"}}).contains("saved"));
+    tvTestGrants.clear();
     TvMeeting noOptions;
     bool refused = false;
     noOptions.listenForRing([&](bool ok) { refused = !ok; });
@@ -506,6 +515,8 @@ int main(int argc, char **argv) {
     a.post({{"action", "family-join"}, {"family", "unconfigured.example"}}, 403);
     const auto offer = description("offer", 60000, "12345678-abcd-1234-9876-1234567890ab.local");
     const auto answer = description("answer", 60000, "127.0.0.1",
+        "c=IN IP4 203.0.113.1\r\n"
+        "a=rtcp:9 IN IP6 2001:db8::1\r\n"
         "a=candidate:333 1 udp 1234 203.0.113.1 35000 typ host\r\n"
         "a=candidate:333 1 udp 1234 127.0.0.1 35000 typ relay\r\n"
         "a=candidate:333 1 tcp 1234 127.0.0.1 35000 typ host\r\n");
@@ -541,6 +552,7 @@ int main(int argc, char **argv) {
     const auto cleaned = a.post(poll)["code"].toString();
     const auto json = QByteArray::fromBase64(cleaned.toLatin1().sliced(13));
     CHECK(json.contains("a=candidate:700") && !json.contains("a=candidate:333"));
+    CHECK(!json.contains("203.0.113.1") && !json.contains("2001:db8::1"));
     a.post(poll, 409);
     b.post(reply, 409);
 
