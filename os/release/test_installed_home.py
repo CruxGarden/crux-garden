@@ -429,6 +429,10 @@ class InstalledHome(unittest.TestCase):
                 if phase == "tv-keypad":
                     self.assertNotRegex("Host directly\nEnter direct code", pattern)
                     self.assertRegex("Enter direct code\nOnly enter a code from someone you trust.", pattern)
+                    # The installed 720p keypad wraps the warning. OCR can also misread zero.
+                    self.assertRegex("Enter direct code\nOnly enter a code from someone you\n"
+                                     "trust. It contains their network 7 8 9\nClear ie} Delete", pattern)
+                    self.assertNotRegex("Enter direct code\nConnect\nReturn Home", pattern)
                 if phase == "tv-invalid":
                     self.assertNotRegex("Enter direct code\nClear 0 Delete", pattern)
                     self.assertRegex("Enter direct code\nCheck the code. Start with 4 or 6.", pattern)

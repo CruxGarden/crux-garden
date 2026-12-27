@@ -111,6 +111,10 @@ Resources:
               - !Sub '${Images.Arn}/testing/installer/0.1.49/*'
               - !Sub '${Images.Arn}/testing/os/51791949087/x86_64/*'
               - !Sub '${Images.Arn}/testing/os/51791949087/arm64/*'
+              - !Sub '${Images.Arn}/testing/installer/0.1.52/*'
+              - !Sub '${Images.Arn}/testing/home/0.1.395/*'
+              - !Sub '${Images.Arn}/testing/os/52165624700/x86_64/*'
+              - !Sub '${Images.Arn}/testing/os/52165624700/arm64/*'
               - !Sub '${Images.Arn}/testing/latest.json'
             Condition:
               StringEquals:
