@@ -2203,6 +2203,11 @@ Item {
             return [{tag:"finished",ok:true},{tag:"failed",ok:false},
                     {tag:"window focus",ok:false,failure:25,expected:"get focus"},
                     {tag:"display failure",ok:false,failure:26,expected:"display stopped"},
+                    {tag:"engine startup",ok:false,failure:30,expected:"call engine"},
+                    {tag:"TV connection",ok:false,failure:31,expected:"TV display"},
+                    {tag:"local call setup",ok:false,failure:32,expected:"local call"},
+                    {tag:"component crash",ok:false,failure:33,expected:"building the call screen"},
+                    {tag:"page startup",ok:false,failure:34,expected:"opening the call screen"},
                     {tag:"unknown",ok:false,failure:102,expected:"couldn’t start or keep"}]
         }
         function test_tvCall(data) {

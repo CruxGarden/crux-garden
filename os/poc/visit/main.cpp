@@ -69,6 +69,7 @@ int main(int argc, char **argv) {
         qEnvironmentVariableIsSet("QTWEBENGINE_REMOTE_DEBUGGING") ||
         parent <= 1 || prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent)
         return 2;
+    TvStartup startup(argc == 1);
     const QDir assets(QStringLiteral("/usr/libexec/crux-home/tv-call"));
     QJsonObject contact;
     const bool temporary = entry.mode == TvEntry::InvitedTrio;
@@ -154,10 +155,15 @@ int main(int argc, char **argv) {
     // when the system only has a software display. Keep Chromium sandboxed.
     if (TvEntry::needsSoftware(QDir("/dev/dri")))
         qputenv("QT_QUICK_BACKEND", "software");
+    startup.mark('T');
 #endif
     QtWebEngineQuick::initialize();
+#ifdef VISIT_DEVICE
+    startup.mark('Q');
+#endif
     QGuiApplication app(argc, argv);
 #ifdef VISIT_DEVICE
+    startup.mark('A');
     QGuiApplication::setDesktopFileName(QStringLiteral("garden.crux.TVCall"));
 #endif
 
@@ -252,9 +258,12 @@ int main(int argc, char **argv) {
             }
 #endif
             if (line.size() == 3 && line.first() == "GET" && line.last() == "HTTP/1.1" &&
-                head.contains("\r\nHost: " + host + "\r\n") && replies.contains(line[1]))
+                head.contains("\r\nHost: " + host + "\r\n") && replies.contains(line[1])) {
+#ifdef VISIT_DEVICE
+                startup.mark('R');
+#endif
                 socket->write(replies.value(line[1]));
-            else
+            } else
                 socket->write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
             socket->disconnectFromHost();
         });
@@ -262,6 +271,9 @@ int main(int argc, char **argv) {
 
 #if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
     RelayTicket relayTicket(exchange);
+#endif
+#ifdef VISIT_DEVICE
+    startup.mark('L');
 #endif
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("visitOrigin", QString::fromLatin1("http://" + host));
@@ -280,6 +292,9 @@ int main(int argc, char **argv) {
     auto window = qobject_cast<QWindow *>(engine.rootObjects().first());
     if (!window)
         return 24;
+#ifdef VISIT_DEVICE
+    startup.mark('W');
+#endif
     RemoteKeys remote;
     window->installEventFilter(&remote);
 #ifdef Q_OS_LINUX

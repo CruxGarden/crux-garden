@@ -417,6 +417,20 @@ int main(int argc,char **argv) {
     }
     setup.stop();
     if (setup.active() || updates.last()!="") return 89;
+    // A real abnormal exit, without producing a core file or a crash dialog.
+#ifdef Q_OS_UNIX
+    for (const auto &prefix : QStringList{"", "T", "TQ", "TQA", "TQAL", "TQALW", "TQALWR", "TQALW!", "TQL"}) {
+        bool done=false;
+        TvCall::Window window([]{return true;},[&](bool ok){done=!ok;},
+            [&](QProcess &child,const QStringList &){
+                child.start("/bin/sh",{"-c",R"(printf %s "$1"; kill -KILL $$)","sh",prefix});
+            });
+        if (!window.open({}) || !waitFor([&]{ return done; })) return 170;
+        const int expected=prefix.isEmpty() || !QString("TQALWR").startsWith(prefix) || prefix=="TQALWR"
+            ? 28 : 29+prefix.size();
+        if (window.startupFailure()!=expected) return 171;
+    }
+#endif
     // Only an explicitly reviewed trio host may reopen the pinned review.
     // Simulate closing the old process, including cancel and permission loss.
     const QStringList organizer{"--trio","group:1:"+QString(64,'a')};

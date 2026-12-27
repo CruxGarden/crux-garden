@@ -121,7 +121,7 @@ inline Destinations destinations(const QByteArray &output,bool trio=false) {
 
 using Launch=std::function<void(QProcess &,const QStringList &)>;
 inline void launchHelper(QProcess &child,const QStringList &args) {
-    const bool readOutput=!args.isEmpty() && (args.last()=="--family-name" || args.last()=="--setup-status");
+    const bool readOutput=args.isEmpty() || args.last()=="--family-name" || args.last()=="--setup-status";
     prepare(child,QProcessEnvironment::systemEnvironment(),readOutput);
     child.setArguments(args);
     child.start();
@@ -168,12 +168,19 @@ public:
                 open(args);
                 return;
             }
-            // Only fixed failure categories cross into Home. Never collect
-            // the visitor's output, which may include private call details.
+            // The direct launcher reserves stdout for the startup sequence.
+            // Never interpret malformed or post-startup data as a
+            // specific crash. Contact and group windows have no status pipe.
             if (!ok && !stopped) {
                 if (child->error()==QProcess::FailedToStart) failure=29;
-                else if (child->exitStatus()==QProcess::CrashExit) failure=28;
-                else if (child->exitCode()>=20 && child->exitCode()<=27) failure=child->exitCode();
+                else if (child->exitStatus()==QProcess::CrashExit) {
+                    failure=28;
+                    if (args.isEmpty() && child->bytesAvailable()>0 && child->bytesAvailable()<6) {
+                        const auto prefix=child->read(6);
+                        if (!prefix.isEmpty() && QByteArrayLiteral("TQALWR").startsWith(prefix))
+                            failure=29+int(prefix.size());
+                    }
+                } else if (child->exitCode()>=20 && child->exitCode()<=27) failure=child->exitCode();
             }
             finished(ok);
         });

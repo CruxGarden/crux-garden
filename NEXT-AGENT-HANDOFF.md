@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · TV call startup.** The [x86-64 builder](https://github.com/CruxGarden/crux-garden/actions/runs/52033715987/job/160887918462) built c6584e6. Its separate offline window probe exited with 125 before confirming the page. The [installed screen check](https://github.com/CruxGarden/crux-garden/actions/runs/52033715987/job/160904065978) is still running.
+**December 26 · Direct TV calls.** On c6584e6 the [installed x86-64 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52033715987/job/160904065978) reached Welcome and Call directly, then the call app crashed before the chooser. [Simulated TVs on separate networks](https://github.com/CruxGarden/crux-garden/actions/runs/52033715963/job/160904394663) passed two-way video and a saved return call without an operator, DNS, STUN or TURN. The next installed test distinguishes five startup stages. No household trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Installed TV crash.** Matching the Wayland decoration setting did not fix the VM failure. [The direct helper](os/poc/visit/main.cpp) now reserves a six-byte startup sequence for [Home](apps/home-desktop/garden-view/TvCall.h). The channel closes before the first local page response. No visitor logs reach Home. Read the latest installed screenshot after Welcome and compare against the [builder probe](https://github.com/CruxGarden/crux-garden/actions/runs/52039916354). The labels distinguish engine initialization, TV display, local service setup, building the screen and opening it. A later failure keeps the generic message. No change to the sandbox or route policy.
+
+Local checks passed for abrupt exits, the isolated channel, 197 QML cases, 203 OS tests, eight boot harness tests, root verification and strict desktop Home visits. Muted offscreen checks passed the welcome keypad with invalid input, blocked direct, direct save and callback, LAN and separate assisted consent with packaged services. The Mac checked device syntax with Linux prctl declarations only. Fedora build and installed boot are still required.
 
 **December 26 · Offline TV call diagnosis.** The [probe](os/poc/visit/check_window.py) now distinguishes a container launch failure from display setup and call app exits. Only fixed categories and the exit status reach CI. The [four tests](os/poc/visit/test_window.py), eight installed harness tests and 203 OS checks passed locally. On macOS use the default temporary directory for the grant store tests. Forcing TMPDIR under /tmp inherited the wheel group and correctly failed the ownership check. Podman still needs Fedora CI. Check the installed chooser and keypad independently of the probe, then review [the simulated return call](https://github.com/CruxGarden/crux-garden/actions/runs/52033715963/job/160904394663). No household trial or infrastructure change.
 

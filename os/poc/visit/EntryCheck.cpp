@@ -2,6 +2,7 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QFile>
+#include <QProcess>
 #include <functional>
 #include "TvEntry.h"
 
@@ -49,6 +50,24 @@ static TvEntry parse(QList<QByteArray> args) {
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
+#ifdef Q_OS_UNIX
+    if (app.arguments().contains("--check-status")) {
+        TvStartup status(true);
+        status.mark('T');
+        if (::write(STDOUT_FILENO, "unrelated", 9) != 9) return 93;
+        if (app.arguments().contains("--invalid")) status.mark('!');
+        for (const char stage : QByteArray("QALWRR")) status.mark(stage);
+        return 0;
+    }
+    QProcess probe;
+    probe.start(app.applicationFilePath(), {"--check-status"});
+    if (!probe.waitForFinished(5000) || probe.exitCode() ||
+        probe.readAllStandardOutput() != "TQALWR" || probe.readAllStandardError() != "unrelated")
+        return 92;
+    probe.start(app.applicationFilePath(), {"--check-status", "--invalid"});
+    if (!probe.waitForFinished(5000) || probe.exitCode() || probe.readAllStandardOutput() != "T")
+        return 94;
+#endif
     QTemporaryDir graphics;
     if (!graphics.isValid()) return 90;
     const QDir dri(graphics.path());

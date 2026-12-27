@@ -805,7 +805,12 @@ C.Popup {
                 26: "The call display stopped unexpectedly.",
                 27: "Home couldn’t load the local call screen.",
                 28: "The call app stopped unexpectedly.",
-                29: "Home couldn’t open the installed call app."
+                29: "Home couldn’t open the installed call app.",
+                30: "The call engine stopped while starting.",
+                31: "Calls stopped while connecting to the TV display.",
+                32: "Calls stopped while preparing the local call service.",
+                33: "Calls stopped while building the call screen.",
+                34: "Calls stopped while opening the call screen."
             }
             panel.warning=ok ? "" : reason[failure] || "Home couldn’t start or keep the call open. Try again."
             if (garden.primary && garden.screen==="local") garden.localNotice=panel.warning

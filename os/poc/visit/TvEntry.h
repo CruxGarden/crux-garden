@@ -5,6 +5,43 @@
 #include <QTimer>
 #include <QRegularExpression>
 #include <cstdio>
+#ifdef Q_OS_UNIX
+#include <fcntl.h>
+#include <unistd.h>
+
+// The no-argument TV window has a one-way startup channel. Separate it
+// from stdout before starting Qt or Chromium. It carries at most six fixed
+// bytes, closes on exec, and ends before the local page is served.
+class TvStartup {
+    int fd = -1;
+    const char *next = "TQALWR";
+    void closeChannel() {
+        if (fd >= 0) ::close(fd);
+        fd = -1;
+    }
+public:
+    explicit TvStartup(bool direct) {
+        if (!direct) return;
+        fd = ::fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3);
+        if (::dup2(STDERR_FILENO, STDOUT_FILENO) < 0) {
+            ::close(STDOUT_FILENO);
+            closeChannel();
+        }
+    }
+    TvStartup(const TvStartup &) = delete;
+    TvStartup &operator=(const TvStartup &) = delete;
+    ~TvStartup() { closeChannel(); }
+    void mark(char step) {
+        if (fd < 0) return;
+        if (*next != step || ::write(fd, next, 1) != 1) {
+            closeChannel();
+            return;
+        }
+        ++next;
+        if (!*next) closeChannel();
+    }
+};
+#endif
 
 // Parse before Qt can consume command-line options. Only a family already
 // provisioned on this TV can be selected, never a user-supplied endpoint.

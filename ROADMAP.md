@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · TV call startup.** The [x86-64 builder](https://github.com/CruxGarden/crux-garden/actions/runs/52033715987/job/160887918462) built c6584e6. Its separate offline window probe exited with 125 before confirming the page. The [installed screen check](https://github.com/CruxGarden/crux-garden/actions/runs/52033715987/job/160904065978) is still running.
+**December 26 · Direct TV calls.** On c6584e6 the [installed x86-64 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52033715987/job/160904065978) reached Welcome and Call directly, then the call app crashed before the chooser. [Simulated TVs on separate networks](https://github.com/CruxGarden/crux-garden/actions/runs/52033715963/job/160904394663) passed two-way video and a saved return call without an operator, DNS, STUN or TURN. The next installed test distinguishes five startup stages. No household trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Installed TV blocker.** c6584e6 still failed before the chooser. [Home now identifies the failed startup stage](apps/home-desktop/garden-view/VisitLink.qml) on an early crash. Recheck the actual installed window. Keep the remote keypad, second boot and two-household acceptance criteria unchanged.
 
 **December 26 · Installed call window.** Track the [offline probe](os/poc/visit/check_window.py) separately from the installed remote test. Exit 125 on c6584e6 left the cause unknown. The installed TV must still reach the chooser and keypad from Welcome and return to Home before the two-household trial.
 
