@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Two installed x86 TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52152163774/job/161265486548) paired on an isolated wire, matched all eight digits, saved on both sides and shut down. Both got leases after cold restart. The test waited for Apps or Library before moving off Home. Retry with the real remote path. No evidence yet of an installed callback or real household call.
+**December 27 · Direct TV calls.** [Two installed x86 TVs passed](https://github.com/CruxGarden/crux-garden/actions/runs/52157088595/job/161281260237) Welcome, remote pairing, comparison, consent, contact save, power cycle, saved reconnection and incoming video through decline. [x86](https://github.com/CruxGarden/crux-garden/actions/runs/52143504770/job/161254918851) and [ARM](https://github.com/CruxGarden/crux-garden/actions/runs/52143504770/job/161254918731) simulations separately passed two-way media, hang-up, restart and callback. The next step needs two willing households with compatible reachable routes and physical TVs. No public rollout or hardware result.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 27 · Installed return ring passed.** [Two x86 installations](https://github.com/CruxGarden/crux-garden/actions/runs/52157088595/job/161281260237) saved and reconnected across separate isolated subnets with all external services off. The caller rang back and the other TV explicitly declined. Synthetic tests covered accepting, separate capture permissions and two-way media. Before calling this complete, check real microphone, camera, remotes and direct reachability with both households’ permission. Both people must open Direct visit. Assisted hosting stays off.
 
 **December 27 · Both installed TVs saved each other.** [Mutual verification and save](https://github.com/CruxGarden/crux-garden/actions/runs/52152163774/job/161265486548) passed without services. Test remote navigation through the current breadcrumb on restart before verifying the return ring. Physical and internet trials still require approval.
 
