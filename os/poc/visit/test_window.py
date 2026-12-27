@@ -76,40 +76,47 @@ class WindowTest(unittest.TestCase):
             self.assertFalse(probe.check(native=True))
         self.assertEqual(output.getvalue(), 'Offline Fedora TV window probe: service setup exit 125\n')
 
-    def test_compare_packaged_root_in_the_same_isolation_without_hiding_failure(self):
-        root = b'/var/lib/containers/storage/overlay/' + b'a' * 64 + b'/merged\n'
+    def test_loader_retry_keeps_the_original_session_and_cannot_hide_failure(self):
+        fatal = b'FATAL:zygote_host_impl_linux.cc] Check failed: No such file'
+        trace = (b'      521:    transferring control: /usr/libexec/crux-home/crux-tv-call\n'
+                 b'        1:    transferring control: /usr/lib64/qt6/libexec/QtWebEngineProcess\n'
+                 b'private fixture\nqml: TV call screen loaded')
         with patch.object(subprocess, 'run', side_effect=[
-                subprocess.CompletedProcess([], 0, stdout=b'FATAL:zygote_host_impl_linux.cc] kZygoteBootMessage'),
-                subprocess.CompletedProcess([], 124, stdout=b'qml: TV call screen loaded'),
-                subprocess.CompletedProcess([], 0, stdout=root),
-                subprocess.CompletedProcess([], 124, stdout=b'TV session started\nqml: TV call screen loaded'),
-                subprocess.CompletedProcess([], 0)]) as invoke, \
+                subprocess.CompletedProcess([], 0, stdout=fatal),
+                subprocess.CompletedProcess([], 124, stdout=trace)]) as invoke, \
                 patch('sys.stdout', new_callable=io.StringIO) as output:
             self.assertFalse(probe.check())
-        normal, user, mount, comparison, cleanup = invoke.call_args_list
-        self.assertEqual(user.args[0], ['nobody' if item == 'greetd' else item for item in normal.args[0]])
-        self.assertEqual(normal.kwargs, user.kwargs)
-        self.assertEqual(mount.args[0], ['podman', 'image', 'mount', probe.IMAGE])
-        self.assertEqual(cleanup.args[0], ['podman', 'image', 'unmount', probe.IMAGE])
-        args = comparison.args[0].copy()
-        args.remove('--property=RootDirectory=' + root.decode().strip())
-        args.remove('--property=MountAPIVFS=yes')
-        self.assertEqual(args, probe.command_for(True))
-        self.assertEqual(comparison.kwargs['input'], normal.kwargs['input'])
-        self.assertIn('packaged root: loaded', output.getvalue())
-        self.assertNotIn(root.decode().strip(), output.getvalue())
+        normal, retry = invoke.call_args_list
+        self.assertEqual(normal.args, retry.args)
+        self.assertEqual(normal.args[0], probe.command_for(False))
+        self.assertNotIn(b'LD_DEBUG', normal.kwargs['input'])
+        self.assertIn(b'env -i LD_DEBUG=libs HOME=', retry.kwargs['input'])
+        self.assertEqual(normal.kwargs['input'], retry.kwargs['input'].replace(b'LD_DEBUG=libs ', b''))
+        self.assertIn('browser entered', output.getvalue())
+        self.assertNotIn('private', output.getvalue())
+        self.assertNotIn('521', output.getvalue())
+        self.assertNotIn('QtWebEngineProcess', output.getvalue())
 
-    def test_packaged_comparison_cleans_up_and_rejects_unexpected_mounts(self):
-        for path in (b'/', b'/private', b'/var/lib/containers/storage/overlay/../../merged', b'',
-                     b'/var/lib/containers/storage/overlay/' + b'f'*64 + b'/merged'):
-            with self.subTest(path=path), patch.object(subprocess, 'run', side_effect=[
-                    subprocess.CompletedProcess([], 0, stdout=path),
-                    *([subprocess.TimeoutExpired('private', 45)] if path.endswith(b'f/merged') else []),
-                    subprocess.CompletedProcess([], 0)]) as invoke, \
-                    patch('sys.stdout', new_callable=io.StringIO) as output:
-                probe.compare_image()
-                self.assertEqual(invoke.call_args.args[0], ['podman', 'image', 'unmount', probe.IMAGE])
-                self.assertNotIn('private', output.getvalue())
+    def test_loader_distinguishes_child_initialization_from_program_entry(self):
+        main = b'   7:\ttransferring control: /usr/libexec/crux-home/crux-tv-call\n'
+        path = b'/usr/lib64/qt6/libexec/QtWebEngineProcess'
+        for line, expected in (
+                (b'find library=' + path, 'no browser entry observed'),
+                (b'initialize program: ' + path, 'browser initializing'),
+                (b'transferring control: ' + path, 'browser entered'),
+                (b'transferring control: ' + path + b'.old', 'no browser entry observed'),
+                (b'transferring control: /private/QtWebEngineProcess', 'no browser entry observed')):
+            self.assertEqual(probe.loader_stage(main + b'    1:\t' + line + b'\n'), expected)
+        self.assertEqual(probe.loader_stage(b'private'), 'loader trace unavailable')
+
+    def test_fedora_control_and_success_do_not_trigger_a_retry(self):
+        for native, output, status, expected in (
+                (False, b'qml: TV call screen loaded', 124, True),
+                (True, b'TV session started\nFATAL:zygote_host_impl_linux.cc', 0, False)):
+            with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess(
+                    [], status, stdout=output)) as invoke, patch('sys.stdout', new_callable=io.StringIO):
+                self.assertEqual(probe.check(native), expected)
+            invoke.assert_called_once()
 
     def test_container_failure_is_distinct_from_call_failure(self):
         def diagnose(output):

@@ -147,33 +147,30 @@ def command_for(native):
     ]
 
 
-def compare_image():
-    # The disposable Fedora VM already built and ran this local image.
-    # Change only the filesystem under the isolated systemd-run test.
-    # Never use a directory supplied on the command line or a host device.
-    try:
-        mount = subprocess.run(['podman', 'image', 'mount', IMAGE], capture_output=True, timeout=15)
-        if mount.returncode:
-            print('Offline TV window probe: packaged root unavailable')
-            return
-        try:
-            root = mount.stdout.strip()
-            if not re.fullmatch(rb'/var/lib/containers/storage/overlay/[0-9a-f]{64}/merged', root):
-                print('Offline TV window probe: unrecognized image mount')
-                return
-            command = command_for(True)
-            command[1:1] = ['--property=RootDirectory=' + root.decode('ascii'), '--property=MountAPIVFS=yes']
-            run_window('Offline TV window probe: packaged root:', command)
-        finally:
-            subprocess.run(['podman', 'image', 'unmount', IMAGE], capture_output=True, check=True, timeout=15)
-    except (OSError, subprocess.SubprocessError):
-        print('Offline TV window probe: packaged root comparison unavailable')
+def loader_stage(log):
+    # Only recognize the two packaged executables. No path, PID, raw log
+    # or user-supplied text is returned. Absence of a line isn't proof
+    # that exec failed, since a child can also suppress loader logging.
+    stage = 'loader trace unavailable'
+    for line in log.splitlines():
+        pid, _, message = line.partition(b':')
+        if not pid.strip().isdigit():
+            continue
+        message = message.strip()
+        if message == b'transferring control: /usr/lib64/qt6/libexec/QtWebEngineProcess':
+            return 'browser entered'
+        if message == b'initialize program: /usr/lib64/qt6/libexec/QtWebEngineProcess':
+            stage = 'browser initializing'
+        elif message == b'transferring control: /usr/libexec/crux-home/crux-tv-call':
+            stage = 'no browser entry observed'
+    return stage
 
 
-def run_window(name, command):
+def run_window(name, command, *, trace=False):
+    script = SESSION.replace('env -i HOME=', 'env -i LD_DEBUG=libs HOME=') if trace else SESSION
     try:
         completed = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   input=SESSION.encode(), timeout=45)
+                                   input=script.encode(), timeout=45)
     except (OSError, subprocess.TimeoutExpired):
         print(name, 'runner unavailable')
         return 'unavailable'
@@ -181,6 +178,8 @@ def run_window(name, command):
         verdict = 'service setup'
     else:
         verdict = diagnosis(completed)
+    if trace:
+        print(name, loader_stage(completed.stdout), flush=True)
     print(name, verdict, 'exit', completed.returncode, flush=True)
     return verdict
 
@@ -189,13 +188,10 @@ def check(native=False):
     name = 'Offline Fedora TV window probe:' if native else 'Offline TV window probe:'
     verdict = run_window(name, command_for(native))
     if not native and verdict.startswith(('zygote ', 'browser exec', 'browser launch')):
-        # Change only the container account, then hold it fixed while
-        # comparing the packaged filesystem with the Fedora builder.
-        # Neither comparison can turn a failed default launch into a pass.
-        command = command_for(False)
-        command[command.index('--user') + 1] = 'nobody'
-        run_window('Offline TV window probe: container as nobody:', command)
-        compare_image()
+        # Repeat in the identical unprivileged container. A zygote error
+        # can carry stale errno, so check whether glibc reached the browser
+        # executable. The original launch remains the only pass criterion.
+        run_window('Offline TV window probe: loader:', command_for(False), trace=True)
     return verdict == 'loaded'
 
 

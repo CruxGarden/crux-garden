@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · Direct TV calls.** The [x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52058858242/job/160988627458) reached Visit family from Welcome. The automated check missed the visible menu and stopped before opening the call window. Replaying the captured screen now passes. The [simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52061670912/job/160987139912) passed direct calls and restart. The installed call window still needs verification. No household trial yet.
+**December 26 · Direct TV calls.** The [first x86-only installation](https://github.com/CruxGarden/crux-garden/actions/runs/52064987904/job/160997241973) reached Visit family. It used the older check, which missed that menu. The corrected check passed a replay of this second capture. [Its fresh installation run](https://github.com/CruxGarden/crux-garden/actions/runs/52068340936) is in progress. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52061670912/job/160987139912) passed direct calls and restart. No installed call or household trial verified yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Verify the browser launch under the TV account.** 4b0a989 started x86 installation immediately after upload. It still used the old check. Replayed that VM's Welcome and Visit family captures with the previous and current checks. Only the corrected one recognized the family panel. It continued to reject the older crash as a chooser. The extra browser pack has not yet been exercised by a verified launch in the installed VM.
+
+Both the [c5efc5a](https://github.com/CruxGarden/crux-garden/actions/runs/52061670922/job/160978001144) and [4b0a989](https://github.com/CruxGarden/crux-garden/actions/runs/52064987904/job/160987958568) builders loaded the isolated Fedora window but failed the container browser launch. The alternate user and mounted image probes terminated with 126 and 203 before establishing a useful comparison. Removed both, including the image mount. On a browser startup failure only, retry with the same unprivileged account, sandbox, filesystem and network isolation. The retry enables [glibc loader logging](https://sourceware.org/glibc/manual/latest/html_node/Dynamic-Linker-Environment-Variables.html) just for the synthetic call process. Only fixed labels reach CI. A retry can never change the original verdict.
+
+If the output says browser entered, at least one helper started. An absent marker by itself cannot establish a missing file. Compare the actual installed TV separately. If it crashes at TQAL again, retire the extra DevTools resource pack unless evidence requires it. Keep the executable and core asset checks. Passed 211 OS tests including 11 window tests, 19 release and boot harness tests and a Bash fixture with synthetic browser output. Actual Fedora loader behavior remains for CI. No changes to the installed runtime or consent controls.
 
 **December 26 · Read the installed Visit family menu.** The real screenshot from the offline 72a07ba test showed Visit family and Call directly. Tesseract saw only the top bar. A second pass reads the same frame in high contrast if ordinary recognition misses a Home panel. The test still requires a matching screen before sending any more keys. It never joins partial matches. The family assertion now rejects the direct launcher. Mocked tests no longer print successful QEMU milestones in the job logs.
 
