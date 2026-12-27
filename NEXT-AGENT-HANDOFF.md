@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52081246934/job/161050389449) paired and called back without a service. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52084435729/job/161059966605) failed before pairing. The packaged browser still needs a verified fix before a two-household trial.
+**December 27 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52092419542/job/161087195017) passed the shorter direct return call after restarting, including the matching Wait and Connect choices. Blocking the route contacted no service. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52088608794/job/161073828581) still failed before pairing. No physical or internet trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 27 · Installed TV evidence.** [The x86 build](https://github.com/CruxGarden/crux-garden/actions/runs/52093586054/job/161079351738) identified __internal_syscall_cancel in the container. All three library comparisons failed at service setup with exit 203, before they could run the app. Removed those comparisons. A container failure cannot identify the installed cause. Keep the browser sandbox, service policy and permissions intact.
+
+The x86 TV-only job now checks the disposable disk after a failed chooser. QEMU must first shut down cleanly. A separate unprivileged, offline libguestfs appliance reads the synthetic installation read-only. Only predefined labels for browser crashes and enforced denials can reach CI. No disk, kernel logs or audit data are uploaded. A missing event or unavailable reader proves nothing. Check the Installed TV evidence line on the boot job. A confirmed greeter namespace denial would give a concrete reason to review how the app runs under greetd. Neither this reader nor its dependencies ship on Home.
+
+Verified 218 OS checks, 24 release and boot tests, 22 preview checks, root verification and actionlint. Checked the 17 guestfs calls against Ubuntu 24.04 bindings. The failure reader has only run against synthetic records and simulated disks locally. The next installed VM is the first real test of that reader.
 
 **December 27 · Separate the installed TV libraries from the launcher.** The [x86 control](https://github.com/CruxGarden/crux-garden/actions/runs/52088608794/job/161063696846) opened the call window in the disposable Fedora builder. The bootc image crashed during the second browser startup handshake. The previous comparisons did not produce a working image. On this fault, run the packaged root under the working isolated systemd launch, then swap just the read-only library trees in both directions. A setup error is inconclusive. If the failure follows the libraries, compare their package versions and check the implicated function first. If the image works under systemd, investigate the session and process environment. Only the original image launch and the installed offline test count toward acceptance.
 

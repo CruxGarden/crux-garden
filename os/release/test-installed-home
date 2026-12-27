@@ -176,6 +176,29 @@ def serial_install(console):
     choose("ready to reboot", rb"Press\s+ENTER\s+to\s+(quit|reboot)", [b""], 1800)
 
 
+def report_tv_failure(process):
+    # Only after a failed first boot in the isolated x86 TV job. Stop the
+    # writer before reading the temporary disk. Do not print any guest text.
+    if os.getenv("CHECK_TV_BOOT") != "1":
+        return
+    try:
+        monitor({"execute": "system_powerdown"})
+        if process.wait(timeout=90) != 0:
+            return
+        helper = Path(__file__).with_name("inspect-tv-boot")
+        result = run(sys.executable, "-IB", helper, capture_output=True, timeout=180)
+        labels = result.stdout.strip().split(b", ")
+        allowed = {b"browser fault in libc", b"browser fault", b"browser system call blocked",
+                   b"browser denied chroot", b"greeter denied namespace chroot",
+                   b"browser policy denial", b"no matching persistent event"}
+        if set(labels) <= allowed:
+            print("Installed TV evidence:", ", ".join(sorted({label.decode() for label in labels})), flush=True)
+            return
+    except (OSError, RuntimeError, sp.SubprocessError, ValueError):
+        pass
+    print("Installed TV evidence unavailable", flush=True)
+
+
 def check():
     # Only expose the disposable, blank test disk and the read-only installer.
     run("bsdtar", "-xf", iso, "home.ks")
@@ -217,7 +240,11 @@ def check():
                     # No network adapter or media devices. A leading 5 cannot
                     # form an invitation, even if OK is pressed again.
                     press("ret")
-                    wait_for_screen("tv-chooser", process, r"Call from TV|Join a visit", 90)
+                    try:
+                        wait_for_screen("tv-chooser", process, r"Call from TV|Join a visit", 90)
+                    except RuntimeError:
+                        report_tv_failure(process)
+                        raise
                     press("ret")
                     wait_for_screen("tv-direct", process, r"Host directly|Enter direct code", 45)
                     press("right", "ret")

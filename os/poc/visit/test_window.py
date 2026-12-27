@@ -126,9 +126,8 @@ class WindowTest(unittest.TestCase):
                     subprocess.CompletedProcess([], 0, stdout=failed),
                     subprocess.CompletedProcess([], 0, stdout=event + b' private')]) as invoke, \
                     patch('sys.stdout', new_callable=io.StringIO) as output:
-                with patch.object(probe, 'compare_runtime') as compare:
-                    self.assertFalse(probe.check(guest=True))
-                    self.assertEqual(compare.called, expected == 'browser fault in C runtime')
+                self.assertFalse(probe.check(guest=True))
+                self.assertEqual(invoke.call_count, 2)
                 command = invoke.call_args.args[0]
                 self.assertEqual(command[0], 'journalctl')
                 self.assertIn('--grep=QtWebEngineProc', command)
@@ -136,53 +135,6 @@ class WindowTest(unittest.TestCase):
                 self.assertIn('--since', command)
                 self.assertIn(expected, output.getvalue())
                 self.assertNotIn('private', output.getvalue())
-
-    def test_crash_comparisons_keep_isolation_and_cannot_hide_failure(self):
-        crash = b'FATAL:zygote_host_impl_linux.cc] Check failed: kZygoteHelloMessage'
-        event = b'QtWebEngineProc[23]: segfault at private in libc.so.6[abcd]'
-        path = '/var/lib/containers/storage/overlay/' + 'a' * 64 + '/merged'
-        with patch.object(subprocess, 'run', side_effect=[
-                subprocess.CompletedProcess([], 0, stdout=crash),
-                subprocess.CompletedProcess([], 0, stdout=event),
-                subprocess.CompletedProcess([], 0, stdout=path.encode() + b'\n'),
-                *[subprocess.CompletedProcess([], 124, stdout=b'TV session started\nqml: TV call screen loaded')] * 3,
-                subprocess.CompletedProcess([], 0)]) as invoke, patch('sys.stdout', new_callable=io.StringIO) as output:
-            self.assertFalse(probe.check(guest=True))
-        normal, _, mount, image, libraries, reverse, release = invoke.call_args_list
-        self.assertEqual(normal.args[0], probe.command_for(False))
-        self.assertEqual(mount.args[0], ['podman', 'image', 'mount', probe.IMAGE])
-        self.assertEqual(release.args[0], ['podman', 'image', 'unmount', probe.IMAGE])
-        control = probe.command_for(True)
-        root = '--property=RootDirectory=' + path
-        for call, additions in (
-                (image, [root]),
-                (libraries, ['--property=BindReadOnlyPaths=' + path + '/usr/lib64:/usr/lib64']),
-                (reverse, [root, '--property=BindReadOnlyPaths=/usr/lib64:/usr/lib64'])):
-            self.assertEqual(call.args[0], control[:1] + additions + control[1:])
-            self.assertEqual(call.kwargs['input'], probe.SESSION.encode())
-        self.assertEqual(output.getvalue().count('loaded exit 124'), 3)
-        self.assertNotIn('private', output.getvalue())
-        self.assertNotIn(path, output.getvalue())
-
-    def test_comparison_rejects_ambiguous_mounts_and_cleans_up_on_error(self):
-        root = b'/var/lib/containers/storage/overlay/' + b'1' * 64 + b'/merged'
-        for path in (b'', b'/private', root + b'/..', root + b'\n' + root, root):
-            with self.subTest(path=path), patch.object(subprocess, 'run', side_effect=[
-                    subprocess.CompletedProcess([], 0, stdout=path),
-                    subprocess.CompletedProcess([], 0)]) as invoke, \
-                    patch.object(probe, 'run_window', side_effect=OSError('private')) as trial, \
-                    patch('sys.stdout', new_callable=io.StringIO) as output:
-                probe.compare_runtime()
-                self.assertEqual(trial.called, path == root)
-                self.assertEqual(invoke.call_args.args[0], ['podman', 'image', 'unmount', probe.IMAGE])
-                self.assertNotIn('private', output.getvalue())
-
-    def test_no_mount_no_comparison_or_unmount(self):
-        with patch.object(subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'private')) as invoke, \
-                patch('sys.stdout', new_callable=io.StringIO) as output:
-            probe.compare_runtime()
-        invoke.assert_called_once()
-        self.assertNotIn('private', output.getvalue())
 
     def test_runtime_symbol_requires_an_exact_range_and_never_logs_addresses(self):
         table = b"""  LOAD 0x1000 0x2000 0x2000 0x1000 0x1200 R E 0x1000

@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52081246934/job/161050389449) paired and called back without a service. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52084435729/job/161059966605) failed before pairing. The packaged browser still needs a verified fix before a two-household trial.
+**December 27 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52092419542/job/161087195017) passed the shorter direct return call after restarting, including the matching Wait and Connect choices. Blocking the route contacted no service. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52088608794/job/161073828581) still failed before pairing. No physical or internet trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 27 · Direct callback confirmed in simulation.** The [remote test](os/poc/visit/check_pair.py) passed with the host and guest pressing OK on their respective saved actions. A blocked route remained private. Separate assisted tests exercised consent. The [installed TV test](os/release/test-installed-home) now checks a failed chooser against the disposable guest’s own evidence. An installed call, followed by a real two-home trial, is still required.
 
 **December 27 · Installed call window.** The [offline test](os/poc/visit/check_window.py) now checks the image under the same restricted launcher as the Fedora control, then compares their libraries read-only. The VM still has to open the chooser from Welcome, exercise direct entry and return to Home before we can test two installed TVs.
 

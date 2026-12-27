@@ -273,37 +273,6 @@ def guest_browser_event(start):
     return 'no matching kernel event'
 
 
-def compare_runtime():
-    # Disposable x86 builder only. Cross the two library trees under the
-    # same unprivileged systemd control. The image mount is read-only.
-    # No app profile or builder home is shared. These trials never pass
-    # the actual image check or change the contents of the installer.
-    try:
-        mount = subprocess.run(['podman', 'image', 'mount', IMAGE],
-                               capture_output=True, timeout=15, check=True)
-        try:
-            match = re.fullmatch(rb'(/var/lib/containers/storage/overlay/[0-9a-f]{64}/merged)\n?', mount.stdout)
-            if not match:
-                print('Offline TV window probe: unexpected image mount', flush=True)
-                return
-            path = match[1].decode('ascii')
-            control = command_for(True)
-            root = '--property=RootDirectory=' + path
-            for label, additions in (
-                    ('image under systemd', [root]),
-                    ('builder with image libraries', [
-                        '--property=BindReadOnlyPaths=' + path + '/usr/lib64:/usr/lib64']),
-                    ('image with builder libraries', [
-                        root, '--property=BindReadOnlyPaths=/usr/lib64:/usr/lib64'])):
-                run_window('Offline TV window probe: ' + label + ':',
-                           control[:1] + additions + control[1:])
-        finally:
-            subprocess.run(['podman', 'image', 'unmount', IMAGE],
-                           capture_output=True, timeout=15, check=True)
-    except (OSError, subprocess.SubprocessError):
-        print('Offline TV window probe: image comparison unavailable', flush=True)
-
-
 def check(native=False, *, guest=False):
     start = int(time.time())
     name = 'Offline Fedora TV window probe:' if native else 'Offline TV window probe:'
@@ -314,8 +283,6 @@ def check(native=False, *, guest=False):
         if guest:
             event = guest_browser_event(start)
             print(name, event, flush=True)
-            if event.startswith('browser fault in C runtime'):
-                compare_runtime()
     elif not native and verdict.startswith(('zygote ', 'browser exec', 'browser launch')):
         # Repeat in the identical unprivileged container. A zygote error
         # can carry stale errno, so check whether glibc reached the browser

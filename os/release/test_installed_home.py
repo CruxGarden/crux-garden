@@ -10,6 +10,71 @@ import unittest
 from unittest.mock import Mock, patch
 
 
+class InstalledBrowserEvidence(unittest.TestCase):
+    def setUp(self):
+        self.read = runpy.run_path(str(Path(__file__).with_name("inspect-tv-boot")))["inspect"]
+        self.disk = Mock()
+        self.disk.list_filesystems.return_value = {"/dev/fake": "xfs", "/dev/swap": "swap"}
+        self.disk.glob_expand.side_effect = lambda path: (
+            ["/ostree/deploy/default/var/log/"] if path == "/ostree/deploy/*/var/log"
+            else ["/ostree/deploy/default/var/log/journal/" + "a"*32] if path.endswith("journal/*") else [])
+        self.disk.is_file.return_value = False
+        self.disk.journal_next.return_value = False
+
+    def test_uses_only_own_read_only_offline_image(self):
+        self.disk.journal_next.side_effect = [True, True, False]
+        self.disk.journal_get.side_effect = [
+            [{"attrname": "_TRANSPORT", "attrval": b"stdout"},
+             {"attrname": "MESSAGE", "attrval": b'comm="QtWebEngineProc" avc: denied { sys_chroot } permissive=0'}],
+            [{"attrname": "_TRANSPORT", "attrval": b"kernel"},
+             {"attrname": "MESSAGE", "attrval": b"QtWebEngineProc[22]: segfault at private in libc.so.6[123]"}]]
+        self.assertEqual(self.read(self.disk), {"browser fault in libc"})
+        self.disk.set_network.assert_called_once_with(False)
+        self.disk.add_drive_opts.assert_called_once_with("blank.qcow2", format="qcow2", readonly=True)
+        self.disk.mount_ro.assert_called_once_with("/dev/fake", "/")
+        self.disk.umount_all.assert_called_once()
+        self.disk.journal_close.assert_called_once()
+
+    def test_only_matching_enforced_denials(self):
+        self.disk.is_file.return_value = True
+        self.disk.filesize.return_value = 9000000
+        self.disk.pread.return_value = (
+            b'type=AVC msg=audit(1): avc: denied { sys_chroot } comm="other" permissive=0\n'
+            b'type=AVC msg=audit(2): avc: denied { sys_admin } comm="QtWebEngineProc" permissive=1\n'
+            b'type=AVC msg=audit(3): avc: denied { sys_chroot } comm="QtWebEngineProc" private '
+            b'scontext=system_u:system_r:xdm_t:s0 tclass=cap_userns permissive=0\n')
+        self.assertEqual(self.read(self.disk), {"greeter denied namespace chroot"})
+        self.assertLessEqual(self.disk.pread.call_args.args[1], 2**20)
+
+    def test_reports_only_fixed_labels_after_shutdown(self):
+        report = runpy.run_path(
+            str(Path(__file__).with_name("test-installed-home")))["report_tv_failure"]
+        for reply, expected in ((b"browser fault in libc\n", "browser fault in libc"),
+                                (b"browser fault, private\n", "unavailable"),
+                                (b"guest details\n", "unavailable")):
+            proc = Mock()
+            proc.wait.return_value = 0
+            reader = Mock(return_value=Mock(stdout=reply))
+            with patch.dict(report.__globals__, run=reader, monitor=Mock()), \
+                    patch.dict("os.environ", CHECK_TV_BOOT="1"), patch("builtins.print") as output:
+                report(proc)
+            proc.wait.assert_called_once_with(timeout=90)
+            self.assertTrue(reader.call_args.kwargs["capture_output"])
+            self.assertIn(expected, str(output.call_args_list))
+            self.assertNotIn("private", str(output.call_args_list))
+            self.assertNotIn("guest details", str(output.call_args_list))
+        with patch.dict(report.__globals__, run=Mock(), monitor=Mock()), \
+                patch.dict("os.environ", CHECK_TV_BOOT="1"):
+            proc.wait.return_value = 1
+            report(proc)
+            report.__globals__["run"].assert_not_called()
+
+    def test_nonmatching_data_is_inconclusive(self):
+        self.disk.journal_open.side_effect = RuntimeError("private")
+        self.assertEqual(self.read(self.disk), set())
+        self.disk.umount_all.assert_called_once()
+
+
 class InstalledHome(unittest.TestCase):
     def exercise(self, failure=None, welcome=True, serial=None):
         here = Path(__file__).resolve().parent
@@ -68,7 +133,8 @@ class InstalledHome(unittest.TestCase):
             # Only an actual QEMU boot should print installed milestones to CI.
             with patch.dict(check.__globals__, dict(
                 print=Mock(),
-                cpu="aarch64" if serial else "x86_64", vm=vm, run=Mock(), wait_for_screen=verify, screen=Mock(), monitor=Mock(),
+                cpu="aarch64" if serial else "x86_64", vm=vm, run=Mock(return_value=Mock(stdout=b"")),
+                wait_for_screen=verify, screen=Mock(), monitor=Mock(),
                 time=Mock(monotonic=time.monotonic), iso="test.iso", stock=stock, press=keys
             )):
                 check()

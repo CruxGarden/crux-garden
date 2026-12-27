@@ -45,6 +45,22 @@ jobs:
         run: |
           tools/distribution/ubuntu-deps --no-install-recommends acl libarchive-tools python3-pil tesseract-ocr tesseract-ocr-eng qemu-utils ${{ matrix.arch == 'arm64' && 'qemu-efi-aarch64 qemu-system-arm' || 'ovmf qemu-system-x86' }}
           if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$USER:rw" /dev/kvm; fi
+      - name: Prepare read-only failure analysis for the offline TV test
+        id: tv_evidence
+        if: inputs.tv_only && matrix.arch == 'x86_64'
+        continue-on-error: true
+        run: |
+          tools/distribution/ubuntu-deps --no-install-recommends python3-guestfs
+          # Supermin needs a readable kernel. Keep the runner's file permissions intact.
+          version=$(uname -r)
+          kernel="/boot/vmlinuz-$version"
+          if [[ ! -r "$kernel" ]]; then
+            copy=$(mktemp "$RUNNER_TEMP/tv-kernel.XXXXXXXX")
+            sudo -n cat "$kernel" > "$copy"
+            echo "SUPERMIN_KERNEL=$copy" >> "$GITHUB_ENV"
+            echo "SUPERMIN_KERNEL_VERSION=$version" >> "$GITHUB_ENV"
+            echo "SUPERMIN_MODULES=/lib/modules/$version" >> "$GITHUB_ENV"
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           github-token: ${{ github.token }}
@@ -56,6 +72,7 @@ jobs:
       - name: Verify media, install and boot without network access
         env:
           CHECK_RUNNER: ${{ runner.environment }}
+          CHECK_TV_BOOT: ${{ steps.tv_evidence.outcome == 'success' && '1' || '0' }}
         run: |
           cd "$RUNNER_TEMP/kit/result"
           sha256sum -c "SHA256SUMS-$ARCH"
