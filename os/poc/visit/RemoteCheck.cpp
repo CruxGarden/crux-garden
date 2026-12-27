@@ -74,12 +74,12 @@ int main(int argc, char **argv) {
         QObject::connect(&owner, &VisitLinkSession::tvCallFinished, &app, [&](bool ok) {
             app.exit(ok && action.isEmpty() && starts == 1 ? 0 : 4);
         });
+        if (!QTest::qWaitFor([&] { return focus() == "visitLinkStatus"; }, 3000)) return 3;
+        QTest::keyClick(&view, Qt::Key_Down);
         for (const auto *step : {"Local", "OpenLocal"}) {
-            if (!QTest::qWaitFor([&] { return focus() == "visitLinkStatus"; }, 3000)) return 3;
             const auto target = "visitLinkGarden" + QString(step);
-            for (int i = 0; i < 12 && focus() != target; ++i)
-                QTest::keyClick(&view, Qt::Key_Right);
-            if (focus() != target || !action.isEmpty() || starts) return 3;
+            if (!QTest::qWaitFor([&] { return focus() == target; }, 3000) ||
+                !action.isEmpty() || starts) return 3;
             QTest::keyClick(&view, Qt::Key_Select);
         }
         if (!owner.tvCalling() || starts != 1 || !action.isEmpty()) return 4;

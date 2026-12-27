@@ -488,6 +488,11 @@ C.Popup {
                 localOrigin=page
                 localNotice=""
                 navigate("local")
+                // Focus the chooser only on deliberate entry. Opening it
+                // still requires a fresh press, even if OK is held down.
+                const openLocal=choicesList.itemAt(0)
+                if (panel.opened && panel.host.active && screen==="local" && openLocal?.key==="OpenLocal")
+                    openLocal.forceActiveFocus(Qt.TabFocusReason)
             } else if (key==="OpenLocal" && screen==="local" && !panel.calling) {
                 // Open only the private Host/Join chooser. Never reuse the
                 // audience from an earlier three-TV setup or enable pairing.

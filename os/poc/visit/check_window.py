@@ -219,6 +219,16 @@ def guest_browser_event(start):
             if b'type=1326 ' in line and b'sig=31' in line.split():
                 return 'system call blocked'
         if b'QtWebEngineProc[' in line and (b'segfault' in line or b'general protection' in line):
+            # Compare the implicated runtime with the working Fedora control.
+            # Never print a kernel address, offset or arbitrary module name.
+            for library, label in (
+                (b'libQt6WebEngineCore', 'Qt WebEngine'),
+                (b'ld-linux-x86-64', 'loader'),
+                (b'libc', 'C runtime'),
+                (b'libcap', 'capabilities library'),
+            ):
+                if re.search(rb' in ' + re.escape(library) + rb'\.so(?:\.\d+)*\[', line):
+                    return 'browser fault in ' + label
             return 'browser fault'
     return 'no matching kernel event'
 

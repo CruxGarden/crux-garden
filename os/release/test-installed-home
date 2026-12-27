@@ -216,7 +216,7 @@ def check():
                     # Enter the actual installed helper, not just its launcher.
                     # No network adapter or media devices. A leading 5 cannot
                     # form an invitation, even if OK is pressed again.
-                    press("down", "ret")
+                    press("ret")
                     wait_for_screen("tv-chooser", process, r"Call from TV|Join a visit", 90)
                     press("ret")
                     wait_for_screen("tv-direct", process, r"Host directly|Enter direct code", 45)

@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · Direct TV calls.** [Two isolated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52070902298/job/161023037992) completed a direct return call. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52070902326/job/161015764964) still stopped before pairing. The packaged browser in the separate container started but failed its second startup handshake. The new checks distinguish that failure from a general window crash. No confirmed fix or real household trial yet.
+**December 27 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52074433190/job/161030442256) completed a direct callback after restart. On the [last finished x86 installation test](https://github.com/CruxGarden/crux-garden/actions/runs/52074433223/job/161025011760), the call window stopped before pairing. The separate [container check](https://github.com/CruxGarden/crux-garden/actions/runs/52078074592/job/161029123124) now confirms a browser process fault. The cause in the installed OS remains open. No real household calls yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 27 · TV pairing.** After choosing Call directly, press OK again to open the call window. Holding the key does nothing. The menu sends no connection request. Offscreen tests cover this shorter path. Verify the installed chooser before trying pairing on two real TVs. Keep any hosted help optional and require both households to agree.
 
 **December 26 · Verify the installed call browser.** Both the launcher and the [boot test](os/release/test-installed-home) now distinguish a protected browser startup failure from a general crash. The [two isolated networks](os/poc/visit/routed_pair.py) passed the direct return call. The installed invitation screen remains the next milestone before two installed TVs can complete the same sequence. Keep assistance off unless both homes opt in.
 

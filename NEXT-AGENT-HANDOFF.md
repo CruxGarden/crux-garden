@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · Direct TV calls.** [Two isolated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52070902298/job/161023037992) completed a direct return call. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52070902326/job/161015764964) still stopped before pairing. The packaged browser in the separate container started but failed its second startup handshake. The new checks distinguish that failure from a general window crash. No confirmed fix or real household trial yet.
+**December 27 · Direct TV calls.** [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52074433190/job/161030442256) completed a direct callback after restart. On the [last finished x86 installation test](https://github.com/CruxGarden/crux-garden/actions/runs/52074433223/job/161025011760), the call window stopped before pairing. The separate [container check](https://github.com/CruxGarden/crux-garden/actions/runs/52078074592/job/161029123124) now confirms a browser process fault. The cause in the installed OS remains open. No real household calls yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,14 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 27 · Direct TV entry and startup.** On a new TV, choose Visit family from Welcome. Press Down, OK, OK to reach the call window. Choosing Call directly now moves focus to Open TV calls once. A held key cannot open it. Returning or recovering from a failed launch puts focus on the status. Both the native remote driver and x86 boot test use the shorter sequence. The VM still has to show the real chooser, direct keypad, rejected prefix, return to Home and second boot.
+
+The [b66e64b simulation](https://github.com/CruxGarden/crux-garden/actions/runs/52074433190/job/161030442256) passed pairing, two-way synthetic media, restart and direct callback on separate routed networks with no operator, DNS, STUN or TURN. Blocking the route started neither assistance nor capture. A separate assisted check exercised refusal and mutual permission. The installed b66e64b VM still stopped building the call screen.
+
+In the [035b67b builder](https://github.com/CruxGarden/crux-garden/actions/runs/52078074592/job/161029123124) the same executable ran under the Fedora control. The packaged container lost the second Chromium startup handshake and the guest kernel reported a browser process fault. The existing event filter now recognizes four fixed library labels if present, with no addresses, arbitrary module names or journal lines in output. Check the [installed 035b67b window](https://github.com/CruxGarden/crux-garden/actions/runs/52078074592/job/161037280000) separately. A generic screen failure alone cannot identify the same cause. Preserve browser isolation.
+
+Local checks passed 199 VisitLink cases per style in Basic and Fusion, the compiled remote driver with a single-launch stand-in under both styles, 917 device kit tests, 216 OS tests, 20 release and installation tests, five routed driver tests, root verification and the strict desktop visit check. The local launcher test stops at the helper boundary. It does not demonstrate an installed call.
 
 **December 26 · Locate the direct TV failure.** On 2b0e4bd, remote navigation on the installed VM reached Open TV calls and then stopped while building the screen. The isolated Linux simulation passed matching digits, mutual save, separate microphone and camera consent, two-way media, restart and callback without an operator, DNS, STUN or TURN. Blocking the route caused no capture or assistance. Separate assisted tests covered one-sided refusal and mutual opt-in.
 

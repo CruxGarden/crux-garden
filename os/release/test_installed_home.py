@@ -82,7 +82,7 @@ class InstalledHome(unittest.TestCase):
             # In particular, never accept pairing in a boot test.
             disk_keys = [key for event in keys.call_args_list for key in event.args]
             start = disk_keys.index("down")
-            helper_keys = [] if serial else ["down", "ret", "ret", "right", "ret", "right", "ret", "esc"]
+            helper_keys = [] if serial else ["ret", "ret", "right", "ret", "right", "ret", "esc"]
             self.assertEqual(disk_keys[start:], [
                 "down", "down", "down", "ret", "down", "ret", *helper_keys,
                 "esc", "down", "down", "ret", "esc", "esc",

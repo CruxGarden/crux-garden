@@ -112,6 +112,15 @@ class WindowTest(unittest.TestCase):
                 (b'type=1326 comm="other" sig=31', 'no matching kernel event'),
                 (b'traps: QtWebEngineProc[23] general protection fault', 'browser fault'),
                 (b'QtWebEngineProc[23]: segfault at private', 'browser fault'),
+                (b'QtWebEngineProc[23]: segfault at private in private.so[123]', 'browser fault'),
+                (b'QtWebEngineProc[23]: segfault at private in libc.so.6.bak[123]', 'browser fault'),
+                (b'QtWebEngineProc[23]: segfault at private in libc.so.6[abcd]', 'browser fault in C runtime'),
+                (b'traps: QtWebEngineProc[23] general protection fault in ld-linux-x86-64.so.2[abc]',
+                 'browser fault in loader'),
+                (b'QtWebEngineProc[23]: segfault at private in libQt6WebEngineCore.so.6.11.3[abc]',
+                 'browser fault in Qt WebEngine'),
+                (b'QtWebEngineProc[23]: segfault at private in libcap.so.2.77[abc]',
+                 'browser fault in capabilities library'),
                 (b'', 'no matching kernel event')):
             with self.subTest(expected=expected), patch.object(subprocess, 'run', side_effect=[
                     subprocess.CompletedProcess([], 0, stdout=failed),
