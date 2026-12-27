@@ -56,6 +56,40 @@ class InstalledPair(unittest.TestCase):
                     self.assertIn("null", launch.call_args.args[0])
                 self.assertEqual(base[-2:], ["-nic", "none"])
 
+    def test_paired_kvm_ready_before_next_acl_and_retry_only_kvm_denial(self):
+        start = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["vm"]
+        with tempfile.TemporaryDirectory() as scratch, contextlib.chdir(scratch), self.wire["cable"]() as ports:
+            events = []
+            def launch(*args, **kwargs):
+                events.append("launch")
+                running = failure is None or events.count("launch") == 3
+                if not running:
+                    kwargs["stderr"].write(failure)
+                return Mock(poll=Mock(return_value=None if running else 1))
+            def ready(command):
+                self.assertEqual(command, {"execute": "query-status"})
+                events.append("ready")
+            def acl(*args):
+                self.assertEqual(args[2:4], ("setfacl", "-m"))
+                self.assertEqual(args[-1], "/dev/kvm")
+                events.append("acl")
+            with patch.dict(start.__wrapped__.__globals__, {
+                    "base": ["qemu-system-x86_64", "-accel", "kvm", "-m", "6144", "-smp", "4", "-nic", "none"],
+                    "cpu": "x86_64", "evidence": Path(scratch), "monitor": ready, "run": acl
+                    }), patch("subprocess.Popen", launch), patch("time.sleep"):
+                failure = None
+                with start("paired", [], port=ports[0]):
+                    failure = b"qemu-system-x86_64: -accel kvm: failed to initialize kvm: Permission denied\n"
+                    with start("paired", [], port=ports[1]):
+                        self.assertEqual(events, ["acl", "launch", "ready",
+                                                  "acl", "launch", "acl", "launch", "ready"])
+                for failure in (b"unrelated private error", failure):
+                    events.clear()
+                    with self.assertRaisesRegex(RuntimeError, "^Paired TV did not start$"), \
+                            start("paired", [], port=ports[0]):
+                        self.fail("An exited TV cannot be ready")
+                    self.assertEqual(events.count("launch"), 1 if failure.startswith(b"unrelated") else 2)
+
     def test_two_closed_ports_with_dhcp_and_no_other_destinations(self):
         from struct import pack, unpack
         wire = self.wire
@@ -364,7 +398,8 @@ class InstalledHome(unittest.TestCase):
                 with self.subTest(cpu=cpu, phase=phase), socket.socket(socket.AF_UNIX) as guest:
                     interactive = cpu == "aarch64" and phase == "interactive"
 
-                    def launch(args, *, pass_fds):
+                    def launch(args, *, pass_fds, stderr=None):
+                        self.assertIsNone(stderr)
                         self.assertEqual(pass_fds, ())
                         device = args[args.index("-serial") + 1]
                         if interactive:

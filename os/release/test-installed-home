@@ -47,10 +47,6 @@ def screen(name):
 @contextmanager
 def vm(phase, extra, *, port=None):
     log = evidence / (phase + ".log")
-    Path("monitor").unlink(missing_ok=True)
-    # Hosted runners can recreate /dev/kvm after the previous VM exits.
-    if "kvm" in base:
-        run("sudo", "-n", "setfacl", "-m", f"u:{os.getuid()}:rw", "/dev/kvm")
     with ExitStack() as resources:
         # The Fedora ARM installer uses the virt machine's UART. Listen
         # before launching QEMU, inside this runner's private scratch dir.
@@ -73,19 +69,46 @@ def vm(phase, extra, *, port=None):
             del args[index:index+2]
             args[args.index("-m")+1] = "4096"
             args[args.index("-smp")+1] = "2"
-        process = sp.Popen([*args, "-qmp", "unix:monitor,server=on,wait=off",
-                            "-serial", serial, *extra], pass_fds=() if port is None else (port.fileno(),))
-        try:
-            console = resources.enter_context(listener.accept()[0]) if listener else None
-            yield process, console
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(15)
-                except sp.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+        # The runner can reset the KVM ACL when a VM opens the device.
+        # Finish one launch before granting the next TV access. Retry only
+        # an initial KVM permission failure, never a guest or UI failure.
+        paired_kvm = port is not None and "kvm" in base
+        for attempt in range(2):
+            Path("monitor").unlink(missing_ok=True)
+            errors = resources.enter_context(tempfile.TemporaryFile()) if paired_kvm else None
+            if "kvm" in base:
+                run("sudo", "-n", "setfacl", "-m", f"u:{os.getuid()}:rw", "/dev/kvm")
+            process = sp.Popen([*args, "-qmp", "unix:monitor,server=on,wait=off",
+                                "-serial", serial, *extra], stderr=errors,
+                               pass_fds=() if port is None else (port.fileno(),))
+            try:
+                if paired_kvm:
+                    deadline = time.monotonic() + 30
+                    while process.poll() is None:
+                        try:
+                            monitor({"execute": "query-status"})
+                            break
+                        except (FileNotFoundError, ConnectionRefusedError):
+                            if time.monotonic() >= deadline:
+                                raise RuntimeError("Paired TV monitor did not start")
+                            time.sleep(0.2)
+                    else:
+                        errors.seek(0)
+                        if attempt == 0 and b"failed to initialize kvm: Permission denied" in errors.read(4096):
+                            time.sleep(1)
+                            continue
+                        raise RuntimeError("Paired TV did not start")
+                console = resources.enter_context(listener.accept()[0]) if listener else None
+                yield process, console
+                return
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(15)
+                    except sp.TimeoutExpired:
+                        process.kill()
+                        process.wait()
 
 
 def screen_text(phase):
