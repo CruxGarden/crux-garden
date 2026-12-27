@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 26 · Direct TV calls.** The [installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52043562778/job/160940204868) still stops before pairing. The [packaged window check](https://github.com/CruxGarden/crux-garden/actions/runs/52052989785/job/160949385714) reached Chromium startup. Its missing-file error does not identify the cause. Two muted simulated TVs passed direct pairing and a return video call after restart. No household trial yet.
+**December 26 · Direct TV calls.** [The same x86 call app](https://github.com/CruxGarden/crux-garden/actions/runs/52055927427/job/160958914129) opened in isolated Fedora but failed inside the packaged image, even with the browser path set explicitly. The next installation test checks a verified difference in the browser files. The crash fix is unconfirmed. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52052989860/job/160959587078) passed direct calls and restart. No household trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Installed TV checkpoint.** Isolated Fedora loaded the TV call page with the production executable. The [x86 image](os/poc/Containerfile.deps) now checks that it carries the same browser resource files. Keep installation through remote-only code entry, two installed TVs and the household return call open pending evidence. A successful build alone does not pass these steps.
 
 **December 26 · Direct TV installation.** The packaged browser fails during startup. The separate Fedora comparison stopped before it could run. [Window checks](os/poc/visit/check_window.py) now distinguish browser dependencies from failures to start the child process. Keep the installed Welcome-to-keypad test and two-household callback open even if the simulated TV tests pass.
 

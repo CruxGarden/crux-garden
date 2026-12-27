@@ -28,6 +28,8 @@ class WindowTest(unittest.TestCase):
             return probe.diagnosis(subprocess.CompletedProcess([], 0, stdout=log))
         warning = b'ERROR:zygote_host_impl_linux.cc(304)] Failed to adjust OOM score\n'
         self.assertEqual(diagnosis(warning + b'TV helper exited 139'), 'segmentation fault')
+        self.assertEqual(diagnosis(b'ERROR:zygote_host_impl_linux.cc(192) warning\nFATAL:gpu_data_manager.cc'),
+                         'graphics startup')
         self.assertEqual(diagnosis(warning + b'FATAL:gpu_data_manager_impl_private.cc] failure'),
                          'graphics startup')
         self.assertEqual(diagnosis(b'FATAL:zygote_host_impl_linux.cc] Check failed: /private: No such file'),
@@ -46,6 +48,12 @@ class WindowTest(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertEqual(probe.diagnosis(subprocess.CompletedProcess([], 0, stdout=log + fatal)), expected)
         self.assertIn('ld-linux-x86-64.so.2 --list', probe.SESSION)
+
+    def test_official_browser_failure_sites_are_bounded(self):
+        for site, expected in ((b'(192)', 'zygote host site 192'), (b':204]', 'zygote host site 204'),
+                               (b'(999)', 'zygote host')):
+            log = b'FATAL:zygote_host_impl_linux.cc' + site + b' private error'
+            self.assertEqual(probe.diagnosis(subprocess.CompletedProcess([], 0, stdout=log)), expected)
 
     def test_builder_has_private_devices_and_network_and_no_raw_output(self):
         log = b'TV session started\nTV display ready\nFATAL:zygote_host_impl_linux.cc private: Permission denied'

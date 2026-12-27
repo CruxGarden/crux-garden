@@ -1,4 +1,5 @@
 """Diagnose the installed x86 call window before booting the offline VM."""
+import re
 import subprocess
 import sys
 
@@ -50,7 +51,12 @@ def diagnosis(result):
         return 'display setup'
     # A failed zygote handshake may report stale errno. Keep a specific
     # child startup error even if Chromium later reports a generic failure.
-    if b'zygote_host_impl_linux' in log:
+    fatal = [line for line in log.splitlines() if b'fatal:' in line or b'check failed:' in line]
+    if any(b'zygote_host_impl_linux' in line for line in fatal):
+        # Fedora release builds can omit the failed assertion's expression.
+        # Match only the two known call sites in Chromium 140, never echo
+        # arbitrary line numbers, arguments or text from the browser.
+        site = re.search(rb'zygote_host_impl_linux\.cc[:(](192|204)\b', b'\n'.join(fatal))
         for marker, reason in (
             (b'tv engine unavailable', 'missing browser executable'),
             (b'tv engine library check failed', 'browser dependency check failed'),
@@ -64,12 +70,15 @@ def diagnosis(result):
             (b'icudtl.dat', 'browser ICU data'),
             (b'failed to load locale', 'browser locale'),
             (b'zygote_linux.cc', 'browser child initialization'),
+            (b'failed to load v8', 'browser snapshot'),
+            (b'failed to initialize nss', 'browser certificates'),
         ):
             if marker in log:
                 return reason
+        if site:
+            return 'zygote host site 192' if site[1] == b'192' else 'zygote host site 204'
     # Prefer the fatal line to any unrelated warnings. Only constant
     # labels leave the runner, never the line or an extracted path.
-    fatal = [line for line in log.splitlines() if b'fatal:' in line or b'check failed:' in line]
     if fatal:
         log = b'\n'.join(fatal)
     # The zygote host can also log nonfatal warnings (e.g. OOM score).

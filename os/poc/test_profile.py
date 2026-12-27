@@ -256,6 +256,20 @@ echo "home $XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE $WAYLAND_DISPLAY $DISPLAY ${DB
         (runtime / 'bus').symlink_to(runtime / 'other')
         self.assertEqual(launch(), [home + 'none'])
 
+    def test_x86_call_browser_runtime(self):
+        recipe = (HERE / 'Containerfile.deps').read_text()
+        # Exercise the package selection as shipped, including the separate
+        # Fedora resource pack. No Qt SDK or browser debugging flags.
+        select = recipe.split('RUN set -eu;', 1)[1].split('log=$(mktemp)', 1)[0]
+        for arch in ('x86_64', 'aarch64'):
+            command = 'rpm() { echo ' + arch + '; }\n' + select + 'printf "%s" "$extra"'
+            packages = subprocess.check_output(['/bin/sh', '-ec', command], text=True).split()
+            self.assertEqual('qt6-qtwebengine-devtools' in packages, arch == 'x86_64')
+            self.assertNotIn('qt6-qtwebengine-devel', packages)
+        self.assertIn('test -x /usr/lib64/qt6/libexec/QtWebEngineProcess', recipe)
+        self.assertIn('qtwebengine_devtools_resources.pak', recipe)
+        self.assertNotIn('QTWEBENGINE_REMOTE_DEBUGGING', recipe)
+
     def test_dependency_layer_retries_mirror_lookup_only(self):
         recipe = (HERE / 'Containerfile.deps').read_text()
         # Run the actual build loop with no network, package manager or waits.
