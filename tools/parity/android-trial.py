@@ -1230,6 +1230,9 @@ def clock_fixture(work):
     # creation receipts, poll timers and owner on their real clocks.
     apps = work / 'apps'
     shutil.copytree(ROOT / 'apps/home-android', apps / 'home-android')
+    # The visit renderer is bundled from the same sources as the regular APK.
+    for source in ('apps/home-web', 'packages', 'node_modules'):
+        (work / source).symlink_to(ROOT / source, target_is_directory=True)
     for name in ('home-desktop/garden-view/sample.json', 'home-scene/plasma.frag',
                  'home-scene/lighting.json', 'home-scene/solar.json'):
         (apps / name).parent.mkdir(parents=True, exist_ok=True)

@@ -202,8 +202,10 @@ type Review = { review: string; expires: number };
 type Choice = 'ask' | 'wait' | 'accept' | 'decline';
 
 // This is a private owner action. Wait for one particular contact, only
-// while the panel is open. Do not construct a peer or gather routes yet.
+// during the approved wait. Do not construct a peer or gather routes yet.
 export function VisitRequest({
+  listening,
+  listen,
   token,
   contact,
   busy,
@@ -215,6 +217,8 @@ export function VisitRequest({
   token: string;
   contact: Contact;
   busy: (active: boolean) => void;
+  listening?: boolean;
+  listen?: (enabled: boolean) => void;
   display?: Display;
   setDisplay: (display?: Display) => void;
   connect: (arrival: Arrival, tv?: VisitTV) => void;
@@ -370,6 +374,14 @@ export function VisitRequest({
       tell('Alerts unavailable. Keep this window in view.');
   }
   const [review, show] = useState<Review>();
+  // Minimize only an explicitly requested, time-limited private wait. Do
+  // not put a linked TV, a pending answer or an active call in the background.
+  const hasDisplay = !!link || native === 'selected' || native === 'tv';
+  const mayListen =
+    phase === 'wait' && !review && !display && !hasDisplay && !linkBusy;
+  useLayoutEffect(() => {
+    if (listening && !mayListen) listen?.(false);
+  }, [listening, listen, mayListen]);
   const [notice, tell] = useState('');
   const [seconds, tick] = useState(0);
   function clearApproval() {
@@ -580,7 +592,6 @@ export function VisitRequest({
   }
   // Read only the current display state. Outgoing polls are informational.
   // Home enforces the choice, presence and one-minute window independently.
-  const hasDisplay = !!link || native === 'selected' || native === 'tv';
   useEffect(() => {
     if (!waitId || !hasDisplay || linkBusy) return;
     const controller = new AbortController();
@@ -703,6 +714,7 @@ export function VisitRequest({
         {/* A new review must not reuse the previous Cancel button's focus. */}
         <button
           key={review.review}
+          data-decline-visit
           autoFocus
           onClick={() => void choose('decline')}
         >
@@ -828,6 +840,11 @@ export function VisitRequest({
               </details>
             )
           ))}
+        {mayListen && listen && (
+          <button type="button" onClick={() => listen(true)}>
+            Keep listening in Home
+          </button>
+        )}
         {phase === 'wait' &&
           typeof Notification !== 'undefined' &&
           (notify ? (

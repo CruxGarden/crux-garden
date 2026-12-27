@@ -331,6 +331,7 @@ struct PlasmaInput: View {
 }
 
 struct LinkedHome: View {
+  @EnvironmentObject private var visits: VisitExchange
   @Environment(\.accessibilityReduceMotion) private var reduced
   @AppStorage("home.light") private var mood = "night"
   @AppStorage("home.weather") private var weather = GardenWeather.clear
@@ -965,6 +966,7 @@ struct LinkedHome: View {
         .buttonStyle(PlasmaButton(style: style, compact: true))
         .disabled(busy)
         Menu {
+          Button("Visit family", systemImage: "video") { visits.open() }
           Button("Smart Home", systemImage: "house") { household = .appliances }
           Menu("Lighting", systemImage: "sun.max") {
             Picker("Lighting", selection: Binding(get: { mood }, set: { next in

@@ -6,7 +6,7 @@ const [kit, out, mode] = process.argv.slice(2);
 if (mode !== undefined && mode !== '--tv-call') throw Error('Unknown TV build');
 const calls = mode === '--tv-call';
 await build({
-  define: { __TV_PROBE__: 'true' },
+  define: { __TV_PROBE__: 'true', __MOBILE_VISIT__: 'false' },
   external: ['/*.ttf', '/mark.png'],
   loader: { '.frag': 'text' },
   entryPoints: [

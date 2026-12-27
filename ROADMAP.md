@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 27 · Multiple direct TVs and opt-in ringing.** The feature branch now supports up to 16 direct contacts per TV or mobile installation, private by default. Enable ringing on the receiving device and leave Home open. Mobile requires the foreground. Web has a five-minute wait for one saved contact via an approved meeting. Mobile group and assisted calling, suspended-device wake and real household trials remain open. The installed results below predate this change. No release or deployment.
+
 **December 27 · Direct TV calls.** [Two installed x86 TVs passed](https://github.com/CruxGarden/crux-garden/actions/runs/52157088595/job/161281260237) Welcome, remote pairing, comparison, consent, contact save, power cycle, saved reconnection and incoming video through decline. [x86](https://github.com/CruxGarden/crux-garden/actions/runs/52143504770/job/161254918851) and [ARM](https://github.com/CruxGarden/crux-garden/actions/runs/52143504770/job/161254918731) simulations separately passed two-way media, hang-up, restart and callback. The next step needs two willing households with compatible reachable routes and physical TVs. No public rollout or hardware result.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
@@ -1362,6 +1364,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 **Later.** Let people design, save and share their own Moods through deeper editing in the Mood Builder. Keep the shared Theme Tokens and Mood package model intact. A simpler launch surface should preserve the existing ability to edit, export and import those values. Keep legibility, focus and reduced motion available in every configuration.
 
 ## Home MVP completion plan
+
+**December 27 · [Saved contacts](apps/home-desktop/README.md#return-call-without-a-service).** Implemented remote naming, per-contact ringing, silencing, forgetting and authenticated callback in the TV helper. [ADR 0114](docs/adr/0114-garden-visits.md) records the consent boundary, mobile scope and browser differences. [Parity](tools/parity/README.md#direct-contacts-and-ringing) tracks the native logic and phone transport. An installed run of this revision and two independent homes still need evidence.
 
 **December 26 · [First use](docs/projects/os/first-install.md#optional-tv-calls).** The TV welcome guide now offers Visit family with microphone and camera off. The networkless installer check must navigate from Welcome to the pairing decision and back. Verify each installed architecture separately. Keep the approval and media checks on isolated networks until a private live test is authorized.
 

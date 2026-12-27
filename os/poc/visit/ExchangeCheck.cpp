@@ -6,7 +6,7 @@
 #include <QTemporaryDir>
 #include <cstdio>
 
-#define CHECK(cond) do { if (!(cond)) qFatal("exchange check failed at line %d", __LINE__); } while (false)
+#define CHECK(cond) do { if (!(cond)) { fprintf(stderr, "exchange check failed at line %d\n", __LINE__); abort(); } } while (false)
 
 struct Fixture {
     TvExchange exchange;
@@ -48,7 +48,10 @@ struct Fixture {
         } else s.write(request);
         wait.exec();
         const auto reply = s.readAll();
-        CHECK(reply.startsWith("HTTP/1.1 " + QByteArray::number(status) + " "));
+        if (!reply.startsWith("HTTP/1.1 " + QByteArray::number(status) + " ")) {
+            fprintf(stderr, "%s expected %d, received %d\n", qPrintable(data.value("action").toString()), status, reply.mid(9,3).toInt());
+            CHECK(false);
+        }
         CHECK(reply.contains("Cache-Control: no-store"));
         const auto result = QJsonDocument::fromJson(reply.sliced(reply.indexOf("\r\n\r\n") + 4));
         CHECK(result.isObject());
@@ -82,13 +85,18 @@ static void checkSavedChoices() {
     for (auto hosted : {true, false}) {
         CHECK(contacts.save({QHostAddress::LocalHost, 50000, QByteArray(64, 'b'), secret, hosted}));
         const QJsonObject expected{{"saved", true}, {"suggestion", hosted ? "wait" : "call"}};
-        CHECK(status() == expected);
+        auto result = status();
+        const auto rows = result.take("contacts").toArray();
+        CHECK(result == expected && rows.size() == 1);
+        CHECK(rows.first().toObject()["ringing"] == false);
         CHECK(contacts.forget());
     }
     // Profiles saved before suggestions were added remain usable.
     CHECK(contacts.save({QHostAddress::LocalHost, 50000, QByteArray(64, 'b'), secret}));
     const QJsonObject original{{"saved", true}};
-    CHECK(status() == original);
+    auto legacy = status();
+    legacy.remove("contacts");
+    CHECK(legacy == original);
     QFile file(home.filePath(".crux-tv-direct"));
     CHECK(file.open(QIODevice::ReadOnly));
     auto data = QJsonDocument::fromJson(file.readAll()).object();
@@ -520,6 +528,115 @@ int main(int argc, char **argv) {
         "a=candidate:333 1 udp 1234 203.0.113.1 35000 typ host\r\n"
         "a=candidate:333 1 udp 1234 127.0.0.1 35000 typ relay\r\n"
         "a=candidate:333 1 tcp 1234 127.0.0.1 35000 typ host\r\n");
+    // Pair two independent peers to the same TV, then cold-start the
+    // authenticated doorbell. Exercise the real TLS channel with no media.
+    {
+        QTemporaryDir h, x, y;
+        auto profile = [](const QString &dir) {
+            QFile marker(dir + "/.crux-home-profile");
+            CHECK(marker.open(QIODevice::WriteOnly));
+            CHECK(marker.setPermissions(QFile::ReadOwner | QFile::WriteOwner));
+            CHECK(marker.write(QByteArray(64, 'b')) == 64);
+        };
+        profile(h.path()); profile(x.path()); profile(y.path());
+        const QJsonObject status{{"action", "direct-status"}};
+        auto pair = [&](const QString &home) {
+            Fixture host, guest;
+            host.exchange.enableDirectContact(h.path());
+            guest.exchange.enableDirectContact(home);
+            auto invite = host.post({{"action","direct-host"},{"code",offer}});
+            invite["action"] = "direct-join";
+            CHECK(guest.post(invite)["code"] == offer);
+            guest.post({{"action","reply"},{"code",answer}});
+            CHECK(host.post({{"action","poll"}}).contains("code"));
+            auto left = host.post({{"action","direct-card"}}).value("card");
+            auto right = guest.post({{"action","direct-card"}}).value("card");
+            CHECK(!left.toString().isEmpty() && left != right);
+            host.post({{"action","direct-save"},{"card",right}});
+            guest.post({{"action","direct-save"},{"card",left}});
+        };
+        pair(x.path()); pair(y.path());
+        Fixture home, first, second;
+        home.exchange.enableDirectContact(h.path());
+        home.exchange.restrictToPeers();
+        first.exchange.enableDirectContact(x.path());
+        second.exchange.enableDirectContact(y.path());
+        const auto list = home.post(status)["contacts"].toArray();
+        CHECK(list.size() == 2);
+        const auto aId = list.at(0).toObject()["id"].toString();
+        const auto bId = list.at(1).toObject()["id"].toString();
+        CHECK(aId != bId && !aId.isEmpty() && !bId.isEmpty());
+        CHECK(!QJsonDocument(list).toJson().contains("127.0.0.1"));
+        home.post({{"action","direct-call"}},409);
+        home.post({{"action","direct-forget"}},409);
+        home.post({{"action","direct-rename"},{"id",bId},{"label","Family"}});
+        home.post({{"action","direct-rename"},{"id",aId},{"label","Family"}},409);
+        home.post({{"action","direct-rename"},{"id",aId},{"label","TV 3"}},409);
+        home.post({{"action","direct-rename"},{"id",aId},{"label","bad/name"}},409);
+        home.post({{"action","direct-ringing"},{"id",bId},{"enabled","yes"}},400);
+        int rings = 0;
+        CHECK(home.exchange.listenForSaved([&] { ++rings; }, [] {}) == 0);
+        home.post({{"action","direct-ringing"},{"id",bId},{"enabled",true}});
+        const auto armed = home.post(status)["contacts"].toArray();
+        int enabled = 0;
+        for (auto item : armed) enabled += int(item.toObject().value("ringing").toBool());
+        Fixture standby;
+        standby.exchange.restrictToPeers();
+        standby.exchange.enableDirectContact(h.path());
+        CHECK(standby.exchange.listenForSaved([&] {
+            ++rings;
+            QTimer::singleShot(0, &standby.server, [&] {
+                const auto info = standby.post({{"action","options"}})["incoming"].toObject();
+                CHECK(info["id"] == bId && info["label"] == "Family");
+                standby.post({{"action","direct-wait"},{"id",aId},{"code",offer}},403);
+                standby.post({{"action","direct-wait"},{"id",bId},{"code",offer}});
+            });
+        }, [] { qFatal("unintentional disconnect"); }) == 1);
+        first.post({{"action","direct-call"}},409);
+        CHECK(rings == 0);
+        CHECK(second.post({{"action","direct-call"}})["code"] == offer);
+        CHECK(rings == 1);
+        second.post({{"action","reply"},{"code",answer}});
+        CHECK(standby.post({{"action","poll"}}).contains("code"));
+        // Two listeners. A second caller cannot replace a pending
+        // prompt, and turning off the first before Open cancels its wire.
+        home.post({{"action","direct-ringing"},{"id",aId},{"enabled",true}});
+        {
+            Fixture active;
+            active.exchange.restrictToPeers();
+            active.exchange.enableDirectContact(h.path());
+            int stopped = 0;
+            CHECK(active.exchange.listenForSaved([&] {
+                ++rings;
+                QTimer::singleShot(0, &active.server, [&] {
+                    CHECK(active.post({{"action","options"}})["incoming"].toObject()["id"] == aId);
+                    second.post({{"action","direct-call"}},409);
+                    CHECK(active.post({{"action","options"}})["incoming"].toObject()["id"] == aId);
+                    home.post({{"action","direct-ringing"},{"id",aId},{"enabled",false}});
+                    active.post({{"action","direct-wait"},{"id",aId},{"code",offer}},409);
+                });
+            }, [&] { ++stopped; }) == 2);
+            first.post({{"action","direct-call"}},409);
+            CHECK(rings == 2 && stopped == 1);
+        }
+        home.post({{"action","direct-ringing"},{"id",bId},{"enabled",false}});
+        home.post({{"action","direct-forget"},{"id",aId}});
+        home.post({{"action","direct-forget"},{"id",aId}},409);
+        const auto left = home.post(status)["contacts"].toArray();
+        CHECK(left.size() == 1 && left.first().toObject()["id"] == bId);
+        CHECK(left.first().toObject()["ringing"] == false);
+        home.post({{"action","direct-ringing"},{"id",aId},{"enabled",true}},409);
+        home.post({{"action","direct-ringing"},{"id",bId},{"enabled",true}});
+        Fixture stale;
+        stale.exchange.restrictToPeers();
+        stale.exchange.enableDirectContact(h.path());
+        CHECK(stale.exchange.listenForSaved([&] { ++rings; }, [] {}) == 1);
+        home.post({{"action","direct-forget"},{"id",bId}});
+        second.post({{"action","direct-call"}},409);
+        CHECK(rings == 2 && home.post(status)["saved"] == false);
+        printf("DIRECT_CONTACTS %d %d %d %d\n", int(list.size()), enabled, int(left.size()),
+               int(left.first().toObject()["ringing"].toBool()));
+    }
     const QJsonObject local{{"action", "local"}};
     CHECK(a.post(local)["address"] == "127.0.0.1");
     const QJsonObject host{{"action", "host"}, {"code", offer}};

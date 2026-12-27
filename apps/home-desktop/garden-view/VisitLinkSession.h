@@ -83,7 +83,12 @@ public:
     }
     // FileSession checks the OS owner session and installed helper on each request.
     std::function<bool()> permitTV;
-    bool tvCalling() const { return call.active(); }
+    bool tvCalling() const { return call.active() || bell.active(); }
+    Q_INVOKABLE void directAvailability(bool visible) {
+        mayRing=visible;
+        bell.tick();
+    }
+    Q_SIGNAL void directRing();
     Q_INVOKABLE bool canCallFromTV() const {
         return !tvCalling() && id.isEmpty() && permitTV && permitTV();
     }
@@ -291,7 +296,16 @@ private:
     const TvCall::Launch launchHelper;
     QByteArray contactInput;
     bool contactHost=false,temporaryGroup=false,temporaryRelay=false;
+    bool mayRing=false;
+    TvCall::Doorbell bell{[this] {
+        return mayRing && !call.active() && id.isEmpty() && permitTV && permitTV() &&
+               !setup.active() && !listening() && !invited() && expectedCall.isEmpty();
+    },[this](bool opening) {
+        emit changed();
+        if (opening) emit directRing();
+    },launchHelper};
     TvCall::Window call{[this]{ return canCallFromTV() && !setup.active(); },[this](bool ok) {
+        bell.changed();
         const auto attempt=std::exchange(activeAttempt,QString());
         if (!attempt.isEmpty() && postGardens)
             postGardens({{"action","finished"},{"attempt",attempt},{"ok",ok}});
@@ -302,7 +316,7 @@ private:
         else launchHelper(child,args);
     }};
     bool launchTV(const QStringList &args) {
-        if (!contactProgram.available() || !call.open(args)) return false;
+        if (!contactProgram.available() || !bell.stop() || !call.open(args)) return false;
         emit changed();
         return true;
     }

@@ -134,6 +134,14 @@ static bool approvals() {
 
 int main(int argc,char **argv) {
     QCoreApplication application(argc,argv);
+    if (application.arguments().contains("--mock-knock")) {
+        std::fputc('R',stdout);
+        std::fflush(stdout);
+        if (std::getchar()!='Y') return 2;
+        QThread::msleep(80);
+        return 0;
+    }
+    if (application.arguments().contains("--mock-idle")) return std::getchar()==EOF ? 0 : 2;
     if (application.arguments().contains("--review-group")) return 42;
     if (application.arguments().contains("--child-focus")) return 25;
     if (application.arguments().contains("--child-ok")) return 0;
@@ -208,6 +216,36 @@ int main(int argc,char **argv) {
         }
         return condition();
     };
+    {
+        bool mayRing=false, invalid=false, ring=false;
+        QList<bool> prompts;
+        int starts=0;
+        TvCall::Doorbell bell([&]{return mayRing;},[&](bool show){prompts.append(show);},
+            [&](QProcess &child,const QStringList &args) {
+                ++starts;
+                if (args!=QStringList{"--direct-standby"}) invalid=true;
+                child.start(QCoreApplication::applicationFilePath(),QStringList{ring?"--mock-knock":"--mock-idle"});
+            });
+        bell.tick();
+        if (starts) return 132;
+        mayRing=true;
+        bell.tick();
+        bell.tick();
+        if (starts!=1 || !bell.stop() || !prompts.isEmpty()) return 133;
+        ring=true;
+        bell.changed();
+        bell.tick();
+        if (!waitFor([&]{return bell.active();}) || bell.stop()) return 134;
+        bell.tick();
+        if (!waitFor([&]{return !bell.active();}) || prompts!=QList<bool>{true,false}) return 135;
+        bell.changed();
+        bell.tick();
+        mayRing=false;
+        QElapsedTimer settle;
+        settle.start();
+        waitFor([&]{return settle.elapsed()>=200;});
+        if (starts!=3 || invalid || prompts.size()!=2 || !bell.stop()) return 136;
+    }
     auto listen=[&] {
         listener.inspect();
         return sent==QStringList{"--family-name"} && waitFor([&]{ return listener.family()==host; }) &&

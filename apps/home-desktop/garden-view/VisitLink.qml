@@ -12,6 +12,19 @@ C.Popup {
     signal connected()
     signal ring()
     property bool allowPrompt: false
+    function refreshDoorbell() {
+        if (link && typeof link.directAvailability === "function")
+            link.directAvailability(allowPrompt && !visible)
+    }
+    onAllowPromptChanged: refreshDoorbell()
+    onVisibleChanged: refreshDoorbell()
+    Timer {
+        running: panel.allowPrompt && !panel.visible && !!panel.link
+        interval: 3000
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: panel.refreshDoorbell()
+    }
     readonly property bool hasTrio: !!link?.hasTrio
     readonly property bool trioSelected: !!link?.trioSelected
     property bool showingSetup: false
@@ -797,6 +810,7 @@ C.Popup {
     }
     Connections {
         target:panel.link
+        function onDirectRing() { if (panel.allowPrompt && !panel.visible) panel.ring() }
         function onTvCallFinished(ok, failure) {
             if (!panel.visible || !panel.choosing) return
             // Fixed messages for the installed helper's startup stages.

@@ -76,10 +76,21 @@ jobs:
         run: |
           node tools/home-runtime/install-locked.mjs
           node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
+      - name: Check both companion entry points and peer-to-peer transport
+        run: |
+          export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home)}"
+          npm run --silent parity -- check --feature garden-visits --level pair --target 'ios->android'
+          node --test tools/home-runtime/peer-mobile.test.cjs
+          node apps/home-ios/tests/visit-page-check.mjs
+          mkdir "$RUNNER_TEMP/android-visit"
+          node apps/home-android/trial/build-visits.mjs "$RUNNER_TEMP/android-visit"
+          node apps/home-android/tests/VisitScreenCheck.mjs "$RUNNER_TEMP/android-visit"
       - name: Run single-client checks and retain planned gaps
         run: |
           source "$RUNNER_TEMP/sdk/bin/activate"
           export QT_HOST="$RUNNER_TEMP/Qt/6.9.3/macos"
+          export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home)}"
+          export OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
           export PATH="$QT_HOST/bin:$PATH"
           # The Visit checks need two owners running the same bundled Home.
           apps/home-desktop/source-kit "$RUNNER_TEMP/visits"

@@ -2,6 +2,7 @@
 
 #include "TvSession.h"
 #include <QDateTime>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -27,7 +28,7 @@ inline bool installed() {
     return false;
 #endif
 }
-enum class Channels { Silent, ProfileInput, StatusOutput, DirectStartup };
+enum class Channels { Silent, ProfileInput, StatusOutput, DirectStartup, Standby };
 inline void prepare(QProcess &child,const QProcessEnvironment &session,Channels channels=Channels::Silent) {
     QProcessEnvironment env;
     for (const auto *key:{"HOME","LANG","LC_ALL","LC_CTYPE","LC_MESSAGES","XDG_RUNTIME_DIR",
@@ -47,8 +48,8 @@ inline void prepare(QProcess &child,const QProcessEnvironment &session,Channels 
 #ifdef Q_OS_LINUX
     child.setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors);
 #endif
-    if (channels!=Channels::ProfileInput) child.setStandardInputFile(QProcess::nullDevice());
-    if (channels!=Channels::StatusOutput && channels!=Channels::DirectStartup)
+    if (channels!=Channels::ProfileInput && channels!=Channels::Standby) child.setStandardInputFile(QProcess::nullDevice());
+    if (channels!=Channels::StatusOutput && channels!=Channels::DirectStartup && channels!=Channels::Standby)
         child.setStandardOutputFile(QProcess::nullDevice());
     if (channels!=Channels::DirectStartup) child.setStandardErrorFile(QProcess::nullDevice());
 }
@@ -124,11 +125,65 @@ inline Destinations destinations(const QByteArray &output,bool trio=false) {
 using Launch=std::function<void(QProcess &,const QStringList &)>;
 inline void launchHelper(QProcess &child,const QStringList &args) {
     const auto channels=args.isEmpty() ? Channels::DirectStartup :
+        args==QStringList{"--direct-standby"} ? Channels::Standby :
         (args.last()=="--family-name" || args.last()=="--setup-status") ? Channels::StatusOutput : Channels::Silent;
     prepare(child,QProcessEnvironment::systemEnvironment(),channels);
     child.setArguments(args);
     child.start();
 }
+
+// One private pipe, no endpoint or contact credentials in the Home UI.
+// The helper owns the listeners and becomes the call window only on a
+// verified ring. Closing stdin releases every port before manual calling.
+class Doorbell final : public QObject {
+    QProcess child;
+    QElapsedTimer cooldown;
+    bool presented=false, disabled=false;
+    std::function<bool()> permitted;
+    std::function<void(bool)> notify;
+    Launch launch;
+public:
+    Doorbell(std::function<bool()> permit, std::function<void(bool)> update, Launch start=launchHelper)
+        : permitted(std::move(permit)),notify(std::move(update)),launch(std::move(start)) {
+        connect(&child,&QProcess::readyReadStandardOutput,this,[this] {
+            if (child.readAllStandardOutput()!="R" || presented || !permitted()) {
+                child.kill();
+                return;
+            }
+            presented=true;
+            if (child.write("Y",1)!=1) { child.kill(); return; }
+            notify(true);
+        });
+        connect(&child,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status) {
+            disabled=status==QProcess::NormalExit && code==10;
+            cooldown.restart();
+            if (std::exchange(presented,false)) notify(false);
+        });
+    }
+    ~Doorbell() override {
+        child.disconnect(this);
+        if (child.state()!=QProcess::NotRunning) { child.kill(); child.waitForFinished(1000); }
+    }
+    bool active() const { return presented; }
+    void changed() { disabled=false; cooldown.invalidate(); }
+    void tick() {
+        if (presented) return;
+        if (!permitted()) {
+            if (child.state()!=QProcess::NotRunning) child.closeWriteChannel();
+            return;
+        }
+        if (disabled || child.state()!=QProcess::NotRunning ||
+            (cooldown.isValid() && cooldown.elapsed()<5000)) return;
+        cooldown.restart();
+        launch(child,{"--direct-standby"});
+    }
+    bool stop() {
+        if (presented) return false;
+        if (child.state()==QProcess::NotRunning) return true;
+        child.closeWriteChannel();
+        return child.waitForFinished(500) && !presented;
+    }
+};
 
 // Exit 42 requests a fresh review of the same pinned three-TV group.
 // Reopen only after the old helper exits. Never carry over a route, a

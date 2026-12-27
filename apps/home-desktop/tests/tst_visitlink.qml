@@ -114,6 +114,9 @@ Item {
         property bool canCall:false
         property bool tvCalling:false
         property int launches:0
+        property bool availableForDirect:false
+        function directAvailability(enabled) { availableForDirect=enabled }
+        signal directRing()
         signal tvCallFinished(bool ok, int failure)
         function canCallFromTV() { return canCall }
         function callFromTV() {
@@ -302,6 +305,23 @@ Item {
             tryVerify(()=>!!item("Garden"+key)?.visible,500,key)
             focusMenu("Garden"+key)
             keyClick(Qt.Key_Select)
+        }
+        function test_directAvailability() {
+            verify(!service.availableForDirect)
+            panel.allowPrompt=true
+            tryCompare(service,"availableForDirect",true)
+            service.directRing()
+            compare(service.rings,1)
+            verify(!panel.visible)
+            panel.open()
+            tryCompare(service,"availableForDirect",false)
+            panel.close()
+            tryCompare(service,"availableForDirect",true)
+            panel.allowPrompt=false
+            verify(!service.availableForDirect)
+            service.directRing()
+            compare(service.rings,1)
+            compare(service.attempts,[])
         }
         function test_localVisitWithoutPairing_data() {
             return [{tag:"disconnected",enabled:false},{tag:"failed check",enabled:true}]

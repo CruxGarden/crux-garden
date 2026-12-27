@@ -59,10 +59,12 @@ class GardenTrial : Activity() {
         override fun onReceive(context: Context, intent: Intent) = clockChanged()
     }
     private var hero = false
+    private val familyVisits by lazy { PhoneVisits(this) { style } }
     private var resumed = false
     override fun onResume() {
         super.onResume()
         resumed = true
+        familyVisits.resume()
         registerReceiver(clock, IntentFilter().apply {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
@@ -75,11 +77,24 @@ class GardenTrial : Activity() {
     }
     override fun onPause() {
         resumed = false
+        familyVisits.pause()
         hideDueCount()
         unregisterReceiver(clock)
         household?.clear()
         scene?.onPause()
         super.onPause()
+    }
+    override fun onStop() {
+        familyVisits.stop()
+        super.onStop()
+    }
+    override fun onDestroy() {
+        familyVisits.destroy()
+        super.onDestroy()
+    }
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        familyVisits.document(requestCode, data?.data?.takeIf { resultCode == RESULT_OK })
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -130,6 +145,7 @@ class GardenTrial : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        familyVisits.permission(requestCode, grantResults.singleOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
         // A permission dialog may pause the app. Never start a microphone from a late grant.
         if (requestCode == PhoneSpeech.PERMISSION && household != null) {
             val allowed = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -275,6 +291,7 @@ class GardenTrial : Activity() {
         val destinations = items.filter { nav.propose("move", nav.selection, it.id) != null }
         style.choices(anchor) {
             item("Connect to Home") { connect() }
+            item("Visit family") { familyVisits.open() }
             item("Search Files") {
                 val query = EditText(this@GardenTrial).apply { hint = "Title, text or #tag"; setSingleLine() }
                 android.app.AlertDialog.Builder(this@GardenTrial).setTitle("Search Files").setView(query)
@@ -739,6 +756,7 @@ class GardenTrial : Activity() {
                         item("Calendar") { openPanel { host, owner, colors, close ->
                             CalendarPanel(host, owner, colors, close, filesDue)
                         } }
+                        item("Visit family") { familyVisits.open() }
                         item("Smart Home") { openPanel(::SmartHomePanel) }
                         item("Lighting") {
                             style.choices(options) {

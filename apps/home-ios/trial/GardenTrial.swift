@@ -2,14 +2,20 @@ import SwiftUI
 
 @main
 struct GardenTrial: App {
+    @StateObject private var visits = VisitExchange()
+    @Environment(\.scenePhase) private var phase
     var body: some Scene {
         WindowGroup {
             if let sample = try? Sample() {
                 Explorer(sample: sample)
+                    .environmentObject(visits)
                     .preferredColorScheme(.dark)
             } else {
                 ContentUnavailableView("Missing Garden sample", systemImage: "leaf")
             }
+        }
+        .onChange(of: phase, initial: true) { _, next in
+            if next != .inactive { visits.foreground(next == .active) }
         }
     }
 }
@@ -89,6 +95,7 @@ private struct Explorer: View {
     @State private var tagging = false
     @State private var tagDraft = ""
     @State private var tagError = false
+    @EnvironmentObject private var visits: VisitExchange
     @State private var connected = LinkedHome.paired
     @State private var confirmTrash = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -139,6 +146,7 @@ private struct Explorer: View {
                     Spacer()
                     if !nav.previewing {
                         Menu {
+                            Button("Visit family",systemImage:"video"){visits.open()}
                             Button("Connect to Home",systemImage:"house"){connected=true}
                             Button("Search Files", systemImage: "magnifyingglass") { searching = true }
                             if nav.current.modifiable {
@@ -221,7 +229,11 @@ private struct Explorer: View {
             }
         }
         .modifier(LocalLightingClock(mood: mood, hour: $localHour))
-        .fullScreenCover(isPresented:$connected){LinkedHome().preferredColorScheme(.dark)}
+        .modifier(VisitPresenter(visits:visits,enabled:!connected))
+        .fullScreenCover(isPresented:$connected) {
+            LinkedHome().environmentObject(visits).preferredColorScheme(.dark)
+                .modifier(VisitPresenter(visits:visits))
+        }
         .confirmationDialog("Move to Trash?", isPresented: $confirmTrash) {
             Button("Move to Trash", role:.destructive) { nav.trashCurrent() }
         }

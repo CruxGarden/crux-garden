@@ -1401,6 +1401,31 @@ test(
               document.hasFocus = () => false;
             });
             await button(b, 'Allow one request').click();
+            // Keeping Home usable must neither start a new wait nor grant
+            // permissions. Reopen manually, then exercise a real incoming ring.
+            const listening = b.getByRole('button', {
+              name: 'Visit · Listening',
+              exact: true,
+            });
+            await button(b, 'Keep listening in Home').click();
+            await listening.click();
+            await button(b, 'Keep listening in Home').click();
+            await listening.waitFor();
+            assert.equal(await b.locator('dialog.visit[open]').count(), 0);
+            await button(a, 'Ask to visit').click();
+            await button(b, 'Decline visit').waitFor();
+            assert.ok(
+              await button(b, 'Decline visit').evaluate(
+                (el) => document.activeElement === el,
+              ),
+            );
+            assert.deepEqual(
+              await b.evaluate(() => [!!window.pc, window.alerts.length, window.prompts]),
+              [false, 0, 0],
+            );
+            await button(b, 'Decline visit').click();
+            await a.getByText('Visit declined.').waitFor();
+            await button(b, 'Allow one request').click();
             const showTV = async () => {
               await b.getByText('Visit on a TV', { exact: true }).click();
               const [screen] = await Promise.all([

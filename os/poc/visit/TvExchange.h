@@ -16,6 +16,7 @@
 #include <QSslSocket>
 #include <QTcpServer>
 #include <QTimer>
+#include <algorithm>
 #include <memory>
 #include <utility>
 #include <openssl/evp.h>
@@ -35,6 +36,22 @@ class TvExchange final : private QTcpServer {
                  FamilyConnecting, FamilyAnswering, GroupRinging };
     const bool trio;
     bool peerOnly = false;
+    // The pending connection is already authenticated, but receives no
+    // description or media until the person at the TV opens the visit.
+    bool incoming = false;
+    bool claimed = false;
+    bool stillAllowed(const TvDirectContact::Route &route) const {
+        const auto current = contacts.load(route.id());
+        return current.ringing && current.peer == route.peer && current.port == route.port &&
+               current.pin == route.pin && current.secret == route.secret && current.title() == route.title();
+    }
+    std::function<void()> abandoned;
+    class RingPort final : public QTcpServer {
+    public:
+        std::function<void(qintptr)> accept;
+        void incomingConnection(qintptr fd) override { accept(fd); }
+    };
+    QList<RingPort *> ports;
     TvMeeting meeting;
     // A contact helper has one fixed role and one possible second ICE
     // attempt. Never let web input select a different contact or route.
@@ -155,6 +172,10 @@ class TvExchange final : private QTcpServer {
     void reset() {
         if (state == GroupRinging && trio) missedGroupRing = true;
         state = Idle;
+        if (incoming) {
+            incoming = false;
+            if (abandoned) abandoned();
+        }
         if (contact != Contact::Off) contact = Contact::Closed;
         meeting.cancel();
         authorizedAnswer = {};
@@ -258,7 +279,7 @@ class TvExchange final : private QTcpServer {
         sdp = kept.join("\r\n");
         return found;
     }
-    bool validCode(QByteArray &value, const QString &type, const QHostAddress &address) {
+    bool validCode(QByteArray &value, const QString &type, const QHostAddress &address, bool answeredRing = false) {
         const QByteArray prefix("crux-visit-1.");
         if (value.size() > maxCode || !value.startsWith(prefix)) return false;
         const auto payload = value.sliced(prefix.size());
@@ -278,7 +299,7 @@ class TvExchange final : private QTcpServer {
             value = prefix + QJsonDocument(data).toJson(QJsonDocument::Compact).toBase64();
             if (value.size() > maxCode) return false;
         }
-        until = qMin(until, deadline);
+        until = qMin(answeredRing ? now + 60000 : until, deadline);
         return true;
     }
     void readPeer() {
@@ -326,6 +347,7 @@ class TvExchange final : private QTcpServer {
             if (returning.port && (s->peerAddress() != returning.peer ||
                 TvDirectContact::pin(s->peerCertificate()) != returning.pin)) return reset();
             s->setProperty("visitAccepted", true);
+            if (state == Joining && returning.port) arm(60000);
             if (state == Offering) {
                 arm();
                 s->write(code + '\n');
@@ -426,6 +448,29 @@ class TvExchange final : private QTcpServer {
     }
     void request(QTcpSocket *s, const QJsonObject &data) {
         const auto action = data.value("action").toString();
+        const auto id = data.value("id").toString();
+        if (data.contains("id") && id.isEmpty()) return respond(s, 400);
+        if (incoming && action != "stop") {
+            if (expired() || !wire || !wire->isEncrypted() || !stillAllowed(returning)) {
+                reset();
+                return respond(s, 409);
+            }
+            if (action == "options" && data.size() == 1)
+                return respond(s, 200, {{"incoming", returning.summary()}});
+            if (action != "direct-wait" || id != returning.id() || data.size() != 3)
+                return respond(s, 403);
+            auto offer = data.value("code").toString().toLatin1();
+            if (!validCode(offer, "offer", wire->localAddress(), true)) return respond(s, 400);
+            // The ring timeout bounds the decision only. Even a late
+            // answer gets time for ICE, within the validated offer lifetime.
+            incoming = false;
+            expiry = QDeadlineTimer(60000);
+            state = Offering;
+            wire->setProperty("visitAccepted", true);
+            arm();
+            wire->write(offer + '\n');
+            return respond(s, 200);
+        }
         if (peerOnly) {
             if (action == "options" && data.size() == 1) return respond(s, 200);
             // A newly installed family grant takes effect in a new window.
@@ -482,13 +527,21 @@ class TvExchange final : private QTcpServer {
         }
         if (state != Idle) return respond(s, 409);
         if (action == "direct-status" && data.size() == 1) {
-            const auto route = contacts.load();
-            QJsonObject status{{"saved", bool(route.port)}};
-            if (route.hosted.has_value()) status.insert("suggestion", *route.hosted ? "wait" : "call");
+            const auto list = contacts.all();
+            QJsonObject status{{"saved", !list.isEmpty()}};
+            QJsonArray entries;
+            for (const auto &route : list) entries.append(route.summary());
+            if (!list.isEmpty()) status.insert("contacts", entries);
+            if (list.size() == 1 && list.first().hosted.has_value())
+                status.insert("suggestion", *list.first().hosted ? "wait" : "call");
             return respond(s, 200, status);
         }
-        if (action == "direct-forget" && data.size() == 1)
-            return respond(s, contacts.forget() ? 200 : 409);
+        if (action == "direct-forget" && data.size() == 1 + int(!id.isEmpty()))
+            return respond(s, contacts.forget(id) ? 200 : 409);
+        if (action == "direct-ringing" && data.size() == 3 && data.value("enabled").isBool())
+            return respond(s, contacts.update(id, data.value("enabled").toBool()) ? 200 : 409);
+        if (action == "direct-rename" && data.size() == 3)
+            return respond(s, contacts.update(id, std::nullopt, data.value("label").toString()) ? 200 : 409);
         if (action == "direct-card" && data.size() == 1)
             return respond(s, 200, {{"card", QString::fromLatin1(ownPin)}});
         if (action == "direct-save" && data.size() == 2) {
@@ -554,12 +607,12 @@ class TvExchange final : private QTcpServer {
         ownPin.clear();
         const bool saved = action == "direct-wait" || action == "direct-call";
         if (saved) {
-            returning = contacts.load();
+            returning = contacts.load(id);
             if (!returning.port) return respond(s, 409);
             internet = true;
         } else returning = {};
         if (internet) config.setPeerVerifyMode(QSslSocket::QueryPeer);
-        if ((action == "host" || action == "direct-host" || action == "direct-wait") && data.size() == 2) {
+        if ((action == "host" || action == "direct-host" || action == "direct-wait") && data.size() == 2 + int(saved && !id.isEmpty())) {
             auto offer = data.value("code").toString().toLatin1();
             const auto here = internet ? TvDirect::local(returning.peer) : localAddress();
             // The TV can explain why it could not issue an invitation
@@ -567,8 +620,11 @@ class TvExchange final : private QTcpServer {
             if (here.isNull()) return respond(s, action == "direct-host" ? 422 : 503);
             if (!validCode(offer, "offer", here)) return respond(s, 400);
             if (!identity(config, returning.secret)) return respond(s, 503);
+            const auto reserved = internet && !saved ? contacts.all() : QList<TvDirectContact::Route>{};
             for (int i = 0; i < (saved ? 1 : 12); ++i) {
                 const auto port = saved ? int(returning.port) : QRandomGenerator::system()->bounded(49152, 65536);
+                if (std::any_of(reserved.cbegin(), reserved.cend(),
+                                [port](const auto &r) { return r.port == port; })) continue;
                 if (!listen(here, quint16(port))) continue;
                 state = Listening;
                 code = offer;
@@ -587,7 +643,7 @@ class TvExchange final : private QTcpServer {
             return respond(s, action == "direct-host" ? 409 : 503);
         }
         if ((action == "join" && data.size() == 3) || (action == "direct-join" && data.size() == 2) ||
-            (action == "direct-call" && data.size() == 1)) {
+            (action == "direct-call" && data.size() == 1 + int(!id.isEmpty()))) {
             QHostAddress peer;
             quint16 port = 0;
             if (saved) {
@@ -629,8 +685,75 @@ public:
         connect(&timer, &QTimer::timeout, this, [this] { reset(); });
     }
     void restrictToPeers() { peerOnly = true; }
+
+    // Listen only on the saved port and interface. No discovery, hosting
+    // service, SDP, browser page or capture while Home is in standby.
+    int listenForSaved(std::function<void()> ring, std::function<void()> cancel) {
+        if (!peerOnly || trio || state != Idle || wire || !ports.isEmpty()) return 0;
+        abandoned = std::move(cancel);
+        bool enabled = false;
+        for (const auto &route : contacts.all()) {
+            if (!route.ringing) continue;
+            enabled = true;
+            const auto here = TvDirect::local(route.peer);
+            if (here.isNull()) continue;
+            auto *port = new RingPort;
+            port->setParent(this);
+            port->setProxy(QNetworkProxy::NoProxy);
+            if (!port->listen(here, route.port)) { delete port; continue; }
+            ports.append(port);
+            port->accept = [this, route, ring, port](qintptr fd) {
+                auto *s = new QSslSocket(port);
+                if (!s->setSocketDescriptor(fd) || claimed || port->property("checking").toBool() ||
+                    s->peerAddress() != route.peer || s->localAddress() != TvDirect::local(route.peer)) {
+                    delete s;
+                    return;
+                }
+                port->setProperty("checking", true);
+                connect(s, &QObject::destroyed, port, [port] { port->setProperty("checking", false); });
+                auto tls = QSslConfiguration::defaultConfiguration();
+                tls.setProtocol(QSsl::TlsV1_3);
+                tls.setPeerVerifyMode(QSslSocket::QueryPeer);
+                tls.setAllowedNextProtocols({protocol});
+                if (!identity(tls, route.secret)) { delete s; return; }
+                s->setSslConfiguration(tls);
+                s->setReadBufferSize(maxCode + 2);
+                QTimer::singleShot(7000, s, [s] { if (!s->isEncrypted()) s->abort(); });
+                connect(s, &QSslSocket::disconnected, s, &QObject::deleteLater);
+                connect(s, &QSslSocket::encrypted, this, [this, route, s, ring] {
+                    if (claimed || wire || state != Idle || !stillAllowed(route) ||
+                        s->sslConfiguration().nextNegotiatedProtocol() != protocol ||
+                        TvDirectContact::pin(s->peerCertificate()) != route.pin) {
+                        s->abort();
+                        return;
+                    }
+                    // A second TCP handshake may already have been accepted.
+                    // This helper can present exactly one contact in its lifetime.
+                    claimed = true;
+                    for (auto *listener : ports) listener->close();
+                    wire = s;
+                    internet = incoming = true;
+                    returning = route;
+                    state = Listening;
+                    expiry = QDeadlineTimer(50000);
+                    until = QDateTime::currentMSecsSinceEpoch() + 50000;
+                    arm();
+                    connect(s, &QTcpSocket::disconnected, this, [this,s]{ if (wire == s) reset(); });
+                    connect(s, &QTcpSocket::readyRead, this, [this,s] {
+                        if (wire != s) return;
+                        if (incoming) return reset();
+                        readPeer();
+                    });
+                    ring();
+                });
+                s->startServerEncryption();
+            };
+        }
+        return ports.isEmpty() && enabled ? -1 : int(ports.size());
+    }
+    void onAbandoned(std::function<void()> cancel) { abandoned = std::move(cancel); }
     void enableDirectContact(const QString &home) { contacts.enable(home); }
-    ~TvExchange() override { reset(); }
+    ~TvExchange() override { abandoned = {}; reset(); }
     // Only TV 1 can begin a group ring. A successful ring leaves the
     // GroupRinging state before reset, so a live call cannot request review.
     bool canReviewAgain() const { return missedGroupRing && state == Idle; }

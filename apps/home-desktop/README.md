@@ -79,11 +79,15 @@ If the short code doesn't work across your network, try **Network details** and 
 
 #### Return call without a service
 
-1. After restarting, both people open **Visit family → Call directly → Open TV calls → Direct visit**.
-2. On the original host choose **Wait for saved TV**. Within five minutes choose **Connect to saved TV** on the second TV. Newly saved TVs highlight the matching choice on each screen. Each person still presses **OK**. No new code is needed.
-3. Choose **Video call** or **Audio call**. The other person answers or declines. Device permissions start fresh.
+1. Open **Apps → Visit family → Call directly → Open TV calls → Direct visit**. Choose a TV if several are saved. Use **Rename TV** to give it a name with the remote.
+2. On the receiving TV, choose **Allow ringing** and confirm. Return Home. On the calling TV, choose **Connect to saved TV**. The receiver can **Decline** or **Open visit**. Opening a visit leaves both devices off.
+3. Choose **Video call** or **Audio call**. The other person answers or declines. Each person chooses microphone and camera permissions again.
 
-This preview remembers one direct TV per Home profile. Both people need to be in the call screen. There is no background ringing for direct contacts. To remove the contact choose **Forget saved TV → Forget TV**. If a network address changes, forget the contact on both TVs and use a new invitation.
+**Prefer to wait just once?** Choose **Wait for saved TV** on the original host and **Connect to saved TV** on the other TV within five minutes.
+
+**Manage contacts.** Each Home profile remembers up to 16 direct TVs. Repeat the invitation and number check for each one. Use **Host directly** or **Enter direct code**, or choose **Add another TV** from the list. New contacts start silent. **Silence ringing** keeps the contact. **Forget saved TV → Forget TV** removes it here. If an address changes, forget the contact on both TVs and use a new invitation.
+
+**When it rings.** Home must be running, in front, and available for a prompt. The idle scene can wake. Other calls, games, private prompts and some open panels can block a ring. Only the first verified request can appear. If it goes unanswered, try again. Direct visits need reachable network addresses. They never turn on a relay automatically.
 
 This path uses neither a directory nor a relay. Both TVs need compatible public addresses and a working route between them. Many home networks block this. Try hosting from the other TV. No automatic switch to a service occurs. To try the optional assisted route, return Home and review **Connect TVs** together. That service must already be available.
 
@@ -226,7 +230,7 @@ If a microphone disconnects, plug it back in and select **Reconnect mic**. Appro
 
 ### Receive a visit while browsing Home
 
-For three TVs, use [Ring both TVs](#meet-on-three-tvs). For two TVs, follow these steps.
+For saved direct contacts, use [Allow ringing](#return-call-without-a-service). For three TVs, use [Ring both TVs](#meet-on-three-tvs). For an assisted two-TV visit, follow these steps.
 
 After [family setup](../../os/poc/visit/README.md#another-home), agree on a route. Try **Direct** first. If the TVs cannot connect, **Address lookup** can help them find each other across two routers. The lookup server learns your public address. Audio and video still travel directly between TVs. If your networks block that connection, both viewers can choose **Family relay** with their own relay passes.
 
@@ -640,7 +644,7 @@ If you don’t see **Meet now**, check that you selected a contact, the invitati
 If you’ve [set up Meet now](#meet-now) together, you can take turns instead of clicking at the same time.
 
 1. Both people open **Visit → Saved contacts**, choose each other and check the server address. Choose **Family relay** separately if needed.
-2. On the receiving Home, choose **Allow one request**. Leave the panel open for up to five minutes. **Alert me in the background** optionally shows a silent browser alert if you switch windows. It omits names and messages.
+2. On the receiving Home, choose **Allow one request**. Choose **Keep listening in Home** to browse during the five-minute wait. Select **Visit · Listening** to return. An incoming request reopens the panel with **Decline visit** focused. **Alert me in the background** optionally shows a silent browser alert if you switch windows. It omits names and messages.
 3. On the other Home, choose **Ask to visit**. The recipient has up to 30 seconds to **Accept visit** or **Decline visit**. The request ends when the wait expires. Close the panel to stop waiting.
 4. Compare the eight digits on both screens and choose **Numbers match** to start chatting. Accepting a visit leaves the microphone and camera off. Each file or call needs another choice.
 

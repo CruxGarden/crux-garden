@@ -74,6 +74,9 @@ int main(int argc, char **argv) {
     QFile display(dri.filePath("card0")), renderer(dri.filePath("renderD128"));
     if (!display.open(QIODevice::ReadWrite) || !TvEntry::needsSoftware(dri) ||
         !renderer.open(QIODevice::ReadWrite) || TvEntry::needsSoftware(dri)) return 91;
+    if (parse({"tv","--direct-standby"}).mode != TvEntry::Standby ||
+        parse({"tv","--direct-standby","extra"}).mode != TvEntry::Invalid ||
+        parse({"tv","--trio","--direct-standby"}).mode != TvEntry::Invalid) return 95;
     Meeting meeting;
     const auto temporary = parse({"tv","--invited-trio"});
     if (temporary.mode != TvEntry::InvitedTrio || !temporary.trio || temporary.contact() ||

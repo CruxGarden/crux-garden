@@ -710,6 +710,23 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ## Check Garden visits
 
+### Direct contacts and ringing
+
+AC-garden-visits-22 observes contact counts before and after per-contact permission changes in Qt, Swift and Kotlin. Set `QT_HOST` to Qt 6 with its OpenSSL backend and `OPENSSL_ROOT_DIR` to the OpenSSL 3 prefix on macOS. Use a JDK with `JAVA_HOME` and Kotlin on PATH or point `KOTLINC` to its script. Install the pinned Home runtime dependencies and Playwright Chromium as in the browser checks.
+
+```sh
+npm run --silent parity -- check --feature garden-visits --level logic --target desktop --target ios --target android --strict
+npm run --silent parity -- check --feature garden-visits --level pair --target 'ios->android'
+node --test tools/home-runtime/peer-mobile.test.cjs
+node apps/home-ios/tests/visit-page-check.mjs
+```
+
+AC-garden-visits-23 uses temporary identities and local sockets with each native phone transport hosting once. The separate internet case stays planned. The [remote test](../home-runtime/peer-tv-call.test.cjs) exercises all 16 slots, private defaults and decline. The [phone tests](../home-runtime/peer-mobile.test.cjs) use real peer channels in isolated browser pages and simulated device bridges. For Android, run `node apps/home-android/tests/VisitScreenCheck.mjs <build>/assets` after building the trial. The [CI workflow](../../.github/workflows/parity.yml) runs both phone renderers without real device access.
+
+The mobile trial clients keep contacts on each device. Open **Visit family** for direct or local visits. Ringing requires the app to remain visible. Chat and files appear only after both peers announce support. A browser can keep one approved request open in Home for five minutes using the configured meeting service. Its browser tab cannot listen on a direct TV socket.
+
+### Other visit checks
+
 AC-home-visits-1 starts two isolated Qt Homes with Direct only. Cancel while waiting for a match, then simulate a route failure during the next comparison. Both owners must be able to review again. Check that old numbers and TV controls are gone, no microphone or camera was requested, and the fresh connections still have no relay or address helper. AC-garden-visits-4 exercises the failure with two separate TV services kept linked during comparison. Neither can carry its approval into a fresh visit.
 
 AC-garden-visits-4 checks the [return to a saved person](../../apps/home-desktop/README.md#return-after-an-interrupted-visit) after an unavailable meeting and after a call drops during TV playback. The synthetic receiver holds the disk write open. The check requires the review and restart actions to wait, the partial file to survive a new visit and all 17 MiB plus 91 bytes to match after explicit resumption. The separate family pass check simulates a failed direct route and verifies that reviewing preserves Direct only without fetching relay credentials.

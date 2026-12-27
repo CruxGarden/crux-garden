@@ -102,6 +102,7 @@ def main():
             run("xcodebuild", "test",
                 "-project", xcode,
                 "-scheme", "GardenTrial",
+                f"CRUX_SOURCES={Path.cwd()}",
                 "-destination", f"platform=iOS Simulator,id={device}",
                 "-parallel-testing-enabled", "NO",
                 "-derivedDataPath", output / "derived",

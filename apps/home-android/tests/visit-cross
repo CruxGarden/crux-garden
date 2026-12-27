@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+out=$(mktemp -d)
+trap 'rm -f "$out/visit.p12" "$out/check.jar"; rmdir "$out"' EXIT
+export VISIT_TEST_PASSWORD=$(openssl rand -hex 20)
+"$JAVA_HOME/bin/keytool" -genkeypair -keystore "$out/visit.p12" -storetype PKCS12 -storepass:env VISIT_TEST_PASSWORD \
+    -alias cross -keyalg EC -groupname secp256r1 -validity 1 -dname "CN=Offline Android check"
+if [[ -n "${KOTLINC:-}" ]]; then compiler=(bash "$KOTLINC"); else compiler=(kotlinc); fi
+"${compiler[@]}" trial/VisitWire.kt tests/VisitCross.kt -include-runtime -d "$out/check.jar"
+"$JAVA_HOME/bin/java" -jar "$out/check.jar" "$out/visit.p12" "$@"

@@ -49,20 +49,31 @@ export function GardenVisit({
 }) {
   const [open, show] = useState(initial);
   const [resume, reset] = useState(groups);
+  const [listening, listen] = useState(false);
+  function leave() {
+    listen(false);
+    reset(false);
+    show(false);
+  }
   return (
     <>
-      <button className="devices" onClick={() => show(true)}>
-        Visit
+      <button
+        className="devices"
+        onClick={() => {
+          listen(false);
+          show(true);
+        }}
+      >
+        {listening ? 'Visit · Listening' : 'Visit'}
       </button>
       {open && (
         <Visit
           token={token}
           destination={destination}
           groups={resume}
-          leave={() => {
-            reset(false);
-            show(false);
-          }}
+          leave={leave}
+          listening={listening}
+          listen={listen}
         />
       )}
     </>
@@ -99,6 +110,8 @@ export function moveVisitFocus(el: HTMLDialogElement, step: number) {
 }
 
 export function Visit({
+  listening = false,
+  listen,
   groups,
   leave,
   token,
@@ -106,6 +119,8 @@ export function Visit({
 }: {
   destination?: FileDestination;
   groups?: boolean;
+  listening?: boolean;
+  listen?: (enabled: boolean) => void;
   leave: () => void;
   token?: string;
 }) {
@@ -152,9 +167,18 @@ export function Visit({
     const at = Date.now();
     log((previous) => [...previous.slice(-199), { mine, body, at, sequence }]);
   }
+  // Keep a single signed wait alive while the owner uses Home. A request
+  // reopens the decision screen, never the microphone or camera.
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    if (listening && requesting) el.close();
+    else if (!el.open) {
+      el.showModal();
+      el.querySelector<HTMLButtonElement>('[data-decline-visit]')?.focus();
+    }
+  }, [listening, requesting]);
   useEffect(() => {
     const el = dialog.current!;
-    el.showModal();
     function exit() {
       setupRequest.current?.abort();
       peer.current?.close();
@@ -573,6 +597,8 @@ export function Visit({
                 token={token}
                 contact={selected}
                 busy={setRequesting}
+                listen={listen}
+                listening={listening}
                 display={display}
                 setDisplay={setDisplay}
                 canStart={() => relaySelection() !== null}

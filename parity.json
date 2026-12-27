@@ -68,6 +68,11 @@
     "tools/parity/probes.py",
     "tools/parity/garden-visits.cjs",
     "tools/parity/visit_desktop.py",
+    "tools/parity/visit_contacts.py",
+    "tools/home-runtime/peer-mobile.test.cjs",
+    "tools/home-runtime/peer-tv-call.test.cjs",
+    "tools/home-runtime/peer-contacts.test.cjs",
+    "os/poc/visit/",
     "tools/parity/palette.py",
     "tools/parity/probes/PanelColors.qml",
     "tools/parity/calendar.py",
@@ -88,6 +93,50 @@
     "tools/parity/pairs/"
   ],
   "runners": [
+    {
+      "feature": "garden-visits",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Qt 6 and OpenSSL 3 on macOS or Linux, native TV loopback",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/visit_contacts.py"
+      ]
+    },
+    {
+      "feature": "garden-visits",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift and Network.framework on macOS, isolated TLS sockets",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/visit_contacts.py"
+      ]
+    },
+    {
+      "feature": "garden-visits",
+      "level": "logic",
+      "target": "android",
+      "environment": "JDK and Kotlin JVM, offline contact store and mutually authenticated peers",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/visit_contacts.py"
+      ]
+    },
+    {
+      "feature": "garden-visits",
+      "level": "pair",
+      "target": "ios->android",
+      "environment": "Swift and Kotlin JVM, both directions on loopback",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/visit_contacts.py"
+      ]
+    },
     {
       "feature": "household-controls",
       "level": "logic",

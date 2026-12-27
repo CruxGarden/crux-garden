@@ -25,6 +25,19 @@ import {
   type Sink,
 } from './visitStream';
 
+declare const __MOBILE_VISIT__: boolean;
+// Companion builds can only offer device-picked files. Drop the owner
+// file API and its bearer-token client from their compiled payload.
+const prepareSource =
+  typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__
+    ? undefined
+    : prepareOriginal;
+declare global {
+  interface Window {
+    saveVisitFile?: (name: string, file: Blob) => Promise<boolean>;
+  }
+}
+
 // Show the same single, portable filename at both ends of the transfer.
 function valid(name: unknown, size: number): name is string {
   return (
@@ -170,6 +183,25 @@ function ReceivedFile({
     }
   }
 
+  async function saveToDevice() {
+    if (!window.saveVisitFile || pending.current) return;
+    pending.current = true;
+    setStatus('saving');
+    try {
+      const { file } = download;
+      setStatus(
+        (await window.saveVisitFile(file.name, file)) ? 'saved' : 'ready',
+      );
+    } catch {
+      setStatus('failed');
+    } finally {
+      pending.current = false;
+    }
+  }
+  const deviceSave =
+    typeof __MOBILE_VISIT__ !== 'undefined' &&
+    __MOBILE_VISIT__ &&
+    window.saveVisitFile;
   async function save() {
     if (!review || pending.current || status !== 'ready') return;
     pending.current = true;
@@ -184,9 +216,19 @@ function ReceivedFile({
 
   return (
     <>
-      <a href={download.url} download={download.file.name}>
-        Download file
-      </a>
+      {deviceSave ? (
+        <button
+          type="button"
+          onClick={saveToDevice}
+          disabled={status === 'saving'}
+        >
+          Download file
+        </button>
+      ) : (
+        <a href={download.url} download={download.file.name}>
+          Download file
+        </a>
+      )}
       {status === 'ready' &&
         destination &&
         (review ? (
@@ -219,11 +261,16 @@ function ReceivedFile({
           </>
         ))}
       {status === 'saving' && <span role="status">Saving…</span>}
-      {status === 'saved' && <span role="status">Saved to Files.</span>}
+      {status === 'saved' && (
+        <span role="status">
+          {deviceSave ? 'Saved to device.' : 'Saved to Files.'}
+        </span>
+      )}
       {status === 'failed' && (
         <span role="alert">
-          Couldn’t confirm the save. Check Files before importing a downloaded
-          copy.
+          {deviceSave
+            ? 'Couldn’t save to the device. Try again.'
+            : 'Couldn’t confirm the save. Check Files before importing a downloaded copy.'}
         </span>
       )}
       <button
@@ -677,7 +724,8 @@ export function PeerFiles({
     };
     function resolveFile(file: SelectedFile) {
       if (!('revision' in file)) return begin(file);
-      if (!token || !batch) return endSend('Choose the files again.');
+      if (!prepareSource || !token || !batch)
+        return endSend('Choose the files again.');
       const controller = new AbortController();
       preparing = controller;
       showOut({
@@ -692,7 +740,7 @@ export function PeerFiles({
           if (controller === preparing) endSend('Send cancelled.');
         },
       });
-      void prepareOriginal(token, file, controller.signal).then(
+      void prepareSource(token, file, controller.signal).then(
         (ready) => {
           if (controller !== preparing) return;
           preparing = undefined;
@@ -1256,10 +1304,14 @@ export function PeerFiles({
       {!ended && !picking && !selection && (
         <label>
           Send file
-          <small> · Select one or more</small>
+          {(typeof __MOBILE_VISIT__ === 'undefined' || !__MOBILE_VISIT__) && (
+            <small> · Select one or more</small>
+          )}
           <input
             type="file"
-            multiple
+            multiple={
+              typeof __MOBILE_VISIT__ === 'undefined' || !__MOBILE_VISIT__
+            }
             aria-label="Send file"
             disabled={!open || !!out?.cancel}
             onChange={(event) => {
@@ -1271,7 +1323,8 @@ export function PeerFiles({
           />
         </label>
       )}
-      {token &&
+      {(typeof __MOBILE_VISIT__ === 'undefined' || !__MOBILE_VISIT__) &&
+        token &&
         !selection &&
         open &&
         !ended &&

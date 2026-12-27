@@ -46,7 +46,7 @@ public:
 // Parse before Qt can consume command-line options. Only a family already
 // provisioned on this TV can be selected, never a user-supplied endpoint.
 struct TvEntry {
-    enum Mode { Invalid, Visit, ContactHost, ContactGuest, InvitedTrio, FamilyName, SetupStatus, Listen, ListenRelay, ListenLookup,
+    enum Mode { Invalid, Visit, Standby, ContactHost, ContactGuest, InvitedTrio, FamilyName, SetupStatus, Listen, ListenRelay, ListenLookup,
                 AnswerDirect, AnswerRelay, AnswerLookup } mode = Invalid;
     QString family, relay, discovery, groupTag;
     bool trio = false;
@@ -104,6 +104,7 @@ struct TvEntry {
 private:
     static TvEntry parsePrimary(int argc, char **argv) {
         if (argc == 1) return {Visit, {}, {}, {}, {}};
+        if (argc == 2 && QByteArrayView(argv[1]) == "--direct-standby") return {Standby, {}, {}, {}, {}};
         if (argc == 2 && QByteArrayView(argv[1]) == "--invited-trio") return {InvitedTrio, {}, {}, {}, {}, true};
         if (argc == 2 && QByteArrayView(argv[1]) == "--contact-host") return {ContactHost, {}, {}, {}, {}};
         if (argc == 2 && QByteArrayView(argv[1]) == "--contact-guest") return {ContactGuest, {}, {}, {}, {}};

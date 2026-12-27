@@ -5,6 +5,8 @@
 #include <QKeyEvent>
 #include <QTimer>
 #include <QWindow>
+#include <QSocketNotifier>
+#include <QEventLoop>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -77,14 +79,14 @@ int main(int argc, char **argv) {
         return 2;
     TvStartup startup(argc == 1);
     // Without prior capture permission a masked local name can leave the
-    // installed browser with no host candidates. Only the built-in page in
-    // an unprovisioned, no-argument window can use numeric interfaces.
-    // Keep external browser flags rejected and all hosted clients unchanged.
-    bool peerOnly = false;
+    // installed browser with no host candidates. Limit numeric interfaces
+    // to the dedicated peer window, including an opted-in return ring.
+    const bool standby = entry.mode == TvEntry::Standby;
+    bool peerOnly = standby;
     if (argc == 1 && entry.mode == TvEntry::Visit && !entry.trio) {
         tvProvision("tv-call.json", &peerOnly);
-        if (peerOnly && !qputenv("QTWEBENGINE_CHROMIUM_FLAGS", directNetworkFlags)) return 2;
     }
+    if (peerOnly && !qputenv("QTWEBENGINE_CHROMIUM_FLAGS", directNetworkFlags)) return 2;
     const QDir assets(QStringLiteral("/usr/libexec/crux-home/tv-call"));
     QJsonObject contact;
     const bool temporary = entry.mode == TvEntry::InvitedTrio;
@@ -160,7 +162,7 @@ int main(int argc, char **argv) {
     }
 #endif
 #ifdef VISIT_DEVICE
-    const auto directHome = entry.mode == TvEntry::Visit && !entry.trio
+    const auto directHome = (standby || entry.mode == TvEntry::Visit) && !entry.trio
         ? qEnvironmentVariable("HOME") : QString();
 #endif
     QTemporaryDir scratch;
@@ -217,6 +219,32 @@ int main(int argc, char **argv) {
     TvExchange exchange(entry.trio, entry.groupTag);
     if (peerOnly) exchange.restrictToPeers();
     if (!directHome.isEmpty()) exchange.enableDirectContact(directHome);
+    if (standby) {
+        // No web page, capture or Home API while idle. The parent must
+        // still be available to present a ring after mutual authentication.
+        if (directHome.isEmpty()) return 2;
+        QEventLoop loop;
+        bool pending = false, approved = false;
+        QSocketNotifier control(STDIN_FILENO, QSocketNotifier::Read);
+        QObject::connect(&control, &QSocketNotifier::activated, &loop, [&] {
+            char key = 0;
+            approved = ::read(STDIN_FILENO, &key, 1) == 1 && key == 'Y' && pending;
+            loop.quit();
+        });
+        const int count = exchange.listenForSaved([&] {
+            pending = true;
+            if (::write(STDOUT_FILENO, "R", 1) != 1) loop.quit();
+        }, [&] {
+            if (pending) { pending = false; loop.quit(); }
+            else QCoreApplication::quit();
+        });
+        if (!count) return 10;
+        if (count < 0) return 11;
+        loop.exec();
+        if (!pending || !approved) return 0;
+        pending = false;
+        exchange.onAbandoned([] { QCoreApplication::quit(); });
+    }
     if (temporary && !exchange.useTemporaryGroup(contact)) return 2;
     if (entry.contact() && !exchange.useContact(contact, entry.mode == TvEntry::ContactHost)) return 2;
     if (!exchange.readyToShow()) return 2;

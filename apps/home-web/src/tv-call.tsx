@@ -1,5 +1,9 @@
 // A shared TV is neither an owner browser nor a paired personal device.
-// This entry point receives no token, names, contacts, chat or file handles.
+// Only local TV aliases and opaque selectors reach the TV menu. Mobile-only
+// chat and file controls are excluded from the shared TV bundle.
+import { MobileVisit, deliverMobile } from './MobileVisit';
+declare const __MOBILE_VISIT__: boolean;
+const mobile = typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__;
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -11,12 +15,29 @@ import { Plasma, lightingAt, surfaceStyle } from './Plasma';
 import './home.css';
 import './tv-call.css';
 
-type Direct = { invitation: string } | { saved: 'wait' | 'call' };
+type Direct = { invitation: string } | { saved: 'wait' | 'call'; id?: string };
+type SavedTV = {
+  id: string;
+  label: string;
+  ringing: boolean;
+  suggestion?: 'wait' | 'call';
+};
+function validAlias(v: unknown): v is Pick<SavedTV, 'id' | 'label'> {
+  if (!v || typeof v !== 'object') return false;
+  const { id, label } = v as SavedTV;
+  return (
+    typeof id === 'string' &&
+    !!id &&
+    typeof label === 'string' &&
+    !!label.trim()
+  );
+}
 type Place = { address: string; port: number };
 type FamilyProfile = Family & { paired: boolean };
 type FamilyOptions = Family & {
   paired?: true;
   contact?: 'host' | 'guest';
+  incoming?: Pick<SavedTV, 'id' | 'label'>;
   groupSeat?: number;
   groupOnly?: true;
   temporary?: true;
@@ -69,6 +90,9 @@ type Screen =
         | 'direct'
         | 'directEnter'
         | 'directWait'
+        | 'chooseDirect'
+        | 'renameDirect'
+        | 'allowDirect'
         | 'forgetDirect'
         | 'family'
         | 'setup'
@@ -79,6 +103,7 @@ type Screen =
         | 'interrupted'
         | 'connected';
     }
+  | { state: 'incomingDirect'; from: Pick<SavedTV, 'id' | 'label'> }
   | { state: 'hosting'; place: Place }
   | { state: 'directHost'; invitation: string }
   | { state: 'compare' | 'waiting'; message: string; verified: boolean }
@@ -154,6 +179,7 @@ function connect(
       ? target
       : undefined;
   const saved = direct && 'saved' in direct ? direct.saved : undefined;
+  const directId = direct && 'saved' in direct ? direct.id : undefined;
   const joiningDirect =
     direct &&
     ('invitation' in direct ? direct.invitation !== '' : saved === 'call');
@@ -299,7 +325,7 @@ function connect(
                 : meeting
                   ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
                   : saved
-                    ? 'Couldn’t reach or verify your saved TV. Check that the other TV is waiting. No connection service or relay was used.'
+                    ? 'Couldn’t reach or verify your saved TV. Check that the other TV is waiting or has ringing on. No connection service or relay was used.'
                     : direct
                       ? 'The TVs couldn’t connect directly. Try hosting on the other TV. No connection service or relay was used.'
                       : failure,
@@ -332,7 +358,10 @@ function connect(
           return;
         }
         if (saved === 'wait') {
-          await exchange({ action: 'direct-wait', code: event.value }, signal);
+          await exchange(
+            { action: 'direct-wait', id: directId, code: event.value },
+            signal,
+          );
           if (signal.aborted) return;
           show({ state: 'directWait' });
           return answer();
@@ -399,7 +428,10 @@ function connect(
           return tryRelay();
         return fail();
       case 'message':
-        fail();
+      case 'receipt':
+        if (typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__)
+          return deliverMobile(peer, event);
+        if (event.state === 'message') fail();
     }
   }
   async function start() {
@@ -433,7 +465,7 @@ function connect(
           : direct && 'invitation' in direct
             ? { action: 'direct-join', invitation: direct.invitation }
             : saved === 'call'
-              ? { action: 'direct-call' }
+              ? { action: 'direct-call', id: directId }
               : { action: 'join', ...target },
       signal,
     );
@@ -664,6 +696,11 @@ function move(dialog: HTMLDialogElement, key: string) {
   const back = key === 'ArrowLeft' || key === 'ArrowUp';
   const vertical = key === 'ArrowUp' || key === 'ArrowDown';
   for (let i = 0; i < buttons.length; i++) {
+    if (vertical && buttons[index]?.closest('.tv-letters')) {
+      const next = index + (back ? -9 : 9);
+      if (buttons[next]?.closest('.tv-letters')) return buttons[next]!.focus();
+      return buttons[back ? buttons.length - 1 : 36]?.focus();
+    }
     const grid = !!buttons[index]?.closest('.tv-pad');
     if (index < 0) index = 0;
     else if (vertical && grid && index < 12 && (back ? index >= 3 : index < 9))
@@ -907,7 +944,7 @@ function SaveDirect({ peer }: { peer: GardenPeer }) {
   return (
     <p role="status">
       {state === 'done'
-        ? 'TV saved on this device.'
+        ? 'TV saved on this device. Open Direct visit to name it or allow ringing.'
         : state === 'waiting'
           ? 'Waiting for the other person to choose Save this TV.'
           : 'Couldn’t save this TV. You can still call now.'}
@@ -916,34 +953,130 @@ function SaveDirect({ peer }: { peer: GardenPeer }) {
 }
 
 const directInstructions = {
-  wait: 'Choose Wait for saved TV first. Then ask the other person to connect within five minutes.',
-  call: 'Ask the other person to choose Wait for saved TV first. Then choose Connect to saved TV.',
+  wait: 'Choose Wait to receive a visit here. Turn on ringing to receive visits while browsing Home.',
+  call: 'Connect to ring this TV. If ringing is off, ask them to choose Wait for saved TV first.',
   unspecified:
     'Choose Wait on one TV, then connect from the other. If either address changes, forget the saved TV on both screens and pair again.',
   new: 'Host for five minutes or enter the other TV’s code. The code shares the host’s network address. Share it privately.',
 };
 
+function NameTV({
+  save,
+  cancel,
+}: {
+  save: (label: string) => void;
+  cancel: () => void;
+}) {
+  const [name, change] = useState('');
+  return (
+    <>
+      <h2>Name this TV</h2>
+      <p>Choose a name you’ll recognize on this device.</p>
+      {mobile ? (
+        <input
+          aria-label="TV name"
+          maxLength={24}
+          value={name}
+          onChange={(e) => change(e.target.value)}
+        />
+      ) : (
+        <>
+          <output aria-label="TV name">{name || '…'}</output>
+          <div className="tv-letters">
+            {Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789').map(
+              (letter) => (
+                <button
+                  data-default={letter === 'A' || undefined}
+                  key={letter}
+                  onClick={() =>
+                    change((n) =>
+                      n.length < 24
+                        ? n +
+                          (n && !n.endsWith(' ')
+                            ? letter.toLowerCase()
+                            : letter)
+                        : n,
+                    )
+                  }
+                >
+                  {letter}
+                </button>
+              ),
+            )}
+          </div>
+          <button
+            onClick={() =>
+              change((n) =>
+                n.length && n.length < 24 && !n.endsWith(' ') ? n + ' ' : n,
+              )
+            }
+          >
+            Space
+          </button>
+          <button onClick={() => change((n) => n.slice(0, -1))}>Delete</button>
+        </>
+      )}
+      <button onClick={cancel}>Cancel</button>
+      <button
+        disabled={!/^[a-z0-9][a-z0-9 '-]{0,23}$/i.test(name.trim())}
+        onClick={() => save(name.trim())}
+      >
+        Save name
+      </button>
+    </>
+  );
+}
 function TVCall() {
-  const [directChoice, setDirectChoice] =
-    useState<keyof typeof directInstructions>('new');
+  const [contacts, setContacts] = useState<SavedTV[]>([]);
+  const [selected, select] = useState<SavedTV>();
+  const [single, setSingle] = useState<keyof typeof directInstructions>('new');
+  const directChoice = selected
+    ? (selected.suggestion ?? 'unspecified')
+    : single;
   const directSaved = directChoice !== 'new';
-  async function directMenu(forget = false) {
+  const updating = useRef(false);
+  async function directMenu(
+    change?:
+      | { action: 'direct-forget' }
+      | { action: 'direct-ringing'; enabled: boolean }
+      | { action: 'direct-rename'; label: string },
+  ) {
+    if (updating.current) return;
+    updating.current = true;
     try {
-      if (forget) await exchange({ action: 'direct-forget' });
+      if (change) await exchange({ ...change, id: selected?.id });
       const result = await exchange({ action: 'direct-status' });
-      setDirectChoice(
-        result.saved !== true
+      const list: SavedTV[] = result.contacts ?? [];
+      if (
+        !Array.isArray(list) ||
+        list.some((c) => !validAlias(c) || typeof c.ringing !== 'boolean') ||
+        new Set(list.map((c) => c.id)).size !== list.length
+      )
+        throw Error();
+      const keep =
+        change && change.action !== 'direct-forget'
+          ? list.find((c) => c.id === selected?.id)
+          : undefined;
+      setContacts(list);
+      select(keep ?? (list.length === 1 ? list[0] : undefined));
+      setSingle(
+        !result.saved || list.length
           ? 'new'
           : result.suggestion === 'wait' || result.suggestion === 'call'
             ? result.suggestion
             : 'unspecified',
       );
-      show({ state: 'direct' });
+      show({ state: !keep && list.length > 1 ? 'chooseDirect' : 'direct' });
     } catch {
       show({
         state: 'failed',
-        message: 'Couldn’t check this TV’s saved connection.',
+        message:
+          change?.action === 'direct-rename'
+            ? 'Couldn’t save the name. Try a different name.'
+            : 'Couldn’t check this TV’s saved connection.',
       });
+    } finally {
+      updating.current = false;
     }
   }
   const [view, show] = useState<Screen>({ state: 'loading' });
@@ -981,6 +1114,16 @@ function TVCall() {
       .then((options: FamilyOptions) => {
         if (controller.signal.aborted) return;
         const { family, discovery, relay, groupOnly } = options;
+        if (options.incoming !== undefined) {
+          if (
+            document.hidden ||
+            !validAlias(options.incoming) ||
+            Object.keys(options).length !== 1
+          )
+            throw Error();
+          show({ state: 'incomingDirect', from: options.incoming });
+          return;
+        }
         if (options.contact !== undefined) {
           if (
             document.hidden ||
@@ -1122,14 +1265,27 @@ function TVCall() {
       if (event.key === 'Escape' || event.key === 'BrowserBack') {
         event.preventDefault();
         if (!event.repeat) exit();
-      } else if (event.key.startsWith('Arrow')) {
+      } else if (
+        event.target instanceof HTMLTextAreaElement ||
+        event.target instanceof HTMLInputElement
+      )
+        return;
+      else if (event.key.startsWith('Arrow')) {
         event.preventDefault();
         move(el, event.key);
       } else if (event.repeat && (event.key === 'Enter' || event.key === ' '))
         event.preventDefault();
     }
     function hide() {
-      if (document.hidden) exit();
+      if (
+        document.hidden &&
+        !(
+          mobile &&
+          (window as Window & { visitChoosingDocument?: boolean })
+            .visitChoosingDocument
+        )
+      )
+        exit();
     }
     document.addEventListener('keydown', key);
     document.addEventListener('visibilitychange', hide);
@@ -1144,6 +1300,10 @@ function TVCall() {
   }, []);
   useLayoutEffect(() => {
     dialog.current?.querySelector<HTMLButtonElement>('[data-default]')?.focus();
+    if (view.state === 'incomingDirect') {
+      const expires = window.setTimeout(exit, 40000);
+      return () => window.clearTimeout(expires);
+    }
   }, [view.state]);
   return (
     <main
@@ -1157,7 +1317,7 @@ function TVCall() {
       <dialog
         className="connections visit tv-direct"
         ref={dialog}
-        aria-label="Call from TV"
+        aria-label={mobile ? 'Visit family' : 'Call from TV'}
         onCancel={exit}
       >
         {view.state === 'loading' && <p role="status">Opening TV calls…</p>}
@@ -1180,10 +1340,11 @@ function TVCall() {
         )}
         {view.state === 'start' && (
           <>
-            <h2>Call from TV</h2>
+            <h2>{mobile ? 'Visit family' : 'Call from TV'}</h2>
             <p>
-              For another home, try Direct visit first. On the same network,
-              host a visit on one TV and join from the other.
+              {mobile
+                ? 'Direct contacts stay on this device. To receive rings, keep Home open on screen.'
+                : 'For another home, try Direct visit first. On the same network, host a visit on one TV and join from the other.'}
             </p>
             <p>
               {groupProfile
@@ -1205,23 +1366,25 @@ function TVCall() {
               <button onClick={() => show({ state: 'enter' })}>
                 Join a visit
               </button>
-              <button
-                onClick={() =>
-                  show({
-                    state: groupProfile
-                      ? 'group'
-                      : options
-                        ? 'family'
-                        : 'setup',
-                  })
-                }
-              >
-                {groupProfile
-                  ? 'Family call'
-                  : options
-                    ? 'Another home'
-                    : 'Assisted setup'}
-              </button>
+              {!mobile && (
+                <button
+                  onClick={() =>
+                    show({
+                      state: groupProfile
+                        ? 'group'
+                        : options
+                          ? 'family'
+                          : 'setup',
+                    })
+                  }
+                >
+                  {groupProfile
+                    ? 'Family call'
+                    : options
+                      ? 'Another home'
+                      : 'Assisted setup'}
+                </button>
+              )}
             </div>
           </>
         )}
@@ -1280,9 +1443,94 @@ function TVCall() {
           </>
         )}
         {view.state === 'enter' && <Keypad join={start} />}
+        {view.state === 'incomingDirect' && (
+          <>
+            <h2>
+              Visit from <bdi>{view.from.label}</bdi>
+            </h2>
+            <p>
+              Your camera and microphone stay off until you choose to share
+              them.
+            </p>
+            <button data-default onClick={exit}>
+              Decline
+            </button>
+            <button onClick={() => start({ saved: 'wait', id: view.from.id })}>
+              Open visit
+            </button>
+          </>
+        )}
+        {view.state === 'chooseDirect' && (
+          <>
+            <h2>Saved TVs</h2>
+            <div className="visit-choices">
+              {contacts.map((tv, i) => (
+                <button
+                  key={tv.id}
+                  data-default={
+                    (selected ? selected.id === tv.id : i === 0) || undefined
+                  }
+                  onClick={() => {
+                    select(tv);
+                    show({ state: 'direct' });
+                  }}
+                >
+                  <bdi>{tv.label}</bdi> · {tv.ringing ? 'Ringing on' : 'Silent'}
+                </button>
+              ))}
+              <button
+                onClick={() => {
+                  select(undefined);
+                  show({ state: 'direct' });
+                }}
+              >
+                Add another TV
+              </button>
+              <button onClick={() => show({ state: 'start' })}>
+                Back to calls
+              </button>
+            </div>
+          </>
+        )}
+        {view.state === 'allowDirect' && selected && (
+          <>
+            <h2>
+              Let <bdi>{selected.label}</bdi> ring?
+            </h2>
+            <p>
+              While Home is open, this device will listen for this contact
+              directly. You choose whether to open each visit. Your camera and
+              microphone stay off.
+            </p>
+            <button data-default onClick={() => show({ state: 'direct' })}>
+              Cancel
+            </button>
+            <button
+              onClick={() =>
+                void directMenu({ action: 'direct-ringing', enabled: true })
+              }
+            >
+              Allow ringing
+            </button>
+          </>
+        )}
+        {view.state === 'renameDirect' && selected && (
+          <NameTV
+            save={(label) =>
+              void directMenu({ action: 'direct-rename', label })
+            }
+            cancel={() => show({ state: 'direct' })}
+          />
+        )}
         {view.state === 'direct' && (
           <>
-            <h2>Visit another home directly</h2>
+            <h2>
+              {selected ? (
+                <bdi>{selected.label}</bdi>
+              ) : (
+                'Visit another home directly'
+              )}
+            </h2>
             <p>{directInstructions[directChoice]}</p>
             <p>No service or relay. Both networks must allow the connection.</p>
             <div className="visit-choices">
@@ -1290,16 +1538,39 @@ function TVCall() {
                 <>
                   <button
                     data-default={directChoice !== 'call' || undefined}
-                    onClick={() => start({ saved: 'wait' })}
+                    onClick={() => start({ saved: 'wait', id: selected?.id })}
                   >
                     Wait for saved TV
                   </button>
                   <button
                     data-default={directChoice === 'call' || undefined}
-                    onClick={() => start({ saved: 'call' })}
+                    onClick={() => start({ saved: 'call', id: selected?.id })}
                   >
                     Connect to saved TV
                   </button>
+                  {selected && (
+                    <>
+                      {selected.ringing ? (
+                        <button
+                          onClick={() =>
+                            void directMenu({
+                              action: 'direct-ringing',
+                              enabled: false,
+                            })
+                          }
+                        >
+                          Silence ringing
+                        </button>
+                      ) : (
+                        <button onClick={() => show({ state: 'allowDirect' })}>
+                          Allow ringing
+                        </button>
+                      )}
+                      <button onClick={() => show({ state: 'renameDirect' })}>
+                        Rename TV
+                      </button>
+                    </>
+                  )}
                   <button onClick={() => show({ state: 'forgetDirect' })}>
                     Forget saved TV
                   </button>
@@ -1314,6 +1585,11 @@ function TVCall() {
               <button onClick={() => show({ state: 'directEnter' })}>
                 Enter direct code
               </button>
+              {contacts.length > 1 && (
+                <button onClick={() => show({ state: 'chooseDirect' })}>
+                  Saved TVs
+                </button>
+              )}
               <button onClick={() => show({ state: 'start' })}>
                 Back to calls
               </button>
@@ -1322,12 +1598,18 @@ function TVCall() {
         )}
         {view.state === 'forgetDirect' && (
           <>
-            <h2>Forget this TV?</h2>
+            <h2>
+              Forget {selected ? <bdi>{selected.label}</bdi> : 'this TV'}?
+            </h2>
             <p>Both TVs will need a new code and number check to reconnect.</p>
             <button data-default onClick={() => show({ state: 'direct' })}>
               Cancel
             </button>
-            <button onClick={() => void directMenu(true)}>Forget TV</button>
+            <button
+              onClick={() => void directMenu({ action: 'direct-forget' })}
+            >
+              Forget TV
+            </button>
           </>
         )}
         {view.state === 'directWait' && (
@@ -1435,6 +1717,9 @@ function TVCall() {
               interruption={notice}
             />
             {session.current?.direct && <SaveDirect peer={peer} />}
+            {typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__ && (
+              <MobileVisit peer={peer} />
+            )}
           </>
         )}
         {view.state === 'failed' && (

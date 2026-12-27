@@ -914,3 +914,135 @@ test(
     }
   },
 );
+
+test(
+  'Direct visit remote selects a specific TV and defaults to private choices',
+  { timeout: 45000 },
+  async (t) => {
+    const browser = await launchSimulatedBrowser({});
+    t.after(() => browser.close());
+    const origin = 'http://127.0.0.1:3020';
+    let directory = Array.from({ length: 16 }, (_, i) => ({
+      id: 'entry' + i,
+      label: 'TV ' + (i + 1),
+      ringing: false,
+      suggestion: i ? 'call' : 'wait',
+    }));
+    const events = [];
+    const errors = [];
+    async function screen(incoming) {
+      const page = await browser.newPage({
+        viewport: { width: 960, height: 540 },
+        reducedMotion: 'reduce',
+      });
+      page.setDefaultTimeout(5000);
+      page.on('pageerror', (e) => errors.push(e.name));
+      await page.addInitScript(() => {
+        navigator.mediaDevices.getUserMedia = async () => {
+          throw Error('Unexpected capture');
+        };
+        window.RTCPeerConnection = class {
+          constructor() {
+            throw Error('Unexpected call');
+          }
+        };
+      });
+      await page.route('**/*', async (route) => {
+        const req = route.request();
+        const url = new URL(req.url());
+        const asset =
+          url.pathname === '/' ? 'visit.html' : url.pathname.slice(1);
+        if (
+          url.origin === origin &&
+          ['visit.html', 'visit.js', 'visit.css', 'face.ttf'].includes(asset)
+        )
+          return route.fulfill({ path: join(process.env.CG_TV_VISIT, asset) });
+        if (
+          url.origin !== origin ||
+          url.pathname !== '/exchange' ||
+          req.method() !== 'POST'
+        ) {
+          errors.push('Unexpected network request');
+          return route.abort();
+        }
+        const data = req.postDataJSON();
+        const found = directory.find((item) => item.id === data.id);
+        if (data.action === 'options')
+          return route.fulfill({ json: incoming ? { incoming } : {} });
+        if (data.action === 'direct-status')
+          return route.fulfill({
+            json: { saved: !!directory.length, contacts: directory },
+          });
+        events.push(data);
+        if (!found) errors.push('Unknown contact');
+        else if (data.action === 'direct-ringing') found.ringing = data.enabled;
+        else if (data.action === 'direct-rename') found.label = data.label;
+        else if (data.action === 'direct-forget')
+          directory = directory.filter((c) => c !== found);
+        else errors.push('Unexpected call');
+        return route.fulfill({ json: {} });
+      });
+      await page.goto(origin);
+      return page;
+    }
+    const page = await screen();
+    const focused = async (page, name) => {
+      const button = page.getByRole('button', { name, exact: true });
+      await button.waitFor();
+      assert.equal((await page.locator(':focus').innerText()).replace(/\s+/g,' '), name);
+      assert.ok(
+        await button.evaluate((b) => {
+          const r = b.getBoundingClientRect();
+          return (
+            r.top >= 0 &&
+            r.bottom <= innerHeight &&
+            r.left >= 0 &&
+            r.right <= innerWidth
+          );
+        }),
+        name + ' should be on screen',
+      );
+    };
+    await press(page, 'Direct visit');
+    await press(page, 'TV 16 · Silent');
+    await focused(page, 'Connect to saved TV');
+    await press(page, 'Allow ringing');
+    await focused(page, 'Cancel');
+    await press(page, 'Cancel');
+    assert.deepEqual(events, []);
+    await press(page, 'Allow ringing');
+    await focused(page, 'Cancel');
+    await press(page, 'Allow ringing');
+    await press(page, 'Rename TV');
+    await focused(page, 'A');
+    await page.keyboard.press('ArrowDown');
+    await focused(page, 'J');
+    await press(page, 'J');
+    await press(page, 'O');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+    await press(page, 'Save name');
+    await press(page, 'Saved TVs');
+    await focused(page, 'Jo · Ringing on');
+    await press(page, 'Jo · Ringing on');
+    await press(page, 'Silence ringing');
+    await page.getByRole('button', { name: 'Allow ringing' }).waitFor();
+    await press(page, 'Forget saved TV');
+    await focused(page, 'Cancel');
+    await press(page, 'Forget TV');
+    await focused(page, 'TV 1 · Silent');
+    assert.equal(directory.length, 15);
+    assert.deepEqual(events, [
+      { action: 'direct-ringing', id: 'entry15', enabled: true },
+      { action: 'direct-rename', id: 'entry15', label: 'Jo' },
+      { action: 'direct-ringing', id: 'entry15', enabled: false },
+      { action: 'direct-forget', id: 'entry15' },
+    ]);
+    await page.close();
+    const ring = await screen({ id: 'entry0', label: 'TV 1' });
+    await focused(ring, 'Decline');
+    await press(ring, 'Decline');
+    await ring.waitForFunction(() => document.title === 'Visit ended');
+    assert.equal(events.length, 4);
+    assert.deepEqual(errors, []);
+  },
+);
