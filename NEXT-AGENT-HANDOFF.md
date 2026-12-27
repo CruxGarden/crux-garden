@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [The installed VM](https://github.com/CruxGarden/crux-garden/actions/runs/52104454342/job/161122037535) recorded an enforced SELinux denial when the call browser tried to isolate its filesystem. The x86 image now allows that operation in a child user namespace. Verify the installed chooser before claiming a fix. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed direct video and restart callback. No physical or internet trial yet.
+**December 27 · Direct TV calls.** [The installed x86 VM passed](https://github.com/CruxGarden/crux-garden/actions/runs/52109643081/job/161138721727) on 3adafa3. The call window opened from Welcome, rejected a bad code and returned to Home. Both disk boots passed. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed direct video and restart callback. Two installed TVs and the real internet trial remain unverified.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 27 · Installed call window recovered.** The [x86 build](https://github.com/CruxGarden/crux-garden/actions/runs/52109643081/job/161131519857) compiled and listed the namespace-only SELinux rule. The [offline installation](https://github.com/CruxGarden/crux-garden/actions/runs/52109643081/job/161138721727) verified the ISO checksum, installed onto a new disk, followed Welcome → Visit family → Call directly → Open TV calls, opened the actual chooser and direct keypad, rejected an invalid first digit, returned to Home, backed out of optional assistance and responded after a second boot. Keep the x86 rule. The container probe still fails under its own restrictions. Do not pursue that as an installed failure.
+
+Next, reuse the installer from run 52109643081 while available for a two-installation test on an isolated virtual link. Keep the offline check intact. Focus first on the direct invitation, matching digits, explicit acceptance and mutual save. Keep codes out of logs and published screenshots. Do not loosen address checks or inject test capture into production. Only the synthetic client pair has demonstrated two-way media and a restart callback. No hardware access, public service, deployment or real household test.
 
 **December 27 · Installed x86 browser.** The installed test retained browser fault and greeter denied namespace chroot before the journal timeout. This is direct evidence from the disposable installation. [Chromium](https://github.com/qt/qtwebengine-chromium/blob/bcc09a68b50a40c60d8dc83f0e6b6dc872614812/chromium/sandbox/linux/services/credentials.cc#L52-L62) requires the sandbox child to restrict its filesystem root. The [kernel](https://github.com/torvalds/linux/blob/master/security/selinux/hooks.c) distinguishes cap_userns from capability in the initial namespace.
 
