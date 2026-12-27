@@ -41,6 +41,38 @@ def read_frame(mode, deadline, numeric=False):
     return result.stdout.decode('utf-8', 'replace')
 
 
+def comparison_line(image):
+    # Once the comparison prompt is visible, isolate the large centered
+    # line. A full-frame digit pass can mistake button edges for numbers.
+    from itertools import groupby
+    from PIL import Image
+    w, h = image.size
+    radius = min(w, h) // 4
+    area = image.crop((w//2-radius, h*9//20, w//2+radius, h*3//5))
+    hist = area.histogram()
+    paper = hist.index(max(hist))
+    binary = area.point(lambda v: 255 if abs(v - paper) > 65 else 0)
+
+    def spans(bits):
+        return [list(run) for ink, run in groupby(range(len(bits)), key=bits.__getitem__) if ink]
+
+    rows = max(spans(binary.getprojection()[1]), key=len, default=[])
+    if len(rows) < min(w, h) * 0.03:
+        return
+    line = binary.crop((0, rows[0], binary.width, rows[-1]+1))
+    glyphs = spans(line.getprojection()[0])
+    if len(glyphs) != 8:
+        return
+    gap = max(2, len(rows)//7)
+    result = Image.new('L', (sum(map(len, glyphs)) + gap*11, len(rows) + gap*4), 255)
+    x = gap*2
+    for cols in glyphs:
+        tile = line.crop((cols[0], 0, cols[-1]+1, len(rows)))
+        result.paste(0, (x, gap*2, x+tile.width, gap*2+tile.height), tile)
+        x += tile.width + gap
+    return result
+
+
 class Screen:
     def __init__(self, path, process, controller):
         self.path = path
@@ -85,6 +117,12 @@ class Screen:
                             # Read the same frame as digits only. Never guess
                             # a replacement or bypass the invitation checksum.
                             number = extract(text, digits) or extract(read_frame('6', deadline, True), digits)
+                            if digits == 8 and not number:
+                                line = comparison_line(mono)
+                                if line is not None:
+                                    line.save('view.png')
+                                    number = (extract(read_frame('8', deadline, True), digits) or
+                                              extract(read_frame('7', deadline, True), digits))
                             if not number:
                                 continue
                         print('Installed pair:', self.path.name, name, flush=True)

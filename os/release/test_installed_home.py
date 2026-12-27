@@ -174,6 +174,42 @@ class InstalledPair(unittest.TestCase):
             self.assertTrue(all("tessedit_char_whitelist=0123456789" not in call.args[0]
                                 for call in recognize.call_args_list))
 
+    def test_read_comparison_line_only_after_finding_the_prompt(self):
+        import sys
+        from unittest.mock import MagicMock
+        replies = [b"Compare both screens\nOO18 23II\nNumbers match", b"01823", b"0018 2311"]
+        with tempfile.TemporaryDirectory() as scratch, patch.dict(sys.modules, {"PIL": MagicMock()}), \
+                patch("time.sleep"), patch("builtins.print") as log, \
+                patch("subprocess.run", side_effect=[subprocess.CompletedProcess([], 0, stdout=r)
+                                                     for r in replies]) as read:
+            controller = {"monitor": Mock(), "press": Mock()}
+            process = Mock()
+            process.poll.side_effect = [None, 1]
+            tv = self.ui["Screen"](Path(scratch), process, controller)
+            as_line = Mock(return_value=Mock())
+            with patch.dict(tv.expect.__globals__, comparison_line=as_line):
+                self.assertEqual(tv.expect("comparison", "Numbers match", 8), "00182311")
+                as_line.assert_called_once()
+            self.assertIn("8", read.call_args.args[0])
+            self.assertEqual(controller["monitor"].call_count, 1)
+            controller["press"].assert_not_called()
+            self.assertNotIn("0018", str(log.call_args_list))
+
+    def test_reject_uncertain_comparison_shapes(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow is installed by the VM job")
+        for count in (7, 8, 9):
+            for paper, ink in ((30, 240), (215, 24)):
+                frame = Image.new("L", (1024, 768), paper)
+                draw = ImageDraw.Draw(frame)
+                for n in range(count):
+                    x = 365 + n * 36
+                    draw.rectangle((x, 400, x + 20, 434), fill=ink)
+                line = self.ui['comparison_line'](frame)
+                self.assertEqual(line is not None, count == 8)
+
     def test_slow_frame_cannot_confirm_digits_or_repeat_input(self):
         import sys
         from unittest.mock import MagicMock

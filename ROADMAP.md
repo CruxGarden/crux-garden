@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** Both installed x86 guests reached Direct visit, but [the host had no WebRTC media route](https://github.com/CruxGarden/crux-garden/actions/runs/52136455242/job/161225968122) before issuing an invitation. Test numeric host candidates in the dedicated peer window on two fresh installations. [Simulated x86](https://github.com/CruxGarden/crux-garden/actions/runs/52136455092/job/161229268470) and [simulated ARM](https://github.com/CruxGarden/crux-garden/actions/runs/52136455092/job/161229268485) passed two-way media and saved callback on the preceding revision. Installed pairing, hardware and real internet remain unconfirmed.
+**December 27 · Direct TV calls.** [Two fresh x86 guests](https://github.com/CruxGarden/crux-garden/actions/runs/52143504829/job/161249354801) exchanged a remote-entered invitation, direct signaling and packets both ways on a disconnected wire. The first comparison screen appeared. OCR failed before confirmation. Retry the same ISO with a separate eight-digit line reader. [x86](https://github.com/CruxGarden/crux-garden/actions/runs/52143504770/job/161254918851) and [ARM](https://github.com/CruxGarden/crux-garden/actions/runs/52143504770/job/161254918731) simulations passed direct audio and video callback after restart. Hardware and real internet still untested.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 27 · Two installed TVs exchanged the invitation.** [f78e780](https://github.com/CruxGarden/crux-garden/actions/runs/52143504829/job/161249354801) sent direct data both ways with operator, DNS, STUN and TURN unavailable. The first comparison screen defeated the full-frame reader. Repeat the same installer with focused digit recognition. Mutual verification, save, reboot and ringing on installed systems still need evidence.
 
 **December 27 · Direct media route test.** [Installed x86 guests](https://github.com/CruxGarden/crux-garden/actions/runs/52136455242/job/161225968122) reached both remotes but failed to gather media routes before the first code. Test numeric host candidates in the dedicated peer window with hosted help disabled and capture still off. Require a fresh installation check before reporting a saved callback. Real calls between households remain a separate test.
 
