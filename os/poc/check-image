@@ -3,14 +3,127 @@
 set -euo pipefail
 arch=$1
 image=$2
-for probe in --check-scene --check-demo --check-device; do
-  echo "Checking $arch Home $probe"
-  timeout 120 podman run --rm --arch "$arch" --network=none -w /usr/libexec/crux-home \
-    -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software \
+case "$#:${3:-}" in
+  2:) sample() { "$(dirname "$0")/video-sample" webm; } ;;
+  3:--video-stdin) sample() { cat; } ;;
+  *) exit 2 ;;
+esac
+# The build VM has tools and root permissions the console won't have.
+# Exercise the packaged API and SQLite as the same user as the TV session.
+check_home() {
+  local started=$SECONDS
+  local deadline=120
+  local video=
+  if [[ " $* " == *" --check-video-reader "* ]]; then video=1; fi
+  if [[ $arch == arm64 && $1 == --check-home-navigation ]]; then
+    deadline=480
+    # Under qemu-user the full reader pass can spend six minutes just
+    # reaching the API restart. It must still reopen all seven originals,
+    # check receipts and resume an interrupted export in the same profile.
+    if [[ -n $video ]]; then deadline=900; fi
+  fi
+  echo "Checking $arch Home $* (limit ${deadline}s)" >&2
+  timeout "$deadline" podman run --rm --arch "$arch" --network=none --user greetd -w /usr/libexec/crux-home \
+    -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software -e QT_FORCE_STDERR_LOGGING=1 \
     -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache \
-    --entrypoint /usr/libexec/crux-home/gyro "$image" "$probe" || {
+    ${video:+-i} --entrypoint /usr/libexec/crux-home/gyro "$image" "$@" || {
       status=$?
-      echo "Home $probe failed on $arch (exit $status)" >&2
+      echo "Home $* failed on $arch after $((SECONDS - started))s (exit $status)" >&2
       exit "$status"
     }
-done
+  echo "Checked $arch Home $* in $((SECONDS - started))s" >&2
+}
+check_home --check-scene
+check_home --check-demo
+check_home --check-device
+# Generate video outside the target. The console user gets a pipe only.
+media=$(sample |
+  check_home --check-home-navigation --check-transfer-resume --check-document-reader --check-media-reader --check-video-reader --ai-off --silent)
+printf '%s\n' "$media"
+# An old binary may ignore an unfamiliar flag and exit successfully.
+python3 -IB -c '
+import json, sys
+report = json.loads(sys.stdin.read().splitlines()[-1])
+if (report.get("media-reader") != ["Pool.png", "Pool.jpg", "Pool.webp", "River.wav", "Current.webm"]
+        or report.get("text-readers") != ["Field.docx", "Damaged.docx", "Notes.txt", "Light.js",
+                                          "Water.xlsx", "Sky.pptx", "Sprout.odt", "Sprout.ods", "Sprout.odp"]
+        or report.get("offline-atlas-recovery") != 7
+        or report.get("offline-capture-year") is not True
+        or report.get("offline-receipt-recovery") is not True
+        or report.get("interrupted-export-recovery") is not True
+        or report.get("offline-cloud-folders") is not True
+        or report.get("pending-export-expiry") is not True
+        or report.get("cloud-space-resume") is not True
+        or report.get("keep-completed") is not True
+        or report.get("transfer-history") is not True
+        or report.get("photo-review-retry") is not True or report.get("photo-receipt") is not True
+        or report.get("document-reader") is not True or report.get("document-remote") is not True
+        or report.get("resume-check") is not True):
+    sys.exit("Home did not verify every offline reader and transfer check")
+' <<< "$media"
+# Probe the installed UI under the console account. A stale binary can
+# ignore a flag, or report success after taking the disabled setup path.
+check_console() {
+  local marker=$1 report
+  shift
+  report=$(check_home --check-home-navigation "$@" --silent)
+  if ! grep -Fxq "$marker" <<< "$report"; then
+    echo "Missing console check $marker on $arch" >&2
+    exit 1
+  fi
+}
+check_console home-startup-recovery-v3 --check-startup --ai-off
+check_console device-controls-v2 --check-wifi --ai-off
+check_console local-setup-disabled-v1 --check-local-setup --ai-off
+check_console local-setup-ready-v1 --check-local-setup --ai-local-only
+# Rehearse the merged startup rules on disposable mounts only. The helper
+# drops to greetd before checking saved data and the readiness marker.
+# Do not copy the Fedora account's existing files into the empty test home.
+echo "Checking $arch Home permissions after upgrade"
+readiness=$(timeout 120 podman run --rm --arch "$arch" --network=none --user 0:0 \
+  --tmpfs /run:rw,nosuid,nodev,noexec,mode=755 \
+  --tmpfs /var/lib/greetd:rw,nosuid,nodev,noexec,mode=755,notmpcopyup \
+  --security-opt=no-new-privileges \
+  -i --entrypoint /usr/bin/python3 "$image" -IB - --check-readiness < "$(dirname "$0")/check_readiness.py")
+if ! grep -Fxq home-ready-directory-v1 <<< "$readiness"; then
+  echo "Missing readiness directory check on $arch" >&2
+  exit 1
+fi
+if ! grep -Fxq home-tv-upgrade-v1 <<< "$readiness"; then
+  echo "Missing TV home upgrade check on $arch" >&2
+  exit 1
+fi
+# Exercise the account's real storage permissions inside a throwaway layer.
+# No host mounts, network, alternate HOME or application data in the image.
+echo "Checking $arch Home profile and service restart"
+profile=$(timeout 120 podman run --rm --arch "$arch" --network=none --user greetd -i \
+  --entrypoint /usr/bin/python3 "$image" -IB - "$arch" < "$(dirname "$0")/check_profile.py")
+if ! grep -Fxq home-tv-profile-v2 <<< "$profile"; then
+  echo "Home did not verify the TV library across service restarts on $arch" >&2
+  exit 1
+fi
+
+# Single-use test server on the image's own loopback. No host model,
+# accounts, input files or network. Emulated ARM needs the longer deadline.
+echo "Checking $arch Gyro, Files and private Atlas"
+actions=$(timeout 480 podman run --rm --arch "$arch" --network=none --user greetd -i \
+  -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software -e QT_QUICK_CONTROLS_STYLE=Basic \
+  -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache -w /usr/libexec/crux-home \
+  --entrypoint /usr/bin/python3 "$image" -IB - /usr/libexec/crux-home/gyro \
+  --lmstudio --actions --reduce-motion --image-check < "$(dirname "$0")/../../apps/home-desktop/tests/local-chat.py")
+if ! grep -Fxq gyro-project-controls-v1 <<< "$actions"; then
+  echo "Home did not verify project setup and cancellation with the remote" >&2
+  exit 1
+fi
+if ! grep -Fxq gyro-offline-copies-v1 <<< "$actions"; then
+  echo "Home did not verify Gyro and Atlas after restarting with matching filenames" >&2
+  exit 1
+fi
+if ! grep -Fxq gyro-offline-pdf-v1 <<< "$actions"; then
+  echo "Home did not verify PDF navigation and access removal in Gyro" >&2
+  exit 1
+fi
+if ! grep -Fxq gyro-offline-topic-v1 <<< "$actions"; then
+  echo "Home did not reopen a named conversation offline after a full restart" >&2
+  exit 1
+fi

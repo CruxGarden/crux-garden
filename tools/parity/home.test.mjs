@@ -43,6 +43,27 @@ test('the Qt weather task carries its own strict test command', () => {
   assert.ok(task.writeOnly.includes('tools/parity/probes/home.h'));
 });
 
+test('Calendar on Home requires the same four owner journeys on desktop and web', () => {
+  const { rows } = run(0, 'plan', '--feature', 'calendar-owner', '--level', 'ui');
+  for (const target of ['desktop', 'web']) {
+    const required = rows.filter(row => row.target === target && row.required);
+    assert.deepEqual(required.map(row => row.test).sort(),
+      ['calendar-edit', 'retry-save', 'schedule', 'timer-sound']);
+    assert.ok(required.every(row => row.status === 'required'));
+  }
+  const [qt] = run(0, 'dispatch', '--feature', 'calendar-owner', '--role', 'qt');
+  assert.ok(qt.writeOnly.includes('tools/parity/probes/owner/'));
+});
+
+test('Household requires both owner entry points for grants and tab handoff', () => {
+  const { rows } = run(0, 'plan', '--feature', 'household', '--level', 'ui');
+  for (const target of ['desktop', 'web']) {
+    const required = rows.filter(row => row.target === target && row.required);
+    assert.deepEqual(required.map(row => row.test).sort(),
+      ['appliance-access', 'background-reminder', 'calendar-access']);
+  }
+});
+
 test('personal Files assigns shared outcomes with separate client and test paths', () => {
   const jobs = run(0, 'dispatch', '--feature', 'personal-files');
   const owners = {
@@ -53,7 +74,10 @@ test('personal Files assigns shared outcomes with separate client and test paths
   };
   for (const [role, paths] of Object.entries(owners)) {
     const job = jobs.find(j => j.role === role);
-    assert.deepEqual(job.criteria.map(c => c.test), ['find','placement','recovery']);
+    const shared = job.criteria.filter(c => c.level === 'logic');
+    assert.deepEqual(shared.map(c => c.test), ['find','placement','recovery','atlas','tags']);
+    const actions = job.criteria.filter(c => c.level === 'ui');
+    assert.deepEqual(actions.map(c => [c.test, c.require]), [['local-preview', ['web']], ['local-history', ['web']]]);
     for (const path of paths) {
       assert.deepEqual(jobs.filter(j => j.writeOnly.includes(path)).map(j => j.role), [role]);
     }
@@ -61,4 +85,44 @@ test('personal Files assigns shared outcomes with separate client and test paths
   const contract = jobs.find(j => j.role === 'contract');
   assert.ok(contract.writeOnly.includes('tools/parity/files.cjs'));
   assert.ok(contract.writeOnly.includes('tools/parity/files.py'));
+});
+
+test('Home scene source and lighting stay in step across client builds', async () => {
+  const {readFileSync} = await import('node:fs');
+  const {createHash} = await import('node:crypto');
+  const source = readFileSync('apps/home-scene/plasma.frag');
+  const digest = createHash('sha256').update(source).digest('hex');
+  const metal = readFileSync('apps/home-ios/trial/Plasma.msl', 'utf8');
+  assert.ok(metal.includes('plasma.frag SHA256 ' + digest),
+    'Regenerate the Metal shader with apps/home-scene/metal');
+  const styles = JSON.parse(readFileSync('apps/home-scene/lighting.json', 'utf8'));
+  assert.deepEqual(Object.keys(styles), ['dawn', 'day', 'twilight', 'night', 'midnight']);
+  const luminance = hex => {
+    assert.match(hex, /^[a-f0-9]{6}$/);
+    const linear = hex.match(/../g).map(v => parseInt(v, 16) / 255)
+      .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  };
+  for (const style of Object.values(styles)) {
+    assert.equal(style.light.length, 6);
+    assert.ok(style.light.every(Number.isFinite));
+    assert.deepEqual(Object.keys(style.weather), ['rain', 'storm', 'snow']);
+    for (const [weather, tones] of Object.entries({clear: style, ...style.weather})) {
+      function check(foreground, background, minimum = 4.5) {
+        const a = luminance(tones[foreground]), b = luminance(tones[background]);
+        const ratio = (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+        assert.ok(ratio >= minimum, [style.name, weather, foreground, background, ratio].join(' '));
+      }
+      for (const token of ['action', 'panel', 'rest', 'field', 'hover', 'pressed']) {
+        check('ink', token);
+        check('quiet', token, 3);
+      }
+      // Match ControlFrost's focus cue against surrounding, unpressed fills.
+      for (const token of ['panel', 'field', 'rest', 'action', 'hover']) {
+        check('active', token, 3);
+      }
+      check('quiet', 'panel');
+      check('activeInk', 'active');
+    }
+  }
 });

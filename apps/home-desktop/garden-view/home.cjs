@@ -5,8 +5,9 @@ const { randomBytes } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { openFiles, serve } = require('./file-owner.cjs');
+const { visitHistory, maxVisitBytes } = require('./visit-history.cjs');
 
-function snapshot({ rows, revision, focus }) {
+function snapshot({ rows, revision, focus, shelf }) {
   const items = [];
   for (const row of rows) {
     let ancestor = row;
@@ -21,16 +22,133 @@ function snapshot({ rows, revision, focus }) {
       modifiable: row.modifiable === true,
       canCreate: row.canCreate === true,
       text: note ? row.description : undefined,
+      tags: row.tags,
     });
   }
-  return { revision, items, focus };
+  return { revision, items, focus, shelf };
 }
 
-async function browserCommand(owner, input, tag) {
-  const state = await owner.request({ op: 'read' });
-  if (!input && tag === '"' + state.revision + '"') return [304];
+// A phone draws six neighbors at a time. Keep branch ordering and references
+// authoritative even when links cross a folder boundary.
+function compactAtlas({ nodes, edges, window, detail, revision }) {
+  const focus = window.focus;
+  const current = nodes.find((n) => n.id === focus);
+  const links = edges
+    .filter((e) => !e.placement && (e.src === focus || e.dst === focus))
+    .map((e) => (e.src === focus ? e.dst : e.src));
+  const ids = [...new Set([current.parentId, ...links, ...window.ids])].filter(
+    (id) => id && id !== focus,
+  );
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const items = [focus, ...ids].flatMap((id) => {
+    const row = byId.get(id);
+    if (!row) return [];
+    return [
+      {
+        id,
+        title: row.title,
+        parent: row.parentId,
+        garden: row.garden,
+        modifiable: false,
+        canCreate: false,
+        linked: links.includes(id),
+        tags: row.tags,
+        openable: !row.version && (!row.role || row.role === 'library'),
+      },
+    ];
+  });
+  const {
+    location,
+    ancestors,
+    created,
+    updated,
+    mimeType,
+    modified,
+    size,
+    type,
+    children,
+    descendants,
+    album,
+    captured,
+    tracks,
+    role,
+    note,
+    version,
+  } = detail;
+  return {
+    revision,
+    focus,
+    items,
+    detail: {
+      location,
+      // Keep the same nearest three folders as desktop without forwarding
+      // the full inspector, notes or any future fields on a folder.
+      ancestors: ancestors.slice(-3).map(({ id, title }) => ({ id, title })),
+      created,
+      updated,
+      mimeType,
+      modified,
+      size,
+      type,
+      children,
+      descendants,
+      album,
+      captured,
+      tracks,
+      role,
+      note: !!note,
+      version: !!version,
+    },
+    shelf: {
+      start: window.start,
+      total: window.total,
+      ids: window.ids,
+      limit: 24,
+    },
+  };
+}
+
+async function browserCommand(owner, input, tag, shelf, ticket, device) {
+  if (!input && tag === '"' + owner.currentRevision() + '"') return [304];
+  const windowed = !!shelf;
+  async function write(msg) {
+    const reply = ticket
+      ? await owner.browserWrite(msg, ticket, input.op, device)
+      : await owner.request(msg);
+    if (!reply || reply.progress) return [409];
+    if (reply.error) return [422];
+    const data = snapshot(reply);
+    if (ticket && reply.history) data.history = reply.history;
+    return [200, data];
+  }
+  if (input?.op === 'undo' || input?.op === 'redo') {
+    if (
+      !ticket ||
+      !windowed ||
+      Object.keys(input).length !== 2 ||
+      typeof input.revision !== 'string'
+    )
+      return [400];
+    return write({
+      op: input.op,
+      revision: input.revision,
+      windowed: true,
+      browser: true,
+    });
+  }
+  const state =
+    input && windowed
+      ? await owner.browserContext(input)
+      : await owner.request({
+          op: 'read',
+          windowed,
+          browser: windowed,
+          shelf,
+          revision: owner.currentRevision(),
+        });
+  if (state.progress) return [200, { progress: state.progress }];
   if (!input) return [200, snapshot(state)];
-  if (['move', 'trash', 'restore', 'rename'].includes(input.op)) {
+  if (['move', 'trash', 'restore', 'rename', 'syncTags'].includes(input.op)) {
     // Re-resolve both ends against this revision. Restore never takes a
     // destination, and cannot toggle a visible Crux back into Trash.
     const { op, id, parent, revision } = input;
@@ -55,6 +173,16 @@ async function browserCommand(owner, input, tag) {
         return [400];
       value = input.to;
     }
+    if (op === 'syncTags') {
+      if (typeof input.text !== 'string' || input.text.length > 32767)
+        return [400];
+      value = {
+        labels: input.text
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+      };
+    }
     if (op === 'rename') {
       if (
         typeof input.title !== 'string' ||
@@ -64,14 +192,15 @@ async function browserCommand(owner, input, tag) {
         return [400];
       value = { title: input.title };
     }
-    const changed = await owner.request({
+    return write({
+      windowed,
+      browser: windowed,
       op: op === 'restore' ? 'trash' : op,
       id,
       revision,
       expectedParent: parent,
       value,
     });
-    return changed.error ? [422] : [200, snapshot(changed)];
   }
   if (
     !['create', 'edit'].includes(input.op) ||
@@ -80,7 +209,11 @@ async function browserCommand(owner, input, tag) {
     input.text.length > 12000
   )
     return [400];
-  if (input.revision !== state.revision || state.migration) return [409];
+  if (
+    input.revision !== state.revision ||
+    (state.migration && input.op !== 'edit')
+  )
+    return [409];
   const target = snapshot(state).items.find((i) => i.id === input.id);
   if (!target) return [404];
   let value = input.text;
@@ -100,19 +233,59 @@ async function browserCommand(owner, input, tag) {
       description: input.text,
     };
   } else if (target.text === undefined) return [400];
-  const result = await owner.request({
+  return write({
+    windowed,
+    browser: windowed,
     op: input.op,
     id: target.id,
     revision: state.revision,
     value,
   });
-  return result.error ? [422] : [200, snapshot(result)];
+}
+
+function serialQueue() {
+  let tail = Promise.resolve();
+  function run(task) {
+    const reply = tail.then(task);
+    tail = reply.catch(() => {});
+    return reply;
+  }
+  return { run, idle: () => tail };
 }
 
 async function startHome(
   runtime,
   directory,
-  { progress, access, changed = () => {}, demo = false } = {},
+  {
+    progress,
+    access,
+    changed = () => {},
+    devicesChanged,
+    calendarChanged,
+    demo = false,
+    device = false,
+    expectedProfile,
+    tvHome,
+    meetingFile,
+    forwarderBinary,
+    serviceFile,
+    secondServiceFile,
+    offerDisplay,
+    offerLink,
+    offerGardens,
+    loopbackPairing = false,
+    scheduleFolderCheck = setInterval,
+    localInference,
+    managedLocal,
+    personalOpenAI,
+    account,
+    building,
+    dropboxClient,
+    dropboxSignIn,
+    driveClient,
+    driveSignIn,
+    oneDriveSignIn,
+  } = {},
 ) {
   const assets = new Map(
     Object.entries({
@@ -127,72 +300,669 @@ async function startHome(
       [readFileSync(join(runtime, 'web', file)), type],
     ]),
   );
-  const owner = await openFiles(runtime, directory, progress, access, demo);
-  let tail = Promise.resolve();
-  function run(task) {
-    const reply = tail.then(task);
-    tail = reply.catch(() => {});
-    return reply;
+  // Reads and note saves take turns between import operations. No concurrent
+  // graph writes, nested owner transactions or unsynchronized TEMP-table use.
+  let queue = null;
+  let automatic = false;
+  async function service() {
+    if (queue?.length) await queue.shift()();
+  }
+  const deviceDropbox = !!dropboxSignIn?.device;
+  const {
+    deviceDropboxSession,
+    dropboxSession,
+  } = require('./cloud-signin.cjs');
+  const connection =
+    dropboxSignIn && !demo
+      ? (deviceDropbox ? deviceDropboxSession : dropboxSession)(
+          dropboxSignIn,
+          changed,
+        )
+      : undefined;
+  let lastPrompt, qr;
+  const driveConnection = driveSignIn
+    ? require('./cloud-signin.cjs').driveSession(driveSignIn, changed)
+    : undefined;
+  const oneDriveConnection =
+    oneDriveSignIn && !demo
+      ? require('./onedrive-signin.cjs').oneDriveSession(
+          oneDriveSignIn,
+          changed,
+        )
+      : undefined;
+  const tv = tvHome === undefined
+    ? undefined
+    : require('./tv-profile.cjs').tvProfile(tvHome, directory, expectedProfile);
+  const owner = await openFiles(
+    runtime,
+    directory,
+    progress,
+    access,
+    demo,
+    service,
+    dropboxClient,
+    connection,
+    driveClient,
+    driveConnection,
+    (active) => {
+      building?.(active);
+      if (!active) scheduleIndex();
+    },
+    tv ? tv.expected : expectedProfile,
+    undefined,
+    oneDriveConnection,
+  );
+  // Confirm the saved identity before publishing either transport or
+  // allowing the first Home page to count towards OS update health.
+  try {
+    tv?.confirm(owner.profile);
+  } catch (error) {
+    await owner.close();
+    throw error;
+  }
+  // Device grants live outside SQLite. Serialize their changes independently
+  // so revocation can overtake a slow inspection, search or import. The last
+  // permission check in send() must see that change before any data leaves.
+  const storage = serialQueue();
+  const run = storage.run;
+  // Backups work independently of the AI policy. Only an explicitly
+  // cloud-enabled personal desktop can hand the session to Gyro.
+  const personal = !demo && !device && owner.profile;
+  const forwarder = personal && !tv
+    ? require('../../../tools/home-runtime/visit-forwarder.cjs').createForwarder(forwarderBinary)
+    : undefined;
+  const roomService = personal && !tv
+    ? require('../../../tools/home-runtime/visit-service.cjs').createService(serviceFile ?? (secondServiceFile !== undefined ? null : undefined))
+    : undefined;
+  // A managed setup must explicitly opt in to both addresses.
+  const secondService = personal && !tv
+    ? require('../../../tools/home-runtime/visit-service.cjs').createService(
+        secondServiceFile ?? (serviceFile !== undefined ? null : undefined))
+    : undefined;
+  const displays = personal && !tv && require('./visit-display.cjs').visitDisplays(offerDisplay, loopbackPairing);
+  // Only the installed TV's private child pipe can operate a shared remote.
+  // It never creates personal contacts, a viewer URL or a LAN listener.
+  const remote = !demo && tv && device && offerDisplay && offerLink
+    ? require('./visit-lan.cjs').television(offerLink, offerDisplay, loopbackPairing)
+    : undefined;
+  const gardens = remote && offerGardens
+    ? require('./tv-gardens.cjs').tvGardens(tvHome, owner.profile, offerGardens)
+    : undefined;
+  const contacts = personal && !tv && require('./visit-contacts.cjs').visitContacts(
+    directory, owner.profile, require('./visit-meeting.cjs').familyMeeting(meetingFile), displays,
+  );
+  if (displays) {
+    assets.set('/visit-display', [readFileSync(join(runtime, 'web', 'display.html')), 'text/html; charset=utf-8']);
+    assets.set('/display.js', [readFileSync(join(runtime, 'web', 'display.js')), 'text/javascript']);
+  }
+  if (personal) account ??= require('./home-account.cjs').homeAccount();
+  const vault = personal && require('./home-protection.cjs').protection({
+    account, directory, runtime, ai: !!personalOpenAI,
+  });
+  const chat = require('./gyro-chat.cjs').chatSession(
+    owner.conversations,
+    () => !!owner.conversations && ['search', 'drafts'].includes(access?.()),
+    run,
+    localInference,
+    owner.tagSource,
+    owner.gyroFiles,
+    owner.imports,
+    !demo && owner.profile && personalOpenAI,
+    !demo && owner.profile && managedLocal,
+    personal && personalOpenAI && account,
+  );
+  const grants = serialQueue();
+  function betweenItems(task) {
+    if (!queue) return run(task);
+    if (queue.length >= 64)
+      return Promise.reject(Error('Too many pending requests.'));
+    return new Promise((resolve, reject) => {
+      queue.push(async () => {
+        try {
+          resolve(await task());
+        } catch (e) {
+          reject(e);
+        }
+      });
+    });
+  }
+  function request(msg, signal, rechecking) {
+    const task = async () => {
+      const reply = await owner.request(msg, signal, rechecking);
+      if (!msg.browser && reply.rows && owner.profile) {
+        const saved = owner.imports.rule.summary();
+        if (saved) reply.oneDriveRule = saved;
+      }
+      // The short-lived code is only for the private native command pipe.
+      // HTTP, paired clients, topic history and callbacks never receive it.
+      if (
+        !msg.browser &&
+        reply.oneDriveState === 'waiting' &&
+        (msg.op === 'read' || msg.op === 'connectOneDrive')
+      )
+        reply.oneDrivePrompt = oneDriveConnection?.prompt;
+      if (
+        deviceDropbox &&
+        connection &&
+        !msg.browser &&
+        reply.rows &&
+        owner.profile
+      ) {
+        reply.dropboxDevice = true;
+        const prompt = connection.prompt;
+        if (prompt !== lastPrompt) {
+          lastPrompt = prompt;
+          qr =
+            prompt &&
+            require('../../../tools/home-runtime/signin-qr.cjs')(
+              prompt.authorizationUrl,
+            );
+        }
+        if (
+          prompt &&
+          ['read', 'connectDropbox', 'submitDropbox'].includes(msg.op)
+        )
+          reply.dropboxPrompt = {
+            attempt: prompt.attempt,
+            expiresAt: prompt.expiresAt,
+            qr,
+          };
+      }
+      scheduleIndex();
+      return reply;
+    };
+    if (
+      msg.op === 'read' ||
+      (automatic &&
+        !msg.browser &&
+        msg.op === 'watchAuto' &&
+        msg.value?.enable === false) ||
+      msg.op === 'edit' ||
+      msg.op === 'mediaProgress' ||
+      (msg.op === 'preview' && msg.windowed && msg.contentOnly)
+    )
+      return betweenItems(task);
+    if (queue)
+      return Promise.resolve({ error: 'Finish the active import first.' });
+    if (!['inspect', 'migrate', 'checkCopies'].includes(msg.op))
+      return run(task);
+    // A queued read can outlive the grant used to build the import reply.
+    return importTask(task).then(owner.deliver);
+  }
+  function importTask(task) {
+    queue = [];
+    return run(async () => {
+      try {
+        return await task();
+      } finally {
+        const remaining = queue;
+        queue = null;
+        for (const read of remaining) await read();
+      }
+    });
+  }
+  // Only the browser can delegate selected appliances. Qt credentials stay
+  // private, and neither Calendar nor Files grants any physical controls.
+  const lights = !demo && owner.profile && require('./smart-lights.cjs').createLights();
+  const browserLights = lights && require('./smart-lights.cjs').createLights({ requireReview: true });
+  // One signal per committed change, with no schedule data. Only a local
+  // authenticated browser can subscribe. Readers always recheck the owner.
+  const calendarListeners = new Set();
+  function wakeCalendar() {
+    for (const listener of calendarListeners)
+      if (!listener.destroyed && !listener.writableNeedDrain) listener.write('\n');
+  }
+  async function household(area, value, transport = lights, calendarAllowed, scope, includeReminders = false) {
+    if (!lights || !value || typeof value.op !== 'string')
+      return { error: 'Open your Home profile first.' };
+    try {
+      if (area === 'agenda') {
+        // Qt already receives its own snapshot. Web and paired writes
+        // prompt a fresh read over the private process pipe, without titles.
+        const result = await betweenItems(() => owner.agenda.run(
+          value, calendarAllowed, () => {
+            wakeCalendar();
+            if (transport === browserLights) calendarChanged?.();
+          },
+        ));
+        if (value.op === 'tick') {
+          const deadline = ({ id, at, due }) => ({ id, at, due });
+          const timers = result.items.filter(item => item.timerSeconds).map(deadline);
+          // Only Qt and the opted-in local tab need reminder deadlines.
+          // Background reads never include titles or history.
+          const reminders = transport === lights || includeReminders ? result.items
+            .filter(item => item.kind === 'reminder' && !item.timerSeconds).map(deadline) : [];
+          return { count: result.due.length,
+            ...(timers.length ? { timerAt: timers[0].at, timers } : {}),
+            ...(reminders.length ? { reminders } : {}) };
+        }
+        return result;
+      }
+      if (area === 'lights') return await transport.run(value, scope);
+    } catch (error) {
+      return { error: error?.safeMessage || (area === 'lights'
+        ? 'Check the Home Assistant address, access token and connection.'
+        : 'Could not update the schedule. Please try again.') };
+    }
+    return { error: 'Unsupported action.' };
   }
   const key = randomBytes(32).toString('hex');
   let origin;
-  const server = createServer(
-    { requestTimeout: 10000, headersTimeout: 10000 },
-    async (req, res) => {
-      function send(status, body = '', type = 'text/plain') {
-        res.writeHead(status, {
-          'Content-Type': type,
-          'Cache-Control': 'no-store',
-          'Referrer-Policy': 'no-referrer',
-          'Content-Security-Policy':
-            "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
-          'X-Content-Type-Options': 'nosniff',
-          'Cross-Origin-Resource-Policy': 'same-origin',
-        });
-        res.end(body);
+  let uploading = false;
+  async function handle(req, res, phone) {
+    const path = req.url.split('?')[0];
+    const calendar = phone && path === '/api/agenda';
+    const controls = phone && path === '/api/lights';
+    const allowed = controls ? () => phone.allowed() && phone.appliances?.allowed()
+      : calendar ? phone.calendarAllowed : phone?.allowed;
+    function send(status, body = '', type = 'text/plain') {
+      // A grant may have changed while the owner was resolving a shelf,
+      // Trash page or graph. Recheck immediately before writing any bytes.
+      if (phone && !allowed()) {
+        status = 403;
+        body = '';
       }
-      if (
-        'http://' + req.headers.host !== origin ||
-        (req.headers.origin !== undefined && req.headers.origin !== origin)
-      )
+      res.writeHead(status, {
+        'Content-Type': type,
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+        'Content-Security-Policy':
+          "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" +
+          (!phone && req.url === '/' && status === 200 && (roomService?.url || secondService?.url)
+            ? "; connect-src 'self' " + [roomService.url, secondService.url].filter(Boolean).join(' ') : ''),
+        'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+      });
+      res.end(body);
+    }
+    if (
+      !phone &&
+      ('http://' + req.headers.host !== origin ||
+        (req.headers.origin !== undefined && req.headers.origin !== origin))
+    )
+      return send(403);
+    // Never dispatch display credentials to the owner or device API.
+    if (!phone && displays && path.startsWith('/visit-control/')) {
+      if (req.method !== 'POST' || req.url !== path || req.headers.origin !== origin ||
+          req.headers['transfer-encoding'] || Number(req.headers['content-length']) !== 0)
         return send(403);
-      if (req.method === 'GET' && assets.has(req.url))
-        return send(200, ...assets.get(req.url));
-      if (req.url !== '/api/files') return send(404);
-      if (req.headers.authorization !== 'Bearer ' + key) return send(401);
-      let input;
-      if (req.method === 'POST') {
-        if (req.headers['content-type'] !== 'application/json')
-          return send(415);
-        const chunks = [];
-        let size = 0;
+      const result = displays.viewer(path.slice('/visit-control/'.length), req.headers.authorization);
+      return result ? send(200, JSON.stringify(result), 'application/json') : send(403);
+    }
+    if (!phone && path === '/visit-display')
+      res.setHeader('Permissions-Policy', 'camera=(), microphone=(), display-capture=()');
+    if (!phone && req.method === 'GET' && assets.has(req.url))
+      return send(200, ...assets.get(req.url));
+    if (phone) {
+      const read =
+        req.method === 'GET' &&
+        (path === '/api/atlas' ||
+          (phone.manage && ['/api/trash', '/api/destinations'].includes(path)));
+      const householdPost = (calendar || controls) && req.method === 'POST';
+      if (!allowed() || (path !== '/api/shelf' && !read && !householdPost))
+        return send(403);
+    }
+    if (
+      ![
+        '/api/agenda',
+        '/api/agenda/changes',
+        '/api/lights',
+        '/api/devices',
+        '/api/account',
+        '/api/visits',
+        '/api/visit-contacts',
+        '/api/visit-forwarder',
+        '/api/visit-service',
+        '/api/visit-file',
+        '/api/drop',
+        '/api/files',
+        '/api/preview',
+        '/api/shelf',
+        '/api/atlas',
+        '/api/destinations',
+        '/api/trash',
+      ].includes(path)
+    )
+      return send(404);
+    if (!phone && req.headers.authorization !== 'Bearer ' + key)
+      return send(401);
+    if (path === '/api/agenda/changes') {
+      if (phone || !lights) return send(403);
+      if (req.method !== 'GET') return send(405);
+      if (calendarListeners.size >= 2) return send(429);
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Cache-Control': 'no-store',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      calendarListeners.add(res);
+      res.once('close', () => calendarListeners.delete(res));
+      // First read after subscribing also covers changes during reconnect.
+      res.write('\n');
+      return;
+    }
+    if (path === '/api/drop') {
+      if (
+        req.method !== 'POST' ||
+        req.headers['content-type'] !== 'application/octet-stream'
+      )
+        return send(415);
+      const visitSave = req.headers['x-garden-visit'] === 'single';
+      if (visitSave && (phone || !personal || tv)) return send(403);
+      if (uploading || queue) return send(409);
+      uploading = true;
+      try {
+        const status = await require('./drop.cjs').receiveDrop(
+          req,
+          async ({ id, revision }, url) => {
+            if (queue) return 409;
+            return importTask(async () => {
+              if (owner.currentRevision() !== revision) return 409;
+              const state = await owner.browserContext({ id });
+              if (
+                state.migration ||
+                !snapshot(state).items.some((i) => i.id === id && i.canCreate)
+              )
+                return 409;
+              const args = { id, windowed: true, browser: true };
+              const inspect = await owner.request({
+                ...args,
+                op: 'inspect',
+                revision,
+                value: { urls: [url], folder: visitSave ? 'visit-upload' : 'upload' },
+              });
+              changed();
+              if (inspect.error || !inspect.migration) return 422;
+              try {
+                const copied = await owner.request({
+                  ...args,
+                  op: 'migrate',
+                  revision: inspect.revision,
+                });
+                if (!copied.error && !copied.migration) return 201;
+                return 422;
+              } finally {
+                if ((await owner.browserContext({ id })).migration)
+                  await owner.request({
+                    ...args,
+                    op: 'cancel',
+                    revision: owner.currentRevision(),
+                  });
+                changed();
+              }
+            });
+          },
+          visitSave,
+        );
+        return send(status);
+      } catch {
+        return send(500);
+      } finally {
+        uploading = false;
+      }
+    }
+    const params = new URLSearchParams(req.url.split('?')[1]);
+    const id = params.get('id') || undefined;
+    const start = Number(params.get('start') || 0);
+    const query = params.get('query') || '';
+    if (
+      (id && id.length > 128) ||
+      query.length > 256 ||
+      !Number.isSafeInteger(start) ||
+      start < 0
+    )
+      return send(400);
+    if (path === '/api/preview') {
+      if (phone) return send(403);
+      if (req.method !== 'GET') return send(405);
+      const revision = params.get('revision');
+      if (!id || !revision || revision.length > 128 || params.size !== 2)
+        return send(400);
+      try {
+        const data = await betweenItems(() => owner.browserPreview(id, revision));
+        if (revision !== owner.currentRevision()) return send(409);
+        if (!data) return send(404);
+        return send(200, JSON.stringify(data), 'application/json');
+      } catch {
+        return send(500);
+      }
+    }
+    if (path === '/api/trash') {
+      if (req.method !== 'GET') return send(405);
+      try {
+        const data = await betweenItems(async () => {
+          if (phone && !phone.allowed()) return;
+          const { rows, revision, shelf } = await owner.request({
+            op: 'read',
+            windowed: true,
+            browser: true,
+            revision: owner.currentRevision(),
+            shelf: { trash: true, project: true, start },
+          });
+          // Return only recoverable titles and placements. Hidden note bodies stay private.
+          const items = rows
+            .filter(
+              (r) =>
+                r.trashed &&
+                r.modifiable &&
+                rows[r.parent] &&
+                !rows[r.parent].trashed,
+            )
+            .map((r) => ({
+              id: r.id,
+              parent: rows[r.parent].id,
+              title: r.title,
+            }));
+          return { items, revision, shelf };
+        });
+        return data
+          ? send(200, JSON.stringify(data), 'application/json')
+          : send(403);
+      } catch {
+        return send(500);
+      }
+    }
+    if (path === '/api/atlas' || path === '/api/destinations') {
+      if (req.method !== 'GET') return send(405);
+      try {
+        const result = await betweenItems(() =>
+          phone && !phone.allowed()
+            ? null
+            : path === '/api/atlas'
+              ? owner.atlasPage(id, start)
+              : owner.request({
+                  op: 'folders',
+                  id,
+                  start,
+                  windowed: true,
+                  revision: owner.currentRevision(),
+                  exclude: [params.get('exclude')].filter(Boolean),
+                }),
+        );
+        if (!result || (phone && !phone.allowed())) return send(403);
+        const compact = path === '/api/atlas' && params.get('compact') === '1';
+        return send(
+          200,
+          JSON.stringify(compact ? compactAtlas(result) : result),
+          'application/json',
+        );
+      } catch {
+        return send(500);
+      }
+    }
+    const visits = path === '/api/visits';
+    const visitFile = path === '/api/visit-file';
+    const visitContact = path === '/api/visit-contacts';
+    const visitForwarder = path === '/api/visit-forwarder';
+    const visitService = path === '/api/visit-service';
+    if (visits || visitFile || visitContact || visitForwarder || visitService) {
+      if (phone || !personal || tv) return send(403);
+      if (req.method !== 'POST') return send(405);
+      if (req.url !== path) return send(400);
+    }
+    let input;
+    if (req.method === 'POST') {
+      if (req.headers['content-type'] !== 'application/json') return send(415);
+      const chunks = [];
+      let size = 0;
+      try {
+        for await (const chunk of req) {
+          if ((size += chunk.length) > (visits ? maxVisitBytes : 81920)) return send(413);
+          chunks.push(chunk);
+        }
+        input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (!input || typeof input !== 'object') return send(400);
+      } catch {
+        return send(400);
+      }
+    } else if (req.method !== 'GET') return send(405);
+    try {
+      if (path === '/api/agenda' || path === '/api/lights') {
+        if (!lights || (phone && !allowed())) return send(403);
+        if (controls && !phone.appliances.permits(input)) return send(403);
+        if (req.method !== 'POST') return send(405);
+        // A phone can never silence a local chime, even with Calendar.
+        if (calendar && input.op === 'chime') return send(403);
+        if (calendar && !['list', 'dueCount', 'add', 'timer', 'reviewTimer'].includes(input.op) &&
+            !Number.isSafeInteger(input.occurrence)) return send(400);
+        const alerts = !phone && path === '/api/agenda' && input.op === 'tick' && input.alerts === true;
+        if (alerts) delete input.alerts;
+        const result = await household(path.slice(5), input, browserLights, allowed,
+          controls ? phone.appliances : undefined, alerts);
+        return send(result.error ? 400 : 200,JSON.stringify(result),'application/json');
+      }
+      if (visitService) {
+        if (!roomService || phone) return send(403);
+        if (res.destroyed) return;
+        const disconnected = new AbortController();
+        res.once('close', () => {
+          if (!res.writableFinished) disconnected.abort();
+        });
+        const destination = input.alternate === true ? secondService : roomService;
+        if (input.alternate === true) delete input.alternate;
+        const [status, result] = await destination.handle(input, disconnected.signal);
+        if (res.destroyed) return;
+        return send(status, JSON.stringify(result), 'application/json');
+      }
+      if (visitForwarder) {
+        // Never accept paths, service addresses or credentials from a caller.
+        if (!forwarder || phone) return send(403);
+        const fields = Object.keys(input).length;
+        if (input.op === 'status' && fields === 1)
+          return send(200, JSON.stringify({ configured: forwarder.configured }), 'application/json');
+        if (input.op !== 'check' || input.approved !== true || fields !== 2)
+          return send(400);
+        if (res.destroyed) return;
+        const disconnected = new AbortController();
+        res.once('close', () => disconnected.abort());
+        const passed = await forwarder.check(disconnected.signal);
+        if (res.destroyed) return;
+        return send(200, JSON.stringify({ passed }), 'application/json');
+      }
+      if (visitContact) {
+        if (!contacts || phone) return send(403);
+        const disconnected = new AbortController();
+        res.once('close', () => disconnected.abort());
+        if (res.destroyed) return;
+        const [status, result] = await contacts(input, disconnected.signal);
+        if (res.destroyed) return;
+        return send(status, JSON.stringify(result), 'application/json');
+      }
+      if (visitFile) {
+        if (queue || uploading) return send(409);
+        const result = await run(() =>
+          require('./visit-files.cjs').visitFile(owner, input),
+        );
+        if (result[2] === 'stream')
+          return require('./visit-files.cjs').deliverVisit(owner, input, result[1], res, send);
+        return send(...result);
+      }
+      if (visits) {
+        const [status, result] = visitHistory(directory, owner.profile, input);
+        return send(status, JSON.stringify(result), 'application/json');
+      }
+      if (path === '/api/account') {
+        if (phone || !vault) return send(403);
+        if (req.method !== 'POST') return send(405);
         try {
-          for await (const chunk of req) {
-            if ((size += chunk.length) > 81920) return send(413);
-            chunks.push(chunk);
-          }
-          input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          if (!input || typeof input !== 'object') return send(400);
+          const data = await vault.command(input);
+          return send(200, JSON.stringify(data), 'application/json');
+        } catch (error) {
+          const message = error instanceof require('./home-account.cjs').AccountError
+            ? error.message : 'Could not complete this action. Check the connection or backup folder.';
+          return send(400, JSON.stringify({error:message}), 'application/json');
+        }
+      }
+      if (path === '/api/devices') {
+        try {
+          return send(
+            200,
+            JSON.stringify(await grants.run(() => pairing.manage(input))),
+            'application/json',
+          );
         } catch {
           return send(400);
         }
-      } else if (req.method !== 'GET') return send(405);
-      try {
-        const [status, data] = await run(async () => {
-          const result = await browserCommand(
-            owner,
-            input,
-            req.headers['if-none-match'],
-          );
-          // Even a rejected owner mutation advances its revision.
-          if (input && [200, 422].includes(result[0])) changed();
-          return result;
-        });
-        send(status, JSON.stringify(data), 'application/json');
-      } catch {
-        send(500);
       }
-    },
+      const ticket =
+        input &&
+        path === '/api/shelf' &&
+        (!phone || (phone.manage && phone.filesDevice))
+          ? req.headers['x-home-history']
+          : undefined;
+      if (
+        phone &&
+        input &&
+        (!phone.edit ||
+          !(
+            ['create', 'edit', 'syncTags'].includes(input.op) ||
+            (phone.manage &&
+              ['rename', 'move', 'trash', 'restore'].includes(input.op)) ||
+            (ticket && ['undo', 'redo'].includes(input.op))
+          ))
+      )
+        return send(403);
+      if (input && queue && input.op !== 'edit') return send(409);
+      const apply = async () => {
+        if (phone && !phone.allowed()) return [403];
+        const result = await browserCommand(
+          owner,
+          input,
+          req.headers['if-none-match'],
+          path === '/api/shelf'
+            ? { id, start, query, project: params.get('view') === 'files' }
+            : undefined,
+          ticket,
+          phone?.filesDevice,
+        );
+        // Even a rejected owner mutation advances its revision.
+        if (input && [200, 422].includes(result[0])) changed();
+        return result;
+      };
+      // Acquire the grant queue only once the file owner is ready. Revoking
+      // while a write waits denies it, and a committed change is never
+      // partially applied. The response still checks access before sending.
+      const submit = input && input.op !== 'edit' ? run : betweenItems;
+      const [status, data] = await submit(
+        phone && input ? () => grants.run(apply) : apply,
+      );
+      send(status, JSON.stringify(data), 'application/json');
+    } catch {
+      send(500);
+    }
+  }
+  const pairing = await require('./devices.cjs').devices(
+    directory,
+    handle,
+    owner.pairingScope,
+    loopbackPairing,
+    devicesChanged,
+    browserLights?.appliances,
+  );
+  const server = createServer(
+    { requestTimeout: 300000, headersTimeout: 10000 },
+    (req, res) => handle(req, res).catch(() => res.destroy()),
   );
   try {
     await new Promise((resolve, reject) => {
@@ -200,36 +970,307 @@ async function startHome(
       server.listen(0, '127.0.0.1', resolve);
     });
     origin = 'http://127.0.0.1:' + server.address().port;
+    if (!device && !demo && owner.profile) await owner.startLibraries(run);
   } catch (e) {
+    pairing.stop();
+    server.close();
     await owner.close();
     throw e;
   }
+  // Yield to interaction between bounded FTS inserts. Only the owner ever
+  // writes SQLite, so importing, closing and navigation keep their order.
+  let closedIndex = false;
+  let wake;
+  function scheduleIndex() {
+    if (closedIndex || wake) return;
+    wake = setTimeout(async () => {
+      try {
+        if (!queue && !uploading && !(await run(() => owner.indexSlice()))) {
+          wake = undefined;
+          return;
+        }
+      } catch {
+        // A title search retries the same atomic slice on demand.
+        wake = undefined;
+        return;
+      }
+      wake = undefined;
+      scheduleIndex();
+    }, 12);
+    wake.unref();
+  }
+  scheduleIndex();
+  const checkChanges = async () => {
+    if (closedIndex || queue || uploading) return;
+    try {
+      const updated = await owner.pollChanges(async (copy) => {
+        // A manual operation may have acquired the queue during the scan.
+        if (closedIndex || queue || uploading) return false;
+        return importTask(async () => {
+          if (closedIndex || uploading) return false;
+          automatic = true;
+          try {
+            return await copy();
+          } finally {
+            automatic = false;
+          }
+        });
+      });
+      if (updated && !closedIndex) {
+        scheduleIndex();
+        changed();
+      }
+    } catch {
+      // Keep the owner and its recovery controls available on disk failure.
+      if (!closedIndex) changed();
+    }
+  };
+  const timer = scheduleFolderCheck(checkChanges, 15 * 60 * 1000);
+  timer.unref?.();
+  void checkChanges();
   return {
+    profile: owner.profile,
     url: origin + '/#' + key,
-    request: (...args) => run(() => owner.request(...args)),
-    navigate: (packet) => run(() => owner.navigate(packet)),
-    gyro: (...args) => run(() => owner.gyro(...args)),
-    async close() {
+    visitDisplay: displays && offerDisplay ? displays.control : remote?.control,
+    visitLink: remote?.link,
+    tvGardens: gardens?.action,
+    request,
+    concurrent: true,
+    openDuringBuild: owner.openDuringBuild,
+    navigate: (packet) => {
+      // These are actions of existing installation-owned Cruxes. No file,
+      // web request or AI response can register an executable or URL.
+      // Companion requests use string IDs outside Atlas's numeric series.
+      // Return only an active owner-managed mount, never its private URL.
+      if (packet.v === 1 && !packet.browser && vault &&
+          ((packet.op === 'backupFolder' && packet.id === 'backup-folder') ||
+           (packet.op === 'restoreFolder' && packet.id === 'restore-folder'))) {
+        const reply = ok => ({v:1, id:packet.id, result:{ok}});
+        return vault.selectDrive(packet.path, packet.op === 'restoreFolder').then(()=>reply(true),()=>reply(false));
+      }
+      if (packet.op === 'household' && packet.v === 1 && !packet.browser &&
+          typeof packet.id === 'string' && /^household-[0-9]{1,12}$/.test(packet.id)) {
+        return household(packet.area, packet.value).then(result => ({v:1,id:packet.id,result}));
+      }
+      if (packet.op === 'mountedLibrary')
+        return betweenItems(async () => {
+          const { id, app } = packet;
+          const reply = { v: 1, id, result: {} };
+          if (
+            process.platform !== 'darwin' ||
+            device ||
+            demo ||
+            !owner.profile ||
+            packet.browser ||
+            packet.v !== 1 ||
+            typeof id !== 'string' ||
+            id.length > 64 ||
+            !['kiwix', 'retroarch'].includes(app) ||
+            !id.startsWith(app + '-')
+          )
+            return reply;
+          const revision = owner.currentRevision();
+          const status = await owner.request({
+            op: 'mediaLibrary',
+            windowed: true,
+            revision,
+            value: { app, action: 'status' },
+          });
+          const path = status.mediaLibrary?.path;
+          if (path && owner.currentRevision() === revision)
+            reply.result = { path, revision };
+          return reply;
+        });
+      if (packet.op === 'hello')
+        return betweenItems(async () => {
+          const reply = await owner.navigate(packet);
+          if (reply.event !== 'ready') return reply;
+          reply.offlineWikipedia = true;
+          const games = ['gog', 'gogLibrary', 'heroic', 'steam', 'retroarch'];
+          if (device) {
+            const encode = require('../../../tools/home-runtime/signin-qr.cjs');
+            reply.gameCodes = {
+              gog: encode('https://www.gog.com/en/'),
+              gogLibrary: encode('https://www.gog.com/account'),
+            };
+          }
+          reply.companions = {
+            games,
+            films: ['jellyfin'],
+            music: ['jellyfin'],
+            ...(!device && { books: ['kiwix'] }),
+          };
+          return reply;
+        });
+      if (packet.op === 'atlasDevices')
+        return betweenItems(async () => {
+          const reply = await owner.navigate(packet);
+          // Read the current grants only after checking the Settings identity.
+          if (reply.result?.revision)
+            Object.assign(reply.result, pairing.inspect());
+          return reply;
+        });
+      const early = owner.openDuringBuild(packet);
+      if (early) return early;
+      if (
+        ['open', 'map', 'atlasPreview', 'endPrivateAtlas'].includes(
+          packet.op,
+        ) ||
+        (packet.op === 'atlasSaved' &&
+          packet.saved === undefined &&
+          packet.collection?.action === undefined)
+      )
+        return betweenItems(() => owner.navigate(packet));
+      if (queue)
+        return Promise.resolve({
+          v: 1,
+          id: packet.id,
+          result: { status: 'unavailable' },
+        });
+      return run(() => owner.navigate(packet));
+    },
+    async chat(packet, emit) {
+      const result = await chat.handle(packet, emit);
+      if (
+        (result.organization && result.revision) ||
+        result.savedFile ||
+        result.fileChanged === true
+      )
+        changed();
+      return result;
+    },
+    gyro: (line, revision) =>
+      run(() => {
+        if (typeof line !== 'string' || !line.startsWith('reply:'))
+          return owner.gyro(line, revision);
+        const note = chat.takeDraft(line);
+        if (!note)
+          return { error: 'Reopen your conversation and choose Save again.' };
+        const draft = owner.gyro('create note ' + note.name, revision);
+        return draft.action === 'draft'
+          ? { ...draft, description: note.text }
+          : draft;
+      }),
+    async close(quitAlerts = false, requestedAt) {
+      closedIndex = true;
+      gardens?.close();
+      remote?.close();
+      displays?.close?.();
+      if (forwarder) await forwarder.close();
+      if (roomService) await roomService.close();
+      if (secondService) await secondService.close();
+      if (vault) await vault.close();
+      if (lights) await Promise.all([lights, browserLights].map(client=>client.run({op:'disconnect'})));
+      clearTimeout(wake);
+      clearInterval(timer);
+      connection?.disconnect();
+      driveConnection?.disconnect();
+      oneDriveConnection?.disconnect();
+      dropboxClient?.close?.();
+      driveClient?.close?.();
+      pairing.stop();
       const closed = new Promise((resolve) => server.close(resolve));
       server.closeAllConnections();
       await closed;
-      await tail;
-      await owner.close();
+      await grants.idle();
+      pairing.stop();
+      await chat.close();
+      await storage.idle();
+      try {
+        // Only a clean, opted-in desktop shutdown may export anonymous
+        // deadlines. Drain every write and revoke access before the snapshot.
+        if (quitAlerts !== true || device || demo || !owner.agenda) return;
+        return await owner.agenda.quitDeadlines(requestedAt);
+      } finally {
+        await owner.close();
+      }
     },
   };
 }
-module.exports = { startHome };
+// FileSession always supplies the device marker, even on an unregistered TV.
+// A misplaced optional argument must never opt a TV into a desktop account.
+function launchPolicy([access, role, dropbox = '', drive, oneDrive, cloud]) {
+  const home = role === 'home';
+  const device = dropbox.startsWith('device:');
+  const ai = home && ['drafts', 'search'].includes(access);
+  return {
+    device,
+    managedLocal: ai && device,
+    personalOpenAI:
+      ai &&
+      (device
+        ? cloud === 'device-openai' && { device: true }
+        : cloud === 'personal-openai'),
+    desktopDrive: home && !device && drive === 'drive',
+    oneDriveId: home && oneDrive,
+    dropboxId: home && (device ? dropbox.slice('device:'.length) : dropbox),
+  };
+}
+module.exports = {
+  startHome,
+  serve,
+  launchPolicy,
+  homeAccount: require('./home-account.cjs').homeAccount,
+  connectDrive: require('./drive-transport.cjs').connectDrive,
+  connectDropbox: require('./dropbox-transport.cjs').connectDropbox,
+};
 if (require.main === module) {
   console.log = console.info = console.debug = console.error;
   const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
+  const policy = launchPolicy(process.argv.slice(3));
+  const { device, dropboxId: clientId } = policy;
   startHome(__dirname, process.argv[2], {
+    meetingFile: process.env.CRUX_FAMILY_MEETING_FILE,
+    forwarderBinary: process.env.CRUX_HOME_LIVEKIT_SERVER,
+    serviceFile: process.env.CRUX_HOME_CALL_SERVICE_FILE,
+    secondServiceFile: process.env.CRUX_HOME_SECOND_CALL_SERVICE_FILE,
+    offerDisplay: (visitDisplay) => send({ visitDisplay }),
+    offerLink: (visitLink) => send({ visitLink }),
+    offerGardens: (tvGardens) => send({ tvGardens }),
     progress: (done, total) => send({ done, total }),
+    building: (atlasBuilding) => send({ atlasBuilding }),
     access: () => process.argv[3],
+    // Independent of optional cloud registrations and billing policy.
+    managedLocal: policy.managedLocal
+      ? {
+          weights: require('./gyro-weights.cjs').createWeights(process.argv[2]),
+          createEngine: require('./gyro-engine.cjs').createEngine,
+          available: () =>
+            process.platform === 'linux' &&
+            require('node:fs').existsSync('/usr/bin/llama-server'),
+        }
+      : undefined,
+    personalOpenAI: policy.personalOpenAI,
+    oneDriveSignIn: policy.oneDriveId
+      ? { clientId: policy.oneDriveId }
+      : undefined,
+    driveSignIn: policy.desktopDrive
+      ? require('./cloud-signin.cjs').desktopDrive(
+          process.env.CRUX_GOOGLE_DESKTOP_CLIENT_FILE,
+          (authorizeDrive) => send({ authorizeDrive }),
+        )
+      : undefined,
+    dropboxSignIn: clientId
+      ? device
+        ? { clientId, device }
+        : {
+            clientId,
+            open: (authorizeDropbox) => send({ authorizeDropbox }),
+          }
+      : undefined,
+    device,
     demo: process.argv[4] === 'check',
+    tvHome: device && process.env.CRUX_OS_SESSION === '1'
+      ? require('node:os').homedir()
+      : undefined,
+    expectedProfile: process.env.CRUX_HOME_EXPECTED_PROFILE,
     changed: () => send({ changed: true }),
+    calendarChanged: () => send({ calendarChanged: true }),
+    devicesChanged: () =>
+      send({ navigation: { v: 1, event: 'devicesChanged' } }),
   })
     .then((home) => {
-      send({ web: home.url });
+      send({ web: home.url, profile: home.profile });
       return serve(home);
     })
     .catch(() => {

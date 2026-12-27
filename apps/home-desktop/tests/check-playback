@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Exercise the real Home video controls without opening any personal files.
+set -euo pipefail
+app=$(cd "$(dirname "$0")/.." && pwd)
+kit=${1:?pass the output directory of apps/home-desktop/source-kit}
+runner="${QT_HOST:?set QT_HOST to the Qt 6 installation directory}/bin/qmltestrunner"
+work=$(mktemp -d "${TMPDIR:-/tmp}/home-playback.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+cp "$kit/src/tv/Palettes.js" "$app/ControlFrost.qml" "$app/garden-view/HomeMedia.qml" \
+    "$app/garden-view/tst_mediaresume.qml" "$app/tests/tst_homemedia.qml" "$work/"
+(
+    cd "$work"
+    encode() { ffmpeg -nostdin -hide_banner -loglevel error "$@"; }
+    encode -f lavfi -i anullsrc=r=22050:cl=mono:d=16 -f wav original.wav -f adts original.aac -f mp3 original.mp3 -f flac original.flac -f opus original.opus -f ipod original.m4a
+    encode -f lavfi -i anullsrc=r=8000:cl=mono:d=135 -f wav long.wav
+    encode -i original.wav -c:a libvorbis original.ogg -c:a libopus -f ogg original.oga
+    encode -i original.wav -c:a aac -vn -f mp4 sound-only.mp4
+    encode -f lavfi -i color=s=128x64:rate=10:color=green:d=15 -c:v libx264 -pix_fmt yuv420p -f mp4 original.mp4
+    head -c 32 original.mp4 > truncated.mp4
+    encode -i original.mp4 -c:v copy -f mov original.mov -c:v copy -f matroska original.mkv -c:v libvpx-vp9 -f webm original.webm -frames:v 1 -c:v png -f image2 original.png -frames:v 1 -c:v mjpeg -f image2 original.jpeg
+    printf '1\n00:00:00,000 --> 00:00:14,000\nFirst garden\n' > en.srt
+    printf '1\n00:00:00,000 --> 00:00:14,000\nPremier jardin\n' > fr.srt
+    encode -i original.mp4 -i en.srt -i fr.srt -map 0:v -map 1 -map 2 -c:v copy -c:s srt -metadata:s:s:0 language=eng -metadata:s:s:1 language=fra captioned.mkv
+    encode -i captioned.mkv -map 0 -c:v copy -c:s mov_text captioned.mp4
+)
+export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_MEDIA_BACKEND=ffmpeg
+for style in Basic Fusion; do
+    QT_QUICK_CONTROLS_STYLE=$style "$runner" -input "$work"
+done

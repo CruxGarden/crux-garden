@@ -1,0 +1,19 @@
+{
+  "name": "crux-family-room",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node trial.mjs",
+    "test": "node --test --test-concurrency=1 *.test.mjs"
+  },
+  "dependencies": {
+    "livekit-client": "2.26.3",
+    "livekit-server-sdk": "2.21.0",
+    "node-forge": "1.4.5",
+    "playwright": "1.62.1",
+    "ws": "8.22.0"
+  },
+  "engines": {
+    "node": ">=22.22"
+  }
+}

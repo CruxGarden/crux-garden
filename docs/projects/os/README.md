@@ -2,7 +2,7 @@
 
 [Linux compatibility and downloads](../linux.md)
 
-[Signed previews and recovery](preview.md) · [Signed preview guide (PDF)](Crux-Garden-OS-Signed-Preview.pdf) · [Original alpha USB and VM guide](install.md) · [Two-page PDF](Crux-Garden-OS-Installation-Guide.pdf)
+[Install from USB on a new PC](first-install.md) · [Signed previews and recovery](preview.md) · [Signed preview guide (PDF)](Crux-Garden-OS-Signed-Preview.pdf) · [Original alpha USB and VM guide](install.md) · [Two-page PDF](Crux-Garden-OS-Installation-Guide.pdf)
 
 [Current releases](https://github.com/CruxGarden/crux-garden/releases) · [Trust and recovery](../../adr/0102-os-preview-trust.md)
 
@@ -15,6 +15,8 @@ The [interactive evaluation guide](../../../experiments/plasma-daylight/README.m
 Both the OS and standalone installers compile [Home](../../../apps/home-desktop/main.cpp) using one [source kit builder](../../../apps/home-desktop/source-kit). The device flag adds the fullscreen Cage session, system menu, power controls, frame timing and first-frame marker for rollback. Desktop packages omit the OS controls. Both display the living forest, Gyro and weather and open muted. The signed alpha.7 images below predate this integration.
 
 The [OS workflow](../../../.github/workflows/os-build.yml) prepares the kit once for both architectures. Shared renderer, scene and audio changes also trigger the [standalone workflow](../../../.github/workflows/home-desktop.yml). Each workflow keeps its own release version and signing policy. Only the main OS workflow advances the OS preview channel. A standalone app update never updates the OS.
+
+On a `codex/` branch, include `[test-tv-install]` in the push's final commit message to build only x86-64 and run the [offline installation test](../../../.github/workflows/os-boot.yml) on that ISO. The virtual TV must reach the call window from Welcome, reject an invalid invitation, return to Home and restart. This checks the installed controls without a network or media devices. Use `[test-install]` for both architectures. It takes precedence if both markers appear. Neither branch test publishes a release.
 
 For a local rebuild, [assemble the source kit](../../../os/poc/README.md#rebuild-the-source-kit) and use the [same guest script as CI](../../../os/release/README.md#signed-previews-from-main) in a fresh Fedora VM. It can fetch the pinned Fedora base from Fedora's own registry if Quay drops the manifest.
 

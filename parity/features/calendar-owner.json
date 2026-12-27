@@ -1,0 +1,10 @@
+{
+  "title": "Save schedules and hear alerts on Home",
+  "goal": "Use the same private owner for desktop and web. Keep one delivery across a lost save, preserve changes on disk and alert only when sound is enabled.",
+  "criteria": [
+    {"id":"AC-calendar-owner-20","level":"ui","require":["desktop","web"],"test":"retry-save","expect":"Lose the response after Home saves a reminder, retry the same draft and check for one active item, one delivery and one history entry.","expected":[1,1,1]},
+    {"id":"AC-calendar-owner-4","level":"ui","require":["desktop","web"],"test":"schedule","expected":["weekdays","weekly",["skipped","snoozed"]],"expect":"Create a weekday task, a weekly event and a reminder. Verify snooze, activity after restart and missed-event handling."},
+    {"id":"AC-calendar-owner-10","level":"ui","require":["desktop","web"],"test":"calendar-edit","expect":"Discard the first edit, then update a recurring event's name and cadence. Check those fields and the unchanged time after reopening Home.","expected":["Garden club meeting","daily",true]},
+    {"id":"AC-calendar-owner-13","level":"ui","require":["desktop","web"],"test":"timer-sound","expect":"Enable alert sound, close Calendar and observe a single 1.5-second alert with quiet endpoints and a bounded peak. Reopening and muting must not play it again.","expected":[72000,0,0,true]}
+  ]
+}

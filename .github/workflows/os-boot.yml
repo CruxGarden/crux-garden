@@ -1,0 +1,88 @@
+name: Test installed Home
+run-name: UEFI install and two disk boots · OS run ${{ inputs.build }}
+on:
+  workflow_call:
+    inputs:
+      build:
+        type: string
+        required: true
+      tv_only:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Run ID of a trusted Build OS candidates workflow in this repository
+        type: string
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  boot:
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.tv_only && '["x86_64"]' || '["x86_64","arm64"]') }}
+    env:
+      BUILD: ${{ inputs.build }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify candidate origin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$BUILD" =~ ^[1-9][0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD" | jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .path == ".github/workflows/os-build.yml" and .head_repository.full_name == $repo and
+            (.event == "push" or .event == "workflow_dispatch")'
+      - name: Prepare isolated runner
+        run: |
+          tools/distribution/ubuntu-deps --no-install-recommends acl libarchive-tools python3-pil tesseract-ocr tesseract-ocr-eng qemu-utils ${{ matrix.arch == 'arm64' && 'qemu-efi-aarch64 qemu-system-arm' || 'ovmf qemu-system-x86' }}
+          if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$USER:rw" /dev/kvm; fi
+      - name: Prepare read-only failure analysis for the offline TV test
+        id: tv_evidence
+        if: inputs.tv_only && matrix.arch == 'x86_64'
+        continue-on-error: true
+        run: |
+          tools/distribution/ubuntu-deps --no-install-recommends python3-guestfs
+          # Supermin needs a readable kernel. Keep the runner's file permissions intact.
+          version=$(uname -r)
+          kernel="/boot/vmlinuz-$version"
+          if [[ ! -r "$kernel" ]]; then
+            copy=$(mktemp "$RUNNER_TEMP/tv-kernel.XXXXXXXX")
+            sudo -n cat "$kernel" > "$copy"
+            echo "SUPERMIN_KERNEL=$copy" >> "$GITHUB_ENV"
+            echo "SUPERMIN_KERNEL_VERSION=$version" >> "$GITHUB_ENV"
+            echo "SUPERMIN_MODULES=/lib/modules/$version" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.BUILD }}
+          name: installer-${{ matrix.arch }}
+          path: ${{ runner.temp }}/kit
+      - name: Check boot assertions
+        run: /usr/bin/python3 -IB os/release/test_installed_home.py
+      - name: Verify media, install and boot without network access
+        env:
+          CHECK_TV_PAIR: ${{ inputs.tv_only && matrix.arch == 'x86_64' && '1' || '0' }}
+          CHECK_RUNNER: ${{ runner.environment }}
+          CHECK_TV_BOOT: ${{ steps.tv_evidence.outcome == 'success' && '1' || '0' }}
+        run: |
+          cd "$RUNNER_TEMP/kit/result"
+          sha256sum -c "SHA256SUMS-$ARCH"
+          df -h .
+          /usr/bin/python3 -IB "$GITHUB_WORKSPACE/os/release/test-installed-home" "$PWD/Crux-Garden-OS-$ARCH.iso" "$RUNNER_TEMP/evidence"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: boot-${{ matrix.arch }}-${{ env.BUILD }}
+          path: ${{ runner.temp }}/evidence/*.png
+          if-no-files-found: warn
+          retention-days: 7

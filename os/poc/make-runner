@@ -24,7 +24,8 @@ test ! -s root/etc/machine-id
 # This guest uses a temporary overlay. Never enroll, automount or update a host disk.
 systemctl --root="$PWD/root" mask NetworkManager.service NetworkManager-wait-online.service sshd.service sshd.socket systemd-repart.service
 touch root/etc/fstab
-mkdir -p root/var/lib/greetd
+# Preserve the image's console account directory and ownership in the overlay.
+test -d root/var/lib/greetd
 setfiles -F -c "$PWD"/root/etc/selinux/targeted/policy/policy.* -r "$PWD/root" "$PWD/root/etc/selinux/targeted/contexts/files/file_contexts" "$PWD/root"
 kernel=(root/usr/lib/modules/*.$arch)
 test "${#kernel[@]}" = 1

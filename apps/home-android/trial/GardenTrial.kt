@@ -1,20 +1,107 @@
 package garden.crux.home
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.*
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.TypedValue
 import android.view.*
 import android.widget.*
 import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalTime
 import kotlin.math.*
 
-/** Offline compact interaction trial. All data comes from the bundled Qt sample. */
+/** The sample stays separate from the paired, API-owned library. */
 class GardenTrial : Activity() {
     private data class State(val nav: GardenNavigation, var map: Boolean = false)
     private lateinit var state: State
     private val nav get() = state.nav
     private val items get() = nav.entries
     private lateinit var sample: JSONArray
+    private var scene: Understory? = null
+    private val palettes by lazy {
+        JSONObject(assets.open("lighting.json").bufferedReader().use { it.readText() })
+    }
+    private val stops by lazy {
+        val rows = JSONArray(assets.open("solar.json").bufferedReader().use { it.readText() })
+        List(rows.length()) { i ->
+            val row = rows.getJSONArray(i)
+            SolarStop(row.getDouble(0), row.getString(1))
+        }.also { values ->
+            check(values.first().hour == 0.0 && values.last().hour == 24.0)
+            check(values.zipWithNext().all { (a, b) -> a.hour < b.hour } && values.all { palettes.has(it.key) })
+        }
+    }
+    private var lighting = GardenLighting.NIGHT
+    private var weather=GardenWeather.CLEAR
+    private val night by lazy { resolve(GardenLighting.NIGHT, GardenWeather.CLEAR) }
+    private var pairedStyle: LightingStyle? = null
+    private val style get() = if (connected) pairedStyle ?: night else night
+    private fun resolve(mode: GardenLighting, condition: GardenWeather): LightingStyle {
+        val hour = mode.hour(LocalTime.now().toSecondOfDay() / 3600.0)
+        return LightingStyle(palettes, condition, SolarBlend(stops, hour))
+    }
+    private fun clockChanged() {
+        if (!connected || lighting != GardenLighting.LOCAL) return
+        val previous = style
+        val next = resolve(lighting, weather)
+        pairedStyle = next
+        household?.style = next
+        next.replace(previous, stage)
+        scene?.light(next, weather) ?: stage.rootView.invalidate()
+    }
+    private val clock = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = clockChanged()
+    }
+    private var hero = false
+    private val familyVisits by lazy { PhoneVisits(this) { style } }
+    private var resumed = false
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        familyVisits.resume()
+        registerReceiver(clock, IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        })
+        clockChanged()
+        scene?.onResume()
+        household?.resume()
+        updateDueCount()
+    }
+    override fun onPause() {
+        resumed = false
+        familyVisits.pause()
+        hideDueCount()
+        unregisterReceiver(clock)
+        household?.clear()
+        scene?.onPause()
+        super.onPause()
+    }
+    override fun onStop() {
+        familyVisits.stop()
+        super.onStop()
+    }
+    override fun onDestroy() {
+        familyVisits.destroy()
+        super.onDestroy()
+    }
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        familyVisits.document(requestCode, data?.data?.takeIf { resultCode == RESULT_OK })
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (::stage.isInitialized) {
+            if (hasFocus) updateDueCount() else hideDueCount()
+        }
+    }
     private lateinit var stage: FrameLayout
     private val density get() = resources.displayMetrics.density
     private fun dp(value: Int) = (density * value).roundToInt()
@@ -34,17 +121,38 @@ class GardenTrial : Activity() {
         state = lastNonConfigurationInstance as? State ?: State(GardenNavigation(initial))
         stage = FrameLayout(this)
         val root = object : FrameLayout(this) {
-            override fun onDraw(canvas: Canvas) = Plasma.forest(canvas)
+            override fun onDraw(canvas: Canvas) = Plasma.forest(canvas, style)
         }
-        root.setWillNotDraw(false)
+        val manager=getSystemService(android.app.ActivityManager::class.java)
+        if(manager.deviceConfigurationInfo.reqGlEsVersion>=0x30000){
+            scene=Understory(this).also {root.addView(it,full,full)}
+        }else root.setWillNotDraw(false)
         root.setOnApplyWindowInsetsListener { _, insets ->
             val sides = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             stage.setPadding(sides.left, sides.top, sides.right, sides.bottom)
+            scene?.layoutScene(hero,sides.top)
             insets
         }
         root.addView(stage, full, full)
         setContentView(root)
-        render()
+        val savedLight = getPreferences(MODE_PRIVATE).getString("light", null)
+        lighting = GardenLighting.entries.firstOrNull { it.key == savedLight } ?: GardenLighting.NIGHT
+        val savedWeather=getPreferences(MODE_PRIVATE).getString("weather",null)
+        weather=GardenWeather.entries.firstOrNull{it.name==savedWeather} ?: GardenWeather.CLEAR
+        link=HomeLink.load(this)
+        if(link!=null)connect() else render()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        familyVisits.permission(requestCode, grantResults.singleOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        // A permission dialog may pause the app. Never start a microphone from a late grant.
+        if (requestCode == PhoneSpeech.PERMISSION && household != null) {
+            val allowed = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
+            Toast.makeText(this, if (allowed) "Choose Ask Gyro, then Speak to start listening."
+                else "Microphone access denied. You can still type or use the manual controls.",
+                Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onRetainNonConfigurationInstance(): Any = state
@@ -52,7 +160,46 @@ class GardenTrial : Activity() {
     @Deprecated("Trial uses legacy back dispatch on API 35")
     override fun onBackPressed() = back()
 
+    private var household: HouseholdPanel? = null
+    private fun openPanel(factory: (Activity,HomeLink,LightingStyle,() -> Unit) -> HouseholdPanel) {
+        val owner = link ?: return
+        if(pending || !exploring || household != null) return
+        hideDueCount()
+        countBadge = null
+        homeOptions = null
+        hero = false
+        scene?.layoutScene(false,stage.paddingTop)
+        stage.removeAllViews()
+        household = factory(this,owner,style,::closePanel).also {
+            stage.addView(it,full,full)
+            it.resume()
+        }
+    }
+    private fun closePanel() {
+        household?.clear()
+        household = null
+        // Check the Files grant separately on return, even after a household grant ends.
+        exchange { readLive(liveId,at,filter,liveMode,restoreGroup=group) }
+    }
+
     private fun back() {
+        if(household!=null){closePanel();return}
+        if(connected){
+            if(!pending)when{
+                interruption!=null -> finish()
+                directory!=null || bin!=null -> {directory=null;bin=null;showLive()}
+                visits.back != null -> revisit(false)
+                filter.isNotEmpty() -> exchange{readLive(liveId)}
+                liveMode!="Files" -> exchange{readLive(lastFile)}
+                else -> {
+                    val rows=snapshot?.optJSONArray("items")
+                    val current=rows?.let{a->(0 until a.length()).map{a.getJSONObject(it)}.find{it.getString("id")==liveId}}
+                    if(current!=null && !current.isNull("parent"))exchange{readLive(current.getString("parent"))}
+                    else finish()
+                }
+            }
+            return
+        }
         when {
             nav.canGoBack -> nav.back()
             state.map -> state.map = false
@@ -63,7 +210,7 @@ class GardenTrial : Activity() {
 
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     private fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-    private fun label(value: String, size: Int, tint: Int = Plasma.ink) = TextView(this).apply {
+    private fun label(value: String, size: Int, tint: Int = style.ink) = TextView(this).apply {
         text = value
         textSize = size.toFloat()
         setTextColor(tint)
@@ -71,24 +218,22 @@ class GardenTrial : Activity() {
         gravity = Gravity.CENTER_VERTICAL
     }
 
-    private fun View.action(name: String, run: () -> Unit) {
+    private fun View.action(name: String, graphNode: Boolean = false, segmented: Boolean = false, run: () -> Unit) {
         contentDescription = name
         isFocusable = true
         setOnClickListener { run() }
-        setOnFocusChangeListener { view, focused ->
-            view.foreground = if (focused) Plasma.fill(Color.TRANSPARENT, dp(20).toFloat()).apply {
-                setStroke(dp(2), Plasma.focus)
-            } else null
+        if (!graphNode) style.control(this, segmented = segmented)
+        else setOnFocusChangeListener { view, focused ->
+            view.foreground = if (focused) style.atlasRing(view) else null
         }
     }
 
-    private fun pill(name: String, selected: Boolean = false, run: () -> Unit) =
-        label(name, 16).apply {
+    private fun pill(name: String, selected: Boolean = false, segmented: Boolean = false, run: () -> Unit) =
+        label(name, 16, style.ink).apply {
             gravity = Gravity.CENTER
             setPadding(dp(17), 0, dp(17), 0)
-            background = Plasma.fill(if (selected) Plasma.active else Color.TRANSPARENT, dp(24).toFloat())
             isSelected = selected
-            action(name, run)
+            action(name, segmented = segmented, run = run)
         }
 
     private fun pearl(item: GardenItem, radius: Float) = object : View(this) {
@@ -111,9 +256,9 @@ class GardenTrial : Activity() {
         addView(pearl(item, 10f), dp(57), dp(52))
         val copy = column()
         copy.addView(label(item.title, 18))
-        copy.addView(label(subtitle, 14, Plasma.muted).apply { setPadding(0,dp(4),0,0) })
+        copy.addView(label(subtitle, 14, style.quiet).apply { setPadding(0,dp(4),0,0) })
         addView(copy, LinearLayout.LayoutParams(0,wrap,1f))
-        addView(label("›", 26, Plasma.muted))
+        addView(label("›", 26, style.quiet))
         action(item.title) { select(item) }
     }
 
@@ -121,36 +266,51 @@ class GardenTrial : Activity() {
         val titles = options.map { item -> nav.path(item.id).joinToString(" › ") { it.title } }.toTypedArray()
         android.app.AlertDialog.Builder(this).setTitle(title)
             .setItems(titles) { _, index -> action(options[index]); render() }
-            .setNegativeButton("Cancel", null).show()
+            .setNegativeButton("Cancel", null).showStyled(style)
+    }
+
+    private fun search(query: String) {
+        val results = nav.matches(query)
+        choose(if (results.isEmpty()) "No results" else "Results", results) { nav.select(it.id) }
+    }
+
+    private fun editTags() {
+        val tags = EditText(this).apply {
+            setText(nav.current.tags.joinToString(", "))
+            hint = "Tags, separated by commas"
+        }
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Tags").setView(tags)
+            .setNegativeButton("Cancel",null).setPositiveButton("Save",null).showStyled(style)
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (nav.updateTags(tags.text.toString())) { dialog.dismiss(); render() }
+            else tags.error = "Use letters a–z, numbers or hyphens, up to 50 characters per tag."
+        }
     }
 
     private fun actions(anchor: View) {
         val destinations = items.filter { nav.propose("move", nav.selection, it.id) != null }
-        PopupMenu(this, anchor).apply {
-            menu.add("Search Files").setOnMenuItemClickListener {
-                val query = EditText(this@GardenTrial).apply { hint = "Title or text"; setSingleLine() }
+        style.choices(anchor) {
+            item("Connect to Home") { connect() }
+            item("Visit family") { familyVisits.open() }
+            item("Search Files") {
+                val query = EditText(this@GardenTrial).apply { hint = "Title, text or #tag"; setSingleLine() }
                 android.app.AlertDialog.Builder(this@GardenTrial).setTitle("Search Files").setView(query)
                     .setPositiveButton("Search") { _, _ ->
-                        val results = nav.matches(query.text.toString())
-                        choose(if (results.isEmpty()) "No results" else "Results", results) { nav.select(it.id) }
-                    }.setNegativeButton("Cancel", null).show()
-                true
+                        search(query.text.toString())
+                    }.setNegativeButton("Cancel", null).showStyled(style)
             }
-            if (destinations.isNotEmpty()) menu.add("Move to").setOnMenuItemClickListener {
+            if (nav.current.modifiable) item("Tags") { editTags() }
+            if (destinations.isNotEmpty()) item("Move to") {
                 choose("Move to", destinations) { nav.move(nav.selection,it.id) }
-                true
             }
-            if (nav.current.modifiable) menu.add("Move to Trash").setOnMenuItemClickListener {
+            if (nav.current.modifiable) item("Move to Trash") {
                 android.app.AlertDialog.Builder(this@GardenTrial).setMessage("Move ${nav.current.title} to Trash?")
                     .setPositiveButton("Move to Trash") { _, _ -> nav.trashCurrent(); render() }
-                    .setNegativeButton("Cancel",null).show()
-                true
+                    .setNegativeButton("Cancel",null).showStyled(style)
             }
-            if (nav.recoverable.isNotEmpty()) menu.add("Restore").setOnMenuItemClickListener {
+            if (nav.recoverable.isNotEmpty()) item("Restore") {
                 choose("Restore", nav.recoverable) { nav.restore(it.id) }
-                true
             }
-            show()
         }
     }
 
@@ -160,9 +320,7 @@ class GardenTrial : Activity() {
         fun gap(height: Int) = page.addView(Space(this), full, dp(height))
         val header = row()
         if (nav.canGoBack || state.map) {
-            header.addView(pill("Back") { back() }.apply {
-                background = Plasma.fill(Plasma.panel,dp(24).toFloat())
-            }, wrap, dp(48))
+            header.addView(pill("Back") { back() }, wrap, dp(48))
         }
         header.addView(Space(this), LinearLayout.LayoutParams(0,1,1f))
         if (!nav.previewing) {
@@ -170,9 +328,9 @@ class GardenTrial : Activity() {
             more.action("File actions") { actions(more) }
             header.addView(more,dp(48),dp(48))
             val modes = row()
-            modes.background = Plasma.fill(Plasma.well, dp(26).toFloat())
+            modes.background = Plasma.fill(style.field, dp(26).toFloat())
             for (map in listOf(false,true)) {
-                modes.addView(pill(if (map) "Map" else "Browse", state.map==map) {
+                modes.addView(pill(if (map) "Atlas" else "Browse", state.map==map, segmented = true) {
                     state.map=map
                     render()
                 }, wrap, dp(48))
@@ -180,13 +338,15 @@ class GardenTrial : Activity() {
             header.addView(modes)
         }
         page.addView(header, full, dp(50))
-        gap(36)
+        hero = !nav.canGoBack && !state.map && !nav.previewing &&
+            resources.configuration.screenHeightDp > 640 && scene != null
+        gap(if (hero) 154 else 36)
         val path = nav.path(item.id).dropLast(1)
         val context = if (nav.previewing) "Preview" else path.joinToString("   ›   ") { it.title }.ifEmpty { "Files" }
-        page.addView(label(context, 15, Plasma.muted))
+        page.addView(label(context, 15, style.quiet))
         gap(9)
         page.addView(label(item.title, 35).apply {
-            typeface = Typeface.SERIF
+            typeface = Typeface.DEFAULT
             isAccessibilityHeading = true
         })
         gap(24)
@@ -200,17 +360,44 @@ class GardenTrial : Activity() {
                         else Plasma.wave(canvas, width.toFloat(), height.toFloat(), item.title.hashCode())
                     }
                 }
-                cover.background = Plasma.fill(Plasma.panel, dp(25).toFloat())
+                cover.background = Plasma.fill(style.panel, dp(25).toFloat())
                 cover.clipToOutline = true
                 page.addView(cover,full,dp(255))
                 gap(26)
                 page.addView(label(sample.getJSONObject(item.id.toInt()).getString("description"),21).apply {
-                    typeface = Typeface.SERIF
+                    typeface = Typeface.DEFAULT
                     setLineSpacing(0f,1.2f)
                 })
             }
             state.map -> {
-                page.addView(neighborhood(item), full, dp(492))
+                val tabs=row().apply { background=Plasma.fill(style.field,dp(25).toFloat()) }
+                for (mode in GardenNavigation.AtlasMode.values()) {
+                    tabs.addView(pill(if(mode==GardenNavigation.AtlasMode.GRAPH) "Graph" else "Meta",nav.atlasMode==mode, segmented = true) {
+                        nav.atlasMode=mode
+                        render()
+                    },LinearLayout.LayoutParams(0,dp(48),1f))
+                }
+                page.addView(tabs,full,wrap)
+                gap(16)
+                if (nav.atlasMode==GardenNavigation.AtlasMode.META) {
+                    val info=nav.metadata
+                    val panel=column().apply {
+                        background=Plasma.fill(style.panel,dp(26).toFloat())
+                        setPadding(dp(22),dp(22),dp(22),dp(22))
+                    }
+                    panel.addView(pearl(info.item,15f),dp(78),dp(78))
+                    panel.addView(label(sample.getJSONObject(item.id.toInt()).optString("type","Folder"),19))
+                    info.parent?.let { parent -> panel.addView(listEntry(parent),full,wrap) }
+                    panel.addView(label("Connections   "+info.connections,16,style.quiet))
+                    info.item.tags.forEach { label ->
+                        panel.addView(pill("#"+label) { search("#"+label) },wrap,dp(48))
+                    }
+                    info.item.text?.takeIf { it.isNotBlank() }?.let {
+                        panel.addView(label(it,18).apply { setPadding(0,dp(19),0,0) })
+                    }
+                    page.addView(panel,full,wrap)
+                    gap(22)
+                } else page.addView(neighborhood(item), full, dp(404))
                 if (!item.garden) page.addView(pill("Open",true) { nav.openPreview(); render() },full,dp(52))
             }
             else -> {
@@ -220,37 +407,783 @@ class GardenTrial : Activity() {
                 }
                 val group = if (item.garden) children(item) else nav.linked
                 if (!item.garden && group.isNotEmpty()) {
-                    page.addView(label("Connections",17,Plasma.muted))
+                    page.addView(label("Connections",17,style.quiet))
                     gap(12)
                 }
                 if (group.isNotEmpty()) {
                     val list = column()
-                    list.background = Plasma.fill(Plasma.panel,dp(28).toFloat())
+                    list.background = Plasma.fill(style.panel,dp(28).toFloat())
                     group.forEach { list.addView(listEntry(it), full, wrap) }
                     page.addView(list,full,wrap)
                 }
             }
         }
+        scene?.light(style) ?: stage.rootView.invalidate()
+        scene?.layoutScene(hero,stage.paddingTop)
         stage.removeAllViews()
         stage.addView(ScrollView(this).apply { addView(page, full, wrap) }, full, full)
     }
 
-    /** One hop, with a distinct line for references across branches. */
-    private fun neighborhood(center: GardenItem): View {
-        val nearby = (items.filter { it.id == center.parent } + children(center) +
-            nav.linked + items.filter { center.id in it.links }).distinctBy { it.id }
-        val nodes = nearby + center
-        // Project a tilted circle. Depth affects both the projected position and pearl size.
-        val points = nodes.indices.map { i ->
-            if (i == nearby.size) return@map Triple(0f,0f,1f)
-            val angle = 2*PI*i/nearby.size - PI/2
-            val scale = 1f/(1f-.13f*sin(angle).toFloat())
-            Triple(cos(angle).toFloat()*.32f*scale, sin(angle).toFloat()*.336f*scale,scale)
+    private var link:HomeLink?=null
+    private var connected=false
+    private var liveMode="Files"
+    private var snapshot:JSONObject?=null
+    private var liveId=""
+    private var at=0
+    private var pending=false
+    private var homeOptions: View? = null
+    private val filesDue = FilesDueCount<HomeLink> {
+        (household as? CalendarPanel)?.updateCountChoice()
+        updateDueCount()
+    }
+    private var countBadge: TextView? = null
+    private val countPoll = Runnable { updateDueCount() }
+    private enum class Interruption { OFFLINE, REVOKED }
+    private var interruption:Interruption?=null
+
+    private fun paintDueCount() {
+        val badge = countBadge ?: return
+        val count = filesDue.count
+        val text = if (count > 0) "$count due" else ""
+        if (badge.text == text) return
+        badge.text = text
+        badge.contentDescription = when (count) {
+            0 -> null
+            1 -> "1 Calendar item due"
+            else -> "$count Calendar items due"
         }
-        return object : ViewGroup(this) {
+        badge.visibility = if (count > 0) View.VISIBLE else View.GONE
+    }
+
+    private fun hideDueCount() {
+        stage.removeCallbacks(countPoll)
+        filesDue.hide()
+        paintDueCount()
+    }
+
+    private fun updateDueCount() {
+        val owner = link
+        if (!resumed || !hasWindowFocus() || isFinishing || isDestroyed ||
+            owner == null || countBadge == null || household != null) return hideDueCount()
+        stage.removeCallbacks(countPoll)
+        val now = SystemClock.elapsedRealtime()
+        val read = filesDue.poll(owner, now)
+        paintDueCount()
+        filesDue.delay(now)?.let { stage.postDelayed(countPoll, it) }
+        if (read == null) return
+        // This is independent of exchange(). A Calendar refusal must not
+        // interrupt Files, replace a draft, or change navigation history.
+        Thread {
+            val result = runCatching {
+                val reply = owner.call("/api/agenda", JSONObject().put("op", "dueCount"))
+                check(reply.length() == 1)
+                reply.opt("count")
+            }
+            runOnUiThread {
+                val status = (result.exceptionOrNull() as? HomeLink.Failure)?.status
+                val denied = status == 401 || status == 403
+                filesDue.finish(read, SystemClock.elapsedRealtime(), result.getOrNull(), denied)
+                if (denied) (household as? CalendarPanel)?.updateCountChoice()
+                updateDueCount()
+            }
+        }.start()
+    }
+
+    private fun forget() {
+        filesDue.forget()
+        hideDueCount()
+        countBadge = null
+        homeOptions = null
+        link?.history?.clear()
+        HomeLink.forget(this)
+        visits.clear();group=0;liveId="";liveMode="Files";at=0
+        link=null;snapshot=null;connected=false;lastFile="";filter=""
+        directory=null;bin=null;interruption=null
+        render()
+    }
+    private var group=0
+
+    private fun exchange(warning:TextView?=null,task:()->Unit) {
+        if(pending)return
+        pending=true
+        homeOptions?.isEnabled = false
+        Thread {
+            val result=runCatching(task)
+            runOnUiThread {
+                pending=false
+                if(isDestroyed || isFinishing)return@runOnUiThread
+                homeOptions?.isEnabled = true
+                val error=result.exceptionOrNull()
+                if(error!=null){
+                    link?.history?.clear()
+                    val status=(error as? HomeLink.Failure)?.status
+                    val revoked=status==401 || status==403
+                    val interrupted=link!=null && (revoked || error is java.io.IOException)
+                    val message=when(status){
+                        401,403->"Access expired or revoked. Pair again from Home."
+                        409->"Files changed. Copy your draft and refresh before trying again."
+                        422->"Check your changes and try again."
+                        else->"Couldn’t reach Home. Check the code, Wi-Fi and desktop app."
+                    }
+                    if(interrupted){
+                        // Keep only enough state to retry the last read. Never replay a write.
+                        interruption=if(revoked)Interruption.REVOKED else Interruption.OFFLINE
+                        snapshot=null;bin=null;directory=null
+                        if(revoked){
+                            filesDue.forget()
+                            visits.clear();group=0;liveId="";liveMode="Files";at=0;lastFile="";filter=""
+                        }
+                    }
+                    if(warning!=null && warning.isAttachedToWindow){
+                        warning.text=if(interrupted)"Save unconfirmed. Copy your draft and check Home before trying again." else message
+                        warning.visibility=View.VISIBLE
+                        if(interrupted)warning.rootView.findViewById<Button>(android.R.id.button1)?.isEnabled=false
+                    }else if(!interrupted)Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+                    if(snapshot==null && link!=null)showLive()
+                }else {
+                    interruption=null
+                    showLive()
+                }
+            }
+        }.start()
+    }
+    private var filter=""
+    private var lastFile=""
+    private var directory:JSONObject?=null
+    private var bin:JSONObject?=null
+    private val visits = HomeHistory()
+    private fun location() = snapshot?.let { HomeVisit(liveId,at,filter,liveMode,group,lastFile) }
+    private fun revisit(forward:Boolean) = exchange {
+        val target=(if(forward) visits.forward else visits.back) ?: return@exchange
+        val previous=location() ?: return@exchange
+        readLive(target.id,target.page,target.query,target.mode,restoreGroup=target.group)
+        if(target.mode!="Files")lastFile=target.file
+        location()?.let { visits.arrived(previous,it,forward) }
+    }
+    private fun readLive(id:String="",start:Int=0,query:String="",mode:String="Files",
+                         follow:Boolean=false,restoreGroup:Int=0) {
+        val previous=location()
+        val path=if(mode=="Files" || query.isNotEmpty())"/api/shelf?view=files" else "/api/atlas?compact=1"
+        val url=path+"&id="+android.net.Uri.encode(id)+"&start="+start+"&query="+android.net.Uri.encode(query)
+        var data=link!!.call(url)
+        var polls=0
+        while(data.has("progress")){
+            check(++polls<1800 && !isDestroyed)
+            Thread.sleep(150)
+            data=link!!.call(url)
+        }
+        data.getJSONArray("items")
+        link!!.history.current(data.opt("revision"))
+        liveId=data.getString("focus")
+        if(mode=="Files")lastFile=liveId
+        at=data.optJSONObject("shelf")?.optInt("start")?:0
+        val count=data.optJSONObject("shelf")?.optJSONArray("ids")?.length() ?: 0
+        group=if(liveId==id && at==start && restoreGroup<count)restoreGroup else 0
+        filter=query;liveMode=mode;snapshot=data
+        if(follow)visits.follow(previous,location())
+    }
+
+    private fun search(){
+        val field=EditText(this).apply { hint="Name, note or #tag";setText(filter);selectAll() }
+        android.app.AlertDialog.Builder(this).setTitle("Search files").setView(field)
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Search"){_,_->val term=field.text.toString().trim()
+                exchange{readLive(liveId,0,term,follow=true)}
+            }.showStyled(style)
+    }
+
+    private fun folders(item:GardenItem,id:String,start:Int=0)=exchange {
+        val next=link!!.call("/api/destinations?id="+id+"&exclude="+item.id+"&start="+start)
+        if(next.getString("revision")!=snapshot!!.getString("revision"))throw HomeLink.Failure(409)
+        directory=next.getJSONObject("directory")
+    }
+    private fun trash(start:Int=0)=exchange {
+        val next = link!!.call("/api/trash?start="+start)
+        link!!.history.current(next.opt("revision"))
+        bin = next
+    }
+    private fun replay(direction: FileHistory.Direction, reviewed: FileHistory.Offer) {
+        val owner = link ?: return
+        if (pending || !exploring || household != null || liveMode != "Files" ||
+            owner.history.current(snapshot?.opt("revision")) !== reviewed) return
+        exchange {
+            val saved = try {
+                owner.replayFiles(direction, reviewed)
+            } catch (failure: HomeLink.Failure) {
+                if (failure.status != 409 && failure.status != 422) throw failure
+                // Another client may have saved since the menu opened. Read once, never replay.
+                readLive(liveId, at, filter, liveMode, restoreGroup = group)
+                runOnUiThread {
+                    if (!isDestroyed) Toast.makeText(this, "Files changed. Review the latest version.", Toast.LENGTH_LONG).show()
+                }
+                return@exchange
+            }
+            liveId = saved.getString("focus")
+            filter = ""
+            at = 0
+            snapshot = null
+            readLive(liveId)
+        }
+    }
+    private fun change(op:String,id:String,parent:String?,revision:String,title:String="",text:String="",
+                       dialog:android.app.AlertDialog?=null,warning:TextView?=null){
+        val input=JSONObject().put("op",if(op=="folder")"create" else op).put("id",id)
+            .put("parent",parent?:"").put("text",text).put("revision",revision)
+            .put("garden",op=="folder").put("title",title).put("to",directory?.optString("id")?:"")
+        exchange(warning) {
+            val previous=location()
+            val saved=link!!.saveFiles(input)
+            val created=op=="create" || op=="folder"
+            runOnUiThread { if(!isDestroyed)dialog?.dismiss() }
+            snapshot=null;bin=null;directory=null
+            liveId=when {
+                created -> saved.optString("focus",id)
+                op=="trash" -> parent?:""
+                else -> id
+            }
+            filter="";at=0;liveMode="Files"
+            readLive(liveId)
+            if(created)visits.follow(previous,location())
+        }
+    }
+    private fun connect() {
+        if(link!=null){connected=true;exchange{readLive()};return}
+        val code=EditText(this).apply {
+            hint="Pairing code"
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            isSaveEnabled=false
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Connect to Home")
+            .setMessage("On the same Wi-Fi, open Home in your desktop browser. Choose Devices and paste your private code here.")
+            .setView(code).setNegativeButton("Cancel",null)
+            .setPositiveButton("Pair device"){_,_->val value=code.text.toString()
+                exchange { link=HomeLink.pair(this,value);connected=true;readLive() }
+            }.showStyled(style)
+    }
+    private fun editLive(item:GardenItem,op:String) {
+        if (pending) return
+        val revision=snapshot!!.getString("revision")
+        val title=EditText(this).apply {hint="Name"}
+        val text=EditText(this).apply {
+            hint=if(op=="syncTags")"Tags, separated by commas" else "Note"
+            setText(when(op){"edit"->item.text;"syncTags"->item.tags.joinToString(", ");else->""})
+            minLines=3
+        }
+        val form=column()
+        if(op=="rename")title.setText(item.title)
+        if(op in listOf("create","folder","rename"))form.addView(title)
+        if(op in listOf("create","edit","syncTags"))form.addView(text)
+        val builder=android.app.AlertDialog.Builder(this)
+        val warning=TextView(builder.context).apply {
+            visibility=View.GONE
+            accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setPadding(dp(12),dp(8),dp(12),dp(8))
+        }
+        form.addView(warning,0)
+        val dialog=builder.setView(form)
+            .setNegativeButton("Cancel",null).setPositiveButton("Save",null).showStyled(style)
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            change(op,item.id,item.parent,revision,title.text.toString(),text.text.toString(),dialog,warning)
+        }
+    }
+    private val exploring get() = interruption == null && directory == null && bin == null
+    private fun showLive(retheme: Boolean = false) {
+        if (!exploring) hideDueCount()
+        countBadge = null
+        homeOptions = null
+        pairedStyle = resolve(lighting, weather)
+        val map = exploring && liveMode=="Graph"
+        hero = exploring && !map && resources.configuration.screenHeightDp > 610 && scene!=null
+        scene?.light(style,weather) ?: stage.rootView.invalidate()
+        scene?.layoutScene(hero,stage.paddingTop)
+        val page=column().apply {
+            setPadding(dp(18),dp(18),dp(18),dp(22))
+            background=Plasma.fill(style.panel,dp(30).toFloat())
+        }
+        val header=row().apply {
+            setPadding(dp(15),0,dp(15),0)
+            if(exploring){
+                if(visits.back==null && visits.forward==null){
+                    addView(label("Home",19).apply {
+                        setPadding(dp(14),0,dp(14),0)
+                        background=Plasma.fill(style.panel,dp(24).toFloat())
+                    },wrap,dp(48))
+                }else{
+                    fun arrow(forward:Boolean) {
+                        val rtl=resources.configuration.layoutDirection==View.LAYOUT_DIRECTION_RTL
+                        addView(pill(if(forward)"Forward" else "Back"){revisit(forward)}.apply{
+                            text=if(forward != rtl)"→" else "←"
+                            textSize=22f
+                            setPadding(0,0,0,0)
+                        },dp(48),dp(48))
+                    }
+                    if(visits.back!=null)arrow(false)
+                    if(visits.back!=null && visits.forward!=null)addView(Space(context),dp(6),1)
+                    if(visits.forward!=null)arrow(true)
+                }
+                // Keep Home options anchored, even on narrow displays.
+                val trailing = row().apply {
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    if (liveMode == "Files") addView(pill("Search") { search() }.apply {
+                        setPadding(dp(10), 0, dp(10), 0)
+                    }, wrap, dp(48))
+                    countBadge = label("", 14, style.activeInk).apply {
+                        isSaveEnabled = false
+                        typeface = Typeface.DEFAULT_BOLD
+                        fontFeatureSettings = "tnum"
+                        maxLines = 2
+                        gravity = Gravity.CENTER
+                        setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, TypedValue.COMPLEX_UNIT_SP)
+                        setPadding(dp(6), 0, dp(6), 0)
+                        background = Plasma.fill(style.active, dp(20).toFloat())
+                        visibility = View.GONE
+                    }.also { addView(it, wrap, dp(40)) }
+                }
+                addView(trailing, LinearLayout.LayoutParams(0, dp(48), 1f))
+                val options=pill("⋯"){}
+                homeOptions = options
+                options.action("Home options"){
+                    if (pending) return@action
+                    style.choices(options){
+                        if (liveMode == "Files") {
+                            link?.history?.current(snapshot?.opt("revision"))?.let { offer ->
+                                for (direction in FileHistory.Direction.entries) {
+                                    val label = offer.label(direction) ?: continue
+                                    item(label) { replay(direction, offer) }
+                                }
+                            }
+                        }
+                        item("Calendar") { openPanel { host, owner, colors, close ->
+                            CalendarPanel(host, owner, colors, close, filesDue)
+                        } }
+                        item("Visit family") { familyVisits.open() }
+                        item("Smart Home") { openPanel(::SmartHomePanel) }
+                        item("Lighting") {
+                            style.choices(options) {
+                                for (choice in GardenLighting.entries) item(choice.label, choice == lighting) {
+                                    lighting = choice
+                                    getPreferences(MODE_PRIVATE).edit().putString("light",choice.key).apply()
+                                    showLive(retheme = true)
+                                }
+                            }
+                        }
+                        item("Weather · "+weather.label) {
+                            style.choices(options) {
+                                for (choice in GardenWeather.entries) item(choice.label, choice == weather) {
+                                    weather = choice
+                                    getPreferences(MODE_PRIVATE).edit().putString("weather",choice.name).apply()
+                                    showLive(retheme = true)
+                                }
+                            }
+                        }
+                        item("Refresh") { exchange { readLive(liveId,at,filter,liveMode,restoreGroup=group) } }
+                        if (link?.manage == true) item("Trash") { trash() }
+                        item("Forget on this phone") { if (!pending) forget() }
+                    }
+                }
+                addView(options,dp(48),dp(48))
+            }
+        }
+        fun control(name:String,action:()->Unit) = page.addView(pill(name,true,run=action),full,dp(50))
+        fun gap()=page.addView(Space(this),full,dp(12))
+        fun actions(vararg buttons:Pair<String,()->Unit>){
+            val line=row()
+            for((name,action) in buttons){
+                line.addView(pill(name,true,run=action),LinearLayout.LayoutParams(0,dp(50),1f).apply{marginEnd=dp(4)})
+            }
+            page.addView(line);gap()
+        }
+        fun mount(){
+            val content=column().apply {
+                if(exploring)addView(header,full,dp(52))
+                val scroll=ScrollView(context).apply {
+                    val area=column().apply {
+                        setPadding(dp(14),dp(if(hero)162 else 16),dp(14),dp(28))
+                        addView(page,full,wrap)
+                    }
+                    addView(area,full,wrap)
+                }
+                addView(scroll,full,full)
+            }
+            val animate = android.animation.ValueAnimator.areAnimatorsEnabled()
+            if (retheme) {
+                val previous = (stage.getChildAt(0) as? LinearLayout)?.let { it.getChildAt(it.childCount-1) as? ScrollView }
+                val offset = previous?.scrollY ?: 0
+                val scroll = content.getChildAt(content.childCount-1)
+                scroll.post { scroll.scrollTo(0, offset) }
+                if (animate) android.transition.TransitionManager.beginDelayedTransition(stage,
+                    android.transition.Fade().setDuration(260))
+            }
+            stage.removeAllViews()
+            stage.addView(content,full,full)
+            updateDueCount()
+            if(!retheme && animate){
+                page.alpha=0f
+                page.translationY=dp(9).toFloat()
+                page.animate().alpha(1f).translationY(0f).setDuration(260).start()
+            }
+        }
+        interruption?.let { reason ->
+            if(reason==Interruption.REVOKED){
+                page.addView(label("Access revoked",24));gap()
+                page.addView(label("Get a new code from Devices in Home to reconnect.",17));gap()
+                control("Pair again"){if(!pending){forget();connect()}}
+            }else{
+                page.addView(label("Home unavailable",24));gap()
+                page.addView(label("Check that Home is running and connected to your network.",17));gap()
+                control("Retry connection"){exchange{readLive(liveId,at,filter,liveMode,restoreGroup=group)}}
+                control("Forget on this phone"){if(!pending)forget()}
+            }
+            mount();return
+        }
+        bin?.let{trash->
+            page.addView(label("Trash",30));gap()
+            control("Back to Files"){if(!pending){bin=null;showLive()}}
+            val entries=trash.getJSONArray("items")
+            if(entries.length()==0)page.addView(label("Trash is empty",18))
+            for(i in 0 until entries.length()){
+                val row=entries.getJSONObject(i)
+                gap();page.addView(label(row.getString("title"),18))
+                control("Restore"){change("restore",row.getString("id"),row.getString("parent"),trash.getString("revision"))}
+            }
+            val range=trash.getJSONObject("shelf")
+            val offset=range.getInt("start")
+            val limit=range.getInt("limit")
+            if(offset>0)control("Previous"){trash(maxOf(0,offset-limit))}
+            if(offset+limit<range.getInt("total"))control("Next"){trash(offset+limit)}
+            mount();return
+        }
+        val data=snapshot
+        if(data!=null){
+            val rows=data.getJSONArray("items")
+            val all=List(rows.length()){i->
+                val o=rows.getJSONObject(i)
+                val tags=o.optJSONArray("tags")?:JSONArray()
+                GardenItem(o.getString("id"),o.getString("title"),if(o.isNull("parent"))null else o.getString("parent"),
+                    o.getBoolean("garden"),emptyList(),if(o.isNull("text"))null else o.getString("text"),
+                    o.optBoolean("modifiable"),o.optBoolean("canCreate"),List(tags.length()){tags.getString(it)})
+            }
+            val item=all.find{it.id==liveId}?:all.first()
+            val revision=data.getString("revision")
+            directory?.let{dir->
+                val id=dir.getString("id")
+                page.addView(label("Move "+item.title,21));gap()
+                if(!dir.isNull("parent"))control("Up"){folders(item,dir.getString("parent"))}
+                page.addView(label(dir.getString("title"),30));gap()
+                if(id!=item.parent)control("Move here"){change("move",item.id,item.parent,revision)}
+                control("Cancel"){if(!pending){directory=null;showLive()}}
+                val entries=dir.getJSONArray("items")
+                for(i in 0 until entries.length()){
+                    val f=entries.getJSONObject(i)
+                    gap();control(f.getString("title")){folders(item,f.getString("id"))}
+                }
+                val start=dir.getInt("start")
+                if(start>0)control("Previous"){folders(item,id,maxOf(0,start-24))}
+                if(start+entries.length()<dir.getInt("total"))control("Next"){folders(item,id,start+24)}
+                mount();return
+            }
+            val detail=data.optJSONObject("detail")
+            val results=data.optJSONObject("shelf")?.getJSONArray("ids")
+            val byId=all.associateBy{it.id}
+            val children=when{
+                results!=null -> (0 until results.length()).mapNotNull{byId[results.getString(it)]}
+                else -> all.filter{it.parent==item.id}
+            }
+            val heading=row()
+            if(item.parent!=null){
+                val up=pill("‹"){}.apply {
+                    textSize=28f
+                    setPadding(0,0,0,0)
+                    action("Up"){exchange{readLive(item.parent,mode=liveMode,follow=true)}}
+                }
+                heading.addView(up,dp(48),dp(48))
+                heading.addView(Space(this),dp(12),1)
+            }
+            heading.addView(label(filter.ifEmpty{item.title},28).apply {
+                maxLines=2
+                ellipsize=android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0,wrap,1f))
+            page.addView(heading)
+            gap()
+            val head=row().apply {
+                background=Plasma.fill(style.field,dp(28).toFloat())
+                setPadding(dp(4),dp(4),dp(4),dp(4))
+            }
+            val openable=rows.getJSONObject(0).optBoolean("openable",true)
+            for(mode in listOf("Files","Graph","Meta")){
+                head.addView(pill(mode,mode==liveMode, segmented = true){
+                    if(!pending)when{
+                        mode=="Files" -> exchange{readLive(if(openable)item.id else lastFile,if(filter.isBlank())0 else at,filter,restoreGroup=group)}
+                        detail!=null || mode=="Graph" && filter.isNotEmpty() -> {liveMode=mode;showLive()}
+                        else -> exchange{readLive(item.id,mode=mode)}
+                    }
+                },LinearLayout.LayoutParams(0,dp(48),1f))
+            }
+            page.addView(head)
+            gap()
+            if(liveMode=="Graph"){
+                val center=if(filter.isEmpty())item else GardenItem("search",filter,null,true,emptyList())
+                val visible=children.drop(group).take(6)
+                val parent=if(detail!=null) item.parent?.let{byId[it]} else null
+                val near=if(parent!=null && parent !in visible) listOf(parent)+visible else visible
+                page.addView(neighborhood(center,near){next->
+                    if(!pending && next!=center) exchange{readLive(next.id,mode="Graph",follow=true)}
+                    else if(!pending && detail!=null){liveMode="Meta";showLive()}
+                },full,dp(436))
+                data.optJSONObject("shelf")?.let { shelf ->
+                    val total=shelf.getInt("total")
+                    if(total>6)page.addView(graphPager(total,shelf.getInt("limit")),full,wrap)
+                }
+            }else{
+                detail?.let{meta->
+                    val atlas=AtlasDetail(meta::opt)
+                    page.addView(label(atlas.kind(item.garden),18))
+                    val ancestors=meta.optJSONArray("ancestors")
+                    if(ancestors!=null && ancestors.length()>0) {
+                        gap()
+                        page.addView(label("Location",15,style.quiet))
+                        val trail=row()
+                        for(i in 0 until ancestors.length()){
+                            val ancestor=ancestors.getJSONObject(i)
+                            val name=ancestor.getString("title")
+                            val id=ancestor.getString("id")
+                            if(i>0)trail.addView(label(" › ",17))
+                            val crumb=pill(name) {
+                                exchange{readLive(id,mode="Graph",follow=true)}
+                            }.apply {
+                                contentDescription="Browse $name in Atlas"
+                                setPadding(dp(6),0,dp(6),0)
+                                minimumWidth=dp(48)
+                            }
+                            trail.addView(crumb,wrap,dp(48))
+                        }
+                        page.addView(HorizontalScrollView(this).apply{addView(trail)},full,wrap)
+                    }else if(!meta.isNull("location"))page.addView(label("In "+meta.getString("location"),17))
+                    if(openable){gap();control("Open in Files"){exchange{readLive(item.id,follow=true)}}}
+                    for((key,value) in atlas.facts(item.garden)){
+                        gap()
+                        page.addView(row().apply {
+                            addView(label(key,16,style.quiet),LinearLayout.LayoutParams(0,wrap,2f))
+                            addView(label(value,16).apply{gravity=Gravity.END},LinearLayout.LayoutParams(0,wrap,3f))
+                        },full,wrap)
+                    }
+                }
+                if(filter.isEmpty() && item.text!=null)page.addView(label(item.text,19).apply{setTextIsSelectable(true)})
+                gap()
+                if(liveMode=="Files"){
+                    if(link?.edit==true && filter.isEmpty()){
+                        if(item.canCreate)actions("New note" to {editLive(item,"create")},"New folder" to {editLive(item,"folder")})
+                        if(item.modifiable) {
+                            val tools=row()
+                            if(item.text!=null)tools.addView(pill("Edit note",true){editLive(item,"edit")},wrap,dp(48))
+                            tools.addView(pill("Tags"){editLive(item,"syncTags")},wrap,dp(48))
+                            if(link?.manage==true) {
+                                val more=pill("⋯"){}
+                                more.action("File options"){
+                                    style.choices(more) {
+                                        item("Rename") { editLive(item,"rename") }
+                                        item("Move") { folders(item,all.first().id) }
+                                        item("Move to Trash") {
+                                            android.app.AlertDialog.Builder(this@GardenTrial)
+                                                .setMessage("Move "+item.title+" to Trash?")
+                                                .setNegativeButton("Cancel",null).setPositiveButton("Confirm trash"){_,_->
+                                                    change("trash",item.id,item.parent,revision)
+                                                }.showStyled(style)
+                                        }
+                                    }
+                                }
+                                tools.addView(more,dp(52),dp(48))
+                            }
+                            page.addView(tools)
+                        }
+                    }
+                    if(filter.isNotEmpty()){
+                        actions("Clear" to {exchange{readLive(item.id)}})
+                        if(children.isEmpty())page.addView(label("No matches",17))
+                    }
+                }
+                if(filter.isEmpty())for(tag in item.tags)actions("#"+tag to {exchange{readLive(lastFile,0,"#"+tag,follow=true)}})
+                if(liveMode=="Files" && (item.garden || filter.isNotEmpty()))for(child in children){
+                    gap()
+                    val folders=if(filter.isEmpty()) emptyList() else gardenPath(child.id,byId).dropLast(1)
+                    val trail=folders.joinToString(" › "){it.title}
+                    val cell=row().apply{
+                        addView(pearl(child,10f),dp(48),dp(52))
+                        val title=column().apply {
+                            addView(label(child.title,18))
+                            if(trail.isNotEmpty())addView(label(trail,14,style.quiet))
+                            setPadding(0,dp(6),dp(6),dp(6))
+                        }
+                        addView(title,LinearLayout.LayoutParams(0,wrap,1f))
+                        action(if(trail.isEmpty())child.title else child.title+", "+trail){
+                            exchange{readLive(child.id,follow=true)}
+                        }
+                    }
+                    if(folders.isEmpty())page.addView(cell,full,wrap)
+                    else {
+                        val places=pill("Folders",true){}
+                        places.action("Folders for "+child.title){
+                            style.choices(places) {
+                                for (folder in folders) item(folder.title) {
+                                    exchange{readLive(folder.id,follow=true)}
+                                }
+                            }
+                        }
+                        page.addView(row().apply {
+                            addView(cell,LinearLayout.LayoutParams(0,wrap,1f))
+                            addView(Space(context),dp(6),1)
+                            addView(places,wrap,dp(48))
+                        },full,wrap)
+                    }
+                }
+            }
+            data.optJSONObject("shelf")?.let{p->
+                if(!p.isNull("notice"))page.addView(label(p.getString("notice"),16))
+                if(liveMode=="Files" && (item.garden || filter.isNotEmpty())){
+                    val step=p.getInt("limit")
+                    if(at>0)control("Previous"){exchange{readLive(item.id,maxOf(0,at-step),filter,liveMode)}}
+                    if(at+step<p.getInt("total"))control("Next"){exchange{readLive(item.id,at+step,filter,liveMode)}}
+                }
+            }
+        }
+        mount()
+    }
+
+    // The parent is context. Only owner results count toward the range.
+    private fun graphPager(total:Int,limit:Int):View {
+        val first=at+group
+        val last=(total-1)/6*6
+        fun jump(offset:Int) {
+            if(pending || offset !in 0 until total)return
+            val start=offset-offset%limit
+            if(at==start){group=offset-start;showLive()}
+            else exchange{readLive(liveId,start,filter,"Graph",restoreGroup=offset-start)}
+        }
+        fun arrow(glyph:String,name:String,target:Int)=pill(glyph){jump(target)}.apply {
+            textSize=28f
+            setPadding(0,0,0,0)
+            contentDescription=name
+            isEnabled=target in 0 until total
+            if(!isEnabled)visibility=View.INVISIBLE
+        }
+        val range="${first+1}–${minOf(first+6,total)} of $total"
+        return row().apply {
+            addView(arrow("‹","Previous group",first-6),dp(48),dp(48))
+            addView(label("$range  ⌄",16).apply {
+                gravity=Gravity.CENTER
+                stateDescription=range
+                action("Jump to group"){
+                    if (!pending) style.choices(this) {
+                        fun choice(name:String,target:Int){
+                            item(name) { jump(target) }
+                        }
+                        if(first>0)choice("First group",0)
+                        if(first>limit)choice("Back $limit",first-limit)
+                        if(first+limit<last)choice("Forward $limit",first+limit)
+                        if(first<last)choice("Last group",last)
+                    }
+                }
+            },LinearLayout.LayoutParams(0,dp(48),1f))
+            addView(arrow("›","Next group",first+6),dp(48),dp(48))
+        }
+    }
+
+    /** One hop, with a distinct line for references across branches. */
+    private fun neighborhood(center: GardenItem, nearby:List<GardenItem> = nav.neighborhood,
+                             tap:((GardenItem)->Unit)?=null): View {
+        val nodes = nearby + center
+        val prefs = getPreferences(MODE_PRIVATE)
+        var spatial = prefs.getBoolean("atlasSpatial", true)
+        var turn = 0f
+        var tilt = .42f
+        var zoom = 1f
+        var panX = 0f
+        var panY = 0f
+        val tools = row().apply {
+            background = Plasma.fill(style.field, dp(28).toFloat())
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        val map = object : ViewGroup(this) {
+            val points = Array(nodes.size) { PointF() }
+            val depth = FloatArray(nodes.size)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = density }
+            val slop = ViewConfiguration.get(context).scaledTouchSlop
+            var dragging = false
+            var lastX = 0f
+            var lastY = 0f
+            var span = 0f
+
+            fun project() {
+                val pitch = if (spatial) tilt else 0f
+                for (i in nodes.indices) {
+                    val angle = 2*PI*i/maxOf(1, nearby.size) - PI/2 + (if (spatial) turn else 0f)
+                    val y = sin(angle).toFloat()
+                    val active = i == nearby.size
+                    depth[i] = if (active) 1f else 1f / (1f - .3f*y*sin(pitch))
+                    val radius = if (active) 0f else .32f*zoom*depth[i]
+                    val point = points[i]
+                    point.set(width*(.5f + panX + radius*cos(angle).toFloat()), height*(.46f + panY + radius*y*cos(pitch)))
+                    val child = getChildAt(i)
+                    child.translationX = point.x - child.measuredWidth/2f
+                    child.translationY = point.y - dp(31)
+                }
+                invalidate()
+            }
+
+            fun adjust(factor: Float, x: Float = width*.5f, y: Float = height*.46f, dx: Float = 0f, dy: Float = 0f) {
+                if (width == 0 || height == 0) return
+                val next = (zoom * factor).coerceIn(.7f,3f)
+                val delta = next/zoom - 1f
+                panX = (panX + (.5f+panX-x/width)*delta + dx/width).coerceIn(-.44f,.44f)
+                panY = (panY + (.46f+panY-y/height)*delta + dy/height).coerceIn(-.4f,.4f)
+                zoom = next
+                project()
+            }
+
+            // Intercept only once movement exceeds tap slop. The framework
+            // cancels the child press as soon as the camera takes over.
+            override fun onInterceptTouchEvent(event: MotionEvent) = dragging
+            override fun onTouchEvent(event: MotionEvent) = true
+            override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+                val second = e.pointerCount == 2
+                val x = if (second) (e.x+e.getX(1))/2 else e.x
+                val y = if (second) (e.y+e.getY(1))/2 else e.y
+                val distance = if (second) maxOf(8f,hypot(e.x-e.getX(1),e.y-e.getY(1))) else 0f
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        parent.requestDisallowInterceptTouchEvent(true)
+                        dragging = false
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> dragging = true
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = x-lastX
+                        val dy = y-lastY
+                        if (!dragging && hypot(dx,dy) < slop) return super.dispatchTouchEvent(e)
+                        dragging = true
+                        if (second && span > 0f) adjust(distance/span,lastX,lastY,dx,dy)
+                        else if (e.pointerCount == 1 && spatial) {
+                            turn += 2f*PI.toFloat()*dx/width
+                            tilt = (tilt + PI.toFloat()*dy/height).coerceIn(-.96f,.96f)
+                            project()
+                        } else if (e.pointerCount == 1) adjust(1f,dx=dx,dy=dy)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> parent.requestDisallowInterceptTouchEvent(false)
+                }
+                if (e.actionMasked == MotionEvent.ACTION_POINTER_UP && second) {
+                    val remaining = 1-e.actionIndex
+                    lastX = e.getX(remaining)
+                    lastY = e.getY(remaining)
+                    span = 0f
+                } else {
+                    lastX = x
+                    lastY = y
+                    span = distance
+                }
+                return super.dispatchTouchEvent(e)
+            }
             init {
                 setWillNotDraw(false)
-                for ((i, item) in nodes.withIndex()) {
+                for (item in nodes) {
                     val active = item.id == center.id
                     val node = column()
                     // Draw the glow on the map itself so it can extend beyond the hit area.
@@ -258,13 +1191,15 @@ class GardenTrial : Activity() {
                     if (!active) {
                         val caption = label(item.title,14).apply {
                             gravity = Gravity.CENTER
-                            setShadowLayer(dp(6).toFloat(),0f,0f,Color.BLACK)
+                            background = Plasma.fill(style.field, dp(8).toFloat())
                         }
-                        node.addView(caption, if (points[i].second < -.01f) 0 else 1,
+                        caption.maxLines = 2
+                        caption.ellipsize = android.text.TextUtils.TruncateAt.END
+                        node.addView(caption,
                             LinearLayout.LayoutParams(full,wrap))
                     }
-                    node.action(item.title) {
-                        if (active) { state.map=false; render() } else select(item)
+                    node.action(item.title, graphNode = true) {
+                        if(tap!=null)tap(item) else if (active) { state.map=false; render() } else select(item)
                     }
                     node.isSelected = active
                     addView(node)
@@ -280,26 +1215,58 @@ class GardenTrial : Activity() {
                 }
             }
             override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-                for ((i, p) in points.withIndex()) {
+                for (i in nodes.indices) {
                     val child = getChildAt(i)
-                    val x = (width*(.5f+p.first)).roundToInt()-child.measuredWidth/2
-                    val above = if (p.second < -.01f) child.measuredHeight-dp(62) else 0
-                    val y = (height*(.46f+p.second)).roundToInt()-dp(31)-above
-                    child.layout(x,y,x+child.measuredWidth,y+child.measuredHeight)
+                    child.layout(0,0,child.measuredWidth,child.measuredHeight)
                 }
+                project()
             }
             override fun onDraw(canvas: Canvas) {
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {strokeWidth = density}
+                val focus = points.last()
                 for ((i, item) in nearby.withIndex()) {
                     val point = points[i]
-                    paint.color = if (item.id == center.parent || item.parent == center.id) Plasma.stem else Plasma.link
-                    canvas.drawLine(width*.5f,height*.46f,width*(.5f+point.first),height*(.46f+point.second),paint)
+                    paint.color = if (item.id == center.parent || item.parent == center.id) this@GardenTrial.style.active else this@GardenTrial.style.quiet
+                    canvas.drawLine(focus.x,focus.y,point.x,point.y,paint)
                 }
-                for ((i, p) in points.withIndex()) {
-                    val radius = if (i == nearby.size) 25f else 13f*p.third
-                    Plasma.pearl(canvas,width*(.5f+p.first),height*(.46f+p.second),radius*density,nodes[i].id)
+                for ((i, point) in points.withIndex()) {
+                    val radius = if (i == nearby.size) 25f else 13f*depth[i]
+                    Plasma.pearl(canvas,point.x,point.y,radius*density,nodes[i].id)
                 }
             }
+        }
+
+        fun tool(title: String, name: String = title, run: () -> Unit) {
+            val button = pill(title, run = run).apply {
+                setPadding(0,0,0,0)
+                contentDescription = name
+            }
+            tools.addView(button,LinearLayout.LayoutParams(0,dp(48),1f))
+        }
+        fun mode(useDepth: Boolean) {
+            spatial = useDepth
+            prefs.edit().putBoolean("atlasSpatial",spatial).apply()
+            for (i in 0..1) {
+                val button = tools.getChildAt(i)
+                button.isSelected = (i == 1) == spatial
+            }
+            map.project()
+        }
+        tool("2D") { mode(false) }
+        tool("3D") { mode(true) }
+        tool("−","Zoom out") { map.adjust(.8f) }
+        tool("+","Zoom in") { map.adjust(1.25f) }
+        tool("↺","Reset graph") {
+            panX = 0f
+            panY = 0f
+            zoom = 1f
+            turn = 0f
+            tilt = .42f
+            map.project()
+        }
+        mode(spatial)
+        return column().apply {
+            addView(tools,full,wrap)
+            addView(map,LinearLayout.LayoutParams(full,0,1f))
         }
     }
 }

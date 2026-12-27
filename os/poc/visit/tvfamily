@@ -1,0 +1,364 @@
+#!/usr/bin/python3 -I
+"""Local TV owner setup. The shared Home session never runs this command."""
+import json
+import os
+import pwd
+import select
+import subprocess
+import sys
+import termios
+import textwrap
+
+# Fixed installed modules only. No helpers or executable paths from the USB.
+if __name__ == '__main__':
+    sys.path.insert(0, '/usr/libexec/crux-home')
+from family_profile import meeting_mode, parse_profile
+from family_store import PARALLEL, SIBLING, Store
+
+
+ACTIONS = {'1': ('save', 'meeting'), '2': ('save', 'relay'), '3': ('status', None),
+           '4': ('remove', 'relay'), '5': ('remove', 'meeting'),
+           '6': ('save', 'group'), '7': ('save', 'group_relay'),
+           '8': ('remove', 'group_relay'), '9': ('remove', 'group'),
+           '10': ('both', 'meeting'), '11': ('both', 'group')}
+FILES = {'meeting': 'family.json', 'relay': 'relay.json'}
+LABELS = {'meeting': 'Family server', 'relay': 'Relay pass',
+          'group': 'Three-TV group', 'group_relay': 'Group relay pass'}
+SOURCES = {'meeting': 'meeting', 'relay': 'relay', 'group': 'meeting', 'group_relay': 'relay'}
+
+
+class Cancelled(Exception):
+    pass
+
+
+def ask(tty, lines, prompt):
+    """Only a fresh decision on the foreground terminal. Never read it from the profile."""
+    def check():
+        if os.tcgetpgrp(tty) != os.getpgrp():
+            raise Cancelled()
+        return os.get_terminal_size(tty)
+
+    size = check()
+    if size.columns < 40:
+        raise Cancelled()
+    rows = [row for line in lines for row in textwrap.wrap(line, size.columns - 1,
+                                                           break_on_hyphens=False)]
+    if len(rows) + 3 > size.lines:
+        raise Cancelled()
+    os.write(tty, ('\n' + '\n'.join(rows) + '\n').encode('ascii'))
+    termios.tcflush(tty, termios.TCIFLUSH)
+    os.write(tty, prompt.encode('ascii'))
+    if not select.select([tty], [], [], 90)[0] or check() != size:
+        raise Cancelled()
+    answer = os.read(tty, 32)
+    if not answer.endswith(b'\n') or check() != size:
+        raise Cancelled()
+    return answer[:-1].decode('ascii')
+
+
+def parse_slot(kind, data):
+    canonical, summary = parse_profile(SOURCES[kind], data)
+    if kind == 'group' and meeting_mode(canonical) != 'group':
+        raise ValueError()
+    return canonical, summary
+
+
+def independent(kind, proposed, parallel):
+    if parallel is None:
+        return True
+    # Validate the other slot and bind these bytes to the eventual write.
+    try:
+        other, _ = parse_slot(PARALLEL[kind], parallel)
+    except ValueError:
+        print('Check the other setup first. Its file is unusable or expired.')
+        return False
+    new, old = json.loads(proposed), json.loads(other)
+    if SOURCES[kind] == 'meeting':
+        if 'groupKeys' in new and 'groupKeys' in old:
+            print('This TV already has a three-TV group. Leave it before setting up another.')
+            return False
+        if new['token'] == old['token'] or ('signingKey' in new and new['signingKey'] == old.get('signingKey')):
+            print('Use separate server tokens and TV keys for private and group calls.')
+            return False
+    elif new['user'] == old['user'] or new['credential'] == old['credential']:
+        print('Use separate relay passes for private and group calls.')
+        return False
+    return True
+
+
+def setup_label(kind, canonical, summary):
+    if kind == 'meeting':
+        mode = meeting_mode(canonical)
+        summary += {'pair': ' (paired TV)', 'manual': ' (compare digits each visit)', 'group': ''}[mode]
+    return summary
+
+
+def describe(kind, data):
+    if data is None:
+        return 'not configured'
+    try:
+        return setup_label(kind, *parse_slot(kind, data))
+    except ValueError:
+        return 'unusable or expired'
+
+
+def meeting_confirmation(lines, kind, previous, proposed):
+    try:
+        old = meeting_mode(parse_slot(kind, previous)[0]) if previous else None
+    except ValueError:
+        if proposed:
+            print('Remove the unreadable family setup before replacing it.')
+            return None
+        lines.append('This removes the unreadable setup and any trust it granted on this TV.')
+        return 'REMOVE'
+
+    if proposed is None:
+        if old == 'group':
+            lines.extend(['This TV will leave the three-TV group. Other TVs keep their files.',
+                          'If a file was lost, issue new files for all three TVs and rotate the server token.'])
+            return 'LEAVE'
+        if old == 'pair':
+            lines.extend(['This TV will no longer trust the paired TV.',
+                          'This does not revoke copies. Rotate the server token if a file was lost.'])
+            return 'UNPAIR'
+        return 'REMOVE'
+
+    new = meeting_mode(proposed)
+    if old and old != new and 'group' in (old, new):
+        print('Use option 6 to add a group alongside private visits.' if new == 'group'
+              else 'Leave the current group first. Use option 6 for a separate group.')
+        return None
+    if new == 'group':
+        if old:
+            lines.append('Replacing this group ends trust in its previous members on this TV.')
+        lines.extend(['Trust all three TVs in this group. All three can see and hear one another during video calls.',
+                      'Direct is the default. All three TVs must choose the same route for each visit.',
+                      'Install a different numbered file on each TV. Anyone with a copy can act as that TV.'])
+        return 'REPLACE GROUP' if old else 'GROUP'
+    if new == 'pair':
+        if old == 'pair':
+            lines.append('This replaces the current pairing. The old pair may stop connecting.')
+        lines.extend(['Trust the other TV installed by its owner instead of comparing digits each family visit.',
+                      'Use a different file from this pair on each TV. Anyone with a copy can act as that TV.'])
+        return 'REPLACE' if old == 'pair' else 'PAIR'
+    if old == 'pair':
+        print('Remove the paired setup before switching to manual digit comparison.')
+        return None
+    lines.append('Compare the digits with your family on every visit.')
+    return 'SAVE'
+
+
+def parse_both(kind, data):
+    # The pipe carries two bounded JSON documents. A raw NUL cannot occur
+    # inside JSON. Never parse an owner decision or a filename from it.
+    server, relay = data.split(b'\0')
+    profile, public = parse_slot(kind, server)
+    if kind == 'meeting' and meeting_mode(profile) == 'group':
+        raise ValueError()
+    grant, label = parse_slot(SIBLING[kind], relay)
+    return profile, setup_label(kind, profile, public), grant, label
+
+
+def review_both(kind, data, tty):
+    server, server_label, relay, relay_label = parse_both(kind, data)
+    slot = SIBLING[kind]
+    retry = '7' if kind == 'group' else '2'
+    with Store() as store:
+        previous = store.read(kind)
+        current_pass = store.read(slot)
+        if previous == server and current_pass == relay:
+            print('Both files are already installed. Nothing changed.')
+            return 0
+        if previous not in (None, server) or current_pass is not None:
+            print('This setup would replace an existing file. Use the individual options instead.')
+            return 1
+        other_server, other_pass = store.read(PARALLEL[kind]), store.read(PARALLEL[slot])
+        if not independent(kind, server, other_server) or not independent(slot, relay, other_pass):
+            return 1
+        summary = LABELS[kind] + ': ' + server_label
+        if previous is None:
+            lines = [summary, 'Check this address with your family. Anyone at this TV can use this setup.',
+                     'The server sees connection details. You can skip the relay in the next step.']
+            if 'discovery' in json.loads(server):
+                lines.append('Choosing Address lookup contacts the listed STUN service. It sees your public address.')
+            word = meeting_confirmation(lines, kind, None, server)
+            if ask(tty, lines, f'Type {word} or Enter to cancel: ') != word:
+                raise Cancelled()
+            try:
+                parse_slot(slot, relay)  # Recheck expiry before the first write.
+            except ValueError:
+                print('The relay pass expired. Neither file was saved.')
+                return 1
+            try:
+                store.replace(kind, server, None, other=None, parallel=other_server)
+            except (OSError, ValueError, KeyboardInterrupt):
+                print('Could not confirm family setup. No pass added. Check option 3 before retrying.')
+                return 1
+        print(LABELS[kind] + ' saved.' if previous is None else 'The family setup already matches.')
+        lines = [summary, LABELS[slot] + ': ' + relay_label,
+                 'Check the relay and expiry with the owner. Use a separate pass for each TV.',
+                 'The relay carries calls only when chosen. It sees connection details.',
+                 'Skipping this step keeps the family setup without a relay.']
+        try:
+            if ask(tty, lines, 'Type RELAY or Enter to skip: ') != 'RELAY':
+                raise Cancelled()
+        except (Cancelled, KeyboardInterrupt, OSError, ValueError):
+            print('Relay setup cancelled. No pass added. To add it later, use option ' + retry + '.')
+            return 1
+        try:
+            parse_slot(slot, relay)
+            # A different TV profile at the same address is not approval.
+            store.replace(slot, relay, None, other=server, parallel=other_pass)
+        except (OSError, ValueError, KeyboardInterrupt):
+            print('Could not confirm the relay pass. Check both files with option 3 before retrying.')
+            return 1
+    print('Relay saved. Stop waiting and reopen Visit family on the TV.')
+    return 0
+
+
+def review(choice, data, tty):
+    action, kind = ACTIONS[choice]
+    if action == 'both':
+        return review_both(kind, data, tty)
+    if (action == 'save') != bool(data):
+        raise ValueError()
+    with Store() as store:
+        if action == 'status':
+            for slot, label in LABELS.items():
+                print(label + ':', describe(slot, store.read(slot)))
+            return
+        previous = store.read(kind)
+        sibling = store.read(SIBLING[kind])
+        server = SOURCES[kind] == 'meeting'
+        proposed = None
+        lines = [LABELS[kind] + ' on this TV', 'Current: ' + describe(kind, previous)]
+        if action == 'save':
+            proposed, summary = parse_slot(kind, data)
+            if proposed == previous:
+                print('Already configured. Nothing changed.')
+                return
+            parallel = store.read(PARALLEL[kind])
+            if not independent(kind, proposed, parallel):
+                return
+            if not server:
+                if sibling is None:
+                    print('Set up the three-TV group first.' if kind == 'group_relay'
+                          else 'Set up the family server first.')
+                    return
+                current, label = parse_slot(SIBLING[kind], sibling)
+                lines.append(LABELS[SIBLING[kind]] + ': ' + label)
+                if meeting_mode(current) == 'group':
+                    lines.append('Install a separate pass for each TV. Direct stays the default.')
+            lines.extend(['New: ' + summary,
+                          'Check the address with your family. Anyone at this TV can use this setup.',
+                          'The server sees connection details.'])
+        elif previous is None:
+            print('Already removed.')
+            return
+        else:
+            lines.append('Remove for future visits. End any open visit on the TV separately.')
+        if kind in ('group', 'group_relay'):
+            lines.append('This changes only the three-TV setup. Private calls are unchanged.')
+        word = action.upper()
+        if server:
+            if proposed and 'discovery' in json.loads(proposed):
+                lines.append('Choosing Address lookup contacts the listed STUN service. It sees your public address.')
+            word = meeting_confirmation(lines, kind, previous, proposed)
+            if word is None:
+                return
+            if sibling is not None:
+                print('Remove the group relay pass first with option 8.' if kind == 'group'
+                      else 'Remove the old relay pass before changing the family server.')
+                return
+        elif proposed:
+            if previous:
+                lines.append('This replaces the current relay pass on this TV.')
+                if kind == 'group_relay':
+                    word = 'REPLACE'
+            lines.append('The relay carries calls only when chosen.')
+        if ask(tty, lines, f'Type {word} or Enter to cancel: ') != word:
+            raise Cancelled()
+        if action == 'save':
+            # A pass can expire during review. Recheck before installing.
+            parse_slot(kind, proposed)
+            store.replace(kind, proposed, previous, other=sibling, parallel=parallel)
+        else:
+            store.remove(kind, previous, other=sibling)
+    print('Saved.' if action == 'save' else 'Removed.',
+          'Stop waiting and reopen Visit family on the TV.')
+
+
+def menu(tty):
+    choice = ask(tty, [
+        'Family calls on this TV',
+        'Use a trusted USB drive with one FAT or exFAT partition. Close it in Home first.',
+        '1  Set up family server from family.json',
+        '2  Set up optional relay from relay.json',
+        '3  Show current setup',
+        '4  Remove relay pass',
+        '5  Remove family server',
+        '6  Set up three-TV group from family.json',
+        '7  Set up group relay from relay.json',
+        '8  Remove group relay pass',
+        '9  Leave three-TV group',
+        'Both files on one USB drive (family.json and relay.json)',
+        '10 Set up private calls and relay',
+        '11 Set up three-TV group and relay',
+    ], 'Choose a number or Enter to cancel: ')
+    if choice not in ACTIONS:
+        raise Cancelled()
+    action, kind = ACTIONS[choice]
+    profile = b''
+    if action in ('save', 'both'):
+        from family_usb import read_both, read_profile
+        files = 'family.json and relay.json' if action == 'both' else FILES[SOURCES[kind]]
+        try:
+            if action == 'both':
+                profile = b'\0'.join(read_both())
+                parse_both(kind, profile)
+            else:
+                profile = read_profile(SOURCES[kind])
+                parse_slot(kind, profile)
+        except Exception:
+            print('Could not load', files + '. Check the drive, file type and expiry. No change made.')
+            return 1
+    # The signed-in user has already unmounted the drive. Send only the
+    # selected data over a pipe, never on the command line or in a temp file.
+    return subprocess.run(['/usr/bin/sudo', '-k', '--', '/usr/bin/tvfamily', '--review', choice],
+                          input=profile, check=False).returncode
+
+
+def main(args):
+    os.chdir('/')
+    os.umask(0o077)
+    root = os.geteuid() == 0
+    uid = int(os.environ.get('SUDO_UID', '0')) if root else os.geteuid()
+    if (uid <= 0 or uid == pwd.getpwnam('greetd').pw_uid or
+            not os.isatty(1) or not os.isatty(2) or os.ttyname(1) != os.ttyname(2)):
+        raise ValueError()
+    if not root:
+        if args or not all(os.path.samefile(fd, '/dev/tty2') for fd in range(3)):
+            raise ValueError()
+    elif (len(args) != 2 or args[0] != '--review' or args[1] not in ACTIONS
+          or os.isatty(0)):
+        raise ValueError()
+    os.environ.clear()
+    os.environ.update(PATH='/usr/bin:/bin', LANG='C.UTF-8')
+    tty = os.open('/dev/tty', os.O_RDWR | os.O_CLOEXEC)
+    try:
+        if not root:
+            return menu(tty)
+        limit = 8193 if ACTIONS[args[1]][0] == 'both' else 4096
+        return review(args[1], sys.stdin.buffer.read(limit + 1), tty) or 0
+    finally:
+        os.close(tty)
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (Cancelled, KeyboardInterrupt):
+        sys.exit('Cancelled. Check the current setup before retrying.')
+    except Exception:
+        sys.exit('Setup unavailable. Sign in as the administrator on Ctrl+Alt+F2 and run tvfamily. '
+                 'Check file permissions and any other setup in progress.')

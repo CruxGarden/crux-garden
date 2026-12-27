@@ -1,0 +1,931 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Plasma · Crux Garden</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --light: 244 184 201;
+        --accent: rgb(var(--light));
+        --text: #f7f7f5;
+        --second: #c4ccce;
+        --base: #071015;
+        --surface: rgb(var(--light)/0.072);
+        --well: rgba(2, 7, 11, 0.43);
+        --curve: 26px;
+        --rhythm: 0.32s;
+        --fade: 3s;
+        --ink: #101721;
+        --track: #ffffff23;
+        --wash: rgb(var(--light)/0.16);
+        --muted: rgb(var(--light)/0.44);
+        --focus: #f8fdff;
+        --pad: clamp(16px, 3vw, 32px);
+        --title: Georgia, serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--base);
+        font:
+          16px/1.4 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        color: var(--text);
+      }
+      body:before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        background:
+          radial-gradient(
+            ellipse 65% 56% at 35% 3%,
+            rgb(var(--light) / 0.21),
+            transparent
+          ),
+          radial-gradient(
+            ellipse 45% 48% at 96% 49%,
+            rgb(var(--light) / 0.08),
+            transparent
+          );
+        transition: background var(--fade);
+      }
+      main {
+        max-width: 1060px;
+        padding: 28px 24px 48px;
+        margin: auto;
+      }
+      header,
+      .group,
+      .head,
+      .line,
+      .labels,
+      nav,
+      button {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      header,
+      .head,
+      .labels {
+        justify-content: space-between;
+      }
+      header span:first-child {
+        font: 24px var(--title);
+        letter-spacing: -0.6px;
+      }
+      button,
+      select {
+        border: none;
+        background: var(--surface);
+        border-radius: 999px;
+        color: var(--text);
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+        justify-content: center;
+        min-height: 38px;
+        padding: 0 16px;
+        transition: background-color var(--rhythm);
+      }
+      button:hover {
+        background: var(--wash);
+      }
+      button[aria-pressed="true"],
+      #listen {
+        background: var(--accent);
+        color: var(--ink);
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 3px;
+      }
+      small,
+      output,
+      .sub {
+        font:
+          14px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        color: var(--second);
+      }
+      #sound {
+        position: relative;
+        padding: 52px 0 32px;
+        min-height: 214px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0 -2%;
+        height: 100%;
+        width: 104%;
+        z-index: -1;
+        pointer-events: none;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-weight: 450;
+        letter-spacing: -2px;
+        line-height: 1.16;
+        font-size: clamp(36px, 5vw, 60px);
+      }
+      p {
+        margin-top: 8px;
+      }
+      h2 {
+        font-weight: 510;
+        font-size: 20px;
+        letter-spacing: -0.4px;
+      }
+      #listen {
+        font-size: 16px;
+        min-width: 126px;
+        padding: 0 23px;
+        min-height: 46px;
+      }
+      #sound .group {
+        margin-top: 27px;
+        gap: 19px;
+      }
+      #volume {
+        width: 145px;
+      }
+      nav {
+        flex-wrap: wrap;
+        gap: 5px;
+        margin: 0 0 22px;
+      }
+      nav button {
+        background: transparent;
+        flex: 1;
+        gap: 9px;
+        padding: 0 12px;
+        min-height: 43px;
+        font-size: 15px;
+      }
+      nav i {
+        height: 10px;
+        width: 10px;
+        border-radius: 100%;
+        background: var(--dot);
+        box-shadow: 0 0 11px var(--dot);
+      }
+      nav button[aria-pressed="true"] i {
+        background: var(--ink);
+        box-shadow: none;
+      }
+      .columns {
+        display: grid;
+        grid-template-columns: 1.8fr 1fr;
+        gap: 16px;
+      }
+      section {
+        border-radius: var(--curve);
+        background: var(--surface);
+        padding: 23px var(--pad);
+        backdrop-filter: blur(30px);
+      }
+      .head {
+        margin-bottom: 16px;
+      }
+      #reset {
+        min-height: 32px;
+        font-size: 13px;
+      }
+      .line {
+        display: grid;
+        grid-template-columns: 101px minmax(60px, 1fr) 40px 34px 41px 38px;
+        gap: 7px;
+        min-height: 47px;
+      }
+      .line button {
+        font-size: 12px;
+        min-height: 32px;
+        padding: 0 4px;
+        background-color: var(--well);
+      }
+      .line button:hover {
+        background-color: var(--wash);
+      }
+      .line button[aria-pressed="true"] {
+        background-color: var(--accent);
+      }
+      .line button:first-child {
+        font-size: 15px;
+        text-align: left;
+        justify-content: start;
+        background: none;
+        color: inherit;
+      }
+      .line[data-active="true"] button:first-child {
+        color: var(--accent);
+      }
+      output {
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        font-size: 13px;
+      }
+      input[type="range"] {
+        --val: 50%;
+        margin: 0;
+        width: 100%;
+        height: 30px;
+        cursor: pointer;
+        appearance: none;
+        background: transparent;
+        accent-color: var(--accent);
+      }
+      input[type="range"]::-webkit-slider-runnable-track {
+        height: 5px;
+        border-radius: 9px;
+        background: linear-gradient(
+          to right,
+          var(--accent) var(--val),
+          var(--track) var(--val)
+        );
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        appearance: none;
+        width: 13px;
+        height: 13px;
+        border-radius: 100%;
+        background: var(--text);
+        margin-top: -4px;
+      }
+      input[type="range"]::-moz-range-track {
+        height: 5px;
+        background: var(--track);
+        border-radius: 12px;
+      }
+      input[type="range"]::-moz-range-progress {
+        background: var(--accent);
+      }
+      aside {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      #fx {
+        flex: 1;
+      }
+      #fx p {
+        min-height: 43px;
+        margin-bottom: 8px;
+      }
+      #fx .labels {
+        margin-top: 10px;
+        font-size: 15px;
+      }
+      #fx h2 span {
+        color: var(--accent);
+      }
+      #transport .labels + .labels {
+        margin-top: 15px;
+      }
+      select {
+        background: var(--well);
+        padding: 0 11px;
+      }
+      footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 16px 4px;
+      }
+      #meters {
+        width: 94px;
+        display: grid;
+        gap: 5px;
+      }
+      #meters i {
+        background: var(--track);
+        height: 3px;
+        border-radius: 5px;
+        overflow: hidden;
+      }
+      #meters b {
+        height: 100%;
+        background: var(--accent);
+        display: block;
+        transform: scaleX(0);
+        transform-origin: left;
+      }
+      @media (max-width: 845px) {
+        .columns {
+          grid-template-columns: 1fr;
+        }
+        aside {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+        }
+        nav button {
+          flex: auto;
+        }
+      }
+      @media (max-width: 590px) {
+        main {
+          padding: 17px 12px;
+        }
+        .line {
+          grid-template-columns: 76px minmax(30px, 1fr) 34px 32px 34px 30px;
+          gap: 4px;
+        }
+        .line button:first-child {
+          font-size: 13px;
+        }
+        .line button {
+          font-size: 11px;
+        }
+        .line output {
+          font-size: 11px;
+        }
+        aside {
+          display: flex;
+        }
+        #sound .group {
+          gap: 10px;
+        }
+        #volume {
+          width: 92px;
+        }
+        #meters {
+          width: 46px;
+        }
+        #listen {
+          min-width: 96px;
+          padding: 0 13px;
+        }
+        #sound {
+          padding: 40px 5px 20px;
+          min-height: 195px;
+        }
+        nav button {
+          font-size: 14px;
+          padding: 0 9px;
+        }
+        header small {
+          font-size: 12px;
+        }
+        header span:first-child {
+          font-size: 19px;
+        }
+        #sound p {
+          max-width: 72%;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header><span>Crux Garden</span><small>Plasma ambience</small></header>
+      <div id="sound">
+        <canvas aria-hidden="true"></canvas>
+        <h1 id="now">Dawn</h1>
+        <p id="description" class="sub"></p>
+        <div class="group">
+          <button id="listen">Listen</button>
+          <input id="volume" type="range" aria-label="Master volume" />
+          <div id="meters" role="img" aria-label="Left and right output">
+            <i><b></b></i><i><b></b></i>
+          </div>
+        </div>
+      </div>
+      <nav aria-label="Time of day"></nav>
+      <div class="columns">
+        <section>
+          <div class="head">
+            <h2>Mix</h2>
+            <button id="reset">Reset mix</button>
+          </div>
+          <div id="rows"></div>
+        </section>
+        <aside>
+          <section id="fx">
+            <h2>Effects · <span></span></h2>
+            <p class="sub" id="voice"></p>
+            <div id="sends"></div>
+          </section>
+          <section id="transport">
+            <label for="width" class="labels"
+              >Stereo width<output id="spread"></output
+            ></label>
+            <input type="range" id="width" />
+            <label class="labels"
+              >Transition<select id="speed">
+                <option value="3">3 seconds</option>
+                <option value="9">9 seconds</option>
+                <option value="30">30 seconds</option>
+                <option value="120">2 minutes</option>
+              </select></label
+            >
+            <div class="labels">
+              <span>Day cycle</span
+              ><button id="tour" aria-pressed="false">Play 3 min</button>
+            </div>
+          </section>
+        </aside>
+      </div>
+      <footer>
+        <small id="hint"
+          >Select FX to shape a layer. Solo to hear it alone.</small
+        ><small id="status" role="status">Ready</small>
+      </footer>
+    </main>
+    <script>
+      /* INSTRUMENT */
+    </script>
+    <script>
+      const $ = (s) => document.querySelector(s),
+        cap = (s) => s[0].toUpperCase() + s.slice(1);
+      const tones = {
+        dawn: ["255 192 204", "A first call above the water."],
+        daylight: ["180 225 168", "Open air and a clear stream."],
+        twilight: ["250 192 127", "A warm choir beneath the last light."],
+        evening: ["130 208 174", "The shelter of the leaves."],
+        night: ["152 194 245", "Distant water and a low reply."],
+        midnight: ["201 204 219", "A hush at the edge of hearing."],
+      };
+      const names = {
+        air: ["Canopy", "A slow tide of air moving through the treetops."],
+        water: [
+          "Stream",
+          "Soft ripples behind the leaves, with small pools of resonance.",
+        ],
+        leaves: [
+          "Leaves",
+          "Light stirring nearby, wider and brighter than the canopy.",
+        ],
+        rain: [
+          "Rain",
+          "A soft wash of drops. The stream and distant calls recede as rain arrives.",
+        ],
+        wildlife: [
+          "Wildlife",
+          "Sparse FM calls. Solo to invite one now. Midnight is still.",
+        ],
+        hum: [
+          "Choir",
+          "Warm, softly detuned voices humming through slowly shifting vowels.",
+        ],
+        shimmer: [
+          "Shimmer",
+          "Light FM harmonics floating above the lower voices.",
+        ],
+        gyro: [
+          "Gyro",
+          "A gentle stereo pulse at 40 beats per minute over a steady center.",
+        ],
+      };
+      const key = "plasma-studio-v1";
+      let prefs;
+      function fresh() {
+        const settings = defaults();
+        settings.rain.level = 0;
+        return { settings, speed: 9, width: 105, volume: 57, mode: "dawn" };
+      }
+      function restore() {
+        const p = fresh();
+        try {
+          const data = JSON.parse(localStorage.getItem(key));
+          if (!data) return p;
+          for (const k of layers)
+            for (const field of Object.keys(p.settings[k])) {
+              const v = data.settings?.[k]?.[field];
+              if (
+                field === "mute"
+                  ? typeof v === "boolean"
+                  : Number.isFinite(v) &&
+                    v >= 0 &&
+                    v <= (field === "level" && k !== "rain" ? 150 : 100)
+              )
+                p.settings[k][field] = v;
+            }
+          if ([...Object.keys(tones), "auto"].includes(data.mode))
+            p.mode = data.mode;
+          if (
+            Number.isFinite(data.width) &&
+            data.width >= 0 &&
+            data.width <= 130
+          )
+            p.width = data.width;
+          if ([3, 9, 30, 120].includes(data.speed)) p.speed = data.speed;
+          if (
+            Number.isFinite(data.volume) &&
+            data.volume >= 0 &&
+            data.volume <= 100
+          )
+            p.volume = data.volume;
+        } catch {}
+        return p;
+      }
+      prefs = restore();
+      let selected = "hum",
+        solo = null,
+        ctx,
+        audio,
+        playing = false,
+        touring = false,
+        step = 0,
+        nextStep = 0,
+        nextVisit = 0,
+        display = "",
+        meters = [],
+        lastAuto = 0;
+      function persist() {
+        try {
+          localStorage.setItem(key, JSON.stringify(prefs));
+          $("#status").textContent = "Saved on this device";
+        } catch {
+          $("#status").textContent = "Session only";
+        }
+      }
+      function current() {
+        const now = new Date();
+        if (touring) {
+          const name = Object.keys(tones)[step % 6];
+          return { name, gains: mixes[name] };
+        }
+        return prefs.mode === "auto"
+          ? sky(
+              now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600,
+            )
+          : { name: prefs.mode, gains: mixes[prefs.mode] };
+      }
+      function balance() {
+        return current().gains;
+      }
+      function retune(sec) {
+        audio?.shift(balance(), sec);
+        lastAuto = ctx?.currentTime ?? 0;
+        paint();
+      }
+      function adjust() {
+        audio?.adjust(
+          prefs.settings,
+          solo,
+          playing ? prefs.volume / 100 : 0,
+          prefs.width / 100,
+        );
+      }
+      function slider(input, value, max, write, output) {
+        input.max = max;
+        input.value = value;
+        function set() {
+          input.style.setProperty("--val", (input.value * 100) / max + "%");
+          if (output) output.textContent = input.value + "%";
+        }
+        input.oninput = () => {
+          set();
+          write(+input.value);
+          persist();
+        };
+        set();
+      }
+      function button(title, label, fn) {
+        const b = document.createElement("button");
+        b.textContent = title;
+        b.setAttribute("aria-label", label);
+        b.onclick = fn;
+        return b;
+      }
+      const press = (b, value) => b.setAttribute("aria-pressed", String(value));
+      for (const [k, v] of Object.entries({ ...tones, auto: null })) {
+        const b = button(
+          cap(k),
+          k === "auto" ? "Auto · local time" : cap(k),
+          () => {
+            touring = false;
+            prefs.mode = k;
+            retune(prefs.speed);
+            persist();
+          },
+        );
+        if (v) {
+          const dot = document.createElement("i");
+          dot.style.setProperty("--dot", "rgb(" + v[0] + ")");
+          b.prepend(dot);
+        }
+        b.dataset.mode = k;
+        $("nav").append(b);
+      }
+      function effects() {
+        $("#fx span").textContent = names[selected][0];
+        $("#voice").textContent = names[selected][1];
+        $("#sends").replaceChildren();
+        for (const [field, title] of [
+          ["space", "Reverb"],
+          ["chorus", "Chorus"],
+          ["warmth", "Warmth"],
+        ]) {
+          const l = document.createElement("label"),
+            o = document.createElement("output"),
+            i = document.createElement("input");
+          l.className = "labels";
+          l.textContent = title;
+          l.htmlFor = i.id = field;
+          i.type = "range";
+          l.append(o);
+          slider(
+            i,
+            prefs.settings[selected][field],
+            100,
+            (v) => {
+              prefs.settings[selected][field] = v;
+              adjust();
+            },
+            o,
+          );
+          $("#sends").append(l, i);
+        }
+      }
+      function showRows() {
+        $("#rows").replaceChildren();
+        for (const k of layers) {
+          const [name] = names[k],
+            row = document.createElement("div"),
+            i = document.createElement("input"),
+            o = document.createElement("output");
+          row.className = "line";
+          row.id = "row-" + k;
+          i.type = "range";
+          i.setAttribute("aria-label", name + " level");
+          const open = () => {
+            selected = k;
+            effects();
+            paint();
+            if (matchMedia("(max-width:845px)").matches)
+              $("#fx").scrollIntoView({ block: "nearest" });
+          };
+          const s = prefs.settings[k];
+          slider(
+            i,
+            s.level,
+            k === "rain" ? 100 : 150,
+            (v) => {
+              s.level = v;
+              adjust();
+              if (solo === "rain") paint();
+            },
+            o,
+          );
+          row.append(
+            button(name, "Edit " + name + " effects", open),
+            i,
+            o,
+            button("Mute", "Mute " + name, () => {
+              s.mute = !s.mute;
+              adjust();
+              paint();
+              persist();
+            }),
+            button("Solo", "Solo " + name, () => {
+              solo = solo === k ? null : k;
+              adjust();
+              paint();
+              if (playing && solo === "wildlife")
+                audio.visitor(current().name, ctx.currentTime + 0.18);
+            }),
+            button("FX", name + " effects", open),
+          );
+          $("#rows").append(row);
+        }
+      }
+      function tint(name) {
+        const root = document.documentElement,
+          before = getComputedStyle(root)
+            .getPropertyValue("--light")
+            .trim()
+            .split(" ")
+            .map(Number);
+        const after = tones[name][0].split(" ").map(Number);
+        const start = performance.now(),
+          ms = matchMedia("(prefers-reduced-motion:reduce)").matches ? 0 : 1800;
+        cancelAnimationFrame(tint.frame);
+        function tick(t) {
+          const x = ms ? Math.min(1, (t - start) / ms) : 1;
+          root.style.setProperty(
+            "--light",
+            after
+              .map((v, i) => Math.round(before[i] + (v - before[i]) * x))
+              .join(" "),
+          );
+          if (x < 1) tint.frame = requestAnimationFrame(tick);
+        }
+        tick(start);
+      }
+      function paint() {
+        const { name } = current();
+        if (display !== name) {
+          display = name;
+          $("#now").textContent = cap(name);
+          $("#description").textContent = tones[name][1];
+          tint(name);
+          draw();
+        }
+        document
+          .querySelectorAll("nav button")
+          .forEach((b) =>
+            press(b, b.dataset.mode === (touring ? name : prefs.mode)),
+          );
+        for (const k of layers) {
+          const r = $("#row-" + k),
+            b = r.querySelectorAll("button");
+          r.dataset.active = String(k === selected);
+          press(b[1], prefs.settings[k].mute);
+          press(b[2], solo === k);
+          press(b[3], k === selected);
+        }
+        $("#hint").textContent =
+          solo === "rain" && !prefs.settings.rain.level
+            ? "Raise Rain to hear the drops."
+            : solo && prefs.settings[solo].mute
+              ? "Unmute this layer to hear it."
+              : solo === "wildlife" && name === "midnight"
+                ? "Wildlife is silent at Midnight. Try Dawn."
+                : "Select FX to shape a layer. Solo to hear it alone.";
+        $("#listen").textContent = playing ? "Pause" : "Listen";
+        $("#tour").textContent = touring ? "End cycle" : "Play 3 min";
+        press($("#tour"), touring);
+      }
+      function controls() {
+        slider(
+          $("#width"),
+          prefs.width,
+          130,
+          (v) => {
+            prefs.width = v;
+            adjust();
+          },
+          $("#spread"),
+        );
+        slider($("#volume"), prefs.volume, 100, (v) => {
+          prefs.volume = v;
+          adjust();
+        });
+        $("#speed").value = prefs.speed;
+        $("#speed").onchange = (e) => {
+          prefs.speed = +e.target.value;
+          persist();
+        };
+        showRows();
+        effects();
+        paint();
+      }
+      let pending;
+      async function play() {
+        clearTimeout(pending);
+        if (!ctx) {
+          ctx = new AudioContext({ latencyHint: "playback" });
+          const waking = ctx.resume();
+          audio = instrument(ctx, balance());
+          const split = ctx.createChannelSplitter(2);
+          audio.master.connect(split);
+          meters = Array.from($("#meters").querySelectorAll("b"), (el, i) => {
+            const a = ctx.createAnalyser();
+            a.fftSize = 1024;
+            split.connect(a, i);
+            return { el, a, data: new Float32Array(1024) };
+          });
+          nextVisit = ctx.currentTime + (solo === "wildlife" ? 0.4 : 9);
+          await waking;
+        } else await ctx.resume();
+        playing = true;
+        adjust();
+        paint();
+      }
+      function toggle() {
+        if (!playing) return play();
+        playing = false;
+        adjust();
+        paint();
+        pending = setTimeout(() => {
+          if (!playing) ctx.suspend();
+        }, 700);
+      }
+      function handle(fn) {
+        return async () => {
+          try {
+            await fn();
+          } catch (e) {
+            $("#status").textContent =
+              "Audio unavailable. Try opening in Chrome.";
+            console.error(e);
+          }
+        };
+      }
+      $("#listen").onclick = handle(toggle);
+      $("#tour").onclick = handle(async () => {
+        if (touring) {
+          touring = false;
+          retune(prefs.speed);
+          return;
+        }
+        touring = true;
+        step = 0;
+        if (!playing) await play();
+        nextStep = ctx.currentTime + 20;
+        retune(3);
+      });
+      $("#reset").onclick = () => {
+        const p = fresh();
+        p.mode = prefs.mode;
+        p.volume = prefs.volume;
+        prefs = p;
+        solo = null;
+        controls();
+        adjust();
+        retune(2);
+        persist();
+      };
+      setInterval(() => {
+        if (!playing) return;
+        const t = ctx.currentTime;
+        if (touring && t >= nextStep) {
+          if (step === 6) {
+            touring = false;
+            prefs.mode = "dawn";
+            persist();
+            paint();
+          } else {
+            ++step;
+            nextStep = t + (step === 6 ? 10 : 30);
+            retune(10);
+          }
+        } else if (!touring && prefs.mode === "auto" && t - lastAuto >= 30) {
+          lastAuto = t;
+          retune(30);
+        }
+        if (t >= nextVisit) {
+          audio.visitor(current().name);
+          nextVisit = t + 100 + Math.random() * 130;
+        }
+      }, 250);
+      function draw() {
+        const c = $("canvas"),
+          d = c.getContext("2d"),
+          w = (c.width = Math.ceil(c.clientWidth * 2)),
+          h = (c.height = c.clientHeight * 2);
+        const grad = d.createLinearGradient(0, 0, w, 0);
+        const ink = tones[display][0];
+        grad.addColorStop(0, "transparent");
+        grad.addColorStop(0.35, "transparent");
+        grad.addColorStop(0.7, "rgb(" + ink + " / .18)");
+        grad.addColorStop(0.88, "#99e6da42");
+        grad.addColorStop(1, "transparent");
+        d.strokeStyle = grad;
+        d.lineWidth = 1.5;
+        for (let j = 0; j < 66; j++) {
+          const u = j / 65;
+          d.beginPath();
+          for (let i = 0; i <= 400; i++) {
+            const x = i / 400;
+            d.lineTo(
+              x * w,
+              h *
+                (0.55 +
+                  0.26 * Math.sin(12 * x + u * 1.8) * Math.cos(4 * x - 2 * u) +
+                  0.102 * Math.cos(30 * x + u * 3.5)),
+            );
+          }
+          d.stroke();
+        }
+      }
+      window.addEventListener("resize", draw);
+      setInterval(() => {
+        for (const { el, a, data } of meters) {
+          a.getFloatTimeDomainData(data);
+          const rms = Math.sqrt(
+            data.reduce((n, x) => n + x * x, 0) / data.length,
+          );
+          el.style.transform =
+            "scaleX(" +
+            (playing
+              ? Math.max(0, Math.min(1, 1 + Math.log10(rms + 1e-6) / 3))
+              : 0) +
+            ")";
+        }
+      }, 90);
+      controls();
+    </script>
+  </body>
+</html>

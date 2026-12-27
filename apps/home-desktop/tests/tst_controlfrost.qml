@@ -86,6 +86,10 @@ TestCase {
                     verify(contrast(m.nightAccent, fill) >= 3, "Focus on " + fill)
                 }
                 verify(contrast(m.nightAccent, m.panel) >= 4.5)
+                verify(contrast(m.controlActiveInk, m.controlActive) >= 4.5)
+                for (const other of [m.panel, m.controlNightRest, m.nightSelection, m.controlNightHover])
+                    verify(contrast(m.controlActive, other) >= 3,
+                           "Focus fill at " + i/12 + "h on " + other + " ratio " + contrast(m.controlActive, other))
             }
         }
     }
@@ -101,23 +105,28 @@ TestCase {
         surface.pressed = false
         surface.keyboard = false
         waitForRendering(surface)
-        const saved = surface.color
+        const saved = Qt.color(surface.color.toString())
         surface.keyboard = true
         verify(waitForRendering(surface))
         const frame = grabImage(surface)
         const x = surface.width / 2
         const y = surface.height / 2
-        // Sample the rendered edge, including any antialiasing.
+        // The whole pill lights up. No separate outline or underline.
+        const hover = Qt.color(data.bright ? surface.mood.controlDayHover : surface.mood.controlNightHover)
+        verify(luminance(surface.color) > luminance(hover))
+        verify(luminance(surface.color) > luminance(saved))
+        compare(surface.border.width, 0)
         for (const [px, py] of [[0, y], [surface.width - 1, y], [x, 0], [x, surface.height - 1]]) {
             const edge = frame.pixel(px, py)
-            verify(contrast(edge, surface.color) >= 3)
-            verify(contrast(edge, saved) >= 3)
+            // Allow only a few channel levels for antialiasing at the curve.
+            for (const channel of ["r", "g", "b"])
+                fuzzyCompare(edge[channel], frame.pixel(x, y)[channel], 4 / 255)
         }
         // The label area stays clear, including the former underline position.
         compare(frame.pixel(x, surface.height-6), surface.color)
         surface.keyboard = false
         verify(waitForRendering(surface))
-        compare(grabImage(surface).pixel(x, 0), saved)
+        compare(grabImage(surface).pixel(x, y), saved)
     }
 
     function test_readableFill_data() {
@@ -137,7 +146,7 @@ TestCase {
         surface.pressed = data.state === "pressed"
         surface.keyboard = data.state === "keyboard"
 
-        compare(surface.border.width, surface.keyboard ? surface.mood.focusStroke : 0)
+        compare(surface.border.width, 0)
         compare(surface.color.a, 1)
         const ratio = contrast(surface.ink, surface.color)
         verify(ratio >= 4.5, "Control text contrast " + ratio)

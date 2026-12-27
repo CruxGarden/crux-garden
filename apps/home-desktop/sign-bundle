@@ -1,7 +1,11 @@
 # Shared by the Home and Installer DMG scripts. The temporary keychain
 # and identity come from with-developer-id. Default builds are ad hoc.
 sign() {
-  codesign --force --timestamp --options runtime --keychain "$HOME_KEYCHAIN" --sign "$HOME_SIGN_ID" "$1"
+  local item=$1
+  if [[ $item == "$app" && -n ${speech_entitlements:-} ]]; then
+    set -- --entitlements "$speech_entitlements" "$item"
+  fi
+  codesign --force --timestamp --options runtime --keychain "$HOME_KEYCHAIN" --sign "$HOME_SIGN_ID" "$@"
 }
 if [[ -n ${HOME_SIGN_ID:-} ]]; then
   while IFS= read -r -d '' item; do

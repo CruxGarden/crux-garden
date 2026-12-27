@@ -1,0 +1,76 @@
+{
+  "title": "Deliver Calendar alerts while Home is out of focus",
+  "goal": "Confirm each delivery with the running owner, even while another app has focus. Keep schedule details private and never repeat a chime.",
+  "criteria": [
+    {
+      "id": "AC-calendar-alerts-7",
+      "level": "ui",
+      "require": ["desktop", "web"],
+      "test": "late-pending-timer",
+      "expect": "While Home is hidden and listening, deliver a new timer's pending reply just after its deadline. Stay silent until Home confirms it is due, then claim and play exactly once.",
+      "expected": [0, 1, 1]
+    },
+    {
+      "id": "AC-calendar-alerts-6",
+      "level": "ui",
+      "require": ["desktop", "web"],
+      "test": "remote-timer-during-cancel",
+      "expect": "Hide Home while a cancellation reply is stalled. Start a short timer on another client and confirm the cancellation is still pending when that timer chimes. After the reply, count one cancellation, one claim for the new timer and one chime.",
+      "expected": [true, 1, 1, 1]
+    },
+    {
+      "id": "AC-calendar-alerts-5",
+      "level": "ui",
+      "require": ["desktop", "web"],
+      "test": "pending-save",
+      "expect": "Hide Home while a cancellation reply is stalled. Check a different reminder at its deadline and hear it once. Accept the original save reply without replaying either the change or the sound.",
+      "expected": [1, 1, 1]
+    },
+    {
+      "id": "AC-calendar-alerts-4",
+      "level": "ui",
+      "require": ["desktop", "web"],
+      "test": "minimize-read",
+      "expect": "Minimize Home while a foreground list is stalled. Check the deadline once in the background, ignore the late list, chime once and send no schedule changes.",
+      "expected": [1, 1, 0]
+    },
+    {
+      "id": "AC-calendar-alerts-3",
+      "level": "ui",
+      "require": ["desktop", "web"],
+      "test": "claimed-elsewhere",
+      "expect": "After observing a pending reminder or timer become due, request playback. If another local client already claimed the delivery, keep the alert visible and make no sound.",
+      "expected": [true, 0]
+    },
+    {
+      "id": "AC-calendar-alerts-1",
+      "level": "ui",
+      "require": [
+        "desktop",
+        "web"
+      ],
+      "test": "external-save",
+      "expect": "A remote timer save prompts a fresh read before the next scheduled poll. Ignore the stale reply and disarm a cancelled timer without chiming.",
+      "expected": [
+        true,
+        3,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "AC-calendar-alerts-2",
+      "level": "ui",
+      "require": [
+        "desktop",
+        "web"
+      ],
+      "test": "deadline-retry",
+      "expect": "A hidden Calendar retries a lost deadline read once. A stale response cannot remove or repeat the confirmed chime.",
+      "expected": [
+        2,
+        1
+      ]
+    }
+  ]
+}

@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""Boot a candidate in UEFI QEMU on a disposable Ubuntu runner, without networking."""
+from contextlib import ExitStack, contextmanager
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import socket
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+
+def run(*args, **kwargs):
+    return sp.run(args, check=True, **kwargs)
+
+
+def monitor(command):
+    with socket.socket(socket.AF_UNIX) as channel:
+        channel.settimeout(20)
+        channel.connect("monitor")
+        stream = channel.makefile("rb")
+        if "QMP" not in json.loads(stream.readline()):
+            raise RuntimeError("QEMU monitor did not answer")
+        for request in ({"execute": "qmp_capabilities"}, command):
+            channel.sendall(json.dumps(request).encode() + b"\n")
+            while True:
+                reply = json.loads(stream.readline())
+                if "error" in reply:
+                    raise RuntimeError(reply["error"])
+                if "return" in reply:
+                    break
+        stream.close()
+
+
+def screen(name):
+    from PIL import Image
+
+    monitor({"execute": "screendump", "arguments": {"filename": "display.ppm"}})
+    with Image.open("display.ppm") as image:
+        image.save(evidence / (name + ".png"))
+
+
+@contextmanager
+def vm(phase, extra, *, port=None):
+    log = evidence / (phase + ".log")
+    with ExitStack() as resources:
+        # The Fedora ARM installer uses the virt machine's UART. Listen
+        # before launching QEMU, inside this runner's private scratch dir.
+        listener = None
+        serial = "file:" + str(log)
+        if cpu == "aarch64" and phase == "interactive":
+            listener = resources.enter_context(socket.socket(socket.AF_UNIX))
+            listener.bind("installer.sock")
+            listener.listen(1)
+            listener.settimeout(30)
+            serial = "unix:installer.sock"
+        args = base.copy()
+        if port is not None:
+            if phase != "paired" or port.family != socket.AF_UNIX or cpu != "x86_64":
+                raise RuntimeError("Expected a private TV test socket")
+            serial = "null"
+            index = args.index("-nic")
+            if args[index+1] != "none":
+                raise RuntimeError("Unexpected VM network")
+            del args[index:index+2]
+            args[args.index("-m")+1] = "4096"
+            args[args.index("-smp")+1] = "2"
+        # The runner can reset the KVM ACL when a VM opens the device.
+        # Finish one launch before granting the next TV access. Retry only
+        # an initial KVM permission failure, never a guest or UI failure.
+        paired_kvm = port is not None and "kvm" in base
+        for attempt in range(2):
+            Path("monitor").unlink(missing_ok=True)
+            errors = resources.enter_context(tempfile.TemporaryFile()) if paired_kvm else None
+            if "kvm" in base:
+                run("sudo", "-n", "setfacl", "-m", f"u:{os.getuid()}:rw", "/dev/kvm")
+            process = sp.Popen([*args, "-qmp", "unix:monitor,server=on,wait=off",
+                                "-serial", serial, *extra], stderr=errors,
+                               pass_fds=() if port is None else (port.fileno(),))
+            try:
+                if paired_kvm:
+                    deadline = time.monotonic() + 30
+                    while process.poll() is None:
+                        try:
+                            monitor({"execute": "query-status"})
+                            break
+                        except (FileNotFoundError, ConnectionRefusedError):
+                            if time.monotonic() >= deadline:
+                                raise RuntimeError("Paired TV monitor did not start")
+                            time.sleep(0.2)
+                    else:
+                        errors.seek(0)
+                        if attempt == 0 and b"failed to initialize kvm: Permission denied" in errors.read(4096):
+                            time.sleep(1)
+                            continue
+                        raise RuntimeError("Paired TV did not start")
+                console = resources.enter_context(listener.accept()[0]) if listener else None
+                yield process, console
+                return
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(15)
+                    except sp.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+
+
+def screen_text(phase):
+    return run("tesseract", evidence / (phase + ".png"), "stdout",
+               capture_output=True, text=True).stdout
+
+
+def panel_text(phase):
+    # Automatic text detection can skip a light-on-dark panel entirely.
+    # Retry the same untouched frame as dark text on a plain background.
+    from io import BytesIO
+    from PIL import Image
+
+    with Image.open(evidence / (phase + ".png")) as image:
+        ink = image.convert("L").point(lambda value: 255 if value < 150 else 0)
+        data = BytesIO()
+        ink.save(data, format="PNG")
+    return run("tesseract", "stdin", "stdout", "--psm", "6",
+               input=data.getvalue(), capture_output=True).stdout.decode("utf-8", "replace")
+
+
+def wait_for_screen(phase, process, pattern, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and process.poll() is None:
+        time.sleep(4)
+        screen(phase)
+        result = screen_text(phase)
+        if (phase in ("first-desktop", "family", "direct", "family-consent", "first", "second")
+                or phase.startswith("tv-")) and not re.search(pattern, result, re.I):
+            result = panel_text(phase) or result
+        # A terminal error returns to the launcher. Waiting 90 more seconds
+        # cannot open a new window without another explicit remote action.
+        if phase == "tv-chooser" and re.search(r"Open TV calls", result, re.I):
+            if re.search(r"start the protected call window", result, re.I):
+                raise RuntimeError("Could not verify tv-chooser: protected window startup")
+            if re.search(r"stopped while building the call screen", result, re.I):
+                raise RuntimeError("Could not verify tv-chooser: call screen construction")
+        if re.search(pattern, result, re.I):
+            print(result[:1300], flush=True)
+            return
+    print("Last screen", phase, result[-800:] if process.poll() is None else "VM exited", flush=True)
+    if phase == "installer":
+        # Distinguish a blank framebuffer from stalled firmware. Never
+        # publish raw guest logs, only the startup milestones seen.
+        path = evidence / "interactive.log"
+        serial = path.read_bytes().lower() if path.is_file() else b""
+        marks = [tag for tag in ("UEFI", "BdsDxe", "GRUB", "EFI stub", "Linux version",
+                                 "dracut", "anaconda", "Installation Destination", "Kernel panic")
+                 if tag.lower().encode() in serial]
+        print("Installer serial milestones", marks, "bytes", len(serial), flush=True)
+    raise RuntimeError("Could not verify " + phase)
+
+
+def press(*keys):
+    for key in keys:
+        monitor({"execute": "send-key", "arguments": {
+            "keys": [{"type": "qcode", "data": key}], "hold-time": 75}})
+        time.sleep(0.55)
+
+
+def virtual_cpu(cpu, kvm):
+    # Use a fixed 64-bit CPU for the ARM software emulator. Hardware
+    # acceleration still exposes the host CPU on matching runners.
+    if kvm:
+        return "host"
+    return "cortex-a72" if cpu == "aarch64" else "max"
+
+
+def serial_install(console):
+    """Follow the ARM text menus on the same isolated blank disk."""
+    # Consume only new output at each step. Retain enough for a split prompt
+    # and strip terminal formatting. Never log raw guest console contents.
+    def choose(step, pattern, keys, timeout=180):
+        deadline = time.monotonic() + timeout
+        tail = b""
+        while time.monotonic() < deadline:
+            console.settimeout(max(0.1, deadline - time.monotonic()))
+            try:
+                chunk = console.recv(65536)
+            except TimeoutError:
+                break
+            if not chunk:
+                break
+            tail = (tail + chunk)[-131072:]
+            text = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", tail)
+            if re.search(pattern, text, re.I):
+                print("ARM installer reached", step, flush=True)
+                for key in keys:
+                    time.sleep(1)
+                    console.sendall(key + b"\r")
+                return
+        raise RuntimeError("ARM installer did not reach " + step)
+
+    choose("destination", rb"Installation\s+Destination", [b"3"], 900)
+    choose("blank disk", rb"\b1 disk selected[\s\S]{0,100}\b64 GiB free", [b"c"])
+    choose("use free space", rb"Use\s+Free\s+Space", [b"3", b"c"])
+    choose("standard partition", rb"Standard\s+Partition", [b"1", b"c"])
+    choose("storage confirmed", rb"Automatic\s+partitioning", [b"b"])
+    choose("ready to reboot", rb"Press\s+ENTER\s+to\s+(quit|reboot)", [b""], 1800)
+
+
+def report_tv_failure(process):
+    # Only after a failed first boot in the isolated x86 TV job. Stop the
+    # writer before reading the temporary disk. Do not print any guest text.
+    if os.getenv("CHECK_TV_BOOT") != "1":
+        return
+    try:
+        monitor({"execute": "system_powerdown"})
+        if process.wait(timeout=90) != 0:
+            return
+        helper = Path(__file__).with_name("inspect-tv-boot")
+        status = "complete"
+        try:
+            data = run(sys.executable, "-IB", helper, capture_output=True, timeout=180).stdout
+        except sp.TimeoutExpired as error:
+            status, data = "timeout", error.stdout or b""
+        except sp.CalledProcessError as error:
+            status, data = "error", error.stdout or b""
+        stages = {b"launch", b"filesystems", b"audit", b"journal"}
+        allowed = {b"browser fault in libc", b"browser fault", b"browser system call blocked",
+                   b"browser denied chroot", b"greeter denied namespace chroot",
+                   b"browser policy denial", b"no matching persistent event"}
+        lines = data.splitlines()
+        labels = set(lines) - stages
+        if labels <= allowed:
+            stage = next((s.decode() for s in reversed(lines) if s in stages), "start")
+            if status != "complete":
+                labels.discard(b"no matching persistent event")
+            result = ", ".join(sorted(s.decode() for s in labels)) or "unavailable"
+            print(f"Installed TV evidence: {result} ({stage} {status})", flush=True)
+            return
+    except (OSError, RuntimeError, sp.SubprocessError, ValueError):
+        pass
+    print("Installed TV evidence unavailable", flush=True)
+
+
+def install():
+    # Only expose the disposable, blank test disk and the read-only installer.
+    run("bsdtar", "-xf", iso, "home.ks")
+    if Path("home.ks").read_bytes() != stock:
+        raise RuntimeError("Installer answers do not match checkout")
+    run("qemu-img", "create", "-q", "-f", "qcow2", "blank.qcow2", "64G")
+    disc = ["-device", "virtio-scsi-pci,id=scsi",
+            "-drive", f"file={iso},if=none,id=media,format=raw,readonly=on",
+            "-device", "scsi-cd,drive=media,bootindex=1"]
+    with vm("interactive", disc) as (process, console):
+        if console is not None:
+            serial_install(console)
+        else:
+            wait_for_screen("installer", process, r"Installation Destination|User creation", 900)
+            press("3", "ret")
+            wait_for_screen("selection", process, r"disk selected|64 GiB free", 120)
+            press("c", "ret", "3", "ret", "c", "ret", "1", "ret", "c", "ret")
+            wait_for_screen("partition", process, r"Automatic\s+partit|begin installation|No user will be created", 60)
+            press("b", "ret")
+            wait_for_screen("install", process, r"Installation.*complete|Press ENTER|ENTER to (quit|reboot)|Installation.*finished", 750)
+            press("ret")
+        if process.wait(timeout=180) != 0:
+            raise RuntimeError("Installer did not exit cleanly")
+
+
+def check():
+    install()
+    paired = cpu == "x86_64" and os.getenv("CHECK_TV_PAIR") == "1"
+    if paired:
+        # Keep the initial installation pristine for the pair. The existing
+        # networkless boot checks write only to a separate disposable copy.
+        Path("first-tv").mkdir(mode=0o700)
+        shutil.copyfile("vars.fd", "first-tv/vars.fd")
+        run("qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", "blank.qcow2", "first-tv/blank.qcow2")
+    # Each boot starts a new QEMU process without the ISO. Verify a live input
+    # response in Home without injecting services or changing the installed OS.
+    for phase in ("first", "second"):
+        with vm(phase, []) as (process, _):
+            time.sleep(65)
+            if phase == "first":
+                # Take the same path as a new household. No network adapter,
+                # service configuration, acceptance, camera or microphone.
+                wait_for_screen("first-desktop", process, r"Welcome to Crux Garden[\s\S]*Explore Home", 180)
+                press("down", "down", "down", "ret")
+                wait_for_screen("family", process, r"Visit family[\s\S]*Call directly|Try a direct visit", 45)
+                press("down", "ret")
+                wait_for_screen("direct", process, r"Open TV calls|No service or relay", 45)
+                if cpu == "x86_64":
+                    # Enter the actual installed helper, not just its launcher.
+                    # No network adapter or media devices. A leading 5 cannot
+                    # form an invitation, even if OK is pressed again.
+                    press("ret")
+                    try:
+                        wait_for_screen("tv-chooser", process, r"Call from TV|Join a visit", 90)
+                    except RuntimeError:
+                        report_tv_failure(process)
+                        raise
+                    press("ret")
+                    wait_for_screen("tv-direct", process, r"Host directly|Enter direct code", 45)
+                    press("right", "ret")
+                    wait_for_screen("tv-keypad", process, r"someone\s+you\s+trust|Clear\s+0\s+Delete", 45)
+                    press("right", "ret")
+                    wait_for_screen("tv-invalid", process, r"Check the code", 45)
+                    press("esc")
+                    wait_for_screen("tv-closed", process, r"Open TV calls", 45)
+                    print("Installed TV helper rejected an invalid prefix and returned to Home", flush=True)
+                press("esc", "down", "down", "ret")
+                wait_for_screen("family-consent", process, r"Enable and continue|Calls are direct unless", 45)
+                press("esc", "esc")
+                time.sleep(2)
+                print("Remote reached family pairing consent and backed out", flush=True)
+            for attempt in range(8):
+                screen(phase + "-before-menu")
+                press("f12")
+                try:
+                    wait_for_screen(phase, process, r"Show stats|Shut down|F8\s+Performance|F12\s+System|Crux Garden OS.{0,60}\n.*Performance", 13)
+                    break
+                except RuntimeError:
+                    if process.poll() is not None or attempt == 7:
+                        raise
+            print(phase, "Home responded to F12", flush=True)
+            press("esc")
+            time.sleep(3)
+            screen(phase + "-home")
+            if phase == "first":
+                monitor({"execute": "system_powerdown"})
+                if process.wait(timeout=180) != 0:
+                    raise RuntimeError("First boot did not power down cleanly")
+    if paired:
+        import runpy
+        here = Path(__file__).resolve().parent
+        wire = runpy.run_path(str(here / "tv_wire.py"))
+        runpy.run_path(str(here / "installed_pair.py"))["check"](globals(), wire)
+
+
+if __name__ == "__main__":
+    if os.geteuid() == 0 or os.getenv("CHECK_RUNNER") != "github-hosted":
+        sys.exit("Requires an unprivileged disposable hosted runner")
+    iso = Path(sys.argv[1]).resolve(strict=True)
+    if not iso.is_file() or "," in str(iso):
+        sys.exit("Expected a regular installer file")
+    evidence = Path(sys.argv[2]).resolve()
+    evidence.mkdir(mode=0o700)
+    stock = (Path(__file__).resolve().parents[1] / "poc/home.ks").read_bytes()
+    if iso.name == "Crux-Garden-OS-arm64.iso":
+        cpu, machine = "aarch64", "virt"
+        firmware = Path("/usr/share/AAVMF/AAVMF_CODE.fd")
+    elif iso.name == "Crux-Garden-OS-x86_64.iso":
+        cpu, machine = "x86_64", "q35"
+        firmware = Path("/usr/share/OVMF/OVMF_CODE_4M.fd")
+    else:
+        sys.exit("Unknown installer")
+    kvm = platform.machine() == cpu and os.access("/dev/kvm", os.R_OK | os.W_OK)
+    base = ["qemu-system-" + cpu, "-machine", machine, "-accel", "kvm" if kvm else "tcg",
+            "-cpu", virtual_cpu(cpu, kvm), "-smp", "4", "-m", "6144",
+            "-nodefaults", "-no-reboot", "-nic", "none", "-display", "none",
+            "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}",
+            "-drive", "if=pflash,format=raw,file=vars.fd",
+            "-drive", "if=virtio,file=blank.qcow2,format=qcow2,discard=unmap",
+            "-device", "virtio-gpu-pci,xres=1280,yres=720", "-device", "virtio-rng-pci",
+            "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet"]
+    with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as scratch:
+        os.chdir(scratch)
+        shutil.copyfile(str(firmware).replace("_CODE", "_VARS"), "vars.fd")
+        print(iso.name, "KVM" if kvm else "TCG", flush=True)
+        if os.getenv("CHECK_UPGRADE_ISO"):
+            import runpy
+            harness = Path(__file__).resolve().parents[2] / "tools/os-upgrade/host.py"
+            runpy.run_path(str(harness))["exercise"](globals())
+        else:
+            check()

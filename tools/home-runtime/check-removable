@@ -1,0 +1,19 @@
+#!/bin/bash
+# macOS, isolated filesystem rehearsal. Only attach the new scratch image.
+set -euo pipefail
+: "${HOME_RUNTIME:?Set HOME_RUNTIME to a built Home runtime}"
+test "$(uname -s)" = Darwin
+cd "$(dirname "$0")/../.."
+test -f "$HOME_RUNTIME/home.cjs"
+work=$(mktemp -d "${TMPDIR:-/tmp}/cg-removable.XXXXXXXX")
+mkdir "$work/volume"
+hdiutil create -size 160m -fs ExFAT -volname CGTEST -type UDIF "$work/test.dmg"
+hdiutil attach -nobrowse -noautoopen -mountpoint "$work/volume" "$work/test.dmg"
+cleanup() {
+  hdiutil detach "$work/volume" || return
+  rmdir "$work/volume" 2>/dev/null || :
+  rm -f "$work/test.dmg"
+  rmdir "$work"
+}
+trap cleanup EXIT
+HOME_TEST_REMOVABLE="$work/volume" node --test --test-name-pattern='recover a populated Home' apps/home-desktop/garden-view/home-backup.test.cjs

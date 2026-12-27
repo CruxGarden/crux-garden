@@ -6,8 +6,7 @@ install -Dm755 crux_update.py "$d/bin/crux-update"
 install -Dm755 owner "$d/libexec/crux-owner"
 install -Dm644 ../preview.pem "$d/share/crux-os/preview.pem"
 install -Dm644 -t "$d/lib/systemd/system" *.service *.timer
-mkdir -p "$d/lib/tmpfiles.d"
-echo 'd /run/crux-os 0755 greetd greetd -' > "$d/lib/tmpfiles.d/crux-os.conf"
+install -Dm644 crux-os.conf "$d/lib/tmpfiles.d/crux-os.conf"
 if [[ -f ../sequence ]]; then
     grep -Ex '[1-9][0-9]{0,16}' ../sequence
     install -Dm644 ../sequence "$d/share/crux-os/sequence"

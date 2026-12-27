@@ -2,15 +2,45 @@ FROM localhost/crux-deps:44
 COPY payload/ /
 COPY session /usr/libexec/crux-home/session
 COPY greetd.toml /etc/greetd/config.toml
+# In the installed x86 session the Qt browser inherits greetd's xdm_t.
+# Chromium restricts its own filesystem root inside a new user namespace.
+# Allow that single namespace check only, never host capability:sys_chroot.
+RUN set -eu; \
+  if [ "$(rpm --eval '%{_arch}')" = x86_64 ]; then \
+    module=/tmp/crux_tv_sandbox.cil; \
+    printf '%s\n' '(allow xdm_t self (cap_userns (sys_chroot)))' > "$module"; \
+    semodule -s targeted --noreload -i "$module"; \
+    rm -f "$module"; \
+    semodule -s targeted -l | grep -Eq '^crux_tv_sandbox([[:space:]]|$)'; \
+  fi
 # OSTree provides boot.mount. A second GPT-generated boot.automount can
 # detach the bind mount before ostree-finalize-staged finishes on shutdown.
 RUN set -eu; \
-  chmod +x /usr/libexec/crux-home/session; \
-  printf '%s\n' 'enable greetd.service' 'enable crux-update.timer' 'enable crux-owner.service' 'enable crux-health.service' 'disable sshd.service' 'disable bootc-fetch-apply-updates.timer' > /usr/lib/systemd/system-preset/20-crux.preset; \
+  chmod 0755 /usr/libexec/crux-home/session; \
+  systemd-tmpfiles --create --prefix=/var/lib/greetd /usr/lib/tmpfiles.d/crux-os.conf; \
+  printf '%s\n' 'enable NetworkManager.service' 'enable bluetooth.service' 'enable greetd.service' 'enable crux-update.timer' 'enable crux-owner.service' 'enable crux-health.service' 'disable sshd.service' 'disable bootc-fetch-apply-updates.timer' > /usr/lib/systemd/system-preset/20-crux.preset; \
   systemctl mask boot.automount sshd.service sshd.socket bootc-fetch-apply-updates.timer; \
   test "$(readlink /etc/systemd/system/boot.automount)" = /dev/null; \
-  systemctl enable greetd.service crux-update.timer crux-owner.service crux-health.service; \
+  systemctl enable NetworkManager.service bluetooth.service greetd.service crux-update.timer crux-owner.service crux-health.service; \
+  test -L /etc/systemd/system/greetd.service.requires/crux-owner.service; \
   systemctl set-default graphical.target; \
   sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Crux Garden OS (Home POC)"/;s/^DEFAULT_HOSTNAME=.*/DEFAULT_HOSTNAME="crux-garden"/' /usr/lib/os-release; \
+  test -x /usr/libexec/crux-home/crux-tv-focus; \
+  test -s /usr/libexec/crux-home/licenses/LICENSE.wlr-protocols; \
+  test -x /usr/libexec/crux-home/crux-tv-call; \
+  if /usr/libexec/crux-home/crux-tv-call; then exit 1; else test "$?" = 2; fi; \
+  for asset in visit.html visit.css visit.js face.ttf; do test -s "/usr/libexec/crux-home/tv-call/$asset"; done; \
   test -x /usr/libexec/crux-home/gyro; \
-  ! ldd /usr/libexec/crux-home/gyro | grep 'not found'
+  for tool in bootc curl openssl passwd sudo useradd id sync install mv touch systemctl pgrep; do \
+    command -v "$tool" >/dev/null || { echo "Missing system command $tool" >&2; exit 1; }; \
+  done
+
+# Only the bootable images have a kernel. Check the target, never the builder.
+RUN set -eu; \
+  systemctl is-enabled --quiet bluetooth.service; \
+  grep -q 'ID_INPUT_JOYSTICK.*TAG+="uaccess"' /usr/lib/udev/rules.d/70-uaccess.rules; \
+  ls /usr/lib/firmware/intel/ibt-*.sfi* /usr/lib/firmware/rtl_bt/*_fw.bin* /usr/lib/firmware/mediatek/BT_RAM_CODE_*.bin* >/dev/null; \
+  for kernel in /usr/lib/modules/*; do \
+    modinfo -k "$(basename "$kernel")" bluetooth btusb uhid hidp btintel btrtl btmtk btbcm \
+      hid-playstation hid-nintendo hid-microsoft >/dev/null; \
+  done

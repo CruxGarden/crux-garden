@@ -18,7 +18,7 @@ for item in "$app/Contents/PlugIns/sqldrivers" "$app/Contents/Frameworks/"{libio
   if [[ -e "$item" ]]; then mv "$item" "$out/excluded/"; fi
 done
 res="$app/Contents/Resources"
-mkdir -p "$res/licenses" "$out/Gyro.iconset"
+mkdir -p "$res/licenses"
 cp "$root/LICENSE" "$root"/packages/garden-ui/fonts/{Outfit,CormorantGaramond}-OFL.txt \
    "$root"/apps/home-desktop/licenses/{LGPL,GPL}-3.0.txt "$res/licenses/"
 cp "$(brew --prefix openssl@3)/LICENSE.txt" "$res/licenses/OpenSSL.txt"
@@ -30,12 +30,7 @@ reverse engineer the application to debug such modifications. See LGPL-3.0.txt
 and GPL-3.0.txt. OpenSSL, Zstandard and the fonts have separate licenses.
 balenaEtcher is an independent application and is not included.
 NOTICE
-magick -size 1024x1024 xc:none -fill '#071b17' -draw 'roundrectangle 48,48 976,976 205,205' \
-  \( "$root/docs/projects/home/design/gyro-mark.png" -resize 732x732 \) -gravity center -compose over -composite "$out/icon.png"
-for n in 16 32 128 256 512; do
-  magick "$out/icon.png" -resize "${n}x${n}" "$out/Gyro.iconset/icon_${n}x${n}.png"
-  magick "$out/icon.png" -resize "$((2*n))x$((2*n))" "$out/Gyro.iconset/icon_${n}x${n}@2x.png"
-done
+xcrun swift "$root/apps/home-desktop/mac-icon.swift" "$root/docs/projects/home/design/gyro-mark.png" "$out/Gyro.iconset"
 iconutil -c icns -o "$res/Gyro.icns" "$out/Gyro.iconset"
 plutil -replace CFBundleIconFile -string Gyro "$app/Contents/Info.plist"
 python3 -B "$root/experiments/home-audit/sources/bundle.py" Installer macos \

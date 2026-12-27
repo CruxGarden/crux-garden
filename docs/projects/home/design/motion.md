@@ -8,6 +8,36 @@ Keep attention on Gyro and the current task. Anchor the camera and flower roots 
 
 Home eases into the full camera movement as the interface recedes for idle exploration. The Installer and homepage keep the quiet composition. Check a whole turn in daylight and at night, including the return from idle. Reduced motion still takes precedence.
 
+## Route motion
+
+### Finding your place in the Garden
+
+Start with a readable 3D angle. When someone selects a Crux, keep the orientation, move toward the selection and leave the branch and its way back in view. **Fit** brings the visible neighborhood into frame without changing the selected Crux. On the first switch to 2D, seed the planar layout from the projection. Keep the two simulations independent afterwards. A pearl drag adjusts the visualization only. Preserve the actual placement, selection and navigation history.
+
+[Garden View](../../../../apps/home-desktop/garden-view/GardenView.qml) adapts [3d-force-graph](https://github.com/vasturiano/3d-force-graph) and [force-graph](https://github.com/vasturiano/force-graph) for Qt Quick. The [solver](../../../../apps/home-desktop/garden-view/Map.js) uses the D3 link, charge and center forces with a 60 Hz simulation clock. Weaken Graft springs so placement remains legible. Sum charges directly for small neighborhoods. In a [large Garden](../../../../apps/home-desktop/README.md#large-garden-trial), solve the branches together and let terminal files follow their parents. Draw the context in one batch, then promote the selection and its neighbors to full pearls. Keep the parent available through the sidebar when fitting it would crowd the selected branch. Stop the solver after cooling. Keep the native Plasma shaders and retain the complete list. See the [pinned sources and licenses](../../../../apps/home-desktop/licenses/ForceGraph.txt).
+
+### Light and transitions
+
+In Atlas and Files, let the light follow the selected Crux. Give the selected pearl a soft halo and bring up its immediate children and the lines to them over the Plasma transition interval. Keep ancestors and other branches dim enough to read as context. Let hover reveal one more pearl without moving the camera. Search highlights matches. Reserve room for the selected label first, then hover and child labels. When space runs out, preserve the sidebar as a complete list.
+
+Carry the weather clock and cloud light from Home into both graphs. Rain, wind and flower motion should continue through a route change. Pausing the graph should leave the weather alone. Reduced motion holds the forest still.
+
+Scroll the sidebar under the pointer without moving the graph or lighting up each Crux in passing. In Files, let folders move between the split and expanded grid positions. Reversing the transition should bring the same folders back along their paths.
+
+Give each navigation change a departure and an arrival. Respond to input on the next available frame. Keep the place the person came from recognizable as the new view arrives. Leave the background steady. Direct gestures, dividers, focus and typing should track input immediately.
+
+Use [RouteMotion](../../../../apps/home-desktop/navigation/RouteMotion.qml) in Qt Home. Choose the kind by what stays on screen. Durations, curves and lift are defined together using the Plasma palette. These are implementation choices that can change without changing API routes or navigation history.
+
+| Kind | Use | Handoff |
+| --- | --- | --- |
+| Page | Home, Library, Apps, a different Crux on the same shelf | Use the Home frame clock. Withdraw the outgoing content, accept the staged API result at zero visibility, then enter once Gyro clears the shelf. Keep the existing stagger and flight. |
+| Overlay | Atlas, Files, settings, previews and dialogs | Present immediately, let the outgoing controls recede and keep the outgoing view alive through its exit. Disable it for input as soon as it leaves. Use [RouteTransition](../../../../apps/home-desktop/navigation/RouteTransition.qml) for Qt Popup hooks. |
+| Pane | Expand, split, swap sides and map-only layouts | Animate the split, side and graph visibility from their current values. Use the same progress for the graph center, lighting and controls. Keep the selected Crux and camera independent of layout. |
+
+For a new set of neighbors inside a persistent sidebar, replay only the contents. Keep the search field stable. Refreshing the current data in place should leave the current route alone. The conversation camera, idle exploration and background lighting retain their own continuous motion.
+
+Run `--check-home-navigation` on a Home service build, then repeat with `--reduce-motion`. The [installed journey](../../../../apps/home-desktop/navigation/HomeJourney.h) uses temporary data and exercises settings, back and forward, map entry and exit, expansion reversal, swapped sides, map-only and compact navigation. Add `--screenshots` in a scratch directory to review the composition.
+
 ## Recognition and depth
 
 ![Idle beside Delighted, with the same white pearl and a more colorful glass edge](screens/joy.jpg)

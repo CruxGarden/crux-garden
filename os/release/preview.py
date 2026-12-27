@@ -43,11 +43,57 @@ def sign(data):
     return result
 
 
+def multipart(options, path, cache, part_size=128 * 1024**2):
+    """Stage large disk images without ever replacing a published object."""
+    def s3(action, *args):
+        return subprocess.check_output(["aws", "s3api", action, *options, *args,
+                                        "--output", "json"])
+
+    upload = json.loads(s3("create-multipart-upload", "--cache-control", cache,
+                           "--checksum-algorithm", "SHA256"))["UploadId"]
+    args = ["--upload-id", upload]
+    parts = []
+    completed = False
+    try:
+        with tempfile.TemporaryDirectory() as scratch, path.open("rb") as src:
+            part = Path(scratch) / "part"
+            while chunk := src.read(part_size):
+                n = len(parts) + 1
+                part.write_bytes(chunk)
+                checksum = encoded(hashlib.sha256(chunk).digest())
+                result = json.loads(s3("upload-part", *args, "--part-number", str(n),
+                                       "--body", part, "--checksum-sha256", checksum))
+                client.require(result["ChecksumSHA256"] == checksum, "Part checksum mismatch")
+                parts.append({"PartNumber": n, "ETag": result["ETag"], "ChecksumSHA256": checksum})
+            try:
+                s3("complete-multipart-upload", *args, "--if-none-match", "*",
+                   "--multipart-upload", json.dumps({"Parts": parts}))
+                completed = True
+            except subprocess.CalledProcessError as exc:
+                # A retry may find the exact immutable object. Never rely on
+                # multipart ETags or a composite checksum as a file digest.
+                destination = Path(scratch) / "existing"
+                try:
+                    s3("get-object", destination)
+                except subprocess.CalledProcessError:
+                    raise exc
+                with path.open("rb") as stream:
+                    verify(destination, hashlib.file_digest(stream, "sha256").hexdigest())
+    finally:
+        # Abort our own unfinished upload only. Completed IDs are already gone.
+        if not completed:
+            subprocess.run(["aws", "s3api", "abort-multipart-upload", *options, *args], check=False)
+
+
 def put(key, path, condition=("--if-none-match", "*"), mutable=False):
-    with path.open("rb") as stream:
-        checksum = encoded(hashlib.file_digest(stream, "sha256").digest())
     options = ["--bucket", CONFIG["bucket"], "--key", key]
     cache = "no-cache,max-age=0" if mutable else "public,max-age=31536000,immutable"
+    if path.stat().st_size > 5_000_000_000:
+        client.require(not mutable and tuple(condition) == ("--if-none-match", "*")
+                       and key.endswith((".iso", ".raw.zst")), "Expected immutable disk image")
+        return multipart(options, path, cache)
+    with path.open("rb") as stream:
+        checksum = encoded(hashlib.file_digest(stream, "sha256").digest())
     response = subprocess.run(["aws", "s3api", "put-object", *options, "--body", path,
                                "--checksum-sha256", checksum, "--cache-control", cache,
                                *condition], capture_output=True)
@@ -71,11 +117,7 @@ def inspect_image(oci, arch):
         blobs[digest] = path
         return path
 
-    data = json.loads(blob(ref).read_bytes())
-    cfg = json.loads(blob(data["config"]).read_bytes())
-    client.require(cfg["os"] == "linux" and cfg["architecture"] ==
-                   {"x86_64": "amd64", "arm64": "arm64"}[arch], "Unexpected image")
-    for layer in data["layers"]:
+    for layer in client.image_layers(ref, arch, blob):
         blob(layer)
     return ref, blobs
 
@@ -98,6 +140,13 @@ def advance(channel, sequence):
             # If it already exists, the conditional write will fail closed.
             condition = ("--if-none-match", "*")
         put(key, channel, condition, mutable=True)
+
+
+def missing_clients(kit):
+    import tarfile
+    with tarfile.open(kit, "r:gz") as archive:
+        dropbox, onedrive = archive.extractfile("os/migrate-clients.txt").read().splitlines()
+    return [label for label, value in (("Dropbox", dropbox), ("OneDrive", onedrive)) if not value]
 
 
 def main():
@@ -145,7 +194,7 @@ def main():
                 images[arch] = ref
                 pool.update(blobs)
         packages = f"packages-{arch}.tsv"
-        (out / packages).write_text(package_sources((directory / packages).read_text()))
+        (out / packages).write_text(package_sources((directory / packages).read_text(), arch))
     licenses = ["GPL-3.0.txt", "LGPL-3.0.txt"]
     for name in licenses:
         subprocess.run(["curl", "-fsS", "--retry", "3", "-o", out / name,
@@ -177,8 +226,12 @@ def main():
     notes = [f"[Verify the signature and follow the installation guide]({guide}).",
              "Living Plasma Garden preview. Gyro lights the flowers as the weather and daylight change.",
              "Leave Home idle for 90 seconds to watch Gyro explore. Press a key to return. Press M for sound.", "",
-             "Home is a scripted demo. Use a blank drive. Physical devices and Secure Boot remain unqualified.",
+             "Includes Atlas, local Home services, Gyro and direct TV visits. Use test data and keep a separate backup.",
+             "For fresh installs use a blank drive. Physical devices and Secure Boot remain unqualified.",
              "Use ARM64 only on compatible UEFI systems with suitable firmware. Test in a VM first.", ""]
+    missing = missing_clients(out / kit)
+    if missing:
+        notes.extend(["Cloud sign-in unavailable in this preview for " + " and ".join(missing) + ".", ""])
     notes.extend(f"- [{name}]({base}/{name})" for name in large)
     notes.extend(["", "Signed preview updates stage automatically and apply on reboot.",
                   "Keep backups. OS rollback preserves current data."])

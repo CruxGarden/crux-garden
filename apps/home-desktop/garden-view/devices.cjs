@@ -1,0 +1,341 @@
+// The loopback browser owns invitations. Phones never receive the browser grant.
+const fs = require('node:fs');
+const os = require('node:os');
+const https = require('node:https');
+const { join } = require('node:path');
+const {
+  randomBytes,
+  randomUUID,
+  createHash,
+  generateKeyPair,
+  X509Certificate,
+} = require('node:crypto');
+const { promisify } = require('node:util');
+const secret = () => randomBytes(32).toString('hex');
+const digest = (value) => createHash('sha256').update(value).digest('hex');
+function addresses() {
+  return [
+    ...new Set(
+      Object.values(os.networkInterfaces())
+        .flat()
+        .filter(
+          (a) =>
+            a &&
+            !a.internal &&
+            a.family === 'IPv4' &&
+            /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address),
+        )
+        .map((a) => a.address),
+    ),
+  ];
+}
+async function identity(host) {
+  const forge = require('node-forge');
+  const keys = await promisify(generateKeyPair)('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = forge.pki.publicKeyFromPem(keys.publicKey);
+  cert.serialNumber = '01' + randomBytes(15).toString('hex');
+  cert.validity.notBefore = new Date(Date.now() - 300000);
+  cert.validity.notAfter = new Date(Date.now() + 365 * 86400000);
+  const subject = [{ name: 'commonName', value: 'Crux Garden Home' }];
+  cert.setSubject(subject);
+  cert.setIssuer(subject);
+  cert.setExtensions([
+    { name: 'basicConstraints', cA: false },
+    { name: 'keyUsage', digitalSignature: true, keyEncipherment: true },
+    { name: 'extKeyUsage', serverAuth: true },
+    { name: 'subjectAltName', altNames: [{ type: 7, ip: host }] },
+  ]);
+  cert.sign(
+    forge.pki.privateKeyFromPem(keys.privateKey),
+    forge.md.sha256.create(),
+  );
+  return {
+    key: keys.privateKey,
+    cert: forge.pki.certificateToPem(cert),
+    host,
+    port: 0,
+    devices: [],
+  };
+}
+async function devices(
+  directory,
+  handle,
+  { homeId, authorId },
+  localOnly = false,
+  devicesChanged = () => {},
+  appliances,
+) {
+  const file = join(directory, 'paired-devices.json');
+  const hosts = () => (localOnly ? ['127.0.0.1'] : addresses());
+  // A damaged pairing file must never keep the local library from opening.
+  let state = null;
+  let pairAgain = false;
+  try {
+    const stat = fs.lstatSync(file);
+    if (stat.isFile() && stat.size < 65536) {
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      // Never silently adopt the previous owner's devices after a restore.
+      // Leave the file untouched until a new pairing is confirmed.
+      if (
+        !homeId ||
+        !authorId ||
+        saved.homeId !== homeId ||
+        saved.authorId !== authorId
+      ) {
+        pairAgain = true;
+      } else if (
+        Array.isArray(saved.devices) &&
+        saved.devices.length > 0 &&
+        saved.devices.length <= 16 &&
+        saved.devices.every(
+          (d) =>
+            d &&
+            typeof d.id === 'string' && d.id.length > 0 &&
+            typeof d.name === 'string' &&
+            typeof d.edit === 'boolean' &&
+            (d.manage === undefined || typeof d.manage === 'boolean') &&
+            (d.calendar === undefined || typeof d.calendar === 'boolean') &&
+            /^[a-f0-9]{64}$/.test(d.hash),
+        ) &&
+        new Set(saved.devices.map((d) => d.id)).size === saved.devices.length &&
+        new Set(saved.devices.map((d) => d.hash)).size === saved.devices.length &&
+        typeof saved.host === 'string' &&
+        Number.isInteger(saved.port) &&
+        saved.port > 0 &&
+        saved.port <= 65535
+      )
+        state = saved;
+    }
+  } catch {
+    /* Missing or invalid grants leave mobile access off. */
+  }
+  let live, invite, expiry;
+  function persist(next) {
+    if (next) {
+      const tmp = file + '.' + randomUUID();
+      fs.writeFileSync(tmp, JSON.stringify(next), { flag: 'wx', mode: 0o600 });
+      fs.renameSync(tmp, file);
+    } else fs.rmSync(file, { force: true });
+    state = next;
+    pairAgain = false;
+    devicesChanged();
+  }
+  function stop() {
+    appliances?.clear();
+    clearTimeout(expiry);
+    invite = null;
+    const old = live;
+    live = null;
+    if (old) {
+      old.close();
+      old.closeAllConnections();
+    }
+  }
+  async function start(config) {
+    if (
+      !hosts().includes(config.host) ||
+      Date.parse(new X509Certificate(config.cert).validTo) <= Date.now()
+    )
+      throw Error('Address or certificate unavailable');
+    const server = https.createServer(
+      {
+        key: config.key,
+        cert: config.cert,
+        minVersion: 'TLSv1.2',
+        requestTimeout: 15000,
+        headersTimeout: 10000,
+      },
+      (req, res) => {
+        const deny = () => {
+          res.writeHead(403);
+          res.end();
+        };
+        if (
+          server !== live ||
+          req.headers.origin !== undefined ||
+          req.headers['sec-fetch-site'] ||
+          !/^Bearer [a-f0-9]{64}$/.test(req.headers.authorization || '')
+        )
+          return deny();
+        const credential = req.headers.authorization.slice(7);
+        if (req.url === '/api/pair' && req.method === 'POST') {
+          if (
+            !invite ||
+            Date.now() >= invite.until ||
+            invite.code !== credential
+          )
+            return deny();
+          const { name, edit, manage } = invite;
+          const token = secret();
+          const device = {
+            id: randomUUID(),
+            name,
+            edit,
+            manage,
+            hash: digest(token),
+          };
+          try {
+            persist({ ...state, devices: [...state.devices, device] });
+          } catch {
+            return deny();
+          }
+          clearTimeout(expiry);
+          invite = null;
+          res.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+          });
+          return res.end(JSON.stringify({ token, edit, manage }));
+        }
+        const hash = digest(credential);
+        const device = state?.devices.find((d) => d.hash === hash);
+        if (!device) return deny();
+        const allowed = () =>
+          live === server && state?.devices.some((d) => d.hash === hash);
+        handle(req, res, {
+          edit: device.edit,
+          manage: device.edit && device.manage === true,
+          // Server-issued pairing identity, never supplied by the client.
+          filesDevice: device.id,
+          allowed,
+          appliances: appliances?.lookup(device.id),
+          // Replacing the grant invalidates in-flight Calendar requests even
+          // if the same phone is granted calendar access again immediately.
+          calendarAllowed: () =>
+            live === server &&
+            device.calendar === true &&
+            state?.devices.includes(device),
+        }).catch(() => res.destroy());
+      },
+    );
+    server.maxConnections = 16;
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(config.port, config.host, resolve);
+    });
+    live = server;
+  }
+  if (state) await start(state).catch(() => {}); // local Home must work away from this LAN
+  async function manage(input) {
+    let code;
+    if (input?.op === 'invite') {
+      if (
+        !homeId ||
+        !authorId ||
+        !hosts().includes(input.host) ||
+        typeof input.name !== 'string' ||
+        !input.name.trim() ||
+        input.name.length > 60 ||
+        state?.devices.length >= 16 ||
+        (state && state.host !== input.host)
+      )
+        throw Error();
+      if (!live) {
+        const config = state || {
+          ...(await identity(input.host)),
+          homeId,
+          authorId,
+        };
+        await start(config);
+        state = config;
+      }
+      state.port = live.address().port;
+      invite = {
+        id: randomUUID(),
+        name: input.name.trim(),
+        code: secret(),
+        edit: input.edit === true,
+        manage: input.edit === true && input.manage === true,
+        until: Date.now() + 120000,
+      };
+      clearTimeout(expiry);
+      expiry = setTimeout(() => {
+        invite = null;
+        if (!state?.devices.length) {
+          stop();
+          state = null;
+        }
+      }, 120000).unref();
+      code = [
+        'CG1',
+        state.host,
+        state.port,
+        digest(new X509Certificate(state.cert).raw),
+        invite.code,
+      ].join(':');
+    } else if (input?.op === 'stop') {
+      persist(null);
+      stop();
+    } else if (input?.op === 'appliances') {
+      if (
+        !appliances ||
+        !live ||
+        !state?.devices.some((d) => d.id === input.id)
+      )
+        throw Error();
+      appliances.share(input);
+    } else if (input?.op === 'calendar') {
+      const device = state?.devices.find((d) => d.id === input.id);
+      if (!device || typeof input.enabled !== 'boolean') throw Error();
+      if ((device.calendar === true) !== input.enabled) {
+        persist({
+          ...state,
+          devices: state.devices.map((d) =>
+            d === device ? { ...d, calendar: input.enabled } : d,
+          ),
+        });
+      }
+    } else if (input?.op === 'revoke') {
+      if (!state) throw Error();
+      const remaining = state.devices.filter((d) => d.id !== input.id);
+      if (remaining.length) {
+        persist({ ...state, devices: remaining });
+        appliances?.revoke(input.id);
+      } else {
+        persist(null);
+        stop();
+      }
+    } else if (input?.op === 'cancel') {
+      clearTimeout(expiry);
+      invite = null;
+      if (!state?.devices.length) {
+        stop();
+        state = null;
+      }
+    } else if (input) throw Error();
+    return {
+      hosts: hosts(),
+      host: state?.host,
+      active: !!live,
+      pending: !!invite,
+      invitationId: invite?.id,
+      ...(pairAgain ? { pairAgain: true } : {}),
+      code,
+      devices:
+        state?.devices.map(({ id, name, edit, manage, calendar }) => ({
+          id,
+          name,
+          edit,
+          manage,
+          ...(calendar === true ? { calendar: true } : {}),
+          ...appliances?.summary(id),
+        })) || [],
+    };
+  }
+  // The private desktop inspector can only describe existing grants.
+  // Never pass its packet to manage(), contact a device or expose an invite.
+  function inspect() {
+    const devices = (state?.devices || []).map(({ name, edit, manage }) => ({
+      name: name.slice(0, 60),
+      access: edit ? (manage ? 'organize' : 'edit') : 'read',
+    }));
+    return { devices, pairAgain, sharing: devices.length > 0 && !!live };
+  }
+  return { manage, stop, inspect };
+}
+module.exports = { devices, addresses, identity };

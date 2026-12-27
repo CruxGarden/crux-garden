@@ -1,0 +1,41 @@
+# Sourced by the kit assembler and both Fedora builds. These two identifiers
+# are public, including in the downloadable source archive. Never source the
+# generated file as shell code or forward arbitrary runner variables.
+validate_migrate_clients() {
+  local LC_ALL=C
+  local dropbox=${HOME_DROPBOX_APP_KEY:-} microsoft=${HOME_ONEDRIVE_CLIENT_ID:-}
+  if [[ ${#dropbox} -gt 256 || ( -n $dropbox && ! $dropbox =~ ^[a-zA-Z0-9_-]+$ ) ]]; then
+    echo 'Invalid public Dropbox app key' >&2
+    return 1
+  fi
+  if [[ -n $microsoft && ! $microsoft =~ ^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$ ]]; then
+    echo 'Invalid public Microsoft application ID' >&2
+    return 1
+  fi
+  if [[ ${REQUIRE_MIGRATE_CLIENTS:-false} == true && ( -z $dropbox || -z $microsoft ) ]]; then
+    echo 'OS preview requires public Actions variables HOME_DROPBOX_APP_KEY and HOME_ONEDRIVE_CLIENT_ID' >&2
+    return 1
+  fi
+}
+
+write_migrate_clients() {
+  validate_migrate_clients || return 1
+  printf '%s\n%s\n' "${HOME_DROPBOX_APP_KEY:-}" "${HOME_ONEDRIVE_CLIENT_ID:-}"
+}
+
+load_migrate_clients() {
+  local data=$1
+  if [[ -f $data && ! -L $data ]]; then
+    {
+      IFS= read -r HOME_DROPBOX_APP_KEY || return 1
+      IFS= read -r HOME_ONEDRIVE_CLIENT_ID || return 1
+    } < "$data"
+    # Reject extra lines and bytes skipped by read, including embedded NULs.
+    write_migrate_clients | cmp -s - "$data" || return 1
+  elif [[ -e $data || -L $data ]]; then
+    return 1
+  else
+    # A direct build of a developer's unpacked local kit.
+    validate_migrate_clients
+  fi
+}

@@ -22,6 +22,7 @@ function hidden(rows,i) {
     return false
 }
 function matches(row,q) {
+    if (q.startsWith("#")) return q==="#" ? !!row.tags?.length : !!row.tags?.includes(q.slice(1))
     return row.title.toLowerCase().includes(q) ||
         (row.file==="note.txt" && (row.description || "").toLowerCase().includes(q))
 }

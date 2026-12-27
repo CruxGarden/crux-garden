@@ -29,3 +29,11 @@ Do not treat an interactive command-line test as unattended end-user updating. T
 ## December 13 · Fedora preview promotion
 
 Daniel requested public downloads for each ready platform. Promote the Fedora 44 system-library RPMs independently of the four-platform Home channel. Require both native architectures for both applications, matching successful pushes to main and GitHub provenance for the promoted files. Use a dedicated [manual workflow](../../.github/workflows/fedora-preview.yml) and tag namespace. This keeps the multi-platform manifest complete, lets Fedora supply Qt and avoids posting unnotarized or unsigned Mac and Windows installers. The [verification guide](../../tools/distribution/fedora-notes.md) covers this channel. The Home updater ignores Fedora-only tags.
+
+## December 21 · Explicit standalone test distribution
+
+Daniel approved permanent, publicly accessible unsigned testing downloads for **Home 0.1.153 only** after the four installed-package jobs, Windows rendering and the combined checksum check passed. Seven-day Actions links expire and require a GitHub account. Use the existing Crux Garden CDN for the [test files and notices](https://iso.crux.garden/testing/home/0.1.153/TESTING.txt). The [bucket policy](../../os/release/downloads.yml) allows CloudFront reads of the authorized version directory. Keep the bucket private. Use new paths for new versions and never replace existing downloads.
+
+The manifest preserves the original internal channel. This exception confers no signing, notarization, dependency clearance or updater eligibility. Keep the main release switch off until the release gates above pass. The separate USB writer has no such exception.
+
+Daniel also approved the [Intel Mac build](https://iso.crux.garden/testing/home/0.1.153/intel/TESTING.txt) as a fifth unsigned test download. Keep its evidence and checksum separate from the original four-package manifest. The local Intel build uses the same source kit, Qt 6.9.3 notices and Qt source archives. All 101 Mach-O files include x86-64 with a minimum version no higher than macOS 12. Rosetta tests exercised the mounted DMG, including restarting the local service, Atlas, file imports, document reading, chat with a test server and tag review. Physical Intel machines and older macOS versions remain unverified.

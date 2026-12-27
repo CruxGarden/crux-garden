@@ -11,6 +11,7 @@ on:
       - 'tools/distribution/test_installer_candidate.py'
       - '!apps/os-installer/README.md'
       - 'apps/home-desktop/source-kit'
+      - 'apps/home-desktop/mac-icon.swift'
       - 'apps/home-desktop/ControlFrost.qml'
       - 'apps/home-desktop/DisplayClock.h'
       - 'experiments/home-audit/windows_runtime.py'
@@ -98,7 +99,6 @@ jobs:
           sdk/bin/pip install aqtinstall==3.3.0
           if [[ $RUNNER_OS == macOS ]]; then
             brew install openssl@3 zstd
-            command -v magick || brew install imagemagick
             export OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
             sdk/bin/aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtshadertools
             export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"

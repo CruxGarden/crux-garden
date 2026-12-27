@@ -198,14 +198,44 @@ def install_mac(image, destination, previous, expected):
         pending.rename(slot)
 
 
+def windows_file_version(path):
+    # Read the fixed numeric resource without running the file or starting a
+    # nested PowerShell process. The setup suite bounds the entire Python check.
+    import ctypes
+    from ctypes import wintypes
+    import struct
+
+    api = ctypes.WinDLL("version.dll", winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+    api.GetFileVersionInfoSizeW.argtypes = [wintypes.LPCWSTR, wintypes.LPDWORD]
+    api.GetFileVersionInfoSizeW.restype = wintypes.DWORD
+    api.GetFileVersionInfoW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    api.VerQueryValueW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR,
+                                   ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_uint)]
+    filename = os.path.abspath(path)
+    size = api.GetFileVersionInfoSizeW(filename, None)
+    if not size:
+        raise ValueError("Missing Windows file version")
+    data = ctypes.create_string_buffer(size)
+    if not api.GetFileVersionInfoW(filename, 0, size, data):
+        raise ValueError("Cannot read Windows file version")
+    root = ctypes.c_void_p()
+    length = ctypes.c_uint()
+    if not api.VerQueryValueW(data, "\\", ctypes.byref(root), ctypes.byref(length)) or not root.value:
+        raise ValueError("Missing fixed Windows file version")
+
+    # VS_FIXEDFILEINFO contains 13 DWORDs. Use dwFileVersionMS/LS, never
+    # the product version or a localized FileVersion string.
+    offset = root.value - ctypes.addressof(data)
+    if length.value != 13 * 4 or not 0 <= offset <= size - length.value:
+        raise ValueError("Invalid Windows file version size")
+    signature, _, high, low = struct.unpack_from("<4I", data, offset)
+    if signature != 0xFEEF04BD:
+        raise ValueError("Invalid Windows file version signature")
+    return f"{high >> 16}.{high & 0xffff}.{low >> 16}.{low & 0xffff}"
+
+
 def check_windows_version(path, expected):
-    # Read the fixed numeric fields without executing a downloaded or installed file.
-    command = ("$ErrorActionPreference = 'Stop'; "
-               "$v = (Get-Item -LiteralPath $env:HOME_FILE).VersionInfo; "
-               "($v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart) -join '.'")
-    version = subprocess.check_output(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-        env=dict(os.environ, HOME_FILE=str(path)), text=True, timeout=30).strip()
+    version = windows_file_version(path)
     if version != expected + ".0":
         raise ValueError(f"Windows file version {version} does not match Home {expected}")
 

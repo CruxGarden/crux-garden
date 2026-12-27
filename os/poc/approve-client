@@ -1,0 +1,670 @@
+#!/usr/bin/python3 -I
+"""One owner-reviewed system install. No privileged command comes from Home."""
+
+from contextlib import ExitStack, suppress
+import fcntl
+import os
+from pathlib import Path
+import pwd
+import re
+import secrets
+import select
+import shutil
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import termios
+import textwrap
+import time
+import tty
+
+CLIENTS = {'heroic': 'com.heroicgameslauncher.hgl', 'steam': 'com.valvesoftware.Steam',
+           'retroarch': 'org.libretro.RetroArch', 'jellyfin': 'org.jellyfin.JellyfinDesktop'}
+# Keep these fixed numbers in sync with CompanionPanel. The TV displays
+# a hint only. The administrator chooses independently on this console.
+MENU = {'heroic': ('1', 'Heroic for GOG'), 'steam': ('2', 'Steam'),
+        'retroarch': ('3', 'RetroArch'), 'jellyfin': ('4', 'Jellyfin Desktop')}
+SYSTEM = Path('/var/lib/flatpak')
+FLATHUB_REPO = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
+URLS = {'https://dl.flathub.org/repo', 'https://dl.flathub.org/repo/'}
+DIRECTORY = Path('/run/crux-client-approval')
+LIFETIME = 180
+
+
+class Refused(Exception):
+    pass
+
+
+def require(condition, message='The system source or installation failed the safety checks.'):
+    if not condition:
+        raise Refused(message)
+
+
+def boottime():
+    # The three-minute owner consent window includes time asleep.
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def request(peer, deadline):
+    # The client must half-close. A prefix followed by another line, a partial
+    # frame, or a peer trickling bytes until expiry never starts an install.
+    data = b''
+    until = min(deadline, boottime() + 2)
+    while len(data) <= 64:
+        remaining = until - boottime()
+        if remaining <= 0:
+            break
+        peer.settimeout(remaining)
+        chunk = peer.recv(65 - len(data))
+        if not chunk:
+            return data
+        data += chunk
+    return b''
+
+
+def serve(listener, uid, key, recheck, deadline, handoff):
+    def check_console(peer=None):
+        # The owner must still be able to read the original printed lines
+        # and the instructions for withdrawing approval.
+        current = shutil.get_terminal_size()
+        if current.columns >= handoff.columns and current.lines >= handoff.lines:
+            return
+        if peer is not None:
+            with suppress(OSError):
+                peer.sendall(b'DENIED\n')
+        raise Refused('The console shrank. Approval withdrawn. Enlarge it and run setup again.')
+
+    token = f'{key} {secrets.token_hex(16)}'.encode('ascii')
+    # Both ends use this machine's suspend-aware clock. Reopening the
+    # panel must not give a late viewer a new three-minute countdown.
+    offer = b'OFFER ' + token + f' {int(deadline * 1000)}\n'.encode('ascii')
+    while (remaining := deadline - boottime()) > 0:
+        check_console()
+        # Socket timeouts can pause during suspend. Release the lock
+        # promptly on wake even if nobody has returned to Home yet.
+        listener.settimeout(min(remaining, 2))
+        try:
+            peer, _ = listener.accept()
+        except TimeoutError:
+            continue
+        accepted = False
+        try:
+            try:
+                peer.settimeout(2)
+                _, sender, _ = struct.unpack('3i', peer.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i')))
+                line = request(peer, deadline) if sender == uid else b''
+                check_console(peer)
+                if line == b'STATUS\n' and boottime() < deadline:
+                    peer.sendall(offer)
+                    continue
+                if not secrets.compare_digest(line, b'INSTALL ' + token + b'\n'):
+                    peer.sendall(b'DENIED\n')
+                    continue
+            except OSError:
+                continue
+            # Consume this approval. Only the selected stream stays open for
+            # the result. No more commands can start another transaction.
+            try:
+                recheck()
+            except Exception:
+                peer.sendall(b'DENIED\n')
+                return None
+            check_console(peer)
+            if boottime() >= deadline:
+                peer.sendall(b'DENIED\n')
+                return None
+            accepted = True
+            return peer
+        finally:
+            if not accepted:
+                peer.close()
+    return None
+
+
+def show_handoff(key):
+    # Keep the app, return keys and withdrawal instructions together while
+    # waiting for Home. Leave a row for the cursor after the last newline.
+    steps = [
+        f'{MENU[key][1]} approval',
+        'Keep setup running. Ctrl+Alt+F1 opens Home.',
+        'Check approval or Check again. Install and confirm before expiry.',
+        'Ctrl+C cancels only before TV confirmation.',
+        'Then press Ctrl+Alt+F2. Type exit if still signed in.',
+    ]
+    columns, height = shutil.get_terminal_size()
+    width = min(columns - 1, 96)
+    message = 'Enlarge the console and run setup again. No approval offered.'
+    require(width >= max(len(MENU[key][1]), len('Check approval')), message)
+    lines = [line for step in steps for line in textwrap.wrap(step, width)]
+    require(len(lines) < height, message)
+    print(*lines, sep='\n', flush=True)
+    return os.terminal_size((max(map(len, lines)) + 1, len(lines) + 1))
+
+
+def offer(key, recheck, lifetime):
+    # Start the owner's clock before account lookup, socket setup or console
+    # output. A slow handoff or a suspend must count against the same offer.
+    deadline = boottime() + LIFETIME
+    tv = pwd.getpwnam('greetd')
+    require(tv.pw_uid > 0 and tv.pw_gid > 0)
+    # /run is root-controlled. Never unlink an existing socket unless we
+    # hold the exclusive directory lock and it is our stale socket.
+    try:
+        DIRECTORY.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    fd = os.open(DIRECTORY, os.O_DIRECTORY | os.O_NOFOLLOW)
+    # Keep this lock and the accepted stream through transaction.run().
+    # Unlink and close the listener before returning from the ready signal.
+    lifetime.callback(os.close, fd)
+    info = os.fstat(fd)
+    require(info.st_uid == 0 and not info.st_mode & 0o022)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    os.fchown(fd, 0, tv.pw_gid)
+    os.fchmod(fd, 0o750)
+    path = DIRECTORY / 'offer'
+    if os.path.lexists(path):
+        old = path.lstat()
+        require(stat.S_ISSOCK(old.st_mode) and old.st_uid == 0 and old.st_gid == tv.pw_gid)
+        path.unlink()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(path))
+        try:
+            os.chown(path, 0, tv.pw_gid)
+            os.chmod(path, 0o660)
+            listener.listen(4)
+            if boottime() >= deadline:
+                return None
+            # There are no more owner prompts. Keep a held Return from
+            # scrolling away the handoff, leave Ctrl+C enabled and discard
+            # queued lines before returning to a possible login shell.
+            console = sys.stdin.fileno()
+            original = termios.tcgetattr(console)
+            lifetime.callback(termios.tcsetattr, console, termios.TCSAFLUSH, original)
+            quiet = original.copy()
+            quiet[3] &= ~(termios.ECHO | termios.ECHONL)
+            termios.tcsetattr(console, termios.TCSAFLUSH, quiet)
+            handoff = show_handoff(key)
+            peer = serve(listener, tv.pw_uid, key, recheck, deadline, handoff)
+            if peer is not None:
+                return lifetime.enter_context(peer)
+        finally:
+            path.unlink()
+
+
+def trusted(path, directory=False):
+    info = path.lstat()
+    require(info.st_uid == 0 and not info.st_mode & 0o022)
+    require(stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
+
+
+def source(installation, glib):
+    # The administrator provisions the signing keys separately. Verify both
+    # commit and summary checks and retain the exact source across the review.
+    repo = SYSTEM / 'repo'
+    for folder in (SYSTEM, repo):
+        trusted(folder, True)
+    config = repo / 'config'
+    keys = repo / 'flathub.trustedkeys.gpg'
+    for path in (config, keys):
+        trusted(path)
+        require(0 < path.stat().st_size <= 4 * 1024 * 1024)
+    require(not installation.get_is_user() and installation.get_path().get_path() == str(SYSTEM))
+    remote = installation.get_remote_by_name('flathub', None)
+    require(remote.get_name() == 'flathub' and not remote.get_disabled() and remote.get_gpg_verify())
+    url = remote.get_url()
+    require(url in URLS)
+    settings = glib.KeyFile.new()
+    settings.load_from_file(str(config), glib.KeyFileFlags.NONE)
+    group = 'remote "flathub"'
+    require(settings.get_string(group, 'url') == url)
+    require(settings.get_boolean(group, 'gpg-verify-summary'))
+    names, _ = settings.get_keys(group)
+    require(not set(names).intersection({'metalink', 'gpgkeypath', 'xa.authenticator-name'}))
+    return url, keys.read_bytes(), config.read_bytes()
+
+
+def dependency_of(operation, ref):
+    # Related extensions can depend on an already-current (skipped) runtime.
+    # Follow libflatpak's parent links, including skipped nodes, back to the
+    # one app added here. Never admit an unrelated runtime or a cycle alone.
+    pending = [operation]
+    seen = set()
+    while pending:
+        item = pending.pop()
+        name = item.get_ref()
+        if name == ref:
+            return True
+        if name not in seen:
+            seen.add(name)
+            require(len(seen) <= 128)
+            pending.extend(item.get_related_to_ops() or ())
+    return False
+
+
+def plan(transaction, flatpak, ref):
+    operations = transaction.get_operations()
+    require(0 < len(operations) <= 128)
+    rows = []
+    seen = set()
+    for op in operations:
+        name = op.get_ref()
+        commit = op.get_commit()
+        require(op.get_operation_type() == flatpak.TransactionOperationType.INSTALL
+                and op.get_remote() == 'flathub' and not op.get_bundle_path()
+                and not op.get_is_skipped() and not op.get_requires_authentication(),
+                'Only fresh Flathub installs are supported. Review updates separately.')
+        require(name not in seen and re.fullmatch('[a-f0-9]{64}', commit))
+        seen.add(name)
+        if name == ref:
+            metadata = op.get_metadata()
+            require(metadata.get_string('Application', 'name') == ref.split('/')[1])
+            contents, _ = metadata.to_data()
+            require(0 < len(contents) <= 65536)
+        else:
+            require(re.fullmatch(r'runtime/[A-Za-z0-9._-]+/[A-Za-z0-9_]+/[A-Za-z0-9._-]+', name))
+            require(dependency_of(op, ref), 'An unrelated runtime was requested.')
+            contents = ''
+        rows.append((name, commit, op.get_download_size(), op.get_installed_size(),
+                     tuple(op.get_subpaths() or ()), contents))
+    require(ref in seen)
+    return rows
+
+
+def console_key(fd):
+    key = os.read(fd, 1)
+    if key != b'\x1b':
+        return key
+    # Accept both cursor modes. A lone Escape or a partial sequence cancels.
+    sequence = b''
+    for _ in range(2):
+        if not select.select([fd], [], [], 0.25)[0]:
+            return b''
+        sequence += os.read(fd, 1)
+    if sequence[:1] in (b'[', b'O'):
+        return {b'A': b'up', b'B': b'down', b'C': b'right', b'D': b'left'}.get(sequence[1:], b'')
+    return b''
+
+
+def pick_number():
+    # The authenticated owner chooses an app and how to review it.
+    # Neither Enter nor Right here grants any permission.
+    fd = sys.stdin.fileno()
+    original = termios.tcgetattr(fd)
+    choices = [('', 'Cancel'), *MENU.values()]
+    shortcuts = {number.encode('ascii'): i for i, (number, _) in enumerate(choices) if number}
+    index = 0
+    try:
+        tty.setcbreak(fd)
+        print('Up/Down or 1-4. Q cancels.')
+        print('Right for remote. Enter for keyboard.')
+        while True:
+            number, name = choices[index]
+            label = f'{number} {name}' if number else name
+            print(f'\r> {label:<20}', end='', flush=True)
+            key = console_key(fd)
+            if key in (b'\r', b'\n', b'right'):
+                return number, key == b'right'
+            if not index and key in shortcuts:
+                index = shortcuts[key]
+            elif key == b'up':
+                index = max(0, index - 1)
+            elif key == b'down':
+                index = min(len(choices) - 1, index + 1)
+            else:
+                raise Refused('No app selected.')
+    finally:
+        # Do not carry queued keystrokes into the next owner prompt.
+        termios.tcsetattr(fd, termios.TCSAFLUSH, original)
+        print()
+
+
+def choose_client():
+    print('Choose one app to review for the shared TV.')
+    for key, (number, label) in MENU.items():
+        print(f'  {number}  {label} ({CLIENTS[key]})')
+    choice, arrows = pick_number()
+    for key, (number, _) in MENU.items():
+        if choice == number:
+            return key, arrows
+    raise Refused('No app selected.')
+
+
+def size_label(value):
+    if value is None:
+        return 'unknown'
+    for scale, unit in ((10**12, 'TB'), (10**9, 'GB'), (10**6, 'MB'), (1000, 'kB')):
+        if value >= scale:
+            return f'{value / scale:.1f} {unit}'
+    return f'{value} bytes'
+
+
+def space_summary(rows):
+    # The transaction includes new runtimes. Shared objects and temporary
+    # space affect actual usage, so this is guidance, never an approval gate.
+    def total(sizes):
+        return sum(sizes) if all(size > 0 for size in sizes) else None
+
+    download = total([row[2] for row in rows])
+    installed = total([row[3] for row in rows])
+    try:
+        available = shutil.disk_usage(SYSTEM).free
+    except OSError:
+        available = None
+    yield f'Estimated download {size_label(download)}, installed {size_label(installed)}'
+    yield f'Available space {size_label(available)}'
+    if available is not None and available <= (installed or 0):
+        yield 'This TV may be low on space. Consider cancelling and freeing space.'
+
+
+def discard_typeahead():
+    # Require fresh input for each screen. A pasted confirmation or held
+    # Enter from a previous page must not answer the next owner prompt.
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+
+
+ARROW_HINT = 'Up/Down choose. OK selects. Esc quits.'
+PAGE_HINT = 'Right next. Left back. Esc quits.'
+
+
+def arrow_answer(confirm=None):
+    # Read the owner terminal directly. Drop queued keys before drawing
+    # each choice so input from a previous step cannot approve the next.
+    fd = sys.stdin.fileno()
+    original = termios.tcgetattr(fd)
+    selected = False
+    try:
+        tty.setcbreak(fd)
+        if not confirm:
+            print(PAGE_HINT, end='', flush=True)
+            key = console_key(fd)
+            if key == b'left':
+                return 'P'
+            return '' if key in (b'right', b'\r', b'\n') else 'Q'
+        print(ARROW_HINT)
+        while True:
+            discard_typeahead()
+            label = f'{confirm}    Up: Cancel' if selected else f'Cancel    Down: {confirm}'
+            print(f'\r> {label:<31}', end='', flush=True)
+            key = console_key(fd)
+            if key == b'left':
+                return 'P'
+            if key in (b'\r', b'\n'):
+                return confirm if selected else 'Q'
+            if key not in (b'up', b'down'):
+                return 'Q'
+            selected = key == b'down'
+    finally:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, original)
+        print()
+
+
+def review(key, lines, *, numbered=False, arrows=False):
+    # Terminal escapes, bidi controls and embedded newlines from metadata
+    # must never be able to redraw or impersonate the administrator prompt.
+    number, label = MENU[key]
+    confirm = 'INSTALL ' + (number if numbered else key)
+    columns, height = shutil.get_terminal_size()
+    width = max(1, min(columns - 1, 96))
+    body = [text for line in lines for text in textwrap.wrap(ascii(line)[1:-1], max(1, width - 2))]
+    warning = [
+        f'App {number}  {label}', CLIENTS[key],
+        'Anyone on this TV has three minutes to accept this one system install.',
+        'No app opens automatically. Accounts and saves may be shared.',
+    ]
+    footer = [text for line in warning for text in textwrap.wrap(line, width)]
+    # Most pages only need the title, controls, prompt and an empty line.
+    # Reserving the whole approval footer on every page can leave just one
+    # line per screen on a TV console using a large font.
+    size = height - 4
+    require(size >= len(footer), 'Enlarge the console before reviewing this installation.')
+    pages = [body[i:i + size] for i in range(0, len(body), size)]
+    if not pages or len(pages[-1]) + len(footer) > size:
+        pages.append([])
+    prompt = f'Approve with {confirm}'
+    if arrows:
+        require(numbered and width >= max(len(ARROW_HINT), len(PAGE_HINT)),
+                'Widen the console for remote review.')
+    require(max(len(f'{label}  |  {len(pages)}/{len(pages)}'), len(prompt),
+                len('P goes back. Q cancels.')) <= width,
+            'Widen the console before reviewing this installation.')
+    page = 0
+    while True:
+        discard_typeahead()
+        print(f'{label}  |  {page + 1}/{len(pages)}')
+        for text in pages[page]:
+            print('  ' + text)
+        last = page == len(pages) - 1
+        if last:
+            for text in footer:
+                print(text)
+        if arrows:
+            answer = arrow_answer(confirm if last else None)
+        else:
+            print(('P goes back. ' if page else '') + 'Q cancels.')
+            answer = input(f'{prompt}\n> ' if last else 'Enter for next page > ')
+        # A mode switch may have hidden part of the owner's review. Do not
+        # carry these page boundaries or consent over to a smaller console.
+        current = shutil.get_terminal_size()
+        require(current.columns > width and current.lines >= height,
+                'The console shrank. Run setup again to review the complete plan.')
+        if page and answer in ('p', 'P'):
+            page -= 1
+        elif not last and answer == '':
+            page += 1
+        else:
+            return last and answer == confirm
+
+
+def require_fresh_client(key, installation=None):
+    # A previous transaction may have finished after Home lost its reply.
+    # A current entry alone blocks a retry, even if its target is broken.
+    app = CLIENTS[key]
+    for folder in (SYSTEM, SYSTEM / 'app', SYSTEM / 'app' / app):
+        if os.path.lexists(folder):
+            trusted(folder, True)
+    current = os.path.lexists(SYSTEM / 'app' / app / 'current')
+    exists = current
+    # A non-current branch can still be installed. Check an existing
+    # repository before offering a permanent source change and again after
+    # the owner responds. Never create a repository just to look for refs.
+    if not current and (installation is not None or os.path.lexists(SYSTEM / 'repo')):
+        try:
+            import gi
+            gi.require_version('Flatpak', '1.0')
+            from gi.repository import Flatpak
+            if installation is None:
+                trusted(SYSTEM / 'repo', True)
+                trusted(SYSTEM / 'repo' / 'config')
+                installation = Flatpak.Installation.new_system(None)
+            require(not installation.get_is_user() and installation.get_path().get_path() == str(SYSTEM))
+            refs = installation.list_installed_refs_by_kind(Flatpak.RefKind.APP, None)
+            exists = any(item.get_name() == app for item in refs)
+        except Exception:
+            raise Refused('Cannot verify installed apps. Check flatpak list --system --app before retrying.') from None
+    recovery = '' if current else 'Restore the current installation before retrying in Home. '
+    require(not exists, f'Found a system installation record for {MENU[key][1]}. '
+            f'Check it with flatpak list --system --app. {recovery}Sign out if a shell remains. '
+            'Press Ctrl+Alt+F1 and choose Check again in Home.')
+
+
+def install(key, *, numbered=False, arrows=False):
+    import gi
+    gi.require_version('Flatpak', '1.0')
+    from gi.repository import Flatpak, GLib
+
+    app = CLIENTS[key]
+    ref = f'app/{app}/{Flatpak.get_default_arch()}/stable'
+    try:
+        for folder in (SYSTEM, SYSTEM / 'repo'):
+            trusted(folder, True)
+        trusted(SYSTEM / 'repo' / 'config')
+        system = Flatpak.Installation.new_system(None)
+        origin = source(system, GLib)
+    except Exception:
+        raise Refused('Check the system Flathub URL, trusted keys and GPG verification '
+                      'for summaries and commits. Configure Flathub separately.') from None
+    require_fresh_client(key, system)
+    transaction = Flatpak.Transaction.new_for_installation(system, None)
+    transaction.set_no_interaction(True)
+    transaction.set_disable_prune(True)
+    transaction.connect('add-new-remote', lambda *_: False)
+    transaction.connect('choose-remote-for-ref', lambda tx, a, b, remotes:
+                        remotes.index('flathub') if 'flathub' in remotes else -1)
+    transaction.connect('operation-error', lambda *_: False)
+    # Do not start third-party authentication on the administrator console.
+    transaction.connect('ready-pre-auth', lambda tx: all(
+        op.get_remote() == 'flathub' and not op.get_requires_authentication()
+        for op in tx.get_operations()))
+
+    def check():
+        current = Flatpak.Installation.new_system(None)
+        # Resolution can refresh signed remote metadata. Require the original
+        # URL and keyring throughout and freeze every config byte at review.
+        snapshot = source(current, GLib)
+        require(snapshot[:2] == origin[:2], 'The Flathub source or keyring changed.')
+        require_fresh_client(key, current)
+        return snapshot, plan(transaction, Flatpak, ref)
+
+    asked = False
+    peer = None
+    problem = None
+
+    def ready(tx):
+        nonlocal asked, peer, problem
+        if asked or tx != transaction:
+            return False
+        asked = True
+        try:
+            snapshot, rows = check()
+            lines = [f'System Flathub source {origin[0]}', f'New application {ref}']
+            lines.extend(space_summary(rows))
+            for name, commit, download, installed, paths, metadata in rows:
+                lines.extend([name, commit, f'Download {download} bytes, installed {installed} bytes'])
+                lines.extend('Subpath ' + path for path in paths)
+                if metadata:
+                    lines.append('Application metadata and permissions')
+                    lines.extend(metadata.split('\n'))
+            approved = review(key, lines, numbered=True, arrows=arrows) if numbered else review(key, lines)
+            require(approved, 'Approval cancelled.')
+
+            def unchanged():
+                require(check() == (snapshot, rows), 'The approved source or plan changed.')
+
+            peer = offer(key, unchanged, lifetime)
+            require(peer is not None, 'Approval expired or the source or install plan changed.')
+            return True
+        except Refused as error:
+            problem = error
+        except BlockingIOError:
+            problem = Refused('Another approval is active. Wait for it to finish.')
+        except (KeyboardInterrupt, EOFError):
+            problem = Refused('Approval cancelled before installation.')
+        except Exception:
+            problem = Refused('Could not confirm the plan or access the TV approval socket.')
+        return False
+
+    transaction.connect('ready', ready)
+    with ExitStack() as lifetime:
+        completed = False
+        try:
+            require(transaction.add_install('flathub', ref, None))
+            completed = bool(transaction.run(None)) and problem is None
+        except Exception:
+            if problem:
+                raise problem from None
+            if peer is not None:
+                raise Refused('Installation failed. Check disk space and deployment status.') from None
+            raise Refused('Cannot resolve a fresh install. Check the network, existing deployments '
+                          'and client availability for this processor.') from None
+        finally:
+            # The viewer may leave Home while Flatpak works. A missing reader
+            # must not undo the result or cause an accepted install to retry.
+            if peer is not None:
+                with suppress(OSError):
+                    peer.settimeout(2)
+                    peer.sendall(b'INSTALLED\n' if completed else b'FAILED\n')
+        if problem:
+            raise problem
+        require(completed and peer is not None, 'Installation failed. Check deployment status.')
+        return True
+
+
+def confirm_source(*, arrows=False):
+    # This system-wide change persists even if the later app review is cancelled.
+    columns, height = shutil.get_terminal_size()
+    width = min(columns - 1, 96)
+    controls = [ARROW_HINT] if arrows else ['Approve with ADD FLATHUB', 'Anything else cancels.']
+    require(width >= max(map(len, controls)), 'Widen the console before reviewing Flathub.')
+    warning = ('Flathub is a third-party app source. This adds its signing key and '
+               'repository for all users. It stays configured if you cancel the app.')
+    lines = textwrap.wrap(warning, width) + textwrap.wrap(FLATHUB_REPO, width)
+    needed = len(lines) + len(controls) + 1
+    require(needed <= height, 'Enlarge the console before reviewing Flathub.')
+    discard_typeahead()
+    print(*lines, sep='\n')
+    if arrows:
+        answer = arrow_answer('ADD FLATHUB')
+    else:
+        print(*controls, sep='\n')
+        answer = input('> ')
+    require(answer == 'ADD FLATHUB', 'Source setup cancelled.')
+    current = shutil.get_terminal_size()
+    require(current.columns > width and current.lines >= needed,
+            'The console shrank. Run setup again to review Flathub.')
+
+
+def setup_source(key=None, *, arrows=False):
+    """Only the owner console may opt in to the fixed system source."""
+    tool = '/usr/bin/flatpak'
+    try:
+        names = subprocess.run([tool, 'remotes', '--system', '--columns=name'],
+                               check=True, stdout=subprocess.PIPE, timeout=15).stdout
+        # A previous install may complete while we list sources or while the
+        # owner reads the warning. Avoid adding a persistent source on retry.
+        if key is not None:
+            require_fresh_client(key)
+        if b'flathub' in names.splitlines():
+            return  # install() still validates the actual URL, keys and verification settings.
+        confirm_source(arrows=arrows)
+        if key is not None:
+            require_fresh_client(key)
+        subprocess.run([tool, 'remote-add', '--system', '--if-not-exists', '--from', 'flathub', FLATHUB_REPO],
+                       check=True, stdin=subprocess.DEVNULL, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        raise Refused('Could not prepare Flathub. Check the network and system sources.') from None
+
+
+def main():
+    numbered = len(sys.argv) == 1
+    if not numbered and (sys.argv[1] not in CLIENTS or sys.argv[2:] not in ([], ['--setup'])):
+        sys.exit('Use sudo crux-approve-client [heroic|steam|retroarch|jellyfin [--setup]]')
+    try:
+        require(os.geteuid() == 0 and int(os.environ.get('SUDO_UID', '0')) > 0
+                and int(os.environ['SUDO_UID']) != pwd.getpwnam('greetd').pw_uid
+                and all(os.isatty(fd) for fd in range(3))
+                and os.ttyname(0) == os.ttyname(1) == os.ttyname(2),
+                'Run with sudo from the administrator console on Ctrl+Alt+F2.')
+        os.chdir('/')
+        os.environ.clear()
+        os.environ.update(PATH='/usr/bin:/bin', HOME='/root', LANG='C.UTF-8')
+        key, arrows = choose_client() if numbered else (sys.argv[1], False)
+        # Check the local entry before offering a persistent source change.
+        require_fresh_client(key)
+        if numbered or sys.argv[2:]:
+            setup_source(key, arrows=arrows)
+        install(key, numbered=numbered, arrows=arrows)
+    except Refused as error:
+        sys.exit(str(error))
+    except (Exception, KeyboardInterrupt):
+        sys.exit('No completed install confirmed. Check administrator access, the signed system '
+                 'Flathub remote, client availability and any pending approval.')
+    print('Installation finished. Check again in Home to launch the client.')
+
+
+if __name__ == '__main__':
+    main()

@@ -103,7 +103,7 @@ Support offline discovery and reading. Preserve source, edition, position and bo
 
 ## Smart Home & events
 
-Show observed device states. If one light fails, identify it and retry just that light. Show the trigger, optional condition, actions and missed-event behavior before saving.
+Show observed device states. Provide individual switches. If one light fails, identify it and retry just that light. Show current temperature, target, unit and mode together. Require confirmation for a Gyro target and keep the manual controls available with AI off. Show the trigger, optional condition, actions and missed-event behavior before saving.
 
 - 068 · [Smart Home](screens/lights.jpg)
 - 069 · Connect Home Assistant

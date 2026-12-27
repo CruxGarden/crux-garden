@@ -1,0 +1,1104 @@
+import CryptoKit
+import Network
+import Security
+import SwiftUI
+
+private struct Link: Codable {
+  let address: String
+  let pin: String
+  let token: String
+  let edit: Bool
+  let manage: Bool?
+
+  init(_ code: String) throws {
+    let fields = code.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: ":")
+    guard fields.count == 5, fields[0] == "CG1", IPv4Address(fields[1]) != nil,
+      let port = UInt16(fields[2]), port > 0,
+      fields[3...].allSatisfy({ $0.count == 64 && $0.allSatisfy(\.isHexDigit) })
+    else { throw LinkError.code }
+    address = "https://" + fields[1] + ":" + String(port)
+    pin = fields[3]
+    token = fields[4]
+    edit = false
+    manage = false
+  }
+
+  init(_ invitation: Link, _ response: Grant) {
+    address = invitation.address
+    pin = invitation.pin
+    token = response.token
+    edit = response.edit
+    manage = response.manage
+  }
+  private static var query: [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "garden.crux.home",
+      kSecAttrAccount as String: "paired-owner",
+    ]
+  }
+  static func load() -> Link? {
+    var data: CFTypeRef?
+    var request = query
+    request[kSecReturnData as String] = true
+    guard SecItemCopyMatching(request as CFDictionary, &data) == errSecSuccess,
+      let bytes = data as? Data
+    else { return nil }
+    return try? JSONDecoder().decode(Link.self, from: bytes)
+  }
+  static func remove() -> Bool {
+    let result = SecItemDelete(query as CFDictionary)
+    return result == errSecSuccess || result == errSecItemNotFound
+  }
+  func store() throws {
+    var values = Self.query
+    values[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    values[kSecValueData as String] = try JSONEncoder().encode(self)
+    guard SecItemAdd(values as CFDictionary, nil) == errSecSuccess else { throw LinkError.storage }
+  }
+  func call<T: Decodable>(
+    _ path: String, body: [String: Any]? = nil, historyTicket: String? = nil,
+    applianceExpiry: Date? = nil
+  ) async throws -> T {
+    guard let url = URL(string: address + path) else { throw LinkError.code }
+    var request = URLRequest(url: url, timeoutInterval: 18)
+    request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+    if let body {
+      request.httpMethod = "POST"
+      request.httpBody = try JSONSerialization.data(withJSONObject: body)
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      if path == "/api/shelf", edit, manage == true {
+        request.setValue(historyTicket ?? "start", forHTTPHeaderField: "X-Home-History")
+      }
+    }
+    if path == "/api/lights", body?["revision"] != nil {
+      guard let applianceExpiry, applianceExpiry > Date() else { throw LinkError.access }
+    }
+    let session = URLSession(
+      configuration: .ephemeral, delegate: HomeTrust(pin, applianceExpiry: applianceExpiry), delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    for _ in 0..<1800 {
+      try Task.checkCancellation()
+      let (bytes, response) = try await session.data(for: request)
+      if body == nil, let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+        object["progress"] != nil
+      {
+        try await Task.sleep(nanoseconds: 150_000_000)
+        continue
+      }
+      switch (response as? HTTPURLResponse)?.statusCode {
+      case 200: return try JSONDecoder().decode(T.self, from: bytes)
+      case 400 where path == "/api/agenda", 409 where path == "/api/agenda",
+           422 where path == "/api/agenda":
+        throw (try? JSONDecoder().decode(CalendarIssue.self, from: bytes))
+          ?? CalendarIssue(error: "Check the schedule and try again.")
+      case 400 where path == "/api/lights": throw SmartHomeIssue.stale
+      case 401, 403: throw LinkError.access
+      case 409: throw LinkError.conflict
+      default: throw LinkError.rejected
+      }
+    }
+    throw LinkError.rejected
+  }
+}
+private struct Grant: Decodable {
+  let token: String
+  let edit: Bool
+  let manage: Bool?
+}
+private enum LinkError: LocalizedError {
+  case code, storage, access, conflict, rejected
+  var errorDescription: String? {
+    switch self {
+    case .code: return "Paste the full pairing code from Home."
+    case .storage: return "Couldn’t save this device in Keychain. Revoke it in Home."
+    case .access: return "This code expired or access was revoked. Pair again from Home."
+    case .conflict: return "Files changed. Copy your draft, cancel and refresh before retrying."
+    case .rejected: return "Home couldn’t complete this request. Check Files on the desktop."
+    }
+  }
+}
+private final class HomeTrust: NSObject, URLSessionTaskDelegate {
+  let pin: String
+  let applianceExpiry: Date?
+  init(_ pin: String, applianceExpiry: Date?) {
+    self.pin = pin
+    self.applianceExpiry = applianceExpiry
+  }
+  func urlSession(
+    _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+      let trust = challenge.protectionSpace.serverTrust,
+      let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first,
+      SHA256.hash(data: SecCertificateCopyData(leaf) as Data).map({ String(format: "%02x", $0) })
+        .joined() == pin
+    else {
+      completionHandler(.cancelAuthenticationChallenge, nil)
+      return
+    }
+    // The connection can outlast the reviewed grant. Check again before
+    // releasing the request, independently of the panel's expiry timer.
+    if let applianceExpiry, applianceExpiry <= Date() {
+      completionHandler(.cancelAuthenticationChallenge, nil)
+      return
+    }
+    completionHandler(.useCredential, URLCredential(trust: trust))
+  }
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+  ) { completionHandler(nil) }
+}
+
+private struct Shelf: Decodable {
+  struct Page: Decodable {
+    let start, total, limit: Int
+    let ids: [String]
+    let notice: String?
+  }
+  struct Row: Decodable, Identifiable {
+    let id, title: String
+    let parent, text: String?
+    let garden, canCreate, modifiable: Bool
+    let tags: [String]?
+    let openable, linked: Bool?
+    var pearl: GardenItem {
+      GardenItem(id: id, title: title, parent: parent, garden: garden, links: [])
+    }
+  }
+  let revision, focus: String
+  let items: [Row]
+  let shelf: Page?
+  let detail: AtlasDetail?
+  var current: Row? { items.first { $0.id == focus } ?? items.first }
+  var results: [Row] {
+    guard let shelf else { return items.filter { $0.parent == current?.id } }
+    let byId = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+    return shelf.ids.compactMap { byId[$0] }
+  }
+}
+private struct Place: Decodable, Identifiable {
+  let id, title: String
+  let parent: String?
+}
+private struct Folders: Decodable {
+  struct Directory: Decodable {
+    let id, title: String
+    let parent: String?
+    let items: [Place]
+    let start, total: Int
+  }
+  let directory: Directory
+  let revision: String
+}
+private struct Bin: Decodable {
+  let items: [Place]
+  let shelf: Shelf.Page
+  let revision: String
+}
+private struct Saved: Decodable {
+  struct History: Decodable {
+    let ticket: String
+    let undo, redo: String?
+
+    func label(redo forward: Bool) -> String? {
+      let name: String
+      switch forward ? redo : undo {
+      case "create": name = "creation"
+      case "edit": name = "note edit"
+      case "rename": name = "rename"
+      case "syncTags": name = "tag change"
+      case "move": name = "move"
+      case "trash": name = "move to Trash"
+      case "restore": name = "restore"
+      default: return nil
+      }
+      return (forward ? "Redo " : "Undo ") + name
+    }
+  }
+  let revision: String
+  let focus: String?
+  let history: History?
+}
+
+private extension EnvironmentValues {
+  @Entry var plasmaButtonDetail: Color = .primary
+}
+
+struct PlasmaButtonDetail: View {
+  @Environment(\.plasmaButtonDetail) private var color
+  let text: String
+
+  var body: some View { Text(text).font(.footnote).foregroundStyle(color) }
+}
+
+struct PlasmaButton: ButtonStyle {
+  let style: LightingStyle
+  var compact = false
+  var chosen = false
+  var flat = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    Control(options: self, configuration: configuration)
+  }
+
+  private struct Control: View {
+    let options: PlasmaButton
+    let configuration: ButtonStyle.Configuration
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.isFocused) private var focused
+    @State private var hovered = false
+
+    private var background: Color {
+      let palette = options.style
+      if focused && enabled { return palette.color(\.active) }
+      if configuration.isPressed && enabled { return palette.color(\.pressed) }
+      if hovered && enabled { return palette.color(\.hover) }
+      if options.chosen { return palette.color(\.action) }
+      return options.flat ? .clear : palette.color(\.rest)
+    }
+
+    var body: some View {
+      configuration.label
+        .padding(.horizontal, options.compact ? 0 : 16)
+        .frame(minWidth: 44, minHeight: 44)
+        .foregroundStyle(options.style.color(!enabled ? \.quiet : focused ? \.activeInk : \.ink))
+        .environment(\.plasmaButtonDetail, options.style.color(
+          GardenPalette.buttonDetail(enabled: enabled, focused: focused)))
+        .background(background, in: Capsule())
+        .contentShape(Capsule())
+        .onHover { hovered = $0 }
+    }
+  }
+}
+
+struct PlasmaSegments<Choice: Equatable>: View {
+  let style: LightingStyle
+  @Binding var selection: Choice
+  let items: [(String, Choice)]
+
+  var body: some View {
+    HStack(spacing: 0) {
+      ForEach(items.indices, id: \.self) { index in
+        let (title, value) = items[index]
+        let selected = value == selection
+        Button { selection = value } label: {
+          Text(title).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        }.buttonStyle(PlasmaButton(style: style, compact: true, chosen: selected, flat: true))
+          .accessibilityAddTraits(selected ? .isSelected : [])
+      }
+    }.padding(4).background(style.color(\.field), in: Capsule())
+  }
+}
+
+struct PlasmaInput: View {
+  private let label: String
+  @Binding private var text: String
+  private let style: LightingStyle
+  private let axis: Axis
+  private let secure: Bool
+  @FocusState private var focused: Bool
+
+  init(_ label: String, text: Binding<String>, style: LightingStyle,
+       axis: Axis = .horizontal, secure: Bool = false) {
+    self.label = label
+    _text = text
+    self.style = style
+    self.axis = axis
+    self.secure = secure
+  }
+
+  var body: some View {
+    let prompt = Text(label).foregroundStyle(style.color(\.quiet))
+    Group {
+      if secure {
+        SecureField(label, text: $text, prompt: prompt)
+      } else {
+        TextField(label, text: $text, prompt: prompt, axis: axis)
+      }
+    }.textFieldStyle(.plain).focused($focused).padding(13)
+      .foregroundStyle(style.color(\.ink))
+      .background(style.color(\.field), in: RoundedRectangle(cornerRadius: 20))
+      .overlay {
+        if focused {
+          RoundedRectangle(cornerRadius: 20).strokeBorder(style.color(\.active), lineWidth: 2)
+            .allowsHitTesting(false)
+        }
+      }
+  }
+}
+
+struct LinkedHome: View {
+  @EnvironmentObject private var visits: VisitExchange
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @AppStorage("home.light") private var mood = "night"
+  @AppStorage("home.weather") private var weather = GardenWeather.clear
+  @State private var localHour = LightingStyle.clockHour()
+  private var style: LightingStyle { LightingStyle.resolve(mood, weather, localHour: localHour) }
+  private var well: Color { style.color(\.field) }
+  private var quiet: Color { style.color(\.quiet) }
+  private var ink: Color { style.color(\.ink) }
+  @State private var searching = false
+  private enum Household: String, Identifiable {
+    case calendar, appliances
+    var id: String { rawValue }
+  }
+  @State private var household: Household?
+  @Environment(\.scenePhase) private var phase
+  @StateObject private var due = CalendarDueCount()
+  private var showingCount: Bool {
+    due.enabled && phase == .active && household == nil && browsing &&
+      link != nil && data != nil && interruption == nil
+  }
+  private var browsing: Bool { op.isEmpty && destination == nil && bin == nil }
+  private var route: String {
+    if let interruption { return interruption == .offline ? "offline" : "revoked" }
+    if bin != nil { return "trash" }
+    if let destination { return "move-" + destination.id }
+    return op.isEmpty ? "view-\(mode)-\(data?.focus ?? "")-\(query)-\(data?.shelf?.start ?? 0)" : op
+  }
+
+  static var paired: Bool { Link.load() != nil }
+  @Environment(\.dismiss) private var dismiss
+  @State private var link = Link.load()
+  @State private var code = ""
+  @State private var data: Shelf?
+  @State private var mode = 0
+  @State private var op = ""
+  @State private var title = ""
+  @State private var draft = ""
+  @State private var busy = false
+  @State private var notice = ""
+  private enum Connection { case offline, revoked }
+  @State private var interruption: Connection?
+  @State private var retryVisit: HomeVisit?
+  @State private var graphStart = 0
+  @State private var term = ""
+  @State private var query = ""
+  @State private var destination: Folders.Directory?
+  @State private var bin: Bin?
+  @State private var confirming = false
+  @State private var lastFile = ""
+  @State private var history = HomeHistory()
+  // Independent of Back and Forward. Never persist a save ticket with the pairing.
+  @State private var lastSave: Saved?
+  private func fileHistory(at revision: String) -> Saved.History? {
+    guard link?.edit == true, link?.manage == true, lastSave?.revision == revision else { return nil }
+    return lastSave?.history
+  }
+  private var location: HomeVisit? {
+    guard let data else { return nil }
+    return HomeVisit(
+      id: data.focus, query: query, lastFile: lastFile, page: data.shelf?.start ?? 0, mode: mode,
+      group: graphStart)
+  }
+  private func revisit(forward: Bool) {
+    guard let target = forward ? history.forward : history.back, let previous = location, let link else { return }
+    perform {
+      try await read(link, target.id, target.page, target.query, target.mode, target.group)
+      if target.mode != 0 { lastFile = target.lastFile }
+      if let current = location { history.arrived(from: previous, at: current, forward: forward) }
+    }
+  }
+
+  private func perform(_ task: @escaping () async throws -> Void) {
+    guard !busy else { return }
+    busy = true
+    notice = ""
+    Task { @MainActor in
+      defer { busy = false }
+      do {
+        try await task()
+      } catch {
+        lastSave = nil
+        if link != nil && (error is URLError || error as? LinkError == .access) {
+          let rejected = error as? LinkError == .access
+          if rejected {
+            due.enabled = false
+            history = HomeHistory()
+            graphStart = 0
+            lastFile = ""
+            term = ""
+            query = ""
+            searching = false
+            retryVisit = nil
+          } else {
+            due.hide()
+            if let location { retryVisit = location }
+          }
+          interruption = rejected ? .revoked : .offline
+          destination = nil
+          bin = nil
+          confirming = false
+          data = nil
+          if !op.isEmpty {
+            notice = "Save unconfirmed. Copy your draft and check Home before trying again."
+          }
+        } else {
+          notice = error.localizedDescription
+        }
+      }
+    }
+  }
+  private func read(
+    _ home: Link, _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0,
+    _ group: Int = 0
+  ) async throws {
+    let q = filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+    let endpoint = view == 0 || !filter.isEmpty ? "/api/shelf?view=files" : "/api/atlas?compact=1"
+    let path = endpoint + "&id=" + id + "&start=" + String(start) + "&query=" + q
+    let next: Shelf = try await home.call(path)
+    if next.revision != lastSave?.revision { lastSave = nil }
+    interruption = nil
+    retryVisit = nil
+    data = next
+    graphStart =
+      next.focus == id && (next.shelf?.start ?? 0) == start && group < next.results.count
+      ? group : 0
+    term = filter
+    query = filter
+    mode = view
+    if view == 0 { lastFile = next.focus }
+  }
+  private func browse(
+    _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0, follow: Bool = false,
+    group: Int = 0
+  ) {
+    guard let link else { return }
+    let previous = location
+    perform {
+      try await read(link, id, start, filter, view, group)
+      if follow { history.follow(from: previous, to: location) }
+    }
+  }
+  private func folders(_ item: Shelf.Row, _ id: String, _ start: Int = 0) {
+    guard let link else { return }
+    perform {
+      let next: Folders = try await link.call(
+        "/api/destinations?id=" + id + "&exclude=" + item.id + "&start=" + String(start))
+      guard next.revision == data?.revision else { throw LinkError.conflict }
+      destination = next.directory
+    }
+  }
+  private func trash(_ start: Int = 0) {
+    guard let link else { return }
+    perform {
+      let page: Bin = try await link.call("/api/trash?start=" + String(start))
+      if page.revision != lastSave?.revision { lastSave = nil }
+      bin = page
+    }
+  }
+  private func replay(redo: Bool, revision: String) {
+    guard let link, !busy, browsing, mode == 0, !searching, query.isEmpty,
+      let data, data.revision == revision, let changes = fileHistory(at: revision),
+      changes.label(redo: redo) != nil
+    else { return }
+    perform {
+      let body = ["op": redo ? "redo" : "undo", "revision": revision]
+      let saved: Saved
+      do {
+        saved = try await link.call("/api/shelf", body: body, historyTicket: changes.ticket)
+      } catch LinkError.conflict, LinkError.rejected {
+        // Recheck the current selection without ever resending the change.
+        lastSave = nil
+        try await read(link, data.focus)
+        notice = "Couldn’t confirm that change. Check Files before continuing."
+        return
+      }
+      lastSave = saved
+      try await read(link, saved.focus ?? "")
+    }
+  }
+  @ViewBuilder private func replayButtons(_ changes: Saved.History, _ revision: String) -> some View {
+    if let label = changes.label(redo: false) {
+      Button(label, systemImage: "arrow.uturn.backward") { replay(redo: false, revision: revision) }
+    }
+    if let label = changes.label(redo: true) {
+      Button(label, systemImage: "arrow.uturn.forward") { replay(redo: true, revision: revision) }
+    }
+  }
+  private func change(_ action: String, _ id: String, _ parent: String?, _ revision: String) {
+    guard let link else { return }
+    let body: [String: Any] = [
+      "op": action == "folder" ? "create" : action, "revision": revision, "id": id,
+      "title": title, "garden": action == "folder", "text": draft, "parent": parent ?? "",
+      "to": destination?.id ?? "",
+    ]
+    perform {
+      let previous = location
+      let saved: Saved = try await link.call(
+        "/api/shelf", body: body, historyTicket: fileHistory(at: revision)?.ticket)
+      lastSave = saved
+      op = ""
+      title = ""
+      draft = ""
+      destination = nil
+      bin = nil
+      data = nil
+      let created = action == "create" || action == "folder"
+      try await read(link, created ? saved.focus ?? id : action == "trash" ? parent ?? "" : id)
+      if created { history.follow(from: previous, to: location) }
+    }
+  }
+  @ViewBuilder private func editor(_ item: Shelf.Row, _ revision: String) -> some View {
+    if ["create", "folder", "rename"].contains(op) {
+      PlasmaInput("Name", text: $title, style: style)
+    }
+    if ["create", "edit", "syncTags"].contains(op) {
+      PlasmaInput(op == "syncTags" ? "Tags, separated by commas" : "Note",
+                  text: $draft, style: style, axis: .vertical)
+        .accessibilityIdentifier("liveDraft").lineLimit(3...12)
+    }
+    HStack {
+      Button("Cancel") {
+        op = ""
+        title = ""
+        draft = ""
+      }
+      Spacer()
+      Button("Save") { change(op, item.id, item.parent, revision) }.buttonStyle(
+        PlasmaButton(style: style))
+    }
+  }
+  @ViewBuilder private func organize(_ item: Shelf.Row, _ data: Shelf) -> some View {
+    HStack {
+      if item.canCreate {
+        Button("New note") { op = "create" }
+        Button("New folder") { op = "folder" }
+      }
+      if item.modifiable && item.text != nil {
+        Button("Edit note") {
+          op = "edit"
+          draft = item.text ?? ""
+        }
+      }
+      if item.modifiable {
+        Button("Tags") {
+          op = "syncTags"
+          draft = (item.tags ?? []).joined(separator: ", ")
+        }
+      }
+      if link?.manage == true && item.modifiable {
+        Menu {
+          Button("Rename", systemImage: "pencil") {
+            op = "rename"
+            title = item.title
+          }
+          Button("Move", systemImage: "folder") { folders(item, data.items.first!.id) }
+          Button("Move to Trash", systemImage: "trash", role: .destructive) { confirming = true }
+        } label: {
+          Image(systemName: "ellipsis").frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("File options").buttonStyle(PlasmaButton(style: style, compact: true))
+        .confirmationDialog(
+          "Move " + item.title + " to Trash?", isPresented: $confirming, titleVisibility: .visible
+        ) {
+          Button("Confirm trash", role: .destructive) {
+            change("trash", item.id, item.parent, data.revision)
+          }
+        }
+      }
+    }.buttonStyle(PlasmaButton(style: style))
+  }
+  @ViewBuilder private func picker(
+    _ folder: Folders.Directory, _ item: Shelf.Row, _ revision: String
+  ) -> some View {
+    Text("Move " + item.title).font(.headline)
+    if let parent = folder.parent { Button("Up") { folders(item, parent) } }
+    Text(folder.title).font(.title)
+    Button("Move here") { change("move", item.id, item.parent, revision) }.disabled(
+      item.parent == folder.id)
+    Button("Cancel") { destination = nil }
+    ForEach(folder.items) { row in
+      Button {
+        folders(item, row.id)
+      } label: {
+        Label(row.title, systemImage: "folder").padding()
+      }
+    }
+    if folder.start > 0 {
+      Button("Previous") { folders(item, folder.id, max(0, folder.start - 24)) }
+    }
+    if folder.start + folder.items.count < folder.total {
+      Button("Next") { folders(item, folder.id, folder.start + 24) }
+    }
+  }
+  @ViewBuilder private func recovery(_ page: Bin) -> some View {
+    Text("Trash").font(.title)
+    Button("Back to Files") { bin = nil }
+    if page.items.isEmpty { Text("Trash is empty") }
+    ForEach(page.items) { row in
+      HStack {
+        Text(row.title)
+        Spacer()
+        Button("Restore") { change("restore", row.id, row.parent, page.revision) }
+      }.id("recover-" + row.id)
+        .padding().background(well, in: RoundedRectangle(cornerRadius: 20))
+    }
+    if page.shelf.start > 0 {
+      Button("Previous") { trash(max(0, page.shelf.start - page.shelf.limit)) }
+    }
+    if page.shelf.start + page.shelf.limit < page.shelf.total {
+      Button("Next") { trash(page.shelf.start + page.shelf.limit) }
+    }
+  }
+  @ViewBuilder private func breadcrumbs(_ ancestors: [AtlasDetail.Ancestor]) -> some View {
+    ForEach(ancestors) { folder in
+      Button {
+        browse(folder.id, 0, "", 1, follow: true)
+      } label: {
+        HStack(spacing: 6) {
+          Text(folder.title).fixedSize(horizontal: false, vertical: true)
+          if folder.id != ancestors.last?.id { Image(systemName: "chevron.forward").font(.caption) }
+        }.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+      }.accessibilityLabel("Browse " + folder.title + " in Atlas")
+    }
+  }
+
+  @ViewBuilder private func content(_ data: Shelf, _ item: Shelf.Row) -> some View {
+    if let meta = data.detail {
+      Text(meta.kind(folder: item.garden)).font(.headline)
+      if let ancestors = meta.ancestors, !ancestors.isEmpty {
+        VStack(alignment: .leading, spacing: 0) {
+          Text("Location").font(.subheadline).foregroundStyle(quiet)
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { breadcrumbs(ancestors) }
+            VStack(alignment: .leading, spacing: 0) { breadcrumbs(ancestors) }
+          }
+        }
+      } else if let location = meta.location { Text("In " + location) }
+      if item.openable == true {
+        Button("Open in Files") { browse(item.id, follow: true) }.buttonStyle(PlasmaButton(style: style))
+      }
+      VStack(spacing: 12) {
+        ForEach(meta.facts(folder: item.garden)) { fact in
+          LabeledContent { Text(fact.value).foregroundStyle(ink) } label: {
+            Text(fact.id).foregroundStyle(quiet)
+          }
+            .accessibilityElement(children: .combine).accessibilityLabel(fact.id)
+            .accessibilityValue(fact.value).accessibilityIdentifier("atlas-" + fact.id)
+        }
+      }
+    }
+    ForEach(query.isEmpty ? (item.tags ?? []) : [], id: \.self) { tag in
+      Button("#" + tag) { browse(lastFile, 0, "#" + tag, follow: true) }
+    }
+    if query.isEmpty, let text = item.text {
+      Text(text).font(.title3).lineSpacing(5).textSelection(.enabled).padding(.vertical, 12)
+    }
+    if mode == 0 {
+      if link?.edit == true && query.isEmpty { organize(item, data) }
+      if searching || !query.isEmpty {
+        HStack {
+          PlasmaInput("Search files or #tags", text: $term, style: style)
+          .onSubmit { browse(item.id, 0, term, follow: true) }
+          Button("Search") { browse(item.id, 0, term, follow: true) }
+          if !query.isEmpty {
+            Button("Clear") {
+              searching = false
+              browse(item.id)
+            }
+          }
+        }
+      }
+      if !query.isEmpty && data.results.isEmpty { Text("No matches") }
+      let places = query.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: data.items.map { ($0.id, $0.pearl) })
+      ForEach(item.garden || !query.isEmpty ? data.results : []) { child in
+        let folders = GardenNavigation.path(to: child.id, in: places).dropLast()
+        let path = folders.map(\.title).joined(separator: " › ")
+        HStack(spacing: 4) {
+          Button {
+            browse(child.id, follow: true)
+          } label: {
+            HStack {
+              Pearl(item: child.pearl, diameter: 18)
+              VStack(alignment: .leading, spacing: 3) {
+                Text(child.title)
+                if !path.isEmpty { PlasmaButtonDetail(text: path) }
+              }
+              Spacer()
+              Image(systemName: "chevron.right")
+            }.padding(.horizontal, 12).frame(minHeight: 46).contentShape(Rectangle())
+          }.buttonStyle(PlasmaButton(style: style, compact: true, flat: true)).accessibilityLabel(child.title).accessibilityValue(path)
+          if !folders.isEmpty {
+            Menu {
+              ForEach(folders) { folder in
+                Button(folder.title, systemImage: "folder") { browse(folder.id, follow: true) }
+              }
+            } label: {
+              Image(systemName: "folder").frame(width: 44, height: 44)
+            }.buttonStyle(PlasmaButton(style: style, compact: true))
+              .accessibilityLabel("Folders for " + child.title).accessibilityValue(path)
+          }
+        }
+      }
+    }
+  }
+  // The service returns 24 connections or 96 search hits. Page through
+  // either in groups of six, keeping the parent outside the count.
+  private func jump(_ offset: Int, in page: Shelf.Page) {
+    guard !busy, offset >= 0, offset < page.total else { return }
+    let start = offset - offset % page.limit
+    if start == page.start {
+      graphStart = offset - start
+    } else if let data {
+      browse(data.focus, start, query, 1, group: offset - start)
+    }
+  }
+
+  @ViewBuilder private func graphPager(_ page: Shelf.Page) -> some View {
+    let first = page.start + graphStart
+    let last = (page.total - 1) / 6 * 6
+    let range = "\(first + 1)–\(min(first + 6, page.total)) of \(page.total)"
+    HStack {
+      Button { jump(first - 6, in: page) } label: { Image(systemName: "chevron.left") }
+        .accessibilityLabel("Previous group").disabled(first == 0)
+      Spacer(minLength: 0)
+      Menu {
+        if first > 0 { Button("First group") { jump(0, in: page) } }
+        if first > page.limit {
+          Button("Back \(page.limit)") { jump(first - page.limit, in: page) }
+        }
+        if first + page.limit < last {
+          Button("Forward \(page.limit)") { jump(first + page.limit, in: page) }
+        }
+        if first < last { Button("Last group") { jump(last, in: page) } }
+      } label: {
+        HStack(spacing: 6) {
+          Text(range).monospacedDigit()
+          Image(systemName: "chevron.down").font(.caption)
+        }.frame(minHeight: 44)
+      }.buttonStyle(PlasmaButton(style: style))
+        .accessibilityLabel("Jump to group").accessibilityValue(range)
+      Spacer(minLength: 0)
+      Button { jump(first + 6, in: page) } label: { Image(systemName: "chevron.right") }
+        .accessibilityLabel("Next group").disabled(first >= last)
+    }.disabled(busy)
+  }
+
+  @ViewBuilder private func files(_ data: Shelf, _ item: Shelf.Row) -> some View {
+    if let bin {
+      recovery(bin)
+    } else if let destination {
+      picker(destination, item, data.revision)
+    } else if !op.isEmpty {
+      editor(item, data.revision)
+    } else {
+      HStack {
+        if let parent = item.parent {
+          Button {
+            browse(parent, 0, "", mode, follow: true)
+          } label: {
+            Image(systemName: "chevron.left").frame(width: 44, height: 44)
+          }
+          .accessibilityLabel("Up").buttonStyle(PlasmaButton(style: style, compact: true))
+        }
+        Text(query.isEmpty ? item.title : query).font(.title.weight(.medium)).lineLimit(2)
+        Spacer()
+        if mode == 0 {
+          Button {
+            searching.toggle()
+          } label: {
+            Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+          }
+          .accessibilityLabel("Find").buttonStyle(PlasmaButton(style: style, compact: true))
+        }
+      }
+      HStack(spacing: 0) {
+        ForEach(0..<3, id: \.self) { view in
+          Button {
+            if view == 0 {
+              browse(
+                item.openable == false ? lastFile : item.id,
+                query.isEmpty ? 0 : data.shelf?.start ?? 0, query, group: graphStart)
+            } else if view == 1 && !query.isEmpty {
+              mode = view
+            } else if data.detail != nil {
+              mode = view
+            } else {
+              browse(item.id, 0, "", view)
+            }
+          } label: {
+            Text(["Files", "Graph", "Meta"][view]).frame(maxWidth: .infinity, minHeight: 44)
+          }.buttonStyle(PlasmaButton(style: style, compact: true, chosen: mode == view, flat: true))
+            .accessibilityAddTraits(mode == view ? .isSelected : [])
+        }
+      }.padding(4).background(well, in: Capsule()).foregroundStyle(style.color(\.ink))
+      if mode == 0, !searching, query.isEmpty, let changes = fileHistory(at: data.revision) {
+        ViewThatFits(in: .horizontal) {
+          HStack { replayButtons(changes, data.revision) }
+          VStack(alignment: .leading) { replayButtons(changes, data.revision) }
+        }
+      }
+      if mode == 1 {
+        let parent = data.detail == nil ? nil : data.items.first { $0.id == item.parent }
+        let visible = Array(data.results.dropFirst(graphStart).prefix(6))
+        let near = [parent].compactMap { $0 }.filter { row in !visible.contains { $0.id == row.id } } + visible
+        let center =
+          query.isEmpty
+          ? item.pearl
+          : GardenItem(id: "search", title: query, parent: nil, garden: true, links: [])
+        PearlGraph(
+          current: center, neighbors: near.map(\.pearl),
+          select: { browse($0, 0, "", 1, follow: true) },
+          inspect: {
+            if !query.isEmpty {
+              mode = 0
+            } else if data.detail != nil {
+              mode = 2
+            } else {
+              browse(item.id, 0, "", 2)
+            }
+          }, style: style
+        ).id(graphStart).frame(height: 430)
+        if let page = data.shelf, page.total > 6 { graphPager(page) }
+      } else {
+        content(data, item)
+      }
+      if let page = data.shelf, mode == 0, item.garden || !query.isEmpty {
+        if let hint = page.notice { Text(hint) }
+        HStack {
+          if page.start > 0 {
+            Button("Previous") { browse(item.id, max(0, page.start - page.limit), query, mode) }
+          }
+          if page.start + page.limit < page.total {
+            Button("Next") { browse(item.id, page.start + page.limit, query, mode) }
+          }
+        }
+      }
+    }
+  }
+  private func forget() {
+    due.enabled = false
+    lastSave = nil
+    guard Link.remove() else {
+      notice = "Couldn’t remove this pairing. Unlock the phone and try again."
+      return
+    }
+    household = nil
+    link = nil
+    data = nil
+    notice = ""
+    code = ""
+    history = HomeHistory()
+    graphStart = 0
+    lastFile = ""
+    term = ""
+    query = ""
+    mode = 0
+    searching = false
+    interruption = nil
+    retryVisit = nil
+    destination = nil
+    bin = nil
+    confirming = false
+    op = ""
+    draft = ""
+    title = ""
+  }
+
+  @ViewBuilder private func recovery(_ reason: Connection) -> some View {
+    Text(reason == .revoked ? "Access revoked" : "Home unavailable").font(.title2)
+    if !op.isEmpty {
+      // Never replay a write whose response may have been lost.
+      if !title.isEmpty { Text(title).textSelection(.enabled) }
+      if !draft.isEmpty { Text(draft).textSelection(.enabled) }
+      Button("Discard draft", role: .destructive) {
+        op = ""
+        title = ""
+        draft = ""
+        notice = ""
+      }
+    } else if reason == .revoked {
+      Text("Get a new code from Devices in Home to reconnect.")
+      Button("Pair again", action: forget)
+    } else {
+      Text("Check that Home is running and connected to your network.")
+      Button("Retry connection") {
+        let visit = retryVisit
+        browse(visit?.id ?? "", visit?.page ?? 0, visit?.query ?? "", visit?.mode ?? 0,
+               group: visit?.group ?? 0)
+      }
+      Button("Forget on this phone", role: .destructive, action: forget)
+    }
+  }
+
+  @ViewBuilder private var top: some View {
+    HStack {
+      Button {
+        dismiss()
+      } label: {
+        Label("Home", systemImage: "chevron.left")
+      }
+      .accessibilityLabel("Close").disabled(!op.isEmpty || busy)
+      if interruption == nil && browsing {
+        if history.back != nil {
+          Button { revisit(forward: false) } label: {
+            Image(systemName: "arrow.backward").frame(minWidth: 44, minHeight: 44)
+          }.accessibilityLabel("Back").accessibilityIdentifier("linkedBack").disabled(busy)
+        }
+        if history.forward != nil {
+          Button { revisit(forward: true) } label: {
+            Image(systemName: "arrow.forward").frame(minWidth: 44, minHeight: 44)
+          }.accessibilityLabel("Forward").accessibilityIdentifier("linkedForward").disabled(busy)
+        }
+      }
+      Spacer()
+      if busy { ProgressView() }
+      if interruption == nil && link != nil && browsing {
+        let count = showingCount ? due.count : nil
+        Button {
+          household = .calendar
+        } label: {
+          VStack(spacing: 1) {
+            Image(systemName: "calendar")
+            if let count {
+              Text("\(count) due").font(.caption2.bold().monospacedDigit())
+                .padding(.horizontal, 5).foregroundStyle(style.color(\.activeInk))
+                .background(style.color(\.active), in: Capsule())
+            }
+          }.frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("Calendar")
+        .accessibilityValue(count.map { "\($0) due" } ?? "")
+        .buttonStyle(PlasmaButton(style: style, compact: true))
+        .disabled(busy)
+        Menu {
+          Button("Visit family", systemImage: "video") { visits.open() }
+          Button("Smart Home", systemImage: "house") { household = .appliances }
+          Menu("Lighting", systemImage: "sun.max") {
+            Picker("Lighting", selection: Binding(get: { mood }, set: { next in
+              if next == GardenLighting.local.key { localHour = LightingStyle.clockHour() }
+              mood = next
+            })) {
+              ForEach(GardenLighting.allCases, id: \.self) { mode in
+                Text(mode.rawValue).tag(mode.key)
+              }
+            }
+          }
+          Menu("Weather · " + weather.rawValue, systemImage: "cloud") {
+            Picker("Weather", selection: $weather) {
+              ForEach(GardenWeather.allCases, id: \.self) { choice in
+                Text(choice.rawValue).tag(choice)
+              }
+            }
+          }
+          Button("Refresh", systemImage: "arrow.clockwise") {
+            browse(data?.focus ?? "", data?.shelf?.start ?? 0, query, mode, group: graphStart)
+          }
+          if link?.manage == true { Button("Trash", systemImage: "trash") { trash() } }
+          Button("Forget on this phone", role: .destructive, action: forget)
+        } label: {
+          Image(systemName: "ellipsis").frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Home options").buttonStyle(PlasmaButton(style: style, compact: true))
+        .disabled(busy)
+      }
+    }.padding(.horizontal, 16)
+  }
+  var body: some View {
+    GeometryReader { box in
+      let hero = box.size.height > 540 && browsing && mode != 1 && !searching
+      VStack(spacing: 8) {
+        top
+        ScrollView {
+          VStack(alignment: .leading, spacing: 16) {
+            if !notice.isEmpty { Text(notice).textSelection(.enabled) }
+            if let interruption {
+              recovery(interruption)
+            } else if link == nil {
+              Text(
+                "In Home, open Files in your browser and choose Devices. Paste the private code on the same Wi-Fi network."
+              )
+              PlasmaInput("Pairing code", text: $code, style: style, secure: true)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+              Button("Pair device") {
+                perform {
+                  let invitation = try Link(code)
+                  let grant: Grant = try await invitation.call("/api/pair", body: [:])
+                  let home = Link(invitation, grant)
+                  try home.store()
+                  link = home
+                  code = ""
+                  try await read(home, "")
+                }
+              }.buttonStyle(PlasmaButton(style: style))
+            } else {
+              if let data, let item = data.current { files(data, item) }
+            }
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(18).background(
+            style.color(\.panel),
+            in: RoundedRectangle(cornerRadius: 30)
+          )
+          .padding(.horizontal, 14).padding(.top, hero ? 164 : 12)
+          .disabled(busy)
+          // Never recycle a navigation button as a recovery action.
+          .id(route)
+          .transition(reduced ? .identity : .opacity.combined(with: .offset(y: 9)))
+        }.scrollDismissesKeyboard(.interactively)
+      }.animation(reduced ? nil : .easeInOut(duration: 0.26), value: route)
+        .animation(reduced ? nil : .easeInOut(duration: 0.26), value: hero)
+        .background {
+          ZStack {
+            well
+            Understory(hero: hero, center: box.safeAreaInsets.top + 132, lighting: style, weather: weather)
+          }.ignoresSafeArea().allowsHitTesting(false)
+        }
+    }.animation(reduced ? nil : .easeInOut(duration: 0.52), value: mood)
+      .animation(reduced ? nil : .easeInOut(duration: 1), value: weather)
+      .modifier(LocalLightingClock(mood: mood, hour: $localHour))
+      .foregroundStyle(ink).tint(ink).buttonStyle(PlasmaButton(style: style))
+      .interactiveDismissDisabled(!op.isEmpty || busy)
+      .sheet(item: $household) { area in
+        if let link, interruption == nil {
+          // Each area has its own grant. A denial here never unpairs Files.
+          switch area {
+          case .calendar:
+            PairedCalendar(style: style, filesDue: due) { packet in
+              do {
+                let response: HomeAgenda = try await link.call("/api/agenda", body: packet)
+                return response
+              } catch LinkError.access { return nil }
+            } review: { text in
+              let packet = ["op": "reviewTimer", "text": text]
+              do {
+                let response: TimerReview = try await link.call("/api/agenda", body: packet)
+                return response
+              } catch LinkError.access { return nil }
+            }
+          case .appliances:
+            PairedSmartHome(style: style) { packet, expiry in
+              do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry) }
+              catch LinkError.access { return nil }
+            } review: { text, revision, expiry in
+              let packet = ["op": "reviewAppliance", "text": text, "revision": revision]
+              do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry) }
+              catch LinkError.access { return nil }
+            }
+          }
+        }
+      }
+      .onChange(of: showingCount) { if !showingCount { due.hide() } }
+      .task(id: showingCount) {
+        guard showingCount, let link else { return }
+        while !Task.isCancelled {
+          await due.refreshWhenReady {
+            do {
+              let reply: CalendarDueCount.Reply = try await link.call("/api/agenda", body: ["op": "dueCount"])
+              return reply
+            } catch LinkError.access { return nil }
+          }
+          do { try await Task.sleep(for: .seconds(15)) } catch { return }
+        }
+      }
+      .onDisappear { due.enabled = false }
+      .onChange(of: link?.token) {
+        due.enabled = false
+        household = nil
+        lastSave = nil
+      }
+      .onAppear { if link != nil && data == nil && interruption == nil { browse("") } }
+  }
+}

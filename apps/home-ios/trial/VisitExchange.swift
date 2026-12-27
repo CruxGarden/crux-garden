@@ -1,0 +1,433 @@
+import Combine
+import CryptoKit
+import Foundation
+import Network
+
+// The mobile client is a peer. It uses its own identity per contact and never
+// calls the paired Home's owner-only endpoints. All socket callbacks use main.
+@MainActor
+final class VisitExchange: ObservableObject {
+  typealias Object = [String: Any]
+  typealias Reply = (Int, Object) -> Void
+  @Published private(set) var incoming: VisitContact?
+  @Published private(set) var presented = false
+  private var active = false
+  private var watchers: [String: NWListener] = [:]
+  private var listener: NWListener?
+  private var wire: NWConnection?
+  private var deadline: DispatchWorkItem?
+  private var pending: Reply?
+  private var answer: String?
+  private var candidate: VisitContact?
+  private var ownerPin: String?
+  private var sendAnswer: ((String, @escaping Reply) throws -> Void)?
+  private var polling = false
+  private let read: () throws -> [VisitContact]
+  private let write: ([VisitContact]) throws -> Void
+  private let route: (Bool, VisitAddress?) throws -> VisitAddress
+
+  init(
+    read: @escaping () throws -> [VisitContact] = VisitContacts.read,
+    write: @escaping ([VisitContact]) throws -> Void = VisitContacts.write,
+    route: @escaping (Bool, VisitAddress?) throws -> VisitAddress = VisitAddress.local
+  ) {
+    self.read = read
+    self.write = write
+    self.route = route
+  }
+
+  func foreground(_ enabled: Bool) {
+    active = enabled
+    if enabled { monitor() } else { close() }
+  }
+  func open() {
+    guard active else { return }
+    stopWatching()
+    if incoming == nil { reset() }
+    presented = true
+  }
+  func close() {
+    stopWatching()
+    reset()
+    presented = false
+    monitor()
+  }
+  private func reset() {
+    deadline?.cancel()
+    deadline = nil
+    listener?.cancel()
+    listener = nil
+    wire?.cancel()
+    wire = nil
+    incoming = nil
+    sendAnswer = nil
+    polling = false
+    answer = nil
+    candidate = nil
+    ownerPin = nil
+    finish(VisitFailure.stopped.rawValue)
+  }
+  private func finish(_ status: Int = 200, _ data: Object = [:]) {
+    let reply = pending
+    pending = nil
+    reply?(status, data)
+  }
+  private func fail() {
+    reset()
+    monitor()
+  }
+  private func limit(_ seconds: Int) {
+    deadline?.cancel()
+    let work = DispatchWorkItem { [weak self] in self?.fail() }
+    deadline = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds), execute: work)
+  }
+  private func stopWatching() {
+    for watch in watchers.values { watch.cancel() }
+    watchers.removeAll()
+  }
+  // No push registration, polling or background audio. These are incoming
+  // listeners only, active while using the app outside the visit screen.
+  private func monitor() {
+    guard active, !presented, wire == nil, watchers.isEmpty, let list = try? read() else { return }
+    for contact in list where contact.ringing {
+      guard let peer = VisitAddress(contact.address),
+        let here = try? route(true, peer), let identity = try? VisitTLS(saved: contact),
+        let watch = try? NWListener(
+          using: identity.parameters(local: here, port: contact.port, expected: contact.pin))
+      else { continue }
+      watchers[contact.id] = watch
+      watch.newConnectionHandler = { [weak self, weak watch] connection in
+        MainActor.assumeIsolated {
+          guard let self, let watch, self.watchers[contact.id] === watch, self.wire == nil,
+            self.trustedRoute(connection, here, true) == peer
+          else {
+            connection.cancel()
+            return
+          }
+          self.connect(connection, expected: contact.pin, requirePeer: true) { [weak self] _ in
+            guard let self, !self.presented, self.active, self.enabled(contact) else {
+              self?.fail()
+              return
+            }
+            self.stopWatching()
+            self.limit(45)
+            self.incoming = contact
+          }
+        }
+      }
+      watch.start(queue: .main)
+    }
+  }
+  private func enabled(_ contact: VisitContact) -> Bool {
+    (try? read().contains { $0.id == contact.id && $0.pin == contact.pin && $0.ringing &&
+      $0.address == contact.address && $0.port == contact.port &&
+      $0.secret == contact.secret && $0.label == contact.label }) == true
+  }
+
+  func handle(_ data: Object, reply: @escaping Reply) {
+    do {
+      guard active, presented, let action = data["action"] as? String else {
+        throw VisitFailure.denied
+      }
+      let id = data["id"]
+      let code = data["code"] as? String ?? ""
+      if action == "stop" {
+        reset()
+        reply(200, [:])
+        return
+      }
+      if let contact = incoming {
+        guard enabled(contact), let wire, let peer = VisitAddress(contact.address) else {
+          reset()
+          throw VisitFailure.stopped
+        }
+        if action == "options" {
+          reply(200, ["incoming": contact.summary])
+          return
+        }
+        guard action == "direct-wait", id as? String == contact.id else {
+          throw VisitFailure.denied
+        }
+        let offer = try VisitSDP.checked(code, "offer", route(true, peer))
+        incoming = nil
+        polling = true
+        transmit(offer, wire, peer)
+        reply(200, [:])
+        return
+      }
+      if action == "poll" && polling {
+        if let answer {
+          self.answer = nil
+          polling = false
+          reply(200, ["code": answer])
+        } else {
+          reply(200, [:])
+        }
+        return
+      }
+      if action == "reply", let sendAnswer {
+        try sendAnswer(code, reply)
+        self.sendAnswer = nil
+        return
+      }
+      guard wire == nil, listener == nil, pending == nil, !polling else {
+        throw VisitFailure.stopped
+      }
+      switch action {
+      case "options": reply(200, [:])
+      case "local": reply(200, ["address": try route(false, nil).text])
+      case "direct-status":
+        let contacts = try read()
+        var status: Object = ["saved": !contacts.isEmpty]
+        if !contacts.isEmpty { status["contacts"] = contacts.map(\.summary) }
+        if contacts.count == 1 { status["suggestion"] = contacts[0].summary["suggestion"] }
+        reply(200, status)
+      case "direct-forget", "direct-rename", "direct-ringing":
+        var list = try read()
+        let contact = try VisitContacts.selected(list, id)
+        guard let index = list.firstIndex(where: { $0.id == contact.id }) else {
+          throw VisitFailure.invalid
+        }
+        if action == "direct-forget" {
+          list.remove(at: index)
+        } else if action == "direct-ringing" {
+          guard id != nil, let flag = data["enabled"] as? NSNumber,
+            CFGetTypeID(flag) == CFBooleanGetTypeID()
+          else { throw VisitFailure.invalid }
+          list[index].ringing = flag.boolValue
+        } else {
+          guard id != nil, let name = data["label"] as? String,
+            name.wholeMatch(of: #/[A-Za-z0-9][A-Za-z0-9 ' -]{0,23}/#) != nil, !name.hasSuffix(" "),
+            !list.contains(where: {
+              $0.id != contact.id && $0.label.caseInsensitiveCompare(name) == .orderedSame
+            })
+          else { throw VisitFailure.invalid }
+          list[index].label = name
+        }
+        try write(list)
+        reply(200, [:])
+      case "direct-card":
+        reply(200, ["card": ownerPin ?? ""])
+      case "direct-save":
+        try write(VisitContacts.adding(candidate, card: data["card"] as? String, to: read()))
+        candidate = nil
+        ownerPin = nil
+        reply(200, [:])
+      case "host", "direct-host", "direct-wait":
+        reset()
+        let saved = action == "direct-wait" ? try VisitContacts.selected(read(), id) : nil
+        try host(code, direct: action != "host", saved: saved, reply: reply)
+      case "join", "direct-join", "direct-call":
+        reset()
+        if action == "direct-call" {
+          let saved = try VisitContacts.selected(read(), id)
+          guard let peer = VisitAddress(saved.address) else { throw VisitFailure.invalid }
+          try join(peer, saved.port, direct: true, saved: saved, reply: reply)
+        } else if action == "direct-join" {
+          let (address, port) = try VisitAddress.decode(data["invitation"] as? String ?? "")
+          try join(address, port, direct: true, saved: nil, reply: reply)
+        } else {
+          guard let host = data["address"] as? String, let address = VisitAddress(host),
+            address.text == host,
+            let value = data["port"] as? Int, let port = UInt16(exactly: value), port >= 49152
+          else { throw VisitFailure.invalid }
+          try join(address, port, direct: false, saved: nil, reply: reply)
+        }
+      default: throw VisitFailure.denied
+      }
+    } catch { reply((error as? VisitFailure ?? .invalid).rawValue, [:]) }
+  }
+
+  private func trustedRoute(_ socket: NWConnection, _ here: VisitAddress, _ direct: Bool)
+    -> VisitAddress?
+  {
+    guard case .hostPort(let host, _) = socket.endpoint,
+      let peer = VisitAddress(received: host),
+      (try? route(direct, peer)) == here
+    else { return nil }
+    return peer
+  }
+  private func host(_ code: String, direct: Bool, saved: VisitContact?, reply: @escaping Reply)
+    throws
+  {
+    let peer = saved.flatMap { VisitAddress($0.address) }
+    let here = try route(direct, peer)
+    let offer = try VisitSDP.checked(code, "offer", here)
+    let identity = try VisitTLS(saved: saved)
+    let port = saved?.port ?? UInt16.random(in: 49152...65535)
+    var result: Object = [:]
+    if !direct {
+      result = ["address": here.text, "port": Int(port)]
+    } else if saved == nil {
+      result = ["invitation": try here.invitation(port: port)]
+    }
+    let watch = try NWListener(
+      using: identity.parameters(local: here, port: port, expected: saved?.pin, requirePeer: direct)
+    )
+    pending = reply
+    listener = watch
+    limit(8)
+    watch.stateUpdateHandler = { [weak self, weak watch] state in
+      MainActor.assumeIsolated {
+        guard let self, let watch, self.listener === watch else { return }
+        switch state {
+        case .ready:
+          self.limit(300)
+          self.polling = true
+          self.finish(200, result)
+        case .failed: self.fail()
+        default: break
+        }
+      }
+    }
+    watch.newConnectionHandler = { [weak self, weak watch] socket in
+      MainActor.assumeIsolated {
+        guard let self, let watch, self.listener === watch, self.wire == nil,
+          let remote = self.trustedRoute(socket, here, direct),
+          saved == nil || peer == remote
+        else {
+          socket.cancel()
+          return
+        }
+        self.connect(socket, expected: saved?.pin, requirePeer: direct) {
+          [weak self, weak socket] pin in
+          guard let self, let socket else { return }
+          self.listener?.cancel()
+          self.listener = nil
+          if direct && saved == nil { self.remember(remote, port, identity, pin, true) }
+          self.transmit(offer, socket, remote)
+        }
+      }
+    }
+    watch.start(queue: .main)
+  }
+  private func remember(
+    _ peer: VisitAddress, _ port: UInt16, _ identity: VisitTLS, _ pin: String, _ hosted: Bool
+  ) {
+    let id = SHA256.hash(data: Data(("tv-list:" + pin).utf8)).prefix(12).map {
+      String(format: "%02x", $0)
+    }.joined()
+    candidate = VisitContact(
+      id: id, label: "", address: peer.text, port: port, pin: pin,
+      secret: identity.secret, hosted: hosted, ringing: false)
+    ownerPin = identity.pin
+  }
+  private func join(
+    _ peer: VisitAddress, _ port: UInt16, direct: Bool, saved: VisitContact?, reply: @escaping Reply
+  ) throws {
+    let here = try route(direct, peer)
+    let identity = try VisitTLS(saved: saved)
+    let params = try identity.parameters(local: here, expected: saved?.pin)
+    let socket = NWConnection(host: peer.host, port: .init(rawValue: port)!, using: params)
+    pending = reply
+    connect(socket, expected: saved?.pin, requirePeer: true) { [weak self, weak socket] pin in
+      guard let self, let socket else { return }
+      self.limit(saved == nil ? 15 : 60)
+      self.receive(socket) { [weak self, weak socket] line in
+        guard let self, let socket, let offer = try? VisitSDP.checked(line, "offer", peer) else {
+          self?.fail()
+          return
+        }
+        self.limit(45)
+        self.sendAnswer = { [weak self, weak socket] value, reply in
+          guard let self, let socket, self.wire === socket else { throw VisitFailure.stopped }
+          let answer = try VisitSDP.checked(value, "answer", here)
+          self.pending = reply
+          self.send(answer, socket)
+          self.receive(socket) { [weak self] status in
+            guard let self, status == "ok" else {
+              self?.fail()
+              return
+            }
+            if direct && saved == nil { self.remember(peer, port, identity, pin, false) }
+            self.complete()
+          }
+        }
+        self.finish(200, ["code": offer])
+      }
+    }
+  }
+
+  private func connect(
+    _ socket: NWConnection, expected: String?, requirePeer: Bool, ready: @escaping (String) -> Void
+  ) {
+    wire = socket
+    limit(10)
+    socket.stateUpdateHandler = { [weak self, weak socket] state in
+      MainActor.assumeIsolated {
+        guard let self, let socket, self.wire === socket else { return }
+        switch state {
+        case .ready:
+          guard
+            let pin = try? VisitTLS.verified(socket, expected: expected, requirePeer: requirePeer)
+          else {
+            self.fail()
+            return
+          }
+          ready(pin)
+        case .failed, .cancelled: self.fail()
+        default: break
+        }
+      }
+    }
+    socket.start(queue: .main)
+  }
+  private func transmit(_ offer: String, _ socket: NWConnection, _ peer: VisitAddress) {
+    limit(45)
+    send(offer, socket)
+    receive(socket) { [weak self, weak socket] line in
+      guard let self, let socket, let value = try? VisitSDP.checked(line, "answer", peer) else {
+        self?.fail()
+        return
+      }
+      self.answer = value
+      self.send("ok", socket) { [weak self] in self?.complete() }
+    }
+  }
+  private func complete() {
+    deadline?.cancel()
+    deadline = nil
+    wire?.cancel()
+    wire = nil
+    finish()
+  }
+  private func send(_ text: String, _ socket: NWConnection, done: @escaping () -> Void = {}) {
+    socket.send(
+      content: Data((text + "\n").utf8),
+      completion: .contentProcessed { [weak self, weak socket] error in
+        MainActor.assumeIsolated {
+          guard let self, let socket, self.wire === socket else { return }
+          if error != nil { self.fail() } else { done() }
+        }
+      })
+  }
+  private func receive(
+    _ socket: NWConnection, _ prefix: Data = Data(), _ result: @escaping (String) -> Void
+  ) {
+    socket.receive(minimumIncompleteLength: 1, maximumLength: 65537 - prefix.count) {
+      [weak self, weak socket] data, _, closed, error in
+      MainActor.assumeIsolated {
+        guard let self, let socket, self.wire === socket else { return }
+        guard error == nil, let data, !data.isEmpty else {
+          self.fail()
+          return
+        }
+        let bytes = prefix + data
+        if let index = bytes.firstIndex(of: 10) {
+          guard index == bytes.count - 1,
+            let text = String(data: bytes.dropLast(), encoding: .ascii)
+          else {
+            self.fail()
+            return
+          }
+          result(text)
+        } else if !closed && bytes.count < 65537 {
+          self.receive(socket, bytes, result)
+        } else {
+          self.fail()
+        }
+      }
+    }
+  }
+}

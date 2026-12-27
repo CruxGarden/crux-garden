@@ -29,6 +29,8 @@ In the download folder, replace `IMAGE.iso` with the filename. Compare the resul
 ### Option B · Start a VM
 Create a Linux VM with UEFI, 4–6 virtual CPUs, 8 GiB RAM and a blank 40 GiB virtual disk. Attach the ISO as a virtual DVD and start the VM. In Parallels on Apple Silicon, use ARM64, VirtIO graphics and **3D acceleration off**.
 
+On an ARM64 QEMU VM, the installer menu can appear in the VM’s serial console while the display stays blank. Use the serial console to make your installation choices. After ejecting the ISO and booting from disk, switch back to the graphical display for Home.
+
 ## Install and start Home
 
 ### USB and VM installation

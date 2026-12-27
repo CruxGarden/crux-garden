@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ URL = "https://iso.crux.garden"
 ARCH = {"x86_64": "x86_64", "aarch64": "arm64"}.get(platform.machine())
 LIMIT = 1024 * 1024
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+READY_DIR = Path("/run/crux-os")
 
 
 def require(condition, message):
@@ -86,6 +88,42 @@ def matches(path, ref):
         return hashlib.file_digest(stream, "sha256").hexdigest() == descriptor(ref)
 
 
+def image_layers(manifest, arch, verified_blob):
+    # Publication and installation must accept exactly the same layout.
+    # Bound each JSON file before loading it and reject all bad descriptors
+    # before requesting the first layer.
+    descriptor(manifest, LIMIT)
+    image = json.loads(verified_blob(manifest).read_bytes())
+    descriptor(image["config"], LIMIT * 8)
+    config = json.loads(verified_blob(image["config"]).read_bytes())
+    require(config["os"] == "linux" and config["architecture"] ==
+            {"x86_64": "amd64", "arm64": "arm64"}[arch], "Wrong image architecture")
+    layers = image["layers"]
+    require(isinstance(layers, list) and 0 < len(layers) <= 512, "Unexpected layer count")
+    for layer in layers:
+        descriptor(layer)
+    require(sum(layer["size"] for layer in layers) < 8 * 1024**3, "Image too large")
+    return layers
+
+
+def discard_partial_layers(root):
+    # The updater holds its lock. A power cut can still leave an unfinished
+    # layer large enough to prevent the next attempt passing the space check.
+    blobs = root / "blobs/sha256"
+    for directory in (root.parent, root, blobs.parent, blobs):
+        try:
+            info = directory.lstat()
+        except FileNotFoundError:
+            return
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and
+                not info.st_mode & 0o022, "Unexpected update cache directory")
+    for path in blobs.iterdir():
+        if re.fullmatch(r"[0-9a-f]{64}\.part", path.name):
+            info = path.lstat()
+            if stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and info.st_nlink == 1:
+                path.unlink()
+
+
 def materialize(root, manifest, arch):
     blobs = root / "blobs/sha256"
     blobs.mkdir(parents=True, exist_ok=True)
@@ -97,23 +135,16 @@ def materialize(root, manifest, arch):
         dest = blobs / digest
         if not matches(dest, ref):
             tmp = dest.with_suffix(".part")
-            download(f"{URL}/os-vpool/sha256/{digest}", tmp, ref["size"])
-            require(matches(tmp, ref), "Downloaded layer failed verification")
-            tmp.replace(dest)
+            tmp.touch(mode=0o600, exist_ok=False)
+            try:
+                download(f"{URL}/os-vpool/sha256/{digest}", tmp, ref["size"])
+                require(matches(tmp, ref), "Downloaded layer failed verification")
+                tmp.replace(dest)
+            finally:
+                tmp.unlink(missing_ok=True)
         return dest
 
-    descriptor(manifest, LIMIT)
-    image = json.loads(fetch(manifest).read_bytes())
-    descriptor(image["config"], LIMIT * 8)
-    config = json.loads(fetch(image["config"]).read_bytes())
-    require(config["os"] == "linux" and config["architecture"] ==
-            {"x86_64": "amd64", "arm64": "arm64"}[arch], "Wrong image architecture")
-    layers = image["layers"]
-    require(0 < len(layers) <= 512, "Unexpected layer count")
-    for layer in layers:
-        descriptor(layer)
-    require(sum(layer["size"] for layer in layers) < 8 * 1024**3, "Image too large")
-    for layer in layers:
+    for layer in image_layers(manifest, arch, fetch):
         fetch(layer)
     atomic(root / "oci-layout", b'{"imageLayoutVersion":"1.0.0"}')
     atomic(root / "index.json", json.dumps({"schemaVersion": 2, "manifests": [manifest]}).encode())
@@ -123,7 +154,15 @@ def materialize(root, manifest, arch):
 
 
 def status():
-    return json.loads(subprocess.check_output(["bootc", "status", "--json"]))["status"]
+    # A terminal on stderr enables bootc progress even when stdout is a
+    # JSON pipe. Keep both off the terminal during manual checks.
+    try:
+        raw = subprocess.check_output(["bootc", "status", "--json"], stderr=subprocess.PIPE)
+    except subprocess.CalledProcessError as error:
+        if error.stderr:
+            print(error.stderr.decode(errors="replace").strip(), file=sys.stderr)
+        raise
+    return json.loads(raw)["status"]
 
 
 def digest(st, slot):
@@ -142,6 +181,11 @@ def decide(st, history, floor, seq, target):
 
 
 def stage(history, check):
+    # First boot may be offline. Don't hold the lock through network retries
+    # when only the health service can advance this deployment.
+    if history.get("pending"):
+        print("A deployment is already pending")
+        return
     with tempfile.TemporaryDirectory(dir=STATE) as tmp:
         feed = Path(tmp) / "channel.json"
         download(URL + "/os-vpreview/channel.json", feed, LIMIT)
@@ -152,9 +196,16 @@ def stage(history, check):
         print(reason or f"Verified preview {seq} is available")
         return
     require(not SOURCE.exists() and not SOURCE.is_symlink(), "Installer source already mounted")
-    require(shutil.disk_usage(STATE).free >= 6 * 1024**3, "Need at least 6 GiB free")
     cache = STATE / "oci"
+    discard_partial_layers(cache)
+    require(shutil.disk_usage(STATE).free >= 6 * 1024**3, "Need at least 6 GiB free")
     materialize(cache, ref, ARCH)
+    # The download can take hours. Another bootc client may have queued a
+    # different deployment while we fetched the layers.
+    latest = status()
+    require(digest(latest, "booted") == digest(st, "booted") and
+            not latest.get("staged") and not latest.get("rollbackQueued"),
+            "Deployment changed during download")
     SOURCE.parent.mkdir(parents=True, exist_ok=True)
     SOURCE.symlink_to(cache, target_is_directory=True)
     try:
@@ -174,6 +225,44 @@ def stage(history, check):
     print(f"Staged preview {seq} for the next reboot")
 
 
+def ready_processes():
+    # Never open files from the console as root. Match an empty, regular
+    # marker to a live Home process, ignoring other sessions and symlinks.
+    # A late or unusable tmpfiles directory must not abort the health loop.
+    try:
+        directory = READY_DIR.lstat()
+    except OSError:
+        return set()
+    if not stat.S_ISDIR(directory.st_mode) or directory.st_mode & 0o022:
+        return set()
+    result = subprocess.run(["pgrep", "-x", "-u", "greetd", "gyro"],
+                            stdout=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        return set()
+    ready = set()
+    for pid in result.stdout.splitlines():
+        if not re.fullmatch(r"[1-9][0-9]*", pid):
+            continue
+        try:
+            marker = (READY_DIR / f"ready-{pid}").lstat()
+        except OSError:
+            continue
+        if (stat.S_ISREG(marker.st_mode) and marker.st_size == 0 and
+                marker.st_nlink == 1 and marker.st_uid == directory.st_uid):
+            ready.add(pid)
+    return ready
+
+
+def rollback_target(st, history):
+    target = digest(st, "rollback")
+    require(target and not st.get("staged") and not st.get("rollbackQueued"),
+            "No available rollback or an operation is pending")
+    require(target != history.get("failed"), "Refusing a known failed deployment")
+    require(target not in (history.get("unconfirmed"), (history.get("pending") or {}).get("target")),
+            "Refusing an unconfirmed deployment")
+    return target
+
+
 def confirm(history):
     pending = history.get("pending")
     if not pending or pending["boot"] == BOOT_ID.read_text().strip():
@@ -182,23 +271,33 @@ def confirm(history):
     current = digest(st, "booted")
     require(current in (pending["before"], pending["target"]), "Unrecognized deployment")
     if current == pending["target"]:
+        previous = set()
         for _ in range(90):
-            if Path("/run/crux-os/ready").is_file() and subprocess.run(
-                    ["pgrep", "-x", "-u", "greetd", "gyro"], stdout=subprocess.DEVNULL).returncode == 0:
+            ready = ready_processes()
+            if previous & ready:
                 break
+            previous = ready
             time.sleep(2)
         else:
-            require(digest(st, "rollback") == pending["before"], "Previous deployment unavailable")
+            # The updater lock does not cover an owner running bootc directly.
+            st = status()
+            require(digest(st, "booted") == current, "Booted deployment changed")
+            require(rollback_target(st, history) == pending["before"], "Previous deployment unavailable")
             subprocess.run(["bootc", "rollback"], check=True)
             atomic(STATE / "state.json", json.dumps({"sequence": history["sequence"],
                                                       "failed": current}).encode())
             subprocess.run(["systemctl", "reboot"], check=True)
             return
     else:
-        # The bootloader may still point at the original deployment after
-        # failed finalization. Preserve the known bad rollback digest, too.
+        if digest(st, "staged") == pending["target"] or (
+                st.get("rollbackQueued") and digest(st, "rollback") == pending["target"]):
+            print("Previous OS still running. The next deployment still needs its health check.")
+            return
+        # Finalization may have left the previous rollback slot intact.
+        # Keep its guard even if another candidate never reached that slot.
         retained = {k: v for k, v in history.items() if k != "pending"}
-        retained["unconfirmed"] = pending["target"]
+        if not retained.get("unconfirmed") or retained["unconfirmed"] != digest(st, "rollback"):
+            retained["unconfirmed"] = pending["target"]
         atomic(STATE / "state.json", json.dumps(retained).encode())
         print("Previous OS still running. Inspect the prior boot's ostree-finalize-staged log.")
         return
@@ -213,7 +312,17 @@ def main():
     os.umask(0o077)
     STATE.mkdir(exist_ok=True, mode=0o700)
     with (STATE / "lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Confirmation runs once per boot. Allow a short status command to
+        # finish, leaving three minutes for Home inside the five-minute unit.
+        retries = 30 if action == "confirm" else 0
+        for attempt in range(retries + 1):
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if attempt == retries:
+                    raise
+                time.sleep(1)
         path = STATE / "state.json"
         history = json.loads(path.read_text()) if path.exists() else {}
         if action == "status":
@@ -222,12 +331,11 @@ def main():
         elif action == "confirm":
             confirm(history)
         elif action == "rollback":
-            st = status()
-            require(digest(st, "rollback") and not st.get("staged") and not st.get("rollbackQueued"),
-                    "No available rollback or an operation is pending")
-            require(digest(st, "rollback") != history.get("failed"), "Refusing a known failed deployment")
+            rollback_target(status(), history)
             subprocess.run(["bootc", "rollback"], check=True)
-            print("Restart to use the previous OS. Data is unchanged.")
+            print("Restart to use the previous OS. Your files stay on disk. "
+                  "An older Home may be unable to open them. Keep a separate backup "
+                  "of the entire profile with Home closed.")
         else:
             stage(history, action == "check")
 

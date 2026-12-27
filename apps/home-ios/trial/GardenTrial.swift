@@ -2,14 +2,20 @@ import SwiftUI
 
 @main
 struct GardenTrial: App {
+    @StateObject private var visits = VisitExchange()
+    @Environment(\.scenePhase) private var phase
     var body: some Scene {
         WindowGroup {
             if let sample = try? Sample() {
                 Explorer(sample: sample)
+                    .environmentObject(visits)
                     .preferredColorScheme(.dark)
             } else {
                 ContentUnavailableView("Missing Garden sample", systemImage: "leaf")
             }
+        }
+        .onChange(of: phase, initial: true) { _, next in
+            if next != .inactive { visits.foreground(next == .active) }
         }
     }
 }
@@ -43,10 +49,10 @@ private struct Sample {
     }
 }
 
-private let ink = Color(red: 0.89, green: 0.98, blue: 0.95)
-private let well = Color(red: 0.035, green: 0.109, blue: 0.11)
-private let glass = Color(red: 0.13, green: 0.251, blue: 0.237).opacity(0.75)
-private let active = Color(red: 0.247, green: 0.404, blue: 0.37)
+// The standalone artwork keeps its night swatches. Controls and panels
+// follow the same stored lighting and weather as paired Home.
+private let ink = LightingStyle.night.color(\.ink)
+private let well = LightingStyle.night.color(\.field)
 
 private let hues = [
     Color(red: 0.56, green: 0.91, blue: 0.85), Color(red: 0.59, green: 0.73, blue: 0.98),
@@ -54,13 +60,13 @@ private let hues = [
     Color(red: 0.91, green: 0.60, blue: 0.56), Color(red: 0.67, green: 0.89, blue: 0.61)
 ]
 
-private struct Pearl: View {
+struct Pearl: View {
     let item: GardenItem
     let diameter: CGFloat
 
     var body: some View {
-        // Match the Android trial's stable tint for each numeric fixture ID.
-        let key = item.id.utf8.reduce(0) { ($0 * 31 + Int($1)) % hues.count }
+        // Keep the sample swatches. Paired Cruxes use the Plasma pearl.
+        let key = Int(item.id).map { abs($0 % hues.count) } ?? 0
         let tint = hues[key]
         Circle()
             .fill(RadialGradient(stops: [
@@ -76,10 +82,21 @@ private struct Pearl: View {
 
 private struct Explorer: View {
     let sample: Sample
+    @AppStorage("home.light") private var mood = "night"
+    @AppStorage("home.weather") private var weather = GardenWeather.clear
+    @State private var localHour = LightingStyle.clockHour()
+    private var style: LightingStyle { LightingStyle.resolve(mood, weather, localHour: localHour) }
+    private var quiet: Color { style.color(\.quiet) }
+    private var panel: Color { style.color(\.panel) }
     @State private var nav: GardenNavigation
     @State private var map = false
     @State private var searching = false
     @State private var query = ""
+    @State private var tagging = false
+    @State private var tagDraft = ""
+    @State private var tagError = false
+    @EnvironmentObject private var visits: VisitExchange
+    @State private var connected = LinkedHome.paired
     @State private var confirmTrash = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -88,30 +105,56 @@ private struct Explorer: View {
         _nav = State(initialValue: sample.initial)
     }
 
-    private var neighbors: [GardenItem] {
-        let current = nav.current
-        return nav.entries.filter {
-            $0.id == current.parent || $0.parent == current.id ||
-            current.links.contains($0.id) || $0.links.contains(current.id)
-        }
+    private var neighbors: [GardenItem] { nav.neighborhood }
+
+    private var inspector: some View {
+        let info = nav.metadata
+        return VStack(alignment:.leading,spacing:17) {
+            HStack(spacing:14) {
+                Pearl(item: info.item, diameter:34)
+                Text(info.item.title).font(.title3.weight(.medium))
+                    .accessibilityIdentifier("meta-title")
+            }
+            Divider()
+            LabeledContent("Kind", value:sample.details[info.item.id]?.type ?? "Folder")
+            if let parent=info.parent {
+                LabeledContent("Location") {
+                    Button(parent.title) { nav.select(parent.id) }
+                }
+            }
+            LabeledContent("Connections",value:String(info.connections))
+            ForEach(info.item.tags,id: \.self) { label in
+                Button("#"+label) { query="#"+label; searching=true }
+            }
+            if let text=info.item.text, !text.isEmpty { Text(text).foregroundStyle(quiet) }
+        }.padding(21).frame(maxWidth:.infinity,alignment:.leading)
+         .background(panel, in:RoundedRectangle(cornerRadius:27))
     }
 
     var body: some View {
         GeometryReader { viewport in
+            let hero = !map && !nav.canGoBack && !nav.previewing && viewport.size.height > 585
             VStack(alignment: .leading, spacing: 22) {
                 HStack {
                     Button { nav.back() } label: {
                         Label("Back", systemImage: "chevron.left")
                             .frame(height: 46).padding(.horizontal, 15)
-                            .background(glass, in: Capsule())
                     }
+                    .buttonStyle(PlasmaButton(style: style, compact: true))
                     .accessibilityIdentifier("back")
                     .disabled(!nav.canGoBack)
                     Spacer()
                     if !nav.previewing {
                         Menu {
+                            Button("Visit family",systemImage:"video"){visits.open()}
+                            Button("Connect to Home",systemImage:"house"){connected=true}
                             Button("Search Files", systemImage: "magnifyingglass") { searching = true }
                             if nav.current.modifiable {
+                                Button("Tags",systemImage:"tag") {
+                                    tagDraft=nav.current.tags.joined(separator:", ")
+                                    tagError=false
+                                    tagging=true
+                                }
                                 Menu("Move to", systemImage: "folder") {
                                     ForEach(nav.entries.filter { nav.propose("move",id:nav.selection,destination:$0.id) != nil }) { item in
                                         Button(nav.path(to:item.id).map(\.title).joined(separator:" › ")) {
@@ -128,11 +171,11 @@ private struct Explorer: View {
                             }
                         } label: {
                             Image(systemName:"ellipsis.circle").frame(width:44,height:46)
-                        }.accessibilityLabel("File actions")
+                        }.buttonStyle(PlasmaButton(style: style, compact: true)).accessibilityLabel("File actions")
                         HStack(spacing: 0) {
                             mode("Browse", isMap: false)
-                            mode("Map", isMap: true)
-                        }.padding(4).background(well, in: Capsule())
+                            mode("Atlas", isMap: true)
+                        }.padding(4).background(style.color(\.field), in: Capsule())
                     }
                 }
                 .font(.subheadline.weight(.medium))
@@ -142,11 +185,11 @@ private struct Explorer: View {
                             let path = nav.path(to: nav.selection).dropLast()
                             if !path.isEmpty {
                                 Text(path.map(\.title).joined(separator: "   ›   "))
-                                    .font(.subheadline).foregroundStyle(ink.opacity(0.78))
+                                    .font(.subheadline).foregroundStyle(quiet)
                                     .accessibilityIdentifier("breadcrumb")
                             }
                             Text(nav.current.title)
-                                .font(.system(.largeTitle, design: .serif))
+                                .font(.largeTitle.weight(.medium))
                                 .accessibilityIdentifier("heading")
                         }
                         if nav.previewing {
@@ -156,48 +199,87 @@ private struct Explorer: View {
                                 Button { nav.openPreview() } label: {
                                     Label("Open", systemImage: "arrow.up.right")
                                         .frame(height: 46).padding(.horizontal, 22)
-                                        .background(active, in: Capsule())
-                                }.accessibilityIdentifier("open")
+                                }.buttonStyle(PlasmaButton(style: style, compact: true, chosen: true))
+                                .accessibilityIdentifier("open")
                             }
                             if map {
-                                graph.frame(height: max(390, viewport.size.height * 0.59))
+                                PlasmaSegments(style: style, selection: $nav.atlasMode,
+                                               items: [("Graph", .graph), ("Meta", .meta)])
+                                if nav.atlasMode == .meta {
+                                    inspector
+                                } else {
+                                    graph.frame(height: max(355, viewport.size.height * 0.50))
+                                }
                             } else {
                                 rows
                             }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 12)
+                    .padding(.top, hero ? 146 : 12)
                     .padding(.bottom, 32)
                 }.id(nav.selection)
             }
             .padding(.horizontal, 19).padding(.top, 10)
+            .background {
+                if !connected {
+                    Understory(hero: hero, center: viewport.safeAreaInsets.top + 143, lighting: style, weather: weather)
+                        .ignoresSafeArea().allowsHitTesting(false)
+                }
+            }
+        }
+        .modifier(LocalLightingClock(mood: mood, hour: $localHour))
+        .modifier(VisitPresenter(visits:visits,enabled:!connected))
+        .fullScreenCover(isPresented:$connected) {
+            LinkedHome().environmentObject(visits).preferredColorScheme(.dark)
+                .modifier(VisitPresenter(visits:visits))
         }
         .confirmationDialog("Move to Trash?", isPresented: $confirmTrash) {
             Button("Move to Trash", role:.destructive) { nav.trashCurrent() }
+        }
+        .sheet(isPresented:$tagging) {
+            NavigationStack {
+                Form {
+                    PlasmaInput("Tags, separated by commas", text: $tagDraft, style: style)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .listRowBackground(style.color(\.field))
+                    if tagError { Text("Use letters a–z, numbers or hyphens, up to 50 characters per tag.") }
+                }
+                .scrollContentBackground(.hidden).background(panel)
+                .navigationTitle("Tags")
+                .toolbar {
+                    ToolbarItem(placement:.cancellationAction) { Button("Cancel") { tagging=false } }
+                    ToolbarItem(placement:.confirmationAction) {
+                        Button("Save") { tagError = !nav.updateTags(tagDraft); tagging=tagError }
+                    }
+                }
+            }.presentationDetents([.medium,.large])
         }
         .sheet(isPresented:$searching, onDismiss:{query=""}) {
             NavigationStack {
                 List(nav.matches(query)) { item in
                     Button(item.title) { nav.select(item.id); searching=false }
-                }
+                        .listRowBackground(style.color(\.field))
+                }.scrollContentBackground(.hidden).background(panel)
                 .navigationTitle("Search Files")
-                .searchable(text:$query, prompt:"Title or text")
+                .searchable(text:$query, prompt:"Title, text or #tag")
                 .toolbar { Button("Done") { searching=false } }
             }
         }
         .background(GardenSky().ignoresSafeArea())
-        .foregroundStyle(ink).buttonStyle(.plain)
+        .foregroundStyle(style.color(\.ink)).tint(style.color(\.ink))
+        .buttonStyle(PlasmaButton(style: style, compact: true, flat: true))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: nav.selection)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: nav.previewing)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: map)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: nav.atlasMode)
     }
 
     private func mode(_ title: String, isMap: Bool) -> some View {
         Button { map = isMap } label: {
             Text(title).frame(minWidth: 60, minHeight: 44).padding(.horizontal, 9)
-                .background(map == isMap ? active : .clear, in: Capsule())
         }
+        .buttonStyle(PlasmaButton(style: style, compact: true, chosen: map == isMap, flat: true))
         .accessibilityIdentifier(title)
         .accessibilityAddTraits(map == isMap ? .isSelected : [])
     }
@@ -217,8 +299,7 @@ private struct Explorer: View {
                             Pearl(item: item, diameter: 19)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.title).font(.body.weight(.medium))
-                                Text(sample.details[item.id]?.type ?? "Garden")
-                                    .font(.footnote).foregroundStyle(ink.opacity(0.75))
+                                PlasmaButtonDetail(text: sample.details[item.id]?.type ?? "Garden")
                             }
                             Spacer()
                             Image(systemName: "chevron.right").font(.footnote)
@@ -228,47 +309,12 @@ private struct Explorer: View {
                     }.accessibilityIdentifier("row-" + item.id)
                     if item.id != visible.last?.id { Divider().padding(.leading, 56) }
                 }
-            }.background(glass, in: RoundedRectangle(cornerRadius: 27))
+            }.background(panel, in: RoundedRectangle(cornerRadius: 27))
         }
     }
 
     private var graph: some View {
-        GeometryReader { proxy in
-            let size = proxy.size
-            let center = CGPoint(x: size.width / 2, y: size.height * 0.46)
-            let nodes = neighbors
-            let points = nodes.indices.map { index in
-                let angle = 2 * CGFloat.pi * CGFloat(index) / CGFloat(nodes.count) - .pi / 2
-                let scale = 1 / (1 - 0.13 * sin(angle))
-                return CGPoint(x: center.x + cos(angle) * size.width * 0.32 * scale,
-                               y: center.y + sin(angle) * size.height * 0.336 * scale)
-            }
-            Path { path in
-                for point in points {
-                    path.move(to: center)
-                    path.addLine(to: point)
-                }
-            }.stroke(ink.opacity(0.26), lineWidth: 1)
-            Pearl(item: nav.current, diameter: 49).position(center)
-                .accessibilityHidden(true)
-            ForEach(nodes.indices, id: \.self) { index in
-                let point = points[index]
-                let node = nodes[index]
-                Button { nav.select(node.id) } label: {
-                    Pearl(item: node, diameter: 26)
-                        .frame(width: 52, height: 52).contentShape(Circle())
-                        .overlay {
-                            Text(node.title).font(.footnote.weight(.medium))
-                                .multilineTextAlignment(.center).frame(width: size.width * 0.33)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .offset(y: point.y < center.y - 1 ? -42 : 42)
-                        }
-                }
-                .accessibilityLabel(node.title)
-                .accessibilityIdentifier("pearl-" + node.id)
-                .position(point)
-            }
-        }
+        PearlGraph(current:nav.current,neighbors:neighbors,select:{nav.select($0)},inspect:{nav.atlasMode = .meta},style: style)
     }
 
     private var preview: some View {
@@ -289,7 +335,7 @@ private struct Explorer: View {
     }
 }
 
-private struct GardenSky: View {
+struct GardenSky: View {
     var body: some View {
         Canvas { context, size in
             let w = size.width, h = size.height
@@ -374,4 +420,151 @@ private struct Waves: View {
             }
         }.background(well)
     }
+}
+
+private struct AtlasCamera {
+  var x: CGFloat = 0
+  var y: CGFloat = 0
+  var zoom: CGFloat = 1
+  var turn: CGFloat = 0
+  var tilt: CGFloat = 0.42
+
+  mutating func pan(_ dx: CGFloat, _ dy: CGFloat) {
+    x = max(-0.44, min(0.44, x + dx))
+    y = max(-0.40, min(0.40, y + dy))
+  }
+
+  mutating func scale(_ ratio: CGFloat, around point: UnitPoint = UnitPoint(x: 0.5, y: 0.46)) {
+    let next = max(0.7, min(3, zoom * ratio))
+    pan((x + 0.5 - point.x) * (next / zoom - 1), (y + 0.46 - point.y) * (next / zoom - 1))
+    zoom = next
+  }
+}
+
+struct PearlGraph: View {
+  let current: GardenItem
+  let neighbors: [GardenItem]
+  let select: (String) -> Void
+  let inspect: () -> Void
+  var style: LightingStyle = .night
+  @AppStorage("atlas.spatial") private var spatial = true
+  @State private var camera = AtlasCamera()
+  @GestureState private var dragging: CGSize = .zero
+  @GestureState private var pinch: MagnifyGesture.Value?
+  @Environment(\.accessibilityReduceMotion) private var reduce
+
+  private func offset(_ translation: CGSize, in size: CGSize, from camera: AtlasCamera)
+    -> AtlasCamera
+  {
+    var result = camera
+    let dx = translation.width / max(1, size.width)
+    let dy = translation.height / max(1, size.height)
+    if spatial {
+      result.turn += dx * 2 * .pi
+      result.tilt = min(0.96, max(-0.96, camera.tilt + dy * .pi))
+    } else {
+      result.pan(dx, dy)
+    }
+    return result
+  }
+
+  private func live(_ size: CGSize) -> AtlasCamera {
+    var result = offset(dragging, in: size, from: camera)
+    if let pinch { result.scale(pinch.magnification, around: pinch.startAnchor) }
+    return result
+  }
+
+  private func control(_ title: String, _ icon: String, _ change: @escaping () -> Void) -> some View
+  {
+    Button {
+      withAnimation(reduce ? nil : .easeOut(duration: 0.22)) { change() }
+    } label: {
+      Image(systemName: icon).frame(width: 44, height: 44).contentShape(Circle())
+    }.accessibilityLabel(title)
+  }
+
+  var body: some View {
+    VStack(spacing: 4) {
+      HStack(spacing: 4) {
+        ForEach([false, true], id: \.self) { is3D in
+          Button {
+            withAnimation(reduce ? nil : .easeOut(duration: 0.22)) { spatial = is3D }
+          } label: {
+            Text(is3D ? "3D" : "2D").frame(minWidth: 44, minHeight: 44)
+          }.buttonStyle(PlasmaButton(style: style, compact: true, chosen: spatial == is3D, flat: true))
+            .accessibilityAddTraits(spatial == is3D ? .isSelected : [])
+        }
+        control("Zoom out", "minus") { camera.scale(0.8) }.disabled(camera.zoom <= 0.7)
+        control("Zoom in", "plus") { camera.scale(1.25) }.disabled(camera.zoom >= 3)
+        control("Reset graph", "arrow.counterclockwise") { camera = AtlasCamera() }
+      }.padding(4).background(style.color(\.field), in: Capsule()).foregroundStyle(
+        style.color(\.ink))
+      GeometryReader { proxy in
+        let size = proxy.size
+        let view = live(size)
+        let center = CGPoint(x: size.width * (0.5 + view.x), y: size.height * (0.46 + view.y))
+        let points = neighbors.indices.map { index -> (CGPoint, CGFloat) in
+          let angle =
+            2 * CGFloat.pi * CGFloat(index) / CGFloat(neighbors.count) - .pi / 2
+            + (spatial ? view.turn : 0)
+          let tilt = spatial ? view.tilt : 0
+          let depth = 1 / (1 - 0.3 * sin(angle) * sin(tilt))
+          let radius = 0.32 * depth * view.zoom
+          return (
+            CGPoint(
+              x: center.x + cos(angle) * size.width * radius,
+              y: center.y + sin(angle) * cos(tilt) * size.height * radius), depth
+          )
+        }
+        ZStack(alignment: .topLeading) {
+          Path { path in
+            for (point, _) in points {
+              path.move(to: center)
+              path.addLine(to: point)
+            }
+          }.stroke(style.color(\.rest), lineWidth: 1)
+          // Give the center its own target so a single linked pearl never
+          // inherits the whole graph as its VoiceOver activation area.
+          Button(action: inspect) {
+            Pearl(item: current, diameter: 49)
+              .frame(width: 52, height: 52).contentShape(Circle())
+          }.accessibilityLabel(current.id == "search" ? "Show matches in Files" : "Inspect " + current.title)
+            .offset(x: center.x - 26, y: center.y - 26)
+          ForEach(neighbors.indices, id: \.self) { index in
+            let point = points[index].0
+            let node = neighbors[index]
+            Button {
+              select(node.id)
+            } label: {
+              Pearl(item: node, diameter: 26 * points[index].1)
+                .frame(width: 52, height: 52).contentShape(Circle())
+                .overlay {
+                  Text(node.title).lineLimit(1).truncationMode(.middle).font(
+                    .footnote.weight(.medium)
+                  )
+                  .foregroundStyle(style.color(GardenPalette.atlasCaption.ink))
+                  .padding(.horizontal, 4)
+                  .background(style.color(GardenPalette.atlasCaption.fill), in: RoundedRectangle(cornerRadius: 8))
+                  .multilineTextAlignment(.center).frame(width: size.width * 0.33)
+                  .fixedSize(horizontal: false, vertical: true)
+                  .offset(y: 39)
+                  .allowsHitTesting(false)
+                }
+            }.accessibilityLabel(node.title).accessibilityIdentifier("pearl-" + node.id)
+              .offset(x: point.x - 26, y: point.y - 26)
+          }
+        }.frame(width: size.width, height: size.height).clipped().contentShape(Rectangle())
+          .highPriorityGesture(
+            DragGesture(minimumDistance: 9)
+              .updating($dragging) { value, state, _ in state = value.translation }
+              .onEnded { camera = offset($0.translation, in: size, from: camera) }
+          )
+          .simultaneousGesture(
+            MagnifyGesture()
+              .updating($pinch) { value, state, _ in state = value }
+              .onEnded { camera.scale($0.magnification, around: $0.startAnchor) })
+          .accessibilityElement(children: .contain)
+      }
+    }.buttonStyle(PlasmaButton(style: style, compact: true, flat: true))
+  }
 }

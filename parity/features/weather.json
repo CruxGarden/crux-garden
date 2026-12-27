@@ -5,9 +5,23 @@
     {
       "id": "AC-weather-1",
       "level": "ui",
-      "require": ["desktop"],
+      "require": ["desktop", "web"],
       "test": "manual",
-      "expect": "Start in Clear. Use Settings to choose Rain, Storm, Snow, then Clear. Verify the selected label and the rain, storm and snow inputs after each click.",
+      "expect": "Start in Clear. Use the weather picker to choose Rain, Storm, Snow, then Clear. Verify the selected label and the rain, storm and snow inputs after each click.",
+      "expected": [
+        ["Clear", 0, 0, 0],
+        ["Rain", 1, 0, 0],
+        ["Storm", 0, 1, 0],
+        ["Snow", 0, 0, 1],
+        ["Clear", 0, 0, 0]
+      ]
+    },
+    {
+      "id": "AC-weather-2",
+      "level": "logic",
+      "require": ["ios", "android"],
+      "test": "manual",
+      "expect": "Check the renderer inputs for each choice, including reduced motion and a return to Clear.",
       "expected": [
         ["Clear", 0, 0, 0],
         ["Rain", 1, 0, 0],

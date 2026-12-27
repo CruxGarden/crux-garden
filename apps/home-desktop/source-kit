@@ -20,15 +20,21 @@ service=${2:-}
 if [[ $service == --device ]]; then
   mkdir -p "$dest/src/os/release"
   cp -R os/poc "$dest/src/os/"
+  source os/poc/migrate-clients
+  write_migrate_clients > "$dest/src/os/migrate-clients.txt"
   cp os/release/build-guest "$dest/src/os/release/"
   set -- os
 else
   set --
 fi
 if [[ $service == --device || $service == --home-service ]]; then
-  npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
+  node tools/home-runtime/install-locked.mjs
   node tools/home-runtime/build.mjs "$dest/src"
-  HOME_RUNTIME="$dest/src/runtime" node --test tools/home-runtime/home.test.cjs
+  if [[ $service == --device ]]; then
+    node tools/home-runtime/build-visit.mjs "$dest/src" "$dest/src/os/tv-call" --tv-call
+  fi
+  HOME_RUNTIME="$dest/src/runtime" FILES_API="$dest/src/runtime" node --test \
+    tools/home-runtime/home.test.cjs apps/home-desktop/garden-view/*.test.cjs
   set -- "$@" runtime
 fi
 mkdir -p "$dest/src/packages/migration-engine/src"

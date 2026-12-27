@@ -9,8 +9,12 @@
         "apps/home-desktop/",
         "experiments/plasma-daylight/",
         "tools/parity/probes/home.h",
+        "tools/parity/probes/household.cjs",
+        "tools/parity/probes/owner/",
+        "tools/parity/household_qt.py",
         "tools/parity/probes/garden.h",
-        "tools/home-runtime/home.test.cjs"
+        "tools/home-runtime/home.test.cjs",
+        "tools/home-runtime/check-visit-pair.cjs"
       ]
     },
     "react": {
@@ -20,8 +24,17 @@
       "paths": [
         "apps/home-web/",
         "tools/parity/probes/react.tsx",
+        "tools/parity/probes/calendar.ts",
+        "tools/parity/household_web.py",
+        "tools/parity/test_household_web.py",
         "tools/parity/probes/files/browser.cjs",
-        "tools/home-runtime/browser.test.cjs"
+        "tools/home-runtime/browser.test.cjs",
+        "tools/home-runtime/visit-pair-browser.cjs",
+        "tools/home-runtime/peer-visit.test.cjs",
+        "tools/home-runtime/peer-files.test.cjs",
+        "tools/home-runtime/peer-call.test.cjs",
+        "tools/home-runtime/peer-recovery.test.cjs",
+        "tools/home-runtime/peer-tv.test.cjs"
       ]
     },
     "ios": {
@@ -33,6 +46,7 @@
         "tools/parity/probes/main.swift",
         "tools/parity/probes/garden/main.swift",
         "tools/parity/probes/files/main.swift",
+        "tools/parity/probes/files/PairedTests.swift",
         "tools/parity/ios-trial.py"
       ]
     },
@@ -50,17 +64,324 @@
     }
   },
   "contract": [
+    "apps/home-scene/",
     "tools/parity/probes.py",
+    "tools/parity/garden-visits.cjs",
+    "tools/parity/visit_desktop.py",
+    "tools/parity/visit_contacts.py",
+    "tools/home-runtime/peer-mobile.test.cjs",
+    "tools/home-runtime/peer-tv-call.test.cjs",
+    "tools/home-runtime/peer-contacts.test.cjs",
+    "os/poc/visit/",
+    "tools/parity/palette.py",
+    "tools/parity/probes/PanelColors.qml",
+    "tools/parity/calendar.py",
+    "tools/parity/weather_mobile.py",
+    "tools/parity/probes/weather/",
     "tools/parity/garden.py",
     "tools/parity/home_navigation.py",
     "tools/parity/files.py",
     "tools/parity/files.cjs",
+    "tools/parity/paired.py",
+    "tools/parity/household_pair.py",
+    "tools/parity/appliances.py",
+    "tools/parity/test_household_pair.py",
+    "tools/parity/probes/files/linked.cjs",
     ".github/workflows/parity.yml"
   ],
   "integration": [
     "tools/parity/pairs/"
   ],
   "runners": [
+    {
+      "feature": "garden-visits",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Qt 6 and OpenSSL 3 on macOS or Linux, native TV loopback",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/visit_contacts.py"
+      ]
+    },
+    {
+      "feature": "garden-visits",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift and Network.framework on macOS, isolated TLS sockets",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/visit_contacts.py"
+      ]
+    },
+    {
+      "feature": "garden-visits",
+      "level": "logic",
+      "target": "android",
+      "environment": "JDK and Kotlin JVM, offline contact store and mutually authenticated peers",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/visit_contacts.py"
+      ]
+    },
+    {
+      "feature": "garden-visits",
+      "level": "pair",
+      "target": "ios->android",
+      "environment": "Swift and Kotlin JVM, both directions on loopback",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/visit_contacts.py"
+      ]
+    },
+    {
+      "feature": "household-controls",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift appliance review and receipts on macOS",
+      "command": ["python3", "-B", "tools/parity/appliances.py"]
+    },
+    {
+      "feature": "household-controls",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin appliance review and receipts on the JVM",
+      "command": ["python3", "-B", "tools/parity/appliances.py"]
+    },
+    {
+      "feature": "home-visits",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Two isolated personal Qt Homes with separate services and synthetic Chromium devices",
+      "command": ["python3", "-B", "tools/parity/visit_desktop.py"]
+    },
+    {
+      "feature": "garden-visits",
+      "level": "ui",
+      "target": "web",
+      "environment": "Two to four isolated Home services and Chromium profiles with synthetic media",
+      "command": ["node", "tools/parity/garden-visits.cjs"]
+    },
+    {
+      "feature": "files-access",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "SwiftUI iPhone simulator with disposable read-only and revoked Files grants",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "files-access",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Kotlin Android emulator with disposable read-only and revoked Files grants",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "personal-files",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "SwiftUI iPhone simulator with a temporary Home Files organizer",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "personal-files",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Kotlin Android emulator with a temporary Home Files organizer",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "lighting",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "Paired iPhone simulator with sampled sRGB screenshots",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "lighting",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Paired Android API 35 emulator with simulated time zone changes",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "personal-files",
+      "level": "ui",
+      "target": "web",
+      "environment": "Local Files and Atlas in Chromium with a disposable Home library",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
+      "feature": "weather",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift weather model for the Metal scene",
+      "command": ["python3", "-B", "tools/parity/weather_mobile.py"]
+    },
+    {
+      "feature": "weather",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin weather model for the OpenGL ES scene",
+      "command": ["python3", "-B", "tools/parity/weather_mobile.py"]
+    },
+    {
+      "feature": "weather",
+      "level": "ui",
+      "target": "web",
+      "environment": "Bundled Home in Chromium with WebGL 2",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
+      "feature": "household",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "SwiftUI iPhone simulator with a disposable Home owner and local test appliances",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "household",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Kotlin Android emulator with a disposable Home owner and local test appliances",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "SwiftUI iPhone simulator with a temporary Home calendar across two months",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Kotlin Android emulator with a temporary Home calendar across two months",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin local dates on JVM",
+      "command": ["python3", "-B", "tools/parity/calendar.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift Calendar on macOS",
+      "command": ["python3", "-B", "tools/parity/calendar.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "logic",
+      "target": "web",
+      "environment": "React calendar in Node",
+      "command": ["python3", "-B", "tools/parity/calendar.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Qt Home panel offscreen",
+      "command": ["python3", "-B", "tools/parity/household_qt.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "ui",
+      "target": "web",
+      "environment": "Bundled calendar in Chromium against a disposable Home owner",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Home household panel with an isolated owner fixture",
+      "command": ["python3", "-B", "tools/parity/household_qt.py"]
+    },
+    {
+      "feature": "calendar-alerts",
+      "level": "ui",
+      "target": "web",
+      "environment": "Chromium with hidden Home, simulated audio and an isolated owner",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
+      "feature": "calendar-alerts",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Home with hidden Calendar and an isolated owner fixture",
+      "command": ["python3", "-B", "tools/parity/household_qt.py"]
+    },
+    {
+      "feature": "household-controls",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Gyro reviews and Smart Home controls with synthetic transcripts and owner replies",
+      "command": ["python3", "-B", "tools/parity/household_qt.py"]
+    },
+    {
+      "feature": "household-controls",
+      "level": "ui",
+      "target": "web",
+      "environment": "Bundled owner web app in Chromium with synthetic speech, paired phone and loopback Home Assistant",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
+      "feature": "household-controls",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "SwiftUI iPhone simulator with a disposable Home owner and local test appliances",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "household-controls",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Kotlin Android emulator with a disposable Home owner and local test appliances",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "calendar-owner",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Quick Test on macOS with a temporary Home profile and native FileSession",
+      "command": ["python3", "-B", "tools/parity/household_qt.py"]
+    },
+    {
+      "feature": "calendar-owner",
+      "level": "ui",
+      "target": "web",
+      "environment": "Chromium with the bundled Home owner in an isolated directory",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
+      "feature": "household",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt FileSession on macOS opening its bundled Devices and Calendar controls in Chromium",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
+      "feature": "household",
+      "level": "ui",
+      "target": "web",
+      "environment": "Bundled owner web app in Chromium with synthetic speech, paired phone and loopback Home Assistant",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
+      "feature": "household",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Node Home owner with a simulated clock and loopback lights and thermostat",
+      "command": ["node", "tools/parity/probes/household.cjs"]
+    },
     {
       "feature": "lighting",
       "level": "logic",

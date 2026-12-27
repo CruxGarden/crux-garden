@@ -16,6 +16,55 @@ import publish
 class ReleaseTests(unittest.TestCase):
     tag = "os-v0.1.0-alpha.1"
 
+    def test_fedora_builders_include_wayland_and_tv_echo_dependencies(self):
+        release = Path(__file__).resolve().parent
+        for script in (release.parent / "poc/build-arm", release / "build-guest",
+                       release / "check-fedora-home"):
+            with self.subTest(builder=script.name):
+                commands = script.read_text().replace("\\\n", " ").splitlines()
+                sdk, = (line.split() for line in commands if "wayland-devel" in line.split())
+                if script.name == "build-arm":
+                    self.assertIn('--installroot="$sdk"', sdk)
+                self.assertIn("pkgconf-pkg-config", sdk)
+                self.assertIn("rpm", sdk)
+                self.assertIn("speexdsp-devel", sdk)
+                self.assertIn("qt6-qtwebengine-devel", sdk)
+                self.assertIn("openssl-devel", sdk)
+        recipe = (release.parent / "poc/Containerfile.deps").read_text()
+        runtime = recipe.split("dnf -y install", 1)[1].split(";", 1)[0].split()
+        self.assertIn("speexdsp", runtime)
+        self.assertNotIn("speexdsp-devel", runtime)
+        self.assertIn("qt6-qtwebengine", runtime)
+        self.assertNotIn("qt6-qtwebengine-devel", runtime)
+
+    def test_installed_tv_policy_is_only_namespace_chroot(self):
+        image = (Path(__file__).resolve().parents[1] / "poc/Containerfile").read_text()
+        # Exercise the image command without accessing a real policy store.
+        import subprocess
+        script, = (part.split("\n# ", 1)[0] for part in image.split("\nRUN ")[1:]
+                   if "crux_tv_sandbox.cil" in part)
+        with tempfile.TemporaryDirectory() as scratch:
+            script = script.replace("/tmp/crux_tv_sandbox.cil", "./crux_tv_sandbox.cil")
+            stubs = r"""
+rpm() { echo "$arch"; }
+semodule() {
+    case "$*" in
+        "-s targeted --noreload -i ./crux_tv_sandbox.cil") cat "$5" > checked ;;
+        "-s targeted -l") echo crux_tv_sandbox ;;
+        *) exit 3 ;;
+    esac
+}
+"""
+            for arch in ("aarch64", "x86_64"):
+                subprocess.run(["/bin/sh", "-c", stubs + script], cwd=scratch,
+                               env={"arch": arch, "PATH": "/usr/bin:/bin"}, check=True)
+                checked = Path(scratch, "checked")
+                if arch == "aarch64":
+                    self.assertFalse(checked.exists())
+                else:
+                    self.assertEqual(checked.read_text(), "(allow xdm_t self (cap_userns (sys_chroot)))\n")
+                self.assertFalse(Path(scratch, "crux_tv_sandbox.cil").exists())
+
     def test_only_numbered_prereleases(self):
         for tag in ["v1", "os-v1.0.0", "os-v0.1.0-rc.0", "os-v1.0.1-rc.2/other", "../alpha"]:
             with self.assertRaises(ValueError):
@@ -62,7 +111,8 @@ class ReleaseTests(unittest.TestCase):
                 image = f"Crux-Garden-OS-{arch}.iso"
                 (candidate / image).write_bytes(arch.encode())
                 (candidate / f"SHA256SUMS-{arch}").write_text(prepare.checksums(candidate, [image]))
-                (candidate / f"packages-{arch}.tsv").write_text("pkg\tpkg-1-1.src.rpm\tMIT")
+                rpm_arch = "aarch64" if arch == "arm64" else "x86_64"
+                (candidate / f"packages-{arch}.tsv").write_text(f"pkg-1-1.{rpm_arch}\tpkg-1-1.src.rpm\tMIT")
                 with tarfile.open(candidate / "Home-sources.tar.gz", "w:gz") as kit:
                     for name in ("tv/Home.qml", "os/poc/home.ks", "plasma-src/LICENSE"):
                         kit.addfile(tarfile.TarInfo(name))
@@ -93,20 +143,43 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(commands[0][:4], ["gh", "release", "create", tag])
             self.assertIn("--prerelease", commands[0])
 
+    def test_inventory_requires_native_packages_and_rejects_foreign_rows(self):
+        def row(arch):
+            return f"pkg-1-1.fc44.{arch}\tpkg-1-1.fc44.src.rpm\tMIT\n"
+
+        common = "gpg-pubkey-abc-123.(none)\t(none)\t(none)\n" + row("noarch")
+        for target, native, foreign in (("x86_64", "x86_64", "aarch64"), ("arm64", "aarch64", "x86_64")):
+            raw = common + row(native)
+            table = package_sources(raw, target)
+            self.assertIn(f".{native}\t", table)
+            self.assertIn(".noarch\t", table)
+            self.assertNotIn("gpg-pubkey", table)
+            for invalid in ("", common, row(foreign), raw + row(foreign), raw + row("unknown"),
+                            f"{native}\tpkg-1-1.src.rpm\tMIT"):
+                with self.subTest(target=target, inventory=invalid), self.assertRaises(ValueError):
+                    package_sources(invalid, target)
+        self.assertIn(".i686\t", package_sources(row("x86_64") + row("i686"), "x86_64"))
+        with self.assertRaises(ValueError):
+            package_sources(row("aarch64") + row("i686"), "arm64")
+        with self.assertRaises(ValueError):
+            package_sources(row("i686"), "x86_64")
+        with self.assertRaises(ValueError):
+            package_sources(row("aarch64"), "aarch64")
+
     def test_codec_redistribution(self):
-        for arch in ("x86_64", "aarch64"):
+        for target, arch in (("x86_64", "x86_64"), ("arm64", "aarch64")):
             suffix = "2.6.0-3.fc44"
             for package in ("openh264", "gstreamer1-plugin-openh264", "mozilla-openh264"):
                 with self.assertRaisesRegex(ValueError, "Bundled OpenH264"):
-                    package_sources(f"{package}-{suffix}.{arch}\topenh264-{suffix}.src.rpm\tBSD-2-Clause")
+                    package_sources(f"{package}-{suffix}.{arch}\topenh264-{suffix}.src.rpm\tBSD-2-Clause", target)
             stub = f"noopenh264-2.6.0-4.fc44.{arch}\tnoopenh264-2.6.0-4.fc44.src.rpm\tBSD-2-Clause"
-            self.assertIn("/noopenh264/", package_sources(stub))
+            self.assertIn("/noopenh264/", package_sources(stub, target))
 
     def test_koji_sources(self):
         raw = "qt6-qtbase-6.11.3-1.fc44.x86_64\tqt6-qtbase-6.11.3-1.fc44.src.rpm\tLGPL-3.0-only"
-        self.assertIn("/qt6-qtbase/6.11.3/1.fc44/src/", package_sources(raw))
+        self.assertIn("/qt6-qtbase/6.11.3/1.fc44/src/", package_sources(raw, "x86_64"))
         with self.assertRaises(ValueError):
-            package_sources("missing\t(none)\tMIT")
+            package_sources("missing-1-1.x86_64\t(none)\tMIT", "x86_64")
 
 
 if __name__ == "__main__":

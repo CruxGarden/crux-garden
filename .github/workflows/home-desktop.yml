@@ -1,10 +1,12 @@
 name: Native Home preview
+run-name: "Home desktop · ${{ github.ref_name }} · ${{ github.event.head_commit.message || github.event_name }}"
 on:
   workflow_dispatch:
   push:
     branches: ['codex/**', main]
     paths:
       - 'apps/home-web/**'
+      - 'apps/home-scene/**'
       - 'tools/home-runtime/**'
       - 'packages/migration-engine/src/files.ts'
       - 'experiments/plasma-daylight/scene.patch'
@@ -17,7 +19,9 @@ on:
       - '!experiments/plasma-garden/README.md'
       - '.github/workflows/home-desktop.yml'
       - 'os/poc/prepare'
+      - 'os/poc/visit/**'
       - 'os/poc/*.patch'
+      - 'os/poc/*.qml'
       - 'experiments/home-studies/**'
       - 'apps/gyro/native/motion.mm'
       - 'packages/garden-ui/fonts/**'
@@ -28,8 +32,29 @@ env:
   HOME_CHANNEL: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'CruxGarden/crux-garden' && vars.HOME_RELEASE_ENABLED == 'true' && 'preview' || 'internal' }}
   HOME_VERSION: 0.1.${{ github.run_number }}
 jobs:
+  family-room:
+    # Separate from the shipping Home source kit. No camera, mic or account.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22.23.4'
+      - name: Check direct and forwarded calls with synthetic media
+        run: |
+          npm ci
+          cd tools/home-runtime/family-room
+          npm ci --ignore-scripts
+          node node_modules/playwright/cli.js install --only-shell chromium
+          bash ci-server
+          LIVEKIT_SERVER="$RUNNER_TEMP/livekit-server" npm test
   source:
     runs-on: ubuntu-24.04
+    outputs:
+      runners: ${{ steps.targets.outputs.runners }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -37,6 +62,15 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
+      - name: Check the family relay fixture dependencies
+        working-directory: tools/home-runtime/visit-relay
+        run: |
+          go version
+          go list -mod=readonly -deps . > /dev/null
+          go mod verify
+          go test -mod=readonly ./cmd/tv-stun ./cmd/family-relay
+          go build -mod=readonly -o "$RUNNER_TEMP/tv-stun" ./cmd/tv-stun
+          go build -mod=readonly -o "$RUNNER_TEMP/family-relay" ./cmd/family-relay
       - run: |
           python3 -B -m unittest discover -s apps/home-desktop
           python3 -B -m unittest discover -s experiments/home-audit
@@ -46,22 +80,163 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/synthesis"
           "$RUNNER_TEMP/synthesis/bin/pip" install numpy==2.2.6
           PATH="$RUNNER_TEMP/synthesis/bin:$PATH" apps/home-desktop/source-kit "$RUNNER_TEMP/kit" --home-service
+      - name: Select native build hosts
+        id: targets
+        working-directory: apps/home-desktop
+        run: |
+          python3 -B - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import json, os
+          from release import package_runners
+          print("runners=" + json.dumps(package_runners(os.environ["HOME_CHANNEL"])))
+          PYTHON
       - name: Check the bundled web client against Home
         run: |
           node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
-          HOME_RUNTIME="$RUNNER_TEMP/kit/src/runtime" node --test tools/home-runtime/browser.test.cjs
+          export HOME_RUNTIME="$RUNNER_TEMP/kit/src/runtime"
+          node --jitless --test apps/home-desktop/garden-view/visit-transport.test.cjs
+          node --test tools/home-runtime/browser.test.cjs
+          node --test tools/home-runtime/household-access.test.cjs
+          TV_PILOT_BIN="$RUNNER_TEMP" node --test tools/home-runtime/tv-connect-server.test.cjs tools/home-runtime/tv-gardens.test.cjs tools/home-runtime/tv-installed.test.cjs tools/home-runtime/tv-pilot.test.cjs
+          node --test tools/home-runtime/visit-lan.test.cjs
+          node --test tools/home-runtime/peer-probe.test.cjs tools/home-runtime/peer-group-mesh.test.cjs tools/home-runtime/peer-call.test.cjs tools/home-runtime/peer-files.test.cjs tools/home-runtime/peer-recovery.test.cjs
+          node --test --test-name-pattern "a fresh visit checks" tools/home-runtime/peer-disk.test.cjs
+          node --test tools/home-runtime/peer-group-size.test.cjs
+          node --test tools/home-runtime/peer-host-review.test.cjs tools/home-runtime/peer-host-probe.test.cjs
+          node --test tools/home-runtime/peer-meeting-setup.test.cjs tools/home-runtime/visit-pair.test.cjs
+          bash tools/home-runtime/family-room/ci-server
+          export LIVEKIT_SERVER="$RUNNER_TEMP/livekit-server"
+          node --jitless --test tools/home-runtime/visit-forwarder.test.cjs tools/home-runtime/visit-service.test.cjs
+          node --test --test-concurrency=1 tools/home-runtime/visit-service.test.cjs tools/home-runtime/peer-room-check.test.cjs tools/home-runtime/peer-service-review.test.cjs
+          # Check refusal, TV handoffs, a planned route change and loss mid-handoff.
+          for mode in '' decline audio 1 loss video-move backup backup-end backup-control handoff handoff-guest handoff-video handoff-cameras; do
+            CG_ROOM_MEDIA="$mode" CG_TEST_ROOM_SERVER="$LIVEKIT_SERVER" CG_TEST_VISIT_FORWARDER="$LIVEKIT_SERVER" node --test --test-name-pattern 'three personal Homes' tools/home-runtime/peer-contacts.test.cjs
+          done
+          CG_LINUX_LIVEKIT="$LIVEKIT_SERVER" tools/home-runtime/check-room-networks
+          unset LIVEKIT_SERVER
+          npm run --silent parity -- check --feature garden-visits --target web --level ui --strict
+          export CG_TV_VISIT="$RUNNER_TEMP/visit-tv"
+          node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT"
+          node --test tools/home-runtime/peer-tv.test.cjs
+          CG_TV_VISIT="$RUNNER_TEMP/tv-call"
+          node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT" --tv-call
+          (cd tools/home-runtime/visit-relay && go build -mod=readonly -o "$RUNNER_TEMP/tv-relay" ./cmd/family-relay)
+          CG_TV_RELAY_BIN="$RUNNER_TEMP/tv-relay" node --test tools/home-runtime/peer-tv-call.test.cjs
+          CG_TV_RELAY_BIN="$RUNNER_TEMP/tv-relay" node --test tools/home-runtime/peer-tv-group.test.cjs
+          tools/home-runtime/check-visit-relay
+          tools/home-runtime/check-family-relay
+          tools/home-runtime/check-visit-networks
+          # Keep the panel palette and the separate TV call bundle from this kit.
+          mkdir "$RUNNER_TEMP/visit-tv/tv"
+          cp "$RUNNER_TEMP/kit/src/tv/Palettes.js" "$RUNNER_TEMP/visit-tv/tv/"
+          cp -R "$RUNNER_TEMP/tv-call" "$RUNNER_TEMP/visit-tv/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: source-kit
           path: ${{ runner.temp }}/kit/Home-sources.tar.gz
           retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: simulated-visit
+          path: ${{ runner.temp }}/visit-tv
+          retention-days: 1
+  visit-tv:
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: simulated-visit
+          path: ${{ runner.temp }}/visit-tv
+      - name: Check TV permissions on Fedora with synthetic devices
+        run: |
+          python3 -IB os/poc/visit/test_container.py
+          context="$RUNNER_TEMP/tv-context"
+          mkdir "$context"
+          git archive HEAD os/poc/visit apps/home-desktop/ControlFrost.qml \
+            apps/home-desktop/navigation/{LinuxGamepad.h,RouteMotion.qml,RouteTransition.qml} \
+            apps/home-desktop/garden-view/{QuickStart.qml,VisitLink.qml,VisitLinkSession.h,VisitCamera.h,VisitMicrophone.h,VisitPlayback.h,VisitEcho.h,TvCall.h,TvSession.h} \
+            apps/home-desktop/garden-view/{tv-gardens,object-store,atlas-text,atlas-image,home-backup-profile}.cjs \
+            tools/home-runtime/{tv-connect-server,visit-meeting}.cjs | tar xf - -C "$context"
+          cp -R "$RUNNER_TEMP/visit-tv/tv" "$context/"
+          docker build -f "$context/os/poc/visit/Containerfile.test" -t visit-fixture "$context"
+          docker run --rm --network none --cap-drop ALL --entrypoint node \
+            -e CG_TV_CALL_EXCHANGE=/src/build/check-exchange \
+            visit-fixture --test os/poc/visit/ExchangeMeeting.test.cjs
+          docker run --rm --network none --cap-drop ALL --shm-size=256m \
+            -v "$RUNNER_TEMP/visit-tv:/assets:ro" visit-fixture
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: source-kit
+          path: ${{ runner.temp }}/tv-owners
+      - name: Build the isolated TV test relay
+        id: tv_inputs
+        run: |
+          (cd tools/home-runtime/visit-relay && CGO_ENABLED=0 go build -mod=readonly -o "$RUNNER_TEMP/relay" ./cmd/family-relay)
+      - name: Check direct calls and relay consent on two and three TV remotes
+        run: |
+          # Qt WebEngine gathered no host candidates on the internal bridge
+          # without a default route. Give the fixture a dummy NIC. The kernel
+          # routes its own address locally and drops all other packets.
+          holder=$(docker run -d --rm --network none --cap-drop ALL --entrypoint /usr/bin/sleep visit-fixture 1200)
+          trap 'docker stop -t 1 "$holder" >/dev/null' EXIT
+          pid=$(docker inspect --format '{{.State.Pid}}' "$holder")
+          [[ "$pid" =~ ^[1-9][0-9]*$ && "$pid" != 1 ]] || exit 1
+          # Only the runner's ip tool enters the disposable network namespace.
+          # Neither the fixture nor the call processes get extra capabilities.
+          fixture_ip() { sudo -n nsenter --target "$pid" --net -- /usr/sbin/ip "$@"; }
+          links=$(fixture_ip -o link show)
+          [[ "$links" == "1: lo:"* && "$links" != *$'\n'* ]] || exit 1
+          fixture_ip link add eth0 type dummy
+          fixture_ip addr add 192.168.77.2/24 dev eth0
+          fixture_ip link set eth0 up
+          fixture_ip route add default dev eth0
+          fixture_ip route get 192.0.2.1 | grep -q 'dev eth0.*src 192\.168\.77\.2' || exit 1
+          status=0
+          for scenario in --direct --direct-blocked no-route remote-relay remote-group remote-group-relay; do
+            echo "Checking $scenario"
+            args=(--contact "$scenario")
+            if [[ "$scenario" == --direct* ]]; then args=("$scenario"); fi
+            docker run --rm --network "container:$holder" --cap-drop ALL --shm-size=512m \
+              -e CG_TV_TEST_ISOLATED=1 -e CG_TV_RELAY_BIN=/tmp/family-relay -v "$RUNNER_TEMP/relay:/tmp/family-relay:ro" \
+              --entrypoint python3 -v "$RUNNER_TEMP/visit-tv/tv-call:/assets:ro" \
+              visit-fixture -IB os/poc/visit/check_pair.py "${args[@]}" /src/build/check-tv-pair /assets || status=1
+          done
+          exit "$status"
+      - name: Call between two offline household networks and call back after restart
+        # Keep the remote tests mandatory. A failure there must not hide
+        # the result of the independent two-network trial.
+        if: ${{ !cancelled() && steps.tv_inputs.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          tar -xzf "$RUNNER_TEMP/tv-owners/Home-sources.tar.gz" -C "$RUNNER_TEMP/tv-owners" runtime
+          export HOME_RUNTIME="$RUNNER_TEMP/tv-owners/runtime"
+          test -f "$HOME_RUNTIME/home.cjs"
+          export CG_TV_PACKAGED=1
+          (cd tools/home-runtime/visit-relay && CGO_ENABLED=0 go build -mod=readonly -o "$RUNNER_TEMP/tv-stun" ./cmd/tv-stun)
+          export CG_TV_STUN_BIN="$RUNNER_TEMP/tv-stun"
+          node --test os/poc/visit/routed-menu.test.cjs
+          python3 -IB os/poc/visit/test_routed_pair.py
+          CG_TV_RELAY_BIN="$RUNNER_TEMP/relay" python3 -IB os/poc/visit/routed_pair.py "$RUNNER_TEMP/visit-tv/tv-call"
   package:
     needs: source
+    outputs:
+      windows_ready: ${{ steps.windows_upload.outputs.ready }}
     environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.HOME_RELEASE_ENABLED == 'true' && 'home-release' || 'home-testing' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025, ubuntu-24.04, ubuntu-24.04-arm]
+        os: ${{ fromJSON(needs.source.outputs.runners) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -82,27 +257,51 @@ jobs:
           node-version-file: .nvmrc
       - name: macOS disk image
         if: runner.os == 'macOS'
+        env:
+          MAC_HOST: ${{ matrix.os }}
         run: |
           # Exercise the real Darwin directory exchange, including process death.
           python3 -B -m unittest discover -s apps/home-desktop -p test_mac_recovery.py
-          command -v magick || brew install imagemagick
           python3 -m venv sdk
           sdk/bin/pip install aqtinstall==3.3.0
           sdk/bin/aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
           export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
           export PATH="$CMAKE_PREFIX_PATH/bin:$PATH"
-          cmake -S apps/home-desktop -B build -G Ninja -DKIT="$PWD/kit" -DHOME_BUILD="$GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release
+          case "$MAC_HOST" in
+            macos-15) test "$HOME_CHANNEL" = preview; arch=arm64; node_arch=arm64 ;;
+            macos-26) test "$HOME_CHANNEL" = internal; arch=arm64; node_arch=arm64 ;;
+            macos-15-intel) test "$HOME_CHANNEL" = internal; arch=x86_64; node_arch=x64 ;;
+            *) exit 1 ;;
+          esac
+          test "$(uname -m)" = "$arch"
+          test "$(node -p process.arch)" = "$node_arch"
+          echo "MAC_ARCH=$arch" >> "$GITHUB_ENV"
+          cmake -S apps/home-desktop -B build -G Ninja -DKIT="$PWD/kit" \
+            -DHOME_BUILD="$GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DHOME_NODE="$(command -v node)"
           cmake --build build --target crux-home --parallel 3
           if [[ "$HOME_CHANNEL" = internal ]]; then apps/home-desktop/package-mac build installer; fi
-      - name: Check shared button contrast and keyboard focus
+      - name: Check shared controls, keyboard focus, PDF pages and Wi-Fi navigation
         if: runner.os == 'macOS'
         run: |
+          cmake --build build --target home-pdf-check home-alerts-check home-quit-alerts-check check-companions
+          build/home-quit-alerts-check
+          QT_QPA_PLATFORM=offscreen build/home-pdf-check
           mkdir "$RUNNER_TEMP/frost-test"
           cp build/scene/{ControlFrost.qml,Palettes.js} apps/home-desktop/tests/tst_controlfrost.qml "$RUNNER_TEMP/frost-test/"
-          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+          cp apps/home-desktop/garden-view/HomeText.qml apps/home-desktop/tests/tst_hometext.qml "$RUNNER_TEMP/frost-test/"
+          cp apps/home-desktop/garden-view/HomeDocument.qml apps/home-desktop/tests/tst_homedocument.qml "$RUNNER_TEMP/frost-test/"
+          cp os/poc/{OsPanel.qml,WifiPanel.qml,BluetoothPanel.qml,tst_wifipanel.qml,tst_bluetoothpanel.qml} "$RUNNER_TEMP/frost-test/"
+          cp build/scene/{RouteMotion.qml,RouteTransition.qml} "$RUNNER_TEMP/frost-test/"
+          cp apps/home-desktop/garden-view/{GyroRequests.js,GyroChat.qml,HomeMedia.qml,Household.qml,CompanionPanel.qml,QuickStart.qml,VisitDisplay.qml,VisitLink.qml,MediaLibrary.qml,JellyfinExport.qml,LocalCode.qml,ServiceLabel.qml,ServiceMarks.js} "$RUNNER_TEMP/frost-test/"
+          cp apps/home-desktop/tests/{tst_gyrotemperature.qml,tst_household.qml,tst_heroic.qml,tst_visitdisplay.qml,tst_visitlink.qml,tst_jellyfinexport.qml} "$RUNNER_TEMP/frost-test/"
+          QT_QUICK_CONTROLS_STYLE=Basic QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+            build/home-alerts-check "$RUNNER_TEMP/frost-test"
+          QT_QUICK_CONTROLS_STYLE=Basic QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
             "$RUNNER_TEMP/Qt/6.9.3/macos/bin/qmltestrunner" -input "$RUNNER_TEMP/frost-test"
       - name: Sign and notarize
-        if: runner.os == 'macOS' && env.HOME_CHANNEL == 'preview'
+        if: matrix.os == 'macos-15' && env.HOME_CHANNEL == 'preview'
         env:
           MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
           MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
@@ -116,27 +315,17 @@ jobs:
       - name: Check mounted app
         if: runner.os == 'macOS'
         run: |
-          mkdir "$RUNNER_TEMP/check-dmg"
-          hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/check-dmg" installer/*.dmg
-          trap 'hdiutil detach "$RUNNER_TEMP/check-dmg"' EXIT
-          app="$RUNNER_TEMP/check-dmg/Crux Garden Home.app"
-          codesign --verify --deep --strict "$app"
-          "$app/Contents/MacOS/Crux Garden Home" --check-scene
-          QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-demo
-          QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-home-navigation
-          test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
-          (cd "$app" && find Contents -type f | LC_ALL=C sort) > dist/payload.txt
-          grep -qx 'Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib' dist/payload.txt
-          grep -qx 'Contents/PlugIns/imageformats/libqsvg.dylib' dist/payload.txt
-          if grep -E '/(libffmpegmediaplugin|libavcodec|libavutil|libavformat|libswscale|libswresample)\.' dist/payload.txt; then exit 1; fi
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$HOME_VERSION"
-          test -s "$app/Contents/Resources/licenses/LGPL-3.0.txt"
-          if [[ "$HOME_CHANNEL" = preview ]]; then spctl --assess --type execute "$app"; fi
-          arch=$(uname -m)
-          lipo "$app/Contents/MacOS/Crux Garden Home" -verify_arch "$arch"
-          cmp "$app/Contents/Resources/licenses/Qt-Third-Party-Notices.txt" installer/qt/Qt-Third-Party-Notices.txt
-          cp -R installer/qt dist/
-          cp installer/*.dmg "dist/Crux-Garden-Home-macOS-$arch.dmg"
+          export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
+          apps/home-desktop/check-mac installer dist "$MAC_ARCH"
+      - name: Check a private visit between two isolated personal Homes
+        if: matrix.os == 'macos-15-intel'
+        run: |
+          export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
+          export HOME_VISIT_KIT="$PWD/kit"
+          npm ci
+          node tools/home-runtime/install-locked.mjs
+          node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
+          npm run --silent parity -- check --feature home-visits --target desktop --level ui --strict
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
       - name: Windows per-user installer
@@ -154,6 +343,7 @@ jobs:
           cmake --install build --prefix baseline-app
           cmake -S apps/home-desktop -B build "-DHOME_BUILD=$env:GITHUB_RUN_NUMBER"
           cmake --build build --target crux-home --parallel 3
+          cmake --build build --target check-companions
           cmake --install build --prefix stage
           # Home selects OpenGL before loading QML. Exclude optional DirectX shader
           # compilers and Qt's debugger/profiler plugins from the end-user payload.
@@ -215,16 +405,23 @@ jobs:
           Path("SHA256SUMS").write_text(f"{digest.hexdigest()}  {package.name}\n")
           Path("SOURCE").write_text(os.environ["GITHUB_SHA"] + "\n")
           PYTHON
+          if [[ "$RUNNER_OS" == macOS ]]; then shasum -a 256 -c SHA256SUMS; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: Home-preview-${{ matrix.os }}
+          name: ${{ matrix.os == 'macos-15-intel' && 'Home-test-macOS-x86_64' || format('Home-preview-{0}', matrix.os) }}
           path: dist/*
           if-no-files-found: error
           retention-days: 7
+      - id: windows_upload
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo 'ready=true' >> "$GITHUB_OUTPUT"
 
   windows-graphics:
-    # Keep the test-only driver off the packaging and signing runners.
+    # An unavailable Mac runner must not suppress checks on a successful
+    # Windows installer. Assembly still requires the entire package matrix.
     needs: package
+    if: ${{ !cancelled() && (needs.package.result == 'success' || needs.package.outputs.windows_ready == 'true') }}
     runs-on: windows-2025
     timeout-minutes: 10
     steps:

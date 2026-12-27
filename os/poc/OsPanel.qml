@@ -7,12 +7,55 @@ Item {
     required property var home
     property bool opened: false
     property bool measuring: false
+    property bool wifiOpen: false
+    property bool bluetoothOpen: false
+    readonly property bool showingDevice: wifiOpen || bluetoothOpen
+    property bool returnToMenu: false
     property int choice: 0
     property int confirmation: 0
-    readonly property var actions: ["Close", measuring ? "Hide stats" : "Show stats", "Restart", "Shut down"]
+    readonly property var actions: ["Close", measuring ? "Hide stats" : "Show stats", "Restart", "Shut down", "Wi-Fi", "Bluetooth"]
     readonly property bool software: /llvmpipe|softpipe|swiftshader/i.test(osControls.renderer)
 
+    function openWifi() { openDevice(4) }
+    function openBluetooth() { openDevice(5) }
+    function openDevice(index) {
+        if (showingDevice) return
+        returnToMenu = opened
+        home.customizing = false
+        home.clearInput()
+        confirmation = 0
+        choice = index
+        opened = true
+        wifiOpen = index === 4
+        bluetoothOpen = index === 5
+        if (wifiOpen) wifi.start()
+        else bluetooth.start()
+    }
+    function closeDevice() {
+        wifiOpen = false
+        bluetoothOpen = false
+        opened = returnToMenu
+        if (opened) forceActiveFocus(Qt.TabFocusReason)
+    }
+    onOpenedChanged: {
+        if (opened) forceActiveFocus(Qt.TabFocusReason)
+        else {
+            wifiOpen = false
+            bluetoothOpen = false
+            focus = false
+        }
+    }
+    Keys.onSelectPressed: event => {
+        if (opened && !showingDevice && !event.isAutoRepeat) select(choice)
+    }
+    Keys.onBackPressed: event => {
+        if (opened && !event.isAutoRepeat) cancel()
+    }
+    onWifiOpenChanged: if (!wifiOpen) wifi.clear()
+    onBluetoothOpenChanged: if (!bluetoothOpen) bluetooth.clear()
     function openMenu() {
+        wifiOpen = false
+        bluetoothOpen = false
         home.customizing = false
         home.clearInput()
         confirmation = 0
@@ -20,19 +63,25 @@ Item {
         opened = true
     }
     function cancel() {
-        if (confirmation) {
+        if (wifiOpen) wifi.back()
+        else if (bluetoothOpen) bluetooth.back()
+        else if (confirmation) {
             confirmation = 0
             choice = 0
         } else opened = false
     }
     function select(index) {
-        if (confirmation) {
+        if (wifiOpen) wifi.activate()
+        else if (bluetoothOpen) bluetooth.activate()
+        else if (confirmation) {
             if (index === 0) cancel()
-            else osControls.requestPower(confirmation === 2)
+            else if (index === 1) osControls.requestPower(confirmation === 2)
         } else if (index < 2) {
             if (index === 1) measuring = !measuring
             opened = false
-        } else {
+        } else if (index === 4) openWifi()
+        else if (index === 5) openBluetooth()
+        else if (index === 2 || index === 3) {
             confirmation = index
             choice = 0
         }
@@ -40,8 +89,8 @@ Item {
     onMeasuringChanged: osControls.measure(measuring)
     Shortcut { sequence: "F8"; autoRepeat: false; enabled: !panel.opened; onActivated: panel.measuring = !panel.measuring }
     Shortcut { sequence: "F12"; autoRepeat: false; onActivated: panel.opened ? panel.cancel() : panel.openMenu() }
-    Shortcut { sequence: "Left"; enabled: panel.opened; onActivated: panel.choice = Math.max(0, panel.choice - 1) }
-    Shortcut { sequence: "Right"; enabled: panel.opened; onActivated: panel.choice = Math.min(options.count - 1, panel.choice + 1) }
+    Shortcut { sequence: "Left"; enabled: panel.opened && !panel.showingDevice; onActivated: panel.choice = Math.max(0, panel.choice - 1) }
+    Shortcut { sequence: "Right"; enabled: panel.opened && !panel.showingDevice; onActivated: panel.choice = Math.min(options.count - 1, panel.choice + 1) }
 
     component Caption: Text {
         color: panel.home.ink
@@ -73,17 +122,33 @@ Item {
         anchors.fill: parent; visible: panel.opened
         onClicked: panel.cancel()
     }
-    Rectangle {
-        visible: panel.opened
+    WifiPanel {
+        id: wifi
+        home: panel.home
+        visible: panel.opened && panel.wifiOpen
         anchors.centerIn: parent
-        width: 508; height: 212; radius: 28
+        onCloseRequested: panel.closeDevice()
+    }
+    BluetoothPanel {
+        id: bluetooth
+        home: panel.home
+        visible: panel.opened && panel.bluetoothOpen
+        anchors.centerIn: parent
+        onCloseRequested: panel.closeDevice()
+    }
+    Rectangle {
+        id: menu
+        visible: panel.opened && !panel.showingDevice
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 24, panel.confirmation ? 508 : 732)
+        height: 212; radius: 28
         color: panel.home.fieldTint; border.color: panel.home.rule
         MouseArea { anchors.fill: parent }
         Column {
             anchors.centerIn: parent; spacing: 13
             Caption {
                 anchors.horizontalCenter: parent.horizontalCenter
-                font.family: wordmarkFamily; font.pixelSize: 33
+                font.pixelSize: 28
                 text: panel.confirmation ? panel.actions[panel.confirmation] + "?" : "Crux Garden OS"
             }
             Caption {
@@ -101,7 +166,9 @@ Item {
                         id: option
                         required property int index
                         required property string modelData
-                        width: 108; height: 44; radius: 22
+                        objectName: !panel.confirmation && index === 4 ? "osWifi" : !panel.confirmation && index === 5 ? "osBluetooth" : ""
+                        width: Math.min(108, (menu.width - 32 - 8 * (options.count - 1)) / Math.max(1, options.count))
+                        height: 44; radius: 22
                         bright: false
                         mood: panel.home.finishColors
                         chosen: panel.choice === index

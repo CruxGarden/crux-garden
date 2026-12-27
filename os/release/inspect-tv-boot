@@ -1,0 +1,108 @@
+"""Classify failures on the disposable, offline TV boot test. Never export logs."""
+import os
+from pathlib import Path
+import re
+import sys
+
+
+def classify(line):
+    if b'comm="QtWebEngineProc"' in line:
+        if b'avc:' in line and b'denied' in line and b'permissive=0' in line.split():
+            if re.search(rb'\{\s*sys_chroot\s*\}', line):
+                if b':xdm_t:' in line and b'tclass=cap_userns' in line.split():
+                    return 'greeter denied namespace chroot'
+                return 'browser denied chroot'
+            return 'browser policy denial'
+        if b'sig=31' in line.split() and (b'type=SECCOMP' in line or b'type=1326' in line):
+            return 'browser system call blocked'
+    if re.search(rb'QtWebEngineProc\[\d+\].*(?:segfault|general protection)', line):
+        return 'browser fault in libc' if b' in libc.so.6[' in line else 'browser fault'
+    return None
+
+
+def journal(disk, directory, record):
+    # journal_get is a separate file transfer per entry. Seek inside the
+    # appliance, then read just the tail around the failed call and shutdown.
+    disk.journal_open(directory)
+    try:
+        count = disk.journal_skip(1 << 30)
+    finally:
+        disk.journal_close()
+    limit = 1024
+    disk.journal_open(directory)
+    try:
+        disk.journal_set_data_threshold(4096)
+        if count > limit:
+            disk.journal_skip(count - limit)
+        for _ in range(limit):
+            if not disk.journal_next():
+                break
+            fields = {f['attrname']: f['attrval'] for f in disk.journal_get()}
+            if fields.get('_TRANSPORT') in (b'kernel', b'audit'):
+                record(fields.get('MESSAGE', b''))
+    finally:
+        disk.journal_close()
+
+
+def inspect(disk, emit=lambda label: None):
+    results = set()
+
+    def record(line):
+        label = classify(line)
+        if label and label not in results:
+            results.add(label)
+            emit(label)
+
+    emit('launch')
+    disk.set_backend('direct')
+    disk.set_network(False)
+    disk.add_drive_opts('blank.qcow2', format='qcow2', readonly=True)
+    disk.launch()
+    emit('filesystems')
+    for device, fs in disk.list_filesystems().items():
+        if fs not in ('xfs', 'btrfs', 'ext4'):
+            continue
+        try:
+            disk.mount_ro(device, '/')
+        except RuntimeError:
+            continue
+        try:
+            # OSTree shares /var across deployments. On Btrfs the root
+            # subvolume may also appear beneath the top-level volume.
+            for pattern in ('/ostree/deploy/*/var/log', '/root/ostree/deploy/*/var/log',
+                            '/root/var/log', '/var/log', '/log'):
+                for logs in disk.glob_expand(pattern):
+                    logs = logs.rstrip('/')
+                    audit = logs + '/audit/audit.log'
+                    if disk.is_file(audit):
+                        emit('audit')
+                        tail = disk.pread(audit, 2**20, max(0, disk.filesize(audit) - 2**20))
+                        for line in tail.splitlines():
+                            record(line)
+                    for directory in disk.glob_expand(logs + '/journal/*'):
+                        if re.fullmatch(r'[a-f0-9]{32}', Path(directory).name):
+                            try:
+                                emit('journal')
+                                journal(disk, directory, record)
+                            except RuntimeError:
+                                pass
+        finally:
+            disk.umount_all()
+    return results
+
+
+if __name__ == '__main__':
+    # The caller owns this temporary directory. No command-line disk selection.
+    path = Path('blank.qcow2')
+    if (os.geteuid() == 0 or len(sys.argv) != 1 or os.getenv('CHECK_RUNNER') != 'github-hosted'
+            or os.getenv('CHECK_TV_BOOT') != '1' or not path.is_file() or path.is_symlink()
+            or Path.cwd().parent != Path(os.environ['RUNNER_TEMP']).resolve()):
+        sys.exit(1)
+    import guestfs
+    instance = guestfs.GuestFS(python_return_dict=True)
+    try:
+        # Preserve a confirmed event even if a later journal read times out.
+        if not inspect(instance, lambda label: print(label, flush=True)):
+            print('no matching persistent event', flush=True)
+    finally:
+        instance.close()

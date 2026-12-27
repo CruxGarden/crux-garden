@@ -1,0 +1,18 @@
+--- a/garden-membership.repository.js
++++ b/garden-membership.repository.js
+@@ -39,6 +39,7 @@
+     async find(gardenId, memberId) {
+         try {
+             return (0, repository_helpers_1.success)(await this.edges()
++                .fromRaw('dimensions INDEXED BY idx_dimensions_target')
+                 .where({ source_id: gardenId, target_id: memberId })
+                 .orderBy('id')
+                 .first());
+@@ -95,6 +96,7 @@
+     async remove(gardenId, memberId) {
+         try {
+             const count = await this.edges()
++                .fromRaw('dimensions INDEXED BY idx_dimensions_target')
+                 .where({ source_id: gardenId, target_id: memberId })
+                 .update({ deleted: new Date() });
+             return (0, repository_helpers_1.success)({ removed: count });

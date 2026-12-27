@@ -30,6 +30,8 @@ void main() {
     body+=mix(c.gbr,vec3(1.),.34)*(.19*f+.055);
     float cover=1.-smoothstep(1.-aa,1.+aa,r);
     float scatter=.26*exp(-sq(r*.76))+.42*exp(-sq((r-1.)*4.));
+    // Let the pearl cast a soft pool of light as focus arrives.
+    scatter+=emphasis*.2*exp(-sq((r-1.)*.95));
     float iris=emphasis*(1.-smoothstep(.018,.018+aa,abs(r-1.41)));
     float halo=(1.-cover)*clamp(scatter+iris*.91,0.,1.);
     fragColor=vec4(clamp(body,0.,1.)*cover+c*halo,cover+halo)*qt_Opacity;

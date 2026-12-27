@@ -14,19 +14,19 @@ body {
   background: #041110;
 }
 main {
+  /* The backdrop remains available when the Plasma shader cannot run. */
   --deep: #020b0c;
   --glow: #245c4c;
-  --frost: #132f2bf0;
-  --ink: #edf9f4;
-  --quiet: #bbd7cc;
-  --action: #406456;
-  --field: #081e1e;
   --corner: 1.75rem;
   --pill: 2rem;
   --font: Outfit, system-ui;
   --title: Garamond, serif;
   --ease: 220ms ease;
-  --focus: 2px solid var(--ink);
+  --scene-motion: 480ms ease;
+  isolation: isolate;
+  color-scheme: dark;
+  accent-color: var(--active);
+  scrollbar-color: var(--quiet) var(--field);
   min-height: 100dvh;
   padding: clamp(1rem, 5vw, 5rem) max(4vw, (100vw - 68rem)/2);
   color: var(--ink);
@@ -39,42 +39,30 @@ main {
 main[data-light='day'] {
   --deep: #103929;
   --glow: #7ba166;
-  --frost: #c9dcc8ed;
-  --ink: #112d24;
-  --quiet: #325441;
-  --field: #e0eddb;
-  --action: #99bda1;
 }
 main[data-light='dawn'] {
   --deep: #1c1824;
   --glow: #ad6a80;
-  --frost: #412d3bf0;
-  --action: #795067;
-  --quiet: #ebced9;
-  --field: #2b1928;
 }
 main[data-light='twilight'] {
   --deep: #171212;
   --glow: #975839;
-  --frost: #352720ef;
-  --action: #785238;
-  --quiet: #f2d8bd;
-  --field: #221913;
 }
 main[data-light='midnight'] {
   --deep: #010610;
   --glow: #163349;
-  --frost: #102335ec;
-  --action: #33526d;
-  --quiet: #c2d8ed;
-  --field: #071323;
+}
+main ::selection {
+  background: var(--active);
+  color: var(--active-ink);
 }
 button,
 select,
 input,
 textarea {
   font: inherit;
-  color: inherit;
+  color: var(--ink);
+  text-shadow: none;
   background: var(--field);
   border: none;
   border-radius: var(--pill);
@@ -83,18 +71,26 @@ textarea {
     background-color var(--ease),
     color var(--ease);
 }
+button {
+  background: var(--rest);
+}
 button,
-select {
+select,
+summary {
   cursor: pointer;
 }
-button:focus-visible,
-select:focus-visible,
+input::placeholder,
+textarea::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+  transition: color var(--ease);
+}
 input:focus-visible,
 textarea:focus-visible {
-  outline: var(--focus);
+  outline: 2px solid var(--active);
   outline-offset: 3px;
 }
-button:disabled {
+:is(button, input, select, textarea):disabled {
   cursor: default;
   color: var(--quiet);
 }
@@ -108,15 +104,20 @@ nav,
 }
 header {
   font: clamp(1.7rem, 4vw, 2.6rem) var(--title);
-  color: #effff4;
+  text-shadow: 0 2px 7px var(--deep);
 }
 header img {
   width: 1.5em;
 }
+header .atmosphere {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-left: auto;
+  gap: 0.5rem;
+}
 header select {
   font: 1rem var(--font);
-  margin-left: auto;
-  color: var(--ink);
 }
 nav {
   margin: 2rem 0 1rem;
@@ -125,18 +126,11 @@ nav {
 }
 nav button {
   white-space: nowrap;
-  background: var(--frost);
 }
 nav button + button::before {
   content: '›';
   margin-right: 0.65rem;
   color: var(--quiet);
-}
-nav button:last-child {
-  background: var(--action);
-}
-nav button:disabled {
-  color: var(--ink);
 }
 .panes {
   display: grid;
@@ -147,7 +141,8 @@ section,
 article,
 .notice {
   padding: 1.5rem;
-  background: var(--frost);
+  background: var(--panel);
+  color: var(--ink);
   border-radius: var(--corner);
   overflow-wrap: anywhere;
 }
@@ -170,6 +165,24 @@ p,
 label {
   color: var(--quiet);
 }
+.original-image {
+  display: block;
+  margin: 1.5rem auto;
+  max-width: 100%;
+  max-height: 48vh;
+  object-fit: contain;
+}
+.original-text {
+  padding: 1rem;
+  max-height: 48vh;
+  overflow: auto;
+  tab-size: 2;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+  background: var(--field);
+  border-radius: var(--corner);
+}
+.original-text,
 .note {
   white-space: pre-wrap;
   color: var(--ink);
@@ -192,15 +205,6 @@ label {
   fill: none;
   flex: none;
 }
-.primary,
-.row[aria-current='true'],
-button:hover:enabled {
-  background: var(--action);
-}
-button.primary:hover:enabled {
-  background: var(--ink);
-  color: var(--field);
-}
 .center {
   text-align: center;
   margin: 1.5rem auto;
@@ -214,7 +218,6 @@ textarea {
   width: 100%;
   display: block;
   margin: 0.5rem 0;
-  color: var(--ink);
 }
 textarea {
   min-height: 12rem;
@@ -229,25 +232,67 @@ label {
   .panes {
     display: block;
   }
+  /* Keep the controls and two matching file paths in view together. */
   section {
-    max-height: 35dvh;
+    max-height: max(22.5rem, 40dvh);
     margin-bottom: 1rem;
+    padding: 1rem;
+  }
+  section > .actions {
+    gap: 0.375rem;
+    margin-bottom: 0.75rem;
+  }
+  section > .actions button {
+    min-height: 2.75rem;
+    padding-inline: clamp(0.5rem, 6vw - 0.75rem, 1rem);
+  }
+  section .row {
+    padding-inline: 0.75rem;
   }
   article {
     min-height: auto;
-  }
-  section {
-    padding: 1rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   main {
     --ease: 0s;
+    --scene-motion: 0s;
   }
 }
-.row small {
+.row.match {
   display: block;
+  padding-block: 0.3rem;
+}
+.match-title {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 0.6rem;
+  background: none;
+  padding: 0.15rem 0;
+  width: 100%;
+}
+.match .folder-trail {
+  display: block;
+  margin-left: 1.9rem;
+  font-size: 0.9rem;
   color: var(--quiet);
+}
+.folder-trail button {
+  background: none;
+  overflow-wrap: anywhere;
+  padding: 0;
+  min-height: 1.5rem;
+  max-width: 100%;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.group-pager .actions {
+  gap: 0.3rem;
+}
+.group-pager button {
+  padding-inline: clamp(0.3rem, 4vw - 0.5rem, 0.6rem);
+  min-height: 2.75rem;
 }
 .row span,
 .notice {
@@ -258,3 +303,865 @@ article select {
   margin-top: 0.5rem;
   width: 100%;
 }
+
+/* Atlas keeps the Plasma pearl on the scene. */
+article h1 {
+  font: 500 clamp(1.7rem, 4vw, 2.5rem)/1.12 var(--font);
+}
+.switch {
+  display: flex;
+  background: var(--field);
+  border-radius: var(--pill);
+  padding: 0.22rem;
+  margin-left: auto;
+}
+.atlas .actions {
+  justify-content: space-between;
+}
+.sky {
+  position: relative;
+  height: clamp(19rem, 39vh, 29rem);
+  margin: 1rem 0;
+}
+.sky svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+}
+.sky line {
+  stroke: var(--quiet);
+  stroke-opacity: 0.42;
+  vector-effect: non-scaling-stroke;
+}
+.sky .pearl {
+  position: absolute;
+  width: 2.8rem;
+  height: 2.8rem;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  background: transparent;
+}
+.pearl::before {
+  content: '';
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 100%;
+  background: radial-gradient(
+    circle at 33% 27%,
+    white,
+    #9bece4 28%,
+    #489997 69%,
+    #b2f6f1 84%
+  );
+  box-shadow: 0 0 0.8rem #6cc9c78a;
+  transition: transform var(--ease);
+}
+.pearl:hover::before {
+  transform: scale(1.14);
+}
+.pearl.core {
+  left: 50%;
+  top: 48%;
+}
+.pearl.core::before {
+  width: 2.65rem;
+  height: 2.65rem;
+}
+.pearl > span {
+  position: absolute;
+  top: 84%;
+  font: 0.94rem var(--font);
+  width: clamp(4.25rem, 19vw, 8rem);
+  overflow-wrap: anywhere;
+  line-height: 1.08;
+  text-wrap: balance;
+  overflow: hidden;
+  text-shadow: 0 1px 5px var(--deep);
+}
+.facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.95rem;
+  margin-block: 2rem;
+}
+.facts dt {
+  color: var(--quiet);
+}
+.facts dd {
+  margin: 0;
+  text-align: right;
+}
+.facts summary {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.facts ul {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+.facts li,
+.facts small {
+  color: var(--quiet);
+}
+fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+}
+fieldset input {
+  display: inline-block;
+  width: auto;
+  margin-right: 1rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sky,
+  .facts {
+    animation: arrive var(--ease) both;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(0.45rem);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+.atlas-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.atlas-title button {
+  font-size: 1rem;
+}
+article:has(.atlas) {
+  padding: clamp(1rem, 2.5vw, 2rem);
+}
+.atlas .actions:last-child {
+  margin-bottom: 0;
+}
+@media (max-width: 780px) {
+  .atlas-title {
+    gap: 0.5rem;
+  }
+  .pearl > span {
+    font-size: 0.8rem;
+  }
+  .panes:has(.atlas) section {
+    max-height: 24dvh;
+  }
+}
+header .devices {
+  font: 1rem var(--font);
+}
+.connections,
+.drop-hint {
+  background: var(--panel);
+  color: var(--ink);
+  text-shadow: none;
+  font: 1rem var(--font);
+  border: 0;
+  border-radius: var(--corner);
+  padding: 1.5rem;
+  max-width: min(30rem, 92vw);
+}
+.connections::backdrop {
+  background: var(--deep);
+  opacity: 0.7;
+}
+.connections fieldset {
+  border: none;
+  min-width: 0;
+  padding: 0;
+}
+.connections form,
+.connections label {
+  display: grid;
+  gap: 0.7rem;
+}
+.connections label:has([type='checkbox']) {
+  display: flex;
+  align-items: center;
+}
+.connections input[type='checkbox'] {
+  width: 1.25rem;
+}
+.connections textarea {
+  height: 10rem;
+  min-height: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.connections button {
+  margin-block: 0.35rem;
+}
+.drop-hint {
+  position: fixed;
+  z-index: 5;
+  top: 45%;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: var(--action);
+}
+@media (max-width: 620px) {
+  header {
+    flex-wrap: wrap;
+  }
+  header .devices {
+    padding: 0.5rem 0.75rem;
+  }
+  nav {
+    margin-block: 1rem 0.75rem;
+    font-size: 1rem;
+    gap: 0.375rem;
+  }
+  nav button {
+    min-height: 2.75rem;
+    padding-inline: clamp(0.375rem, 8vw - 1.25rem, 0.875rem);
+  }
+  nav button + button::before {
+    margin-right: 0.375rem;
+  }
+}
+
+.understory {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  visibility: hidden;
+}
+.understory[data-ready] {
+  visibility: visible;
+}
+.presence {
+  width: min(14rem, 60%, 31vh);
+  aspect-ratio: 1;
+  margin: 0 auto 1rem;
+  background: center / contain no-repeat url('/mark.png');
+}
+/* Preserve a weather tint around the static mark without WebGL. */
+main[data-weather='Rain'] { --cloud: #56789345; }
+main[data-weather='Storm'] { --cloud: #21273188; }
+main[data-weather='Snow'] { --cloud: #bbc4ce55; }
+main[data-weather]:not([data-weather='Clear']):not(:has(.understory[data-ready]))::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--cloud);
+}
+main:has(.understory[data-ready]) .presence {
+  background: none;
+}
+article:has(.center),
+article:has(.sky) {
+  background: transparent;
+  text-shadow: 0 2px 7px var(--deep);
+}
+main,
+section,
+article,
+.notice,
+.connections,
+.drop-hint,
+.switch,
+p,
+label,
+.facts dt,
+.facts li,
+.facts small,
+.month-days span,
+.match .folder-trail {
+  transition:
+    background-color var(--scene-motion),
+    color var(--scene-motion);
+}
+.graph-tools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.graph-tools .switch {
+  margin: 0;
+}
+.graph-tools button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.65rem;
+}
+.sky {
+  overflow: clip;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  isolation: isolate;
+  container-type: inline-size;
+}
+.sky:active {
+  cursor: grabbing;
+}
+.sky .pearl::before {
+  scale: var(--depth, 1);
+}
+.sky .pearl:is(:hover, :focus-visible) {
+  z-index: 1;
+}
+.sky .pearl > span {
+  width: min(7.5rem, 23vw);
+  line-height: 1.12;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.sky .short {
+  display: none;
+}
+@container (max-width: 26rem) {
+  .sky .long {
+    display: none;
+  }
+  .sky .short {
+    display: inline;
+  }
+  .sky .pearl > span {
+    width: 31cqw;
+  }
+}
+header {
+  flex-wrap: wrap;
+}
+.household fieldset {
+  border: none;
+  padding: 0;
+  min-width: 0;
+}
+.household .actions {
+  flex-wrap: wrap;
+}
+.household summary {
+  cursor: pointer;
+  padding: 0.75rem 0;
+}
+.household section {
+  margin-top: 1rem;
+  padding: 1rem;
+  border-radius: var(--corner);
+  background: var(--field);
+  overflow-wrap: anywhere;
+}
+.household select {
+  display: block;
+  max-width: 100%;
+}
+.household label {
+  margin-block: 0.7rem;
+  overflow-wrap: anywhere;
+}
+.household input:not([type='checkbox']) {
+  width: 100%;
+}
+.household:has(.calendar-tabs) {
+  width: min(30rem, 92vw);
+}
+.household .calendar-tabs {
+  gap: 0.35rem;
+}
+.calendar-tabs button {
+  padding-inline: 0.75rem;
+}
+.calendar-month {
+  margin-top: 0.75rem;
+}
+.month-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.month-heading h3 {
+  flex: 1;
+  margin: 0;
+  text-align: center;
+}
+.month-heading button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.6rem;
+}
+.month-heading button[aria-label] {
+  font-size: 1.5rem;
+}
+.month-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.2rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.month-days span,
+.calendar-month p {
+  font-size: 0.9rem;
+  color: var(--quiet);
+}
+.month-days button {
+  position: relative;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0 0 0.25rem;
+  background: transparent;
+}
+.month-days button[aria-current='date'] {
+  box-shadow: inset 0 0 0 1px var(--quiet);
+}
+.month-days button.scheduled::after {
+  content: '';
+  position: absolute;
+  bottom: 0.25rem;
+  left: calc(50% - 0.16rem);
+  width: 0.32rem;
+  height: 0.32rem;
+  border-radius: var(--pill);
+  background: currentColor;
+}
+
+/* Same state precedence as ControlFrost. Keyboard focus wins over a saved
+   choice, hover and press. Text fields keep their separate editing cue. */
+nav button:last-child,
+button:is(.primary, [aria-current='true'], [aria-pressed='true']),
+option:checked {
+  background: var(--action);
+}
+option {
+  background: var(--field);
+  color: var(--ink);
+}
+select:enabled:hover,
+button:not(.pearl):enabled:hover,
+summary:hover {
+  background: var(--hover);
+}
+select:enabled:active,
+button:not(.pearl):enabled:active,
+summary:active {
+  background: var(--pressed);
+}
+select:enabled:focus-visible,
+button:not(.pearl):enabled:focus-visible,
+.sky .pearl:focus-visible,
+summary:focus-visible {
+  background: var(--active);
+  color: var(--active-ink);
+  outline: 2px solid transparent;
+  transition-duration: 0s;
+}
+button:focus-visible svg,
+button:focus-visible::before {
+  color: inherit;
+  stroke: currentColor;
+}
+.sky .pearl:focus-visible > span {
+  background: var(--active);
+  color: var(--active-ink);
+  text-shadow: none;
+  border-radius: var(--pill);
+}
+@media (max-width: 480px) {
+  .household:has(.calendar-tabs) {
+    padding-inline: 0.8rem;
+  }
+  .calendar-tabs button {
+    min-height: 2.5rem;
+    padding-inline: 0.5rem;
+    font-size: 0.9rem;
+  }
+  .month-heading h3 {
+    font-size: clamp(1rem, 4.5vw, 1.17rem);
+  }
+}
+
+.account {
+  width: min(30rem, 92vw);
+  max-height: 90dvh;
+  overflow-wrap: anywhere;
+}
+.account > .actions:first-child {
+  justify-content: space-between;
+}
+.account h2,
+.account h3 {
+  margin: 0;
+}
+.account progress {
+  display: block;
+  accent-color: var(--active);
+  margin-top: 0.45rem;
+  width: 100%;
+}
+.account form,
+.account label,
+.account input {
+  min-width: 0;
+}
+
+dialog.visit {
+  width: min(35rem, 92vw);
+  max-width: 92vw;
+  overflow-wrap: anywhere;
+}
+.visit-heading,
+.peer-files > div,
+.peer-call {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.visit-picker,
+.visit-picker form,
+.visit-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.visit-picker {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: var(--field);
+  border-radius: var(--corner);
+}
+.visit-picker form,
+.visit-choices {
+  width: 100%;
+}
+.visit .visit-picker form {
+  margin-top: 0;
+}
+.visit-picker input {
+  background: var(--panel);
+}
+.visit-picker p {
+  margin-block: 0.4rem;
+}
+.visit-picker button {
+  margin-block: 0;
+}
+.visit-picker input { flex: 1; }
+.visit-choices {
+  max-height: min(30vh, 16rem);
+  overflow-y: auto;
+}
+.visit-choices button {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  text-align: start;
+  gap: 0.5rem;
+  white-space: normal;
+}
+.visit-choices bdi { overflow-wrap: anywhere; }
+.visit-heading {
+  justify-content: space-between;
+}
+.visit h2 {
+  margin: 0;
+  font: 1.4rem var(--font);
+}
+.visit p,
+.visit small,
+.visit label {
+  color: var(--quiet);
+}
+.visit form,
+.visit label,
+.visit .peer-files > div {
+  margin-top: 1rem;
+}
+.visit bdi { overflow-wrap: anywhere; }
+.visit-groups { padding: 0.3rem; border-radius: 0; }
+.visit-groups .visit-number { font-size: clamp(1.25rem, 7vw, 2rem); margin-inline: 0; }
+.visit-groups .visit-picker > *, .visit-groups .visit-choices > * {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+.visit-groups input[type="checkbox"] { flex: none; }
+.visit-groups .visit-picker label:has(select),
+.visit-groups .visit-picker select { display: block; width: 100%; min-width: 0; }
+.visit textarea {height: auto;}
+.visit textarea,
+.visit input {
+  width: 100%;
+  min-width: 0;
+  border-radius: calc(var(--corner) * 0.6);
+  resize: vertical;
+}
+.visit textarea[readonly] {
+  font: 0.9rem monospace;
+  margin-bottom: 0.6rem;
+}
+.visit-number {
+  display: block;
+  text-align: center;
+  letter-spacing: 0.12em;
+  font-size: 2rem;
+  margin: 1rem;
+}
+.visit .group-call {
+  display: block;
+  padding: 0;
+  border-radius: 0;
+}
+.group-call button { max-width: 100%; white-space: normal; }
+.group-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .5rem;
+}
+.group-tile {
+  background: var(--field);
+  border-radius: var(--corner);
+  padding: .65rem;
+  min-width: 0;
+}
+.group-tile video {
+  display: block;
+  width: 100%;
+  max-height: 26dvh;
+  border-radius: calc(var(--corner) * .6);
+  background: var(--deep);
+}
+.visit .peer-call {
+  padding: 0.6rem 0;
+  position: relative;
+}
+.visit .peer-call p {
+  margin: 0;
+  flex: 1 1 100%;
+}
+.visit .peer-call p:empty {
+  display: none;
+}
+.peer-call video {
+  width: 100%;
+  max-height: 36dvh;
+  border-radius: var(--corner);
+  background: var(--deep);
+}
+.peer-call video + video {
+  position: absolute;
+  right: 0.7rem;
+  top: 3.2rem;
+  width: 24%;
+  border-radius: calc(var(--corner) / 2);
+}
+/* Keep the same players and live tracks when switching between chat and call. */
+.peer-call :is(.call-state, .call-picture, .call-actions) {
+  display: contents;
+}
+dialog.visit:has(> .peer-call[data-focused]) {
+  width: 100vw;
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: clamp(0.65rem, 2vmin, 2rem);
+  border-radius: 0;
+  font-size: clamp(1rem, 2.6vmin, 2rem);
+}
+.visit:has(> .peer-call[data-focused]) > :not(.peer-call),
+.peer-call[data-focused] > details {
+  display: none;
+}
+.visit .peer-call[data-focused] {
+  height: 100%;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  flex-flow: column nowrap;
+  justify-content: safe center;
+  text-align: center;
+}
+.peer-call[data-focused] :is(.call-state, .call-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7em;
+}
+.visit .peer-call[data-focused] .call-state p {
+  flex: none;
+  max-width: 100%;
+  color: var(--ink);
+}
+.peer-call[data-focused]:has(audio) .call-state {
+  flex-direction: column;
+  margin-bottom: 1em;
+}
+.peer-call[data-focused]:has(audio) .call-state p {
+  font-size: 1.6em;
+}
+.peer-call[data-focused] .call-picture:has(video, button) {
+  position: relative;
+  display: flex;
+  flex: 1 0 6rem;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  background: var(--deep);
+  border-radius: var(--corner);
+}
+.peer-call[data-focused] video {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.peer-call[data-focused] video ~ video {
+  inset: auto 2% 3% auto;
+  width: 20%;
+  height: 24%;
+  border-radius: calc(var(--corner) / 2);
+}
+.peer-call[data-focused] .call-picture button {
+  z-index: 1;
+}
+.visit .peer-call[data-focused] button {
+  margin: 0;
+  padding: 0.65em 1em;
+}
+.visit [role='log'] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 6rem;
+  max-height: 28dvh;
+  overflow: auto;
+  padding: 0.7rem;
+  border-radius: var(--corner);
+  background: var(--field);
+}
+.visit [role='log'] p {
+  padding: 0.5rem;
+  margin: 0;
+}
+.visit [role='log'] > div {
+  white-space: pre-wrap;
+  border-radius: calc(var(--corner) * 0.7);
+  padding: 0.5rem 1rem;
+  max-width: 86%;
+  align-self: flex-start;
+  background: var(--panel);
+}
+.visit [role='log'] .mine {
+  align-self: flex-end;
+  background: var(--rest);
+}
+.visit .visit-compose {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.peer-files a {
+  color: var(--ink);
+  text-underline-offset: 0.22em;
+}
+.peer-files a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.peer-files input::file-selector-button {
+  font: inherit;
+  background: var(--rest);
+  color: var(--ink);
+  border-radius: var(--pill);
+  border: 0;
+  padding: 0.4rem 0.8rem;
+  cursor: pointer;
+}
+.visit details {margin-block:1rem}
+.visit input[type="checkbox"] {width:auto}
+.visit summary {color:var(--ink)}
+.tv-visit .visit {font-size:clamp(1rem, 2.5vh, 2rem);width:min(42em,90vw);max-height:90vh;}
+.tv-visit .visit h2 {font-size:1.35em;}
+.tv-visit .visit :focus-visible {outline:.16em solid var(--ink);outline-offset:.14em;}
+.tv-visit .visit :is(input,textarea,button,summary) {scroll-margin-block:1.5em;}
+
+/* The audience sees only the active call. Keep its controls on the screen. */
+main.call-screen {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: clamp(.5rem, 3vmin, 3rem);
+  font-size: clamp(1rem, 2.65vmin, 2.6rem);
+  overflow: auto;
+}
+.call-screen video {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  object-fit: contain;
+}
+.call-screen > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: .65em;
+  padding: 1em;
+  border-radius: var(--corner);
+  background: var(--panel);
+}
+.call-screen > .call-gallery {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  align-items: stretch;
+  padding: 0;
+  background: none;
+}
+.call-gallery[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+.call-gallery:is([data-count="5"],[data-count="6"],[data-count="7"]) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.call-gallery figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  min-height: 0;
+  border-radius: var(--corner);
+  background: var(--panel);
+  overflow: hidden;
+}
+.call-screen p {
+  margin: 0;
+  border-radius: var(--pill);
+  padding: .45em .7em;
+}
+.call-screen button:focus, .call-screen :focus-visible { outline: .14em solid var(--ink); outline-offset: .15em; }

@@ -15,15 +15,38 @@
 #include "idle.h"
 #include "FrameStats.h"
 #include "DisplayClock.h"
+#ifdef HOME_GARDEN_TRIAL
+#include "tests/AtlasImport.h"
+#include "tests/AtlasPhotos.h"
+#endif
 #include "demo-check.h"
 #ifdef HOME_SERVICE
 #include <QShortcut>
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+#include "speech/SpeechSession.h"
+#ifdef Q_OS_MACOS
+#include "speech/MacSpeech.h"
+#else
+#include "speech/LinuxSpeech.h"
+#endif
+#endif
 #include "garden-view/HomeCheck.h"
+#include "garden-view/AppHandoff.h"
+#include "garden-view/KiwixSearch.h"
+#if defined(HOME_DEVICE) && defined(Q_OS_LINUX)
+#include "navigation/LinuxGamepad.h"
+#endif
 #include "navigation/HomeJourney.h"
+#ifdef HOME_DEVICE
+#include "tests/ColdChat.h"
+#include "tests/DuplicateExports.h"
+#endif
 #include "navigation/GardenNavigation.h"
 #endif
 #ifdef HOME_GARDEN_VIEW
 #include "garden-view/View.h"
+#include "garden-view/PearlField.h"
+#include "garden-view/GraphWarmup.h"
 #endif
 #ifdef HOME_NAVIGATION
 #include "navigation/GardenNavigation.h"
@@ -34,6 +57,14 @@
 
 #ifdef HOME_DEVICE
 #include "OsControls.h"
+#ifdef HOME_SERVICE
+#include "HomeStartup.h"
+#endif
+#endif
+
+#if defined(Q_OS_WIN) && !defined(HOME_GARDEN_TRIAL)
+#include <windows.h>
+#include <shobjidl.h>
 #endif
 
 #ifdef Q_OS_MACOS
@@ -42,11 +73,137 @@ bool reducedMotion();
 bool reducedMotion() { return false; }
 #endif
 
+static void setHomeName(QCoreApplication &app) {
+#ifdef HOME_GARDEN_TRIAL
+    app.setApplicationName("Crux Garden Atlas");
+#else
+    app.setApplicationName("Crux Garden Home");
+#endif
+}
+
+#if defined(Q_OS_WIN) && defined(HOME_QUIT_ALERTS)
+#include "garden-view/WindowsTray.h"
+static int runHome(int argc,char **argv);
+int main(int argc,char **argv) {
+    const int result=runHome(argc,argv);
+    // Qt, the API and all profile objects must close before the tray waits.
+    if (!result) WindowsTray::run();
+    return result;
+}
+
+static int runHome(int argc,char **argv) {
+#else
 int main(int argc, char **argv) {
+#endif
+#if defined(Q_OS_WIN) && !defined(HOME_GARDEN_TRIAL)
+    // Match the per-user Start menu shortcut before Qt creates any windows.
+    const HRESULT identity=SetCurrentProcessExplicitAppUserModelID(L"garden.crux.Home");
+    for (int i=1; i<argc; ++i) {
+        if (std::strcmp(argv[i],"--check-windows-identity")) continue;
+        if (argc!=3 || i!=1 || FAILED(identity)) return 40;
+        PWSTR actual=nullptr;
+        const bool matches=SUCCEEDED(GetCurrentProcessExplicitAppUserModelID(&actual)) &&
+                           actual && QString::fromWCharArray(actual)==QString::fromLatin1(argv[2]);
+        CoTaskMemFree(actual);
+        return matches ? 0 : 40;
+    }
+#endif
+    // Validate before Qt consumes arguments or another probe selects a profile.
+#ifdef HOME_VISIT_PAIR_CHECK
+    if (argc!=6 || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+        qgetenv("QT_QPA_PLATFORM")!="offscreen" ||
+        std::strcmp(argv[1],"--check-home-navigation") || std::strcmp(argv[2],"--check-companions") ||
+        std::strcmp(argv[3],"--ai-off") || std::strcmp(argv[4],"--silent") ||
+        std::strcmp(argv[5],"--check-visit-pair")) return 40;
+#else
+    for (int i=1; i<argc; ++i)
+        if (!std::strcmp(argv[i],"--check-visit-pair")) return 40;
+#endif
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE)
+    bool topicSeed=false, topicReopen=false;
+#endif
+    for (int i=1; i<argc; ++i) {
+        if (!std::strcmp(argv[i],"--check-tv-profile")) {
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE) && !defined(HOME_GARDEN_TRIAL) && \
+    !defined(HOME_SETUP_CHECK) && !defined(HOME_MIGRATE_CHECK) && !defined(HOME_PROJECT_CHECK)
+            if (argc!=2 || qEnvironmentVariableIsSet("CRUX_OS_SESSION")) return 40;
+            QCoreApplication app(argc,argv);
+            setHomeName(app);
+            // The image check supplies a fresh parent, never an existing
+            // library. Resolve it through the same Qt call as the console.
+            const auto path=gardenDataLocation();
+            if (path!="/var/lib/greetd/.local/share/Crux Garden Home" ||
+                QDir::tempPath()!=path || !QFileInfo(path).isDir() ||
+                !QDir(path).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))
+                return 40;
+            const auto result=checkHomeService();
+            if (!result) std::puts("home-tv-profile-v2");
+            return result;
+#else
+            return 40;
+#endif
+        }
+        if (!std::strncmp(argv[i],"--check-topic-",14)) {
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE)
+            QStringList flags;
+            for (int j=1; j<argc; ++j) flags.append(QString::fromLocal8Bit(argv[j]));
+            if (flags.last()=="--reduce-motion") flags.removeLast();
+            topicSeed=flags==QStringList{"--check-home-navigation","--check-local-chat","--silent",
+                                         "--check-gyro-actions","--check-lmstudio","--check-topic-seed"};
+            topicReopen=flags==QStringList{"--check-home-navigation","--check-topic-reopen",
+                                           "--silent","--ai-local-only"};
+            if ((!topicSeed && !topicReopen) || qEnvironmentVariableIsSet("CRUX_OS_SESSION")) return 48;
+#else
+            return 48;
+#endif
+        }
+        if (std::strcmp(argv[i],"--check-startup")) continue;
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE)
+        if (qEnvironmentVariableIsSet("CRUX_OS_SESSION")) return 48;
+        QStringList required{"--check-home-navigation","--check-startup","--ai-off","--silent"};
+        QStringList optional{"--reduce-motion","--eco"};
+        for (int j=1; j<argc; ++j) {
+            const auto flag=QString::fromLocal8Bit(argv[j]);
+            if (!required.removeOne(flag) && !optional.removeOne(flag)) return 48;
+        }
+        if (!required.isEmpty()) return 48;
+#else
+        return 48;
+#endif
+    }
+#ifdef HOME_SETUP_CHECK
+    if ((argc!=5 && argc!=6) || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+        std::strcmp(argv[1],"--check-home-navigation") || std::strcmp(argv[2],"--check-setup-recovery") ||
+        std::strcmp(argv[3],"--ai-local-only") || std::strcmp(argv[4],"--silent") ||
+        (argc==6 && std::strcmp(argv[5],"--reduce-motion"))) return 40;
+#else
+    for (int i=1; i<argc; ++i)
+        if (!std::strcmp(argv[i],"--check-setup-recovery")) return 40;
+#endif
+#ifdef HOME_MIGRATE_CHECK
+    if ((argc!=5 && argc!=6) || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+        std::strcmp(argv[1],"--check-home-navigation") || std::strcmp(argv[2],"--check-migrate-connections") ||
+        std::strcmp(argv[3],"--ai-off") || std::strcmp(argv[4],"--silent") ||
+        (argc==6 && std::strcmp(argv[5],"--reduce-motion"))) return 40;
+#else
+    for (int i=1; i<argc; ++i)
+        if (!std::strcmp(argv[i],"--check-migrate-connections")) return 40;
+#endif
+#ifdef HOME_PROJECT_CHECK
+    // The dedicated fixture binary must never open a real profile.
+    if ((argc!=5 && argc!=6) || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+        std::strcmp(argv[1],"--check-home-navigation") ||
+        std::strcmp(argv[2],"--check-local-chat") || std::strcmp(argv[3],"--silent") ||
+        std::strcmp(argv[4],"--check-lmstudio") ||
+        (argc==6 && std::strcmp(argv[5],"--reduce-motion"))) return 40;
+#endif
 #ifdef HOME_SERVICE
-    if (argc==2 && std::strcmp(argv[1],"--check-home-service")==0) {
+    for (int i=1; i<argc; ++i) {
+        if (std::strcmp(argv[i],"--check-home-service")!=0) continue;
+        // An invalid probe must never fall through to the personal profile.
+        if (argc!=2) return 40;
         QCoreApplication app(argc,argv);
-        return checkHomeService(app);
+        return checkHomeService();
     }
 #endif
     if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
@@ -75,8 +232,19 @@ int main(int argc, char **argv) {
     format.setGreenBufferSize(8);
     format.setBlueBufferSize(8);
     QSurfaceFormat::setDefaultFormat(format);
+    // The panels move over translucent layers and run on displays with
+    // different subpixel layouts. Keep glyph edges neutral on every surface.
+    if (qEnvironmentVariableIsEmpty("QSG_DISTANCEFIELD_ANTIALIASING"))
+        qputenv("QSG_DISTANCEFIELD_ANTIALIASING", "gray");
     QGuiApplication app(argc, argv);
-    app.setApplicationName("Crux Garden Home");
+#ifdef HOME_GARDEN_VIEW
+    qmlRegisterType<GraphWarmup>("Crux.Map",1,0,"GraphWarmup");
+    qmlRegisterType<PearlField>("Crux.Map",1,0,"PearlField");
+#endif
+    setHomeName(app);
+#if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(Q_OS_LINUX)
+    app.setDesktopFileName(QStringLiteral("garden.crux.Home"));
+#endif
     app.setApplicationVersion(HOME_VERSION);
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QQuickStyle::setStyle("Basic");
@@ -88,6 +256,16 @@ int main(int argc, char **argv) {
 #ifdef HOME_NAVIGATION
     std::unique_ptr<QTemporaryDir> testProfile;
     std::unique_ptr<GardenNavigation> navigation;
+#endif
+    QObject *speechSource = nullptr;
+#if defined(HOME_SERVICE) && defined(Q_OS_MACOS)
+    MacSpeech recognizer;
+    SpeechSession speech(recognizer);
+    speechSource = &speech;
+#elif defined(HOME_SERVICE) && defined(Q_OS_LINUX)
+    LinuxSpeech recognizer;
+    SpeechSession speech(recognizer);
+    if (LinuxSpeech::available()) speechSource = &speech;
 #endif
     QQmlApplicationEngine engine;
     const auto bin = app.applicationDirPath();
@@ -102,6 +280,7 @@ int main(int argc, char **argv) {
 #endif
     auto context = engine.rootContext();
     context->setContextProperty("frameStats", &controls);
+    context->setContextProperty("localGyroSpeech", speechSource);
     QFile catalog(":/persona.json");
     if (!catalog.open(QFile::ReadOnly)) return 1;
     const auto data = QJsonDocument::fromJson(catalog.readAll()).toVariant().toMap();
@@ -115,7 +294,44 @@ int main(int argc, char **argv) {
                                     names.first());
     }
     context->setContextProperty("scenePath", QStringLiteral("qrc:/"));
-    context->setContextProperty("systemStill", reducedMotion());
+    const auto args = app.arguments();
+    // Setup probes must never fall through to a normal Home or an active
+    // device session. Keep model downloads and cloud access out of the run.
+    if (args.contains("--check-companions") &&
+        (!args.contains("--check-home-navigation") || !args.contains("--ai-off") ||
+         qEnvironmentVariableIsSet("CRUX_OS_SESSION"))) return 48;
+    const bool checkWifi=args.contains("--check-wifi");
+    const bool checkSetup=args.contains("--check-local-setup");
+    if (checkWifi || checkSetup) {
+        if (checkWifi==checkSetup || !args.contains("--check-home-navigation") ||
+            qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+            args.contains("--ai-off")==args.contains("--ai-local-only") ||
+            (checkWifi && !args.contains("--ai-off"))) return 48;
+#ifndef HOME_DEVICE
+        if (checkWifi) return 48;
+#endif
+        for (const auto &flag : args.mid(1)) {
+            if (flag != "--check-home-navigation" && flag != "--check-wifi" && flag != "--check-local-setup" &&
+                flag != "--ai-off" && flag != "--ai-local-only" && flag != "--silent" &&
+                flag != "--screenshots" && flag != "--reduce-motion") return 48;
+        }
+    }
+    if (args.contains("--check-video-reader") && !args.contains("--check-media-reader")) return 48;
+    if (args.contains("--check-media-reader")) {
+        if (!args.contains("--check-home-navigation") || !args.contains("--ai-off") ||
+            !args.contains("--silent") || qEnvironmentVariableIsSet("CRUX_OS_SESSION")) return 48;
+        for (const auto &flag : args.mid(1)) {
+            if (flag != "--check-home-navigation" && flag != "--check-media-reader" && flag != "--check-video-reader" &&
+                flag != "--check-document-reader" && flag != "--check-transfer-resume" &&
+                flag != "--ai-off" && flag != "--silent" && flag != "--reduce-motion") return 48;
+        }
+    }
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE)
+    if ((topicSeed || topicReopen) && !args.contains("--check-home-navigation")) return 48;
+    const bool checkingStartup = args.contains("--check-startup");
+    QString startupNote;
+#endif
+    context->setContextProperty("systemStill", reducedMotion() || args.contains("--reduce-motion"));
 #ifdef HOME_DEVICE
     context->setContextProperty("television", true);
     context->setContextProperty("osControls", &controls);
@@ -125,7 +341,6 @@ int main(int argc, char **argv) {
     for (const auto key : {"controlled", "exerciseInteraction", "unframed",
                            "silhouetteOnly"})
         context->setContextProperty(key, false);
-    const auto args = app.arguments();
 #ifdef HOME_NAVIGATION
     const int demoIndex = args.indexOf("--garden-demo");
     const bool recording = args.contains("--navigation-tour");
@@ -199,25 +414,67 @@ int main(int argc, char **argv) {
         || args.contains("--garden-view") || args.contains("--view-check")
         || args.contains("--view-tour") || args.contains("--files") || args.contains("--files-check"))
         return runGardenView(app, engine, args, controls);
-    const auto location=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const auto location=gardenDataLocation();
     const bool checkingNavigation=args.contains("--check-home-navigation");
     std::unique_ptr<QTemporaryDir> disposable;
     if (checkingNavigation) {
-        disposable=std::make_unique<QTemporaryDir>();
+#ifdef HOME_DEVICE
+        if (topicSeed || topicReopen) {
+            disposable=coldChatProfile(topicReopen);
+            if (!disposable) return 48;
+        } else
+#endif
+            disposable=std::make_unique<QTemporaryDir>();
         if (!personal || !disposable->isValid()) return 48;
+#ifdef HOME_SETUP_CHECK
+        QFile marker(disposable->filePath("setup-check"));
+        if (!marker.open(QIODevice::WriteOnly|QIODevice::NewOnly) ||
+            marker.write("isolated")!=8 || !marker.flush()) return 48;
+        marker.close();
+#endif
+#ifdef HOME_DEVICE
+        if (checkingStartup) {
+            const int result = checkHomeOwner(disposable->path(), startupNote);
+            if (result) return result;
+            // Present an incomplete profile to the real owner on its next launch.
+            if (!QFile::rename(disposable->filePath("files.version"),
+                               disposable->filePath("withheld.version"))) return 49;
+        }
+        if (args.contains("--check-local-chat") && args.contains("--check-gyro-actions") &&
+            args.contains("--check-lmstudio") && args.filter("--check-local-model=").isEmpty() &&
+            !prepareDuplicateExports(*disposable)) return 49;
+#endif
     }
+    // Decide before the owner starts. A new Home opens the optional guide
+    // once its first real route is ready. Never show it over a recovery.
+    const QString homeRoot=location+"/Home-v1";
+    const bool firstVisit=personal && (checkingNavigation ?
+        args.contains("--check-companions") : !location.isEmpty() &&
+        !QFileInfo::exists(homeRoot+"/files.db") && !QFileInfo::exists(homeRoot+"/files.version"));
+    context->setContextProperty("firstHomeVisit",firstVisit);
     FileSession session(disposable ? disposable->path() :
-        !personal || location.isEmpty() ? QString() : location+"/Home-v1");
+        !personal || location.isEmpty() ? QString() : homeRoot);
     std::unique_ptr<GardenNavigation> navigation;
     if (personal) {
         navigation=std::make_unique<GardenNavigation>(session);
         context->setContextProperty("gardenNav",navigation.get());
     }
+    AppHandoff handoff(navigation.get(),checkingNavigation,&session);
+    context->setContextProperty("appHandoff",&handoff);
+    KiwixSearch wikipedia(navigation.get(),checkingNavigation);
+    wikipedia.connectLibrary(session);
+    context->setContextProperty("kiwixSearch",&wikipedia);
     context->setContextProperty("fileSession",&session);
     context->setContextProperty("fileMode",true);
     context->setContextProperty("fixedClock",false);
     context->setContextProperty("orbitCapture",false);
     context->setContextProperty("gardenSample",QVariantList{QVariantMap{{"title","My Garden"},{"parent",-1},{"garden",true}}});
+#ifdef HOME_QUIT_ALERTS
+    if (personal && args.filter("--check").isEmpty() && !disposable && !location.isEmpty()) {
+        session.quitAlerts.connectOwner(session,args.contains("--silent"));
+        if (!args.contains("--silent")) context->setContextProperty("homeQuitAlerts",&session.quitAlerts);
+    }
+#endif
     if (personal && !session.launch()) qWarning() << "Home storage unavailable, check for an existing Home session";
 #else
     if ((!capture && !args.contains("--smoke-test") && !args.contains("--check-demo"))
@@ -231,8 +488,34 @@ int main(int argc, char **argv) {
     if (engine.rootObjects().isEmpty()) return 2;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 2;
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE)
+    std::unique_ptr<HomeStartup> startup;
+    if (navigation && (checkingStartup || (!checkingNavigation && qEnvironmentVariable("CRUX_OS_SESSION")=="1"))) {
+        const QString directory = checkingStartup ? disposable->filePath("run") : QStringLiteral("/run/crux-os");
+        startup = std::make_unique<HomeStartup>(directory, window, *navigation, session);
+        if (checkingStartup) {
+            GardenActivity activity(window);
+            return checkHomeStartup(*disposable, *startup, window, *navigation, session, startupNote);
+        }
+    }
+#endif
+#ifdef HOME_GARDEN_TRIAL
+    window->setTitle(QStringLiteral("Crux Garden Atlas · Test Garden"));
+#endif
 #ifdef HOME_SERVICE
-    if (checkingNavigation) return checkHomeNavigation(engine, window, *navigation, session);
+    if (checkingNavigation) {
+        GardenActivity activity(window);
+        const int result=checkHomeNavigation(engine, window, *navigation, session, *disposable);
+#ifdef HOME_DEVICE
+        if (!result && topicSeed) {
+            const QFileInfo proof(disposable->filePath("topic-proof.json"));
+            if (!proof.isFile() || proof.isSymLink() || proof.size()<=0) return 49;
+            // The runner waits for FileSession teardown and process exit before moving the fixture.
+            disposable->setAutoRemove(false);
+        }
+#endif
+        return result;
+    }
 #endif
     if (args.contains("--check-demo")) return checkDemo(engine, window) ? 0 : 18;
 #if defined(HOME_SERVICE) && !defined(HOME_DEVICE)
@@ -247,6 +530,10 @@ int main(int argc, char **argv) {
     if (recording) return recordJourney(window, navigation.get());
 #endif
     if (!capture) followDisplay(window);
+#ifdef HOME_GARDEN_TRIAL
+    if (args.contains("--check-atlas-import")) return checkAtlasImport(engine, window);
+    if (args.contains("--check-atlas-photos")) return checkAtlasPhotos(engine, window);
+#endif
 #ifdef HOME_DEVICE
     auto panel = window->findChild<QObject *>("devicePanel");
     if (!panel) {
@@ -333,6 +620,24 @@ int main(int argc, char **argv) {
 #endif
     if (capture) return gardenCapture(window,args);
     if (!idleTour) new GardenActivity(window);
+#if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(Q_OS_LINUX)
+    if (!idleTour && qEnvironmentVariable("CRUX_OS_SESSION")=="1" &&
+        !args.contains("--smoke-test")) {
+        new HomePad::Reader(window,[window,&handoff,&session](bool foreground) {
+            // The call window owns Guide. Never bring a game to the front
+            // while it is starting or handing the display back to Home.
+            if (session.tvCalling()) return true;
+            if (!foreground) handoff.returnToHome();
+            else if (handoff.canResume() && window->property("resumeVisible").toBool()) handoff.resume();
+            else return false;
+            return true;
+        },[&controls,&session](quint64 device,int key,HomePad::Source source) {
+            if (session.tvCalling() && key!=Qt::Key_Escape) return true;
+            return controls.testPadButton(device,key,source==HomePad::Source::Stick,
+                                          source==HomePad::Source::Guide);
+        });
+    }
+#endif
     if (!args.contains("--smoke-test")) {
         auto sounds = soundscape(window);
         if (args.contains("--audio-check")) {
@@ -344,5 +649,13 @@ int main(int argc, char **argv) {
             });
         }
     }
+#ifdef HOME_QUIT_ALERTS
+    if (personal && !checkingNavigation && !args.contains("--silent")) {
+        QObject::connect(&app,&QCoreApplication::aboutToQuit,window,[window,&session] {
+            session.quitHandoff=session.quitAlerts.beginShutdown(
+                window->property("linked").toBool(),!window->property("muted").toBool());
+        });
+    }
+#endif
     return app.exec();
 }

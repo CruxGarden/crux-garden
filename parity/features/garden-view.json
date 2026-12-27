@@ -129,7 +129,7 @@
         "desktop"
       ],
       "test": "files",
-      "expect": "Click Films, its first Crux and Make Garden. Narrow the window and switch to Map without changing selection.",
+      "expect": "Click Films, its first Crux and Convert to Garden. Narrow the window and switch to Map without changing selection.",
       "expected": [
         [
           1,

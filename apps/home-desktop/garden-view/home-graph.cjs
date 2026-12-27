@@ -14,13 +14,15 @@ const catalog = [
   ['games', 'Games', 'apps'],
   ['books', 'Books', 'apps'],
   ['smartHome', 'Smart Home', 'apps'],
+  ['migrate', 'Migrate', 'apps'],
 ];
 
 // Presentation filters only. An extension never grants permission to execute
 // or decode an imported file.
 const media = {
   photos: /\.(avif|bmp|gif|heic|jpe?g|png|tiff?|webp)$/i,
-  music: /\.(aac|aiff|flac|m4a|mp3|ogg|opus|wav)$/i,
+  music:
+    /\.(aac|aif|aiff|alac|caf|flac|m4a|m4b|mp3|oga|ogg|opus|wav|wave|wma)$/i,
   films: /\.(avi|m4v|mkv|mov|mp4|webm)$/i,
   books: /\.(epub|mobi|pdf)$/i,
   calendar: /\.ics$/i,
@@ -44,6 +46,13 @@ async function installHome(db, scope, home, settings, existingRoot) {
   const { ids, filesRoot } = plan;
   if (ids.home !== home || ![home, ids.library].includes(filesRoot))
     throw Error('Unexpected Home root');
+  // The original catalog shipped with eight apps. Allocate the new
+  // identity once, before creating it, just as on first install.
+  if (!Object.hasOwn(ids, 'migrate')) {
+    ids.migrate = randomUUID();
+    plan.ready = false;
+    await db.putSetting(key, JSON.stringify(plan));
+  }
   const builtins = new Map([
     [home, { id: home, title: 'Home', role: 'home', garden: true }],
   ]);
@@ -79,8 +88,8 @@ async function installHome(db, scope, home, settings, existingRoot) {
     // Files is another way to work with Library. It is not its parent.
     if (
       !(await db.get(
-        "SELECT id FROM dimensions WHERE source_id=? AND target_id=? AND type='graft'",
-        [ids.files, ids.library],
+        "SELECT id FROM dimensions WHERE source_id=? AND target_id=? AND type='graft' AND home_id=? AND deleted IS NULL",
+        [ids.files, ids.library, scope.homeId],
       ))
     )
       await db.createDimension({
@@ -108,7 +117,7 @@ async function installHome(db, scope, home, settings, existingRoot) {
 
 // Project the same membership edges in both directions. Growth and Grafts
 // never change placement. Omit hidden subtrees and foreign endpoints.
-async function mapHome(db, scope, shell, rows, hidden) {
+async function mapHome(db, scope, shell, rows, hidden, indexed = false) {
   const { builtins } = shell;
   const nodes = new Map(builtins);
   rows.forEach((r, i) => {
@@ -117,6 +126,7 @@ async function mapHome(db, scope, shell, rows, hidden) {
         ...shell.capabilities(r.id, r.garden),
         id: r.id,
         title: r.title,
+        ...(r.tags?.length ? { tags: r.tags } : {}),
         garden: r.garden,
         note: r.file === 'note.txt',
         parentId: rows[r.parent].id,
@@ -127,7 +137,8 @@ async function mapHome(db, scope, shell, rows, hidden) {
     `SELECT d.type,d.kind,d.source_id AS src,d.target_id AS dst,c.kind AS targetKind,c.title
    FROM dimensions d JOIN cruxes c ON c.id=d.target_id
    WHERE d.deleted IS NULL AND d.home_id=? AND c.deleted IS NULL AND c.author_id=? AND c.home_id=?
-   AND d.type IN ('gate','garden','growth','graft') ORDER BY d.rowid`,
+   AND d.type IN ('gate','garden','growth','graft')
+   ${indexed ? "AND NOT (d.type='garden' AND d.kind='membership')" : ''} ORDER BY d.rowid`,
     [scope.homeId, scope.authorId, scope.homeId],
   );
   for (const { src, dst, type, kind, title, targetKind } of relations) {

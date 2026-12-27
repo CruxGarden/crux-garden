@@ -1,6 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="garden.crux.navigationtrial">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35"/>
-    <application android:label="Garden navigation" android:theme="@android:style/Theme.Material.NoActionBar"
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService"/></intent>
+    </queries>
+    <application android:usesCleartextTraffic="false" android:label="Garden navigation" android:theme="@android:style/Theme.Material.NoActionBar"
                  android:allowBackup="false" android:enableOnBackInvokedCallback="false">
         <activity android:name="garden.crux.home.GardenTrial" android:exported="true">
             <intent-filter>

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Run in an unprivileged Linux container. Only a private, software-rendered
+# Wayland display is created. No connection to the invoking user's desktop.
+set -euo pipefail
+if (( EUID == 0 )); then echo 'Use an unprivileged test user' >&2; exit 1; fi
+# Xwayland checks the local user's identity on connection.
+id -un >/dev/null || { echo 'Use a test user with a passwd entry' >&2; exit 1; }
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d /tmp/crux-focus.XXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+if (( $# )); then
+  helper=$(realpath "$1")
+else
+  cmake -S "$here/../../../../apps/home-desktop/navigation/tv-focus" -B "$work/helper" -DCMAKE_BUILD_TYPE=Release
+  cmake --build "$work/helper" --parallel 2
+  helper="$work/helper/crux-tv-focus"
+fi
+test -x "$helper"
+cd "$work"
+shell=$(pkg-config --variable=pkgdatadir wayland-protocols)/stable/xdg-shell/xdg-shell.xml
+wayland-scanner client-header "$shell" xdg-shell.h
+wayland-scanner private-code "$shell" xdg-shell.c
+cc -Wall -Werror -I. "$here/client.c" xdg-shell.c -o client $(pkg-config --cflags --libs wayland-client)
+env -i HOME="$work" XDG_RUNTIME_DIR="$work" PATH=/usr/bin:/bin \
+  WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman \
+  timeout -k 2 35 cage -m last -- python3 -IBu "$here/exercise.py" "$helper" | tee native.log
+grep -q "^PASS:" native.log
+cc -Wall -Werror "$here/xclient.c" -o xclient $(pkg-config --cflags --libs xcb)
+env -i HOME="$work" XDG_RUNTIME_DIR="$work" PATH=/usr/bin:/bin \
+  WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman \
+  timeout -k 2 35 cage -m last -- python3 -IBu "$here/exercise.py" "$helper" ./xclient | tee x.log
+grep -q "^PASS:" x.log
+g++ -std=c++17 -DHOME_DEVICE -Wall -Wextra -Werror -I"$here/../../../../apps/home-desktop" \
+  "$here/qt-home.cpp" -o qt-home $(pkg-config --cflags --libs Qt6Gui Qt6Core)
+env -i HOME="$work" XDG_RUNTIME_DIR="$work" PATH=/usr/bin:/bin QT_QPA_PLATFORM=wayland \
+  WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman \
+  timeout -k 2 35 cage -m last -- "$work/qt-home" "$helper" | tee qt.log
+grep -q "^PASS:" qt.log

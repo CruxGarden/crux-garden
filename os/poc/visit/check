@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Run in a disposable, offline Fedora environment without device passthrough.
+set -euo pipefail
+if (( EUID == 0 || $# != 2 )); then
+  echo 'As an unprivileged user, run check /path/to/check-visit /path/to/tv-web' >&2
+  exit 2
+fi
+client=$(realpath "$1")
+here=$(cd "$(dirname "$0")" && pwd)
+bin=$(dirname "$client")
+"$bin/check-visit-entry"
+"$bin/check-exchange"
+# The Fedora fixture compiles the live client but never enables real devices.
+# Both builds must reject the wrong launch context before Qt starts.
+refuse() {
+  local code=0
+  "$@" || code=$?
+  if [[ $code != 2 ]]; then echo 'Unexpected TV call launch' >&2; exit 1; fi
+}
+refuse_group() {
+  local tag=group:2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  refuse "$@" --trio --family-name
+  refuse "$@" --trio "$tag"
+  refuse "$@" --trio "${tag/group:2:/group:1:}"
+  refuse "$@" --trio --listen home.example "$tag"
+  refuse "$@" --trio --answer-direct home.example "$tag"
+  refuse "$@" --trio --listen-relay home.example turns:relay.example:5349 "$tag"
+  refuse "$@" --trio --answer-relay home.example turns:relay.example:5349 "$tag"
+  refuse "$@" --trio --listen-lookup home.example stun:home.example:3478 "$tag"
+  refuse "$@" --trio --answer-lookup home.example stun:home.example:3478 "$tag"
+  refuse "$@" --listen home.example "$tag"
+  refuse "$@" --answer-direct home.example "$tag"
+  refuse "$@" --listen-relay home.example turns:relay.example:5349 "$tag"
+  refuse "$@" --answer-relay home.example turns:relay.example:5349 "$tag"
+  refuse "$@" --listen-lookup home.example stun:home.example:3478 "$tag"
+  refuse "$@" --answer-lookup home.example stun:home.example:3478 "$tag"
+}
+refuse_group "$client"
+refuse env CRUX_OS_SESSION=1 "$client" "$2"
+refuse "$client" --contact-host
+refuse "$client" --contact-guest
+refuse "$client" --invited-trio
+refuse "$client" --setup-status
+refuse "$client" --family-name
+refuse "$client" --listen home.example
+refuse "$client" --answer-direct home.example
+refuse "$client" --listen-relay home.example turns:relay.example:5349
+refuse "$client" --answer-relay home.example turns:relay.example:5349
+refuse "$client" --listen-lookup home.example stun:home.example:3478
+refuse "$client" --answer-lookup home.example stun:home.example:3478
+if [[ -x "$bin/crux-tv-call" ]]; then
+  if [[ -e /etc/crux-garden || -L /etc/crux-garden ]]; then
+    echo 'Run the installed helper checks only inside the unprovisioned Fedora fixture' >&2
+    exit 2
+  fi
+  refuse env -u CRUX_OS_SESSION "$bin/crux-tv-call"
+  refuse env -u CRUX_OS_SESSION "$bin/crux-tv-call" --setup-status
+  device=(env CRUX_OS_SESSION=1 QT_QPA_PLATFORM=wayland)
+  refuse "${device[@]}" "$bin/crux-tv-call" "$2"
+  # The disposable Fedora image contains no family meeting profile or display.
+  # A valid command must return a clean refusal without starting a window.
+  for mode in --contact-host --contact-guest --invited-trio; do
+    refuse "${device[@]}" "$bin/crux-tv-call" "$mode" </dev/null
+    printf '{}\n' | refuse "${device[@]}" "$bin/crux-tv-call" "$mode"
+    refuse "${device[@]}" "$bin/crux-tv-call" "$mode" untrusted
+  done
+  refuse "${device[@]}" "$bin/crux-tv-call" --trio --setup-status
+  refuse "${device[@]}" "$bin/crux-tv-call" --setup-status extra
+  # Keep trailing line endings in the comparison via a sentinel.
+  status=$("${device[@]}" "$bin/crux-tv-call" --setup-status && printf .)
+  [[ "$status" == $'empty direct none\nempty direct none\n.' ]]
+  refuse_group "${device[@]}" "$bin/crux-tv-call"
+  refuse "${device[@]}" "$bin/crux-tv-call" --family-name
+  refuse "${device[@]}" "$bin/crux-tv-call" --listen home.example
+  refuse "${device[@]}" "$bin/crux-tv-call" --answer-direct home.example
+  refuse "${device[@]}" "$bin/crux-tv-call" --listen-relay home.example turns:relay.example:5349
+  refuse "${device[@]}" "$bin/crux-tv-call" --answer-relay home.example turns:relay.example:5349
+  refuse "${device[@]}" "$bin/crux-tv-call" --listen-lookup home.example stun:home.example:3478
+  refuse "${device[@]}" "$bin/crux-tv-call" --answer-lookup home.example stun:home.example:3478
+  refuse "${device[@]}" QTWEBENGINE_DISABLE_SANDBOX=1 "$bin/crux-tv-call"
+  refuse "${device[@]}" QTWEBENGINE_CHROMIUM_FLAGS=--use-fake-device-for-media-stream "$bin/crux-tv-call"
+fi
+work=$(mktemp -d /tmp/visit.XXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+cp "$2"/{visit.html,visit.css,visit.js,face.ttf} "$work/"
+printf '\n;\n' >> "$work/visit.js"
+cat "$here/probe.js" >> "$work/visit.js"
+env -i HOME="$work" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$work" \
+  WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman \
+  QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software QT_WAYLAND_DISABLE_WINDOWDECORATION=1 \
+  QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES='*.info=true' \
+  timeout -k 2 22 cage -m last -- "$client" "$work" 2>&1 | tee "$work/output"
+# Qt can surface Cancel as an ambiguous AbortError. Require the actual
+# native decisions in order as well as the JavaScript track assertions.
+decisions=$(sed -n 's/^qml: Visit decision //p' "$work/output")
+if [[ $decisions != $'deny\ndeny\nallow\nallow\nallow' ]]; then
+  echo 'Expected microphone and camera refusals followed by three fresh grants' >&2
+  exit 1
+fi
+grep -qx 'Review 7' "$work/output"
+grep -qx 'qml: Visit closed by page' "$work/output"
+echo 'PASS: TV panel, seven capture reviews, fake tracks, Opus, VP8, data channel and Close'

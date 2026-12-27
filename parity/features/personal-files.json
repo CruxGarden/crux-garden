@@ -3,6 +3,30 @@
   "goal": "Keep the same Crux and its contents while changing its placement. Use each platform’s own controls.",
   "criteria": [
     {
+      "id": "AC-personal-files-8",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "paired-history",
+      "expect": "On a paired phone with permission to organize Files, undo and redo a saved note edit. Relaunch and verify the note persists and the replay controls are gone. Home rejects the stale draft, accepts three writes and retains the same note.",
+      "expected": [true, true, true, [409, 200, 200, 200], true]
+    },
+    {
+      "id": "AC-personal-files-6",
+      "level": "ui",
+      "require": ["web"],
+      "test": "local-preview",
+      "expect": "Open imported HTML as inert text in Files and Atlas Meta, bound long Markdown to 4096 characters, decode a one-pixel PNG and decline SVG.",
+      "expected": [true, 4096, 1, true]
+    },
+    {
+      "id": "AC-personal-files-7",
+      "level": "ui",
+      "require": ["web"],
+      "test": "local-history",
+      "expect": "Undo and redo a creation and a note edit within one local Files tab. Preserve text undo and identity, then drop replay controls on an external change.",
+      "expected": ["First verse", "Second verse", true, 0]
+    },
+    {
       "id": "AC-personal-files-1",
       "level": "logic",
       "require": "all",
@@ -31,6 +55,25 @@
         true,
         true
       ]
+    },
+    {
+      "id": "AC-personal-files-4",
+      "level": "logic",
+      "require": "all",
+      "test": "atlas",
+      "expect": "Atlas Meta describes the selected identity. Returning to Graph keeps that selection. Paired phones preserve the page and group across Back and Forward, and discard Forward when a new branch opens.",
+      "expected": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "AC-personal-files-5",
+      "level": "logic",
+      "require": "all",
+      "test": "tags",
+      "expect": "Assign #Dawn and field-notes, then find the selected item once with #dawn.",
+      "expected": 1
     }
   ]
 }

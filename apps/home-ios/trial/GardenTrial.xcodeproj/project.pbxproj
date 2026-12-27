@@ -8,10 +8,27 @@
 
 /* Begin PBXBuildFile section */
 		0893AC7473071DCE739D2AF1 /* GardenNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C9530C3F2EF70EA0FBECF0D /* GardenNavigation.swift */; };
+		8593AC7473071DCE739D2AF1 /* GardenLighting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 859530C3F2EF70EA0FBECF0D /* GardenLighting.swift */; };
 		24BA6C11F2F77539C6AFAAC0 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F72B274597A8425C3C625A4 /* Foundation.framework */; };
 		3517770A6EA59444EAC76AB2 /* NavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 069784A31EDFF02A15BFF1EE /* NavigationTests.swift */; };
 		521ECDDE26DE9A3DAE5598F5 /* sample.json in Resources */ = {isa = PBXBuildFile; fileRef = E2193B1ADB46981781C9E4A4 /* sample.json */; };
+		ABA888947979EA1AE8C102B3 /* lighting.json in Resources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D393 /* lighting.json */; };
+		85A888947979EA1AE8C102B3 /* solar.json in Resources */ = {isa = PBXBuildFile; fileRef = 85A349860A7294141878D393 /* solar.json */; };
+		ABA888947979EA1AE8C102B1 /* Plasma.msl in Resources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D391 /* Plasma.msl */; };
 		BAD98C047979EA1AE8C102B7 /* GardenTrial.swift in Sources */ = {isa = PBXBuildFile; fileRef = 430349860A7294141878D398 /* GardenTrial.swift */; };
+		107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D398 /* LinkedHome.swift */; };
+		114888947979EA1AE8C102B0 /* VisitRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991849860A7294141878D390 /* VisitRoute.swift */; };
+		114888947979EA1AE8C102B1 /* VisitTLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991849860A7294141878D391 /* VisitTLS.swift */; };
+		114888947979EA1AE8C102B2 /* VisitExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991849860A7294141878D392 /* VisitExchange.swift */; };
+		114888947979EA1AE8C102B3 /* VisitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991849860A7294141878D393 /* VisitView.swift */; };
+		107888947979EA1AE8C102C7 /* PairedCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D399 /* PairedCalendar.swift */; };
+		107888947979EA1AE8C102F7 /* AgendaMonth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39C /* AgendaMonth.swift */; };
+		107888947979EA1AE8C102FA /* CalendarDueCount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39F /* CalendarDueCount.swift */; };
+		107888947979EA1AE8C102F8 /* GardenWeather.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39D /* GardenWeather.swift */; };
+		107888947979EA1AE8C102D7 /* PairedSmartHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39A /* PairedSmartHome.swift */; };
+		107888947979EA1AE8C102E7 /* GyroSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39B /* GyroSpeech.swift */; };
+		EC7888947979EA1AE8C102E7 /* GyroReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0349860A7294141878D39B /* GyroReview.swift */; };
+		ABA888947979EA1AE8C102B2 /* Understory.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D392 /* Understory.swift */; };
 		D74E9FA3BC0ECBDD1AF3CAD3 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F72B274597A8425C3C625A4 /* Foundation.framework */; };
 /* End PBXBuildFile section */
 
@@ -30,9 +47,26 @@
 		2953E92D68941EE5ABF83309 /* NavigationTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NavigationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		30F2D53072CE1091839FFA02 /* GardenTrial.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GardenTrial.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		3C9530C3F2EF70EA0FBECF0D /* GardenNavigation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GardenNavigation.swift; path = ../GardenNavigation.swift; sourceTree = "<group>"; };
+		859530C3F2EF70EA0FBECF0D /* GardenLighting.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GardenLighting.swift; path = ../GardenLighting.swift; sourceTree = "<group>"; };
 		430349860A7294141878D398 /* GardenTrial.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GardenTrial.swift; sourceTree = "<group>"; };
+		990349860A7294141878D398 /* LinkedHome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LinkedHome.swift; sourceTree = "<group>"; };
+		991849860A7294141878D390 /* VisitRoute.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VisitRoute.swift; sourceTree = "<group>"; };
+		991849860A7294141878D391 /* VisitTLS.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VisitTLS.swift; sourceTree = "<group>"; };
+		991849860A7294141878D392 /* VisitExchange.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VisitExchange.swift; sourceTree = "<group>"; };
+		991849860A7294141878D393 /* VisitView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VisitView.swift; sourceTree = "<group>"; };
+		990349860A7294141878D399 /* PairedCalendar.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairedCalendar.swift; sourceTree = "<group>"; };
+		990349860A7294141878D39C /* AgendaMonth.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgendaMonth.swift; sourceTree = "<group>"; };
+		990349860A7294141878D39F /* CalendarDueCount.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CalendarDueCount.swift; sourceTree = "<group>"; };
+		990349860A7294141878D39D /* GardenWeather.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GardenWeather.swift; sourceTree = "<group>"; };
+		990349860A7294141878D39A /* PairedSmartHome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairedSmartHome.swift; sourceTree = "<group>"; };
+		990349860A7294141878D39B /* GyroSpeech.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GyroSpeech.swift; sourceTree = "<group>"; };
+		EC0349860A7294141878D39B /* GyroReview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GyroReview.swift; sourceTree = "<group>"; };
+		ACA349860A7294141878D392 /* Understory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Understory.swift; sourceTree = "<group>"; };
 		6F72B274597A8425C3C625A4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		E2193B1ADB46981781C9E4A4 /* sample.json */ = {isa = PBXFileReference; includeInIndex = 1; name = sample.json; path = "../../home-desktop/garden-view/sample.json"; sourceTree = "<group>"; };
+		ACA349860A7294141878D393 /* lighting.json */ = {isa = PBXFileReference; includeInIndex = 1; name = lighting.json; path = "../../home-scene/lighting.json"; sourceTree = "<group>"; };
+		85A349860A7294141878D393 /* solar.json */ = {isa = PBXFileReference; includeInIndex = 1; name = solar.json; path = "../../home-scene/solar.json"; sourceTree = "<group>"; };
+		ACA349860A7294141878D391 /* Plasma.msl */ = {isa = PBXFileReference; includeInIndex = 1; name = Plasma.msl; path = "Plasma.msl"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -78,8 +112,25 @@
 				308BE06279F83C3F4BD18A49 /* Products */,
 				B971A9AF26F4EC4F8EC266D7 /* Frameworks */,
 				3C9530C3F2EF70EA0FBECF0D /* GardenNavigation.swift */,
+				859530C3F2EF70EA0FBECF0D /* GardenLighting.swift */,
 				430349860A7294141878D398 /* GardenTrial.swift */,
+				990349860A7294141878D398 /* LinkedHome.swift */,
+				991849860A7294141878D390 /* VisitRoute.swift */,
+				991849860A7294141878D391 /* VisitTLS.swift */,
+				991849860A7294141878D392 /* VisitExchange.swift */,
+				991849860A7294141878D393 /* VisitView.swift */,
+				990349860A7294141878D399 /* PairedCalendar.swift */,
+				990349860A7294141878D39C /* AgendaMonth.swift */,
+				990349860A7294141878D39F /* CalendarDueCount.swift */,
+				990349860A7294141878D39D /* GardenWeather.swift */,
+				990349860A7294141878D39A /* PairedSmartHome.swift */,
+				990349860A7294141878D39B /* GyroSpeech.swift */,
+				EC0349860A7294141878D39B /* GyroReview.swift */,
+				ACA349860A7294141878D392 /* Understory.swift */,
 				E2193B1ADB46981781C9E4A4 /* sample.json */,
+				ACA349860A7294141878D393 /* lighting.json */,
+				85A349860A7294141878D393 /* solar.json */,
+				ACA349860A7294141878D391 /* Plasma.msl */,
 				069784A31EDFF02A15BFF1EE /* NavigationTests.swift */,
 			);
 			sourceTree = "<group>";
@@ -118,6 +169,7 @@
 			buildConfigurationList = 2FA1A9BB401E1B0A0C107343 /* Build configuration list for PBXNativeTarget "GardenTrial" */;
 			buildPhases = (
 				F041544A51DE3F58E4516A9D /* Sources */,
+				331889947979EA1AE8C102B7 /* Bundle visit */,
 				1E1D00A173840F8652C6C5F3 /* Frameworks */,
 				D76639EADB1C342052580316 /* Resources */,
 			);
@@ -171,10 +223,29 @@
 			buildActionMask = 2147483647;
 			files = (
 				521ECDDE26DE9A3DAE5598F5 /* sample.json in Resources */,
+				ABA888947979EA1AE8C102B3 /* lighting.json in Resources */,
+				85A888947979EA1AE8C102B3 /* solar.json in Resources */,
+				ABA888947979EA1AE8C102B1 /* Plasma.msl in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		331889947979EA1AE8C102B7 /* Bundle visit */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			name = "Bundle visit";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/visit.html",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Outfit-OFL.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nroot=\"${CRUX_SOURCES:-$SRCROOT/../../..}\"\nexport PATH=\"$HOME/.nvm/versions/node/v$(cat \"$root/.nvmrc\")/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nnode \"$SRCROOT/build-visit.mjs\" \"$root\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		621A6B2C5408D8A4E99B5E5D /* Sources */ = {
@@ -190,7 +261,21 @@
 			buildActionMask = 2147483647;
 			files = (
 				0893AC7473071DCE739D2AF1 /* GardenNavigation.swift in Sources */,
+				8593AC7473071DCE739D2AF1 /* GardenLighting.swift in Sources */,
 				BAD98C047979EA1AE8C102B7 /* GardenTrial.swift in Sources */,
+				107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */,
+				114888947979EA1AE8C102B0 /* VisitRoute.swift in Sources */,
+				114888947979EA1AE8C102B1 /* VisitTLS.swift in Sources */,
+				114888947979EA1AE8C102B2 /* VisitExchange.swift in Sources */,
+				114888947979EA1AE8C102B3 /* VisitView.swift in Sources */,
+				107888947979EA1AE8C102C7 /* PairedCalendar.swift in Sources */,
+				107888947979EA1AE8C102F7 /* AgendaMonth.swift in Sources */,
+				107888947979EA1AE8C102FA /* CalendarDueCount.swift in Sources */,
+				107888947979EA1AE8C102F8 /* GardenWeather.swift in Sources */,
+				107888947979EA1AE8C102D7 /* PairedSmartHome.swift in Sources */,
+				107888947979EA1AE8C102E7 /* GyroSpeech.swift in Sources */,
+				EC7888947979EA1AE8C102E7 /* GyroReview.swift in Sources */,
+				ABA888947979EA1AE8C102B2 /* Understory.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -277,6 +362,10 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Reach your paired Home and start or receive private visits on your Wi-Fi network.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Use the microphone when you tap Speak or enable it during a visit.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Share video only when you enable your camera during a visit.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Transcribe timer, light and thermostat requests on this iPhone. Only the text you choose to review goes to your paired Home.";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = garden.crux.trial.GardenTrial;
@@ -330,6 +419,10 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Reach your paired Home and start or receive private visits on your Wi-Fi network.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Use the microphone when you tap Speak or enable it during a visit.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Share video only when you enable your camera during a visit.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Transcribe timer, light and thermostat requests on this iPhone. Only the text you choose to review goes to your paired Home.";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = garden.crux.trial.GardenTrial;
