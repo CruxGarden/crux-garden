@@ -11,6 +11,30 @@ import unittest
 from unittest.mock import Mock, patch
 
 
+class InstallerReuse(unittest.TestCase):
+    def test_only_same_branch_ancestor_with_test_changes_can_replace_build(self):
+        previous = runpy.run_path(str(Path(__file__).with_name("tv_recheck.py")))["previous"]
+        origin = {"repository_id": 7, "head_repository_id": 7, "head_branch": "codex/test",
+                  "head_sha": "previous", "id": 15}
+        artifact = {"workflow_run": origin, "name": "installer-x86_64", "expired": False}
+        for item in (dict(artifact, expired=True), dict(artifact, name="installer-arm64"),
+                     dict(artifact, workflow_run=None),
+                     *(dict(artifact, workflow_run=dict(origin, **change)) for change in [
+                         {"head_sha": "unrelated"}, {"head_sha": "current"}, {"head_branch": "main"},
+                         {"repository_id": 8}, {"head_repository_id": 9}, {"id": "15\nextra=data"}])):
+            with patch.dict(previous.__globals__, git=Mock(return_value=b"current\nprevious\n")):
+                self.assertIsNone(previous([item], 7, "codex/test"))
+        for paths, expected in ((b"ROADMAP.md\0os/release/inspect-tv-boot\0", 15),
+                                (b"os/poc/session\0", None),
+                                (b"os/release/test-installed-home\0os/poc/visit/main.cpp\0", None),
+                                (b"ROADMAP.md\nOS\0", None), (b"", None)):
+            repo = Mock(side_effect=[b"current\nprevious\n", paths])
+            with patch.dict(previous.__globals__, git=repo):
+                self.assertEqual(previous([artifact], 7, "codex/test"), expected)
+                self.assertIsNone(previous([artifact], 7, "main"))
+                repo.assert_called_with("diff", "--no-renames", "--name-only", "-z", "previous", "HEAD", "--")
+
+
 class InstalledBrowserEvidence(unittest.TestCase):
     def setUp(self):
         self.read = runpy.run_path(str(Path(__file__).with_name("inspect-tv-boot")))["inspect"]

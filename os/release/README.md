@@ -14,6 +14,8 @@ Only count a pass after both native jobs finish. These containers do not boot. T
 
 ## Test installed Home in disposable VMs
 
+On a `codex/` branch, `[test-tv-install]` requests only the x86-64 TV journey. When only the [offline test files](tv_recheck.py) or handoff and roadmap changed, CI can reuse a recent installer from this branch. The build log names its run. The test still verifies origin and checksum, installs onto a fresh disk and boots offline. Add `[fresh-tv]` to force a rebuild. Changes to the software always require a fresh build.
+
 For a new candidate on a `codex/` branch, include `[test-install]` in the commit message of a push that triggers [Build OS candidates](../../.github/workflows/os-build.yml). Once both installers are built, the same workflow tests them in separate offline VMs using the current run ID. This opt-in does not publish anything or change release behavior on main.
 
 Use [Test installed Home](../../.github/workflows/os-boot.yml) with the numeric run ID of a trusted **Build OS candidates** run in this repository. Both installer artifacts must still be available. Use a checkout with the same [installer answers](../poc/home.ks). Each job verifies the ISO checksum, starts a networkless UEFI guest and checks the actual installer screen. The [VM harness](test-installed-home) accepts only a regular ISO file. It generates a private 64 GiB virtual disk. The only writable disk exposed to the guest is the test disk.

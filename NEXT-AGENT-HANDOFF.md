@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [The x86 installation](https://github.com/CruxGarden/crux-garden/actions/runs/52098057366/job/161103905514) still failed opening the protected call window. The reader returned no evidence. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) completed the direct call and restart callback. Blocking the route triggered no service or capture. No physical or internet trial yet.
+**December 27 · Direct TV calls.** [The x86 installation](https://github.com/CruxGarden/crux-garden/actions/runs/52098057366/job/161103905514) still failed before pairing. [The next run](https://github.com/CruxGarden/crux-garden/actions/runs/52104454342/job/161122037535) is testing the installed window. [Two simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed direct video and restart callback. No physical or internet trial yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 27 · Avoid repeat TV builds.** The last two changes only touched the reader. For TV-only checks, reuse an unexpired x86 installer from the same branch and repository when the only changes are the three offline TV test files or two project notes. Verify the origin and checksums and install again from scratch. Any product change needs a fresh build. Include [fresh-tv] with [test-tv-install] to insist on a rebuild.
+
+Checked the selection against real artifact metadata for c0623e3. It selected run 52098057366 and rejected the earlier software revision. Verified 218 OS tests, 27 release and installation tests, 22 preview checks, root verification and actionlint with the existing ARM label configured. The workflow change has only been verified locally. Check the installed result before any further push. Do not repeat full builds for speculative diagnostics or relax browser protections.
 
 **December 27 · Offline TV reader.** [The installed test](https://github.com/CruxGarden/crux-garden/actions/runs/52098057366/job/161103905514) prepared the reader successfully. The launcher appeared at 11:44:43 UTC and the generic unavailable message at 11:47:56. This is consistent with the 180-second reader timeout but does not establish where it stopped. No change to the TV or security policy is justified by this result.
 
