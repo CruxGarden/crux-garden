@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Both x86 installations](https://github.com/CruxGarden/crux-garden/actions/runs/52126315244/job/161184582455) reached Welcome and the direct menu. The second opened the keypad. The first invitation could not be confirmed. The revised test read 24 of 24 synthetic invitations. Installed pairing, saved callback and real homes remain unverified. [Two-way media](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) passed in simulation only.
+**December 27 · Direct TV calls.** Both x86 installations reached the direct menu, then [the host TV reported a connection failure](https://github.com/CruxGarden/crux-garden/actions/runs/52131503395/job/161201433322) before an invitation. The TV now distinguishes a missing address, missing media route and setup failures. Check the new installer logs for the specific cause. [Two-way media](https://github.com/CruxGarden/crux-garden/actions/runs/52098057340/job/161107755190) and saved callback passed in simulation only. No hardware or internet test yet.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2162,6 +2162,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 27 · Installed invitation blocked.** The first TV reported a failed direct visit before it showed a usable code. The [call screen](apps/home-web/src/tv-call.tsx) now identifies the failed step, and the isolated [wire](os/release/tv_wire.py) reports fixed milestones. Follow the next x86 result. Keep the direct path independent of assisted services and the real household test separate.
 
 **December 27 · Remote navigation passed on both installations.** Both reached the direct menu and the guest opened the keypad. Verify that the [updated reader](os/release/installed_pair.py) can read the invitation, then confirm matching numbers, mutual save, reboot and a return ring. No hardware trial yet.
 

@@ -104,6 +104,27 @@ function valid({ address, port }: Place) {
   );
 }
 
+class ExchangeFailure extends Error {
+  constructor(readonly status: number) {
+    super();
+  }
+}
+
+function hostingProblem(error: unknown) {
+  switch (error instanceof ExchangeFailure ? error.status : 0) {
+    case 422:
+      return 'No direct address on this TV. Ask the other person to host instead.';
+    case 400:
+      return 'No matching route for video and audio. Try hosting on the other TV.';
+    case 503:
+      return 'Secure setup failed. Return Home and open TV calls again.';
+    case 409:
+      return 'Can’t listen for calls on this TV. Ask the other person to host instead.';
+    default:
+      return 'Couldn’t start the invitation. Return Home and open TV calls again.';
+  }
+}
+
 async function exchange(body: object, signal?: AbortSignal) {
   const response = await fetch('/exchange', {
     method: 'POST',
@@ -114,7 +135,7 @@ async function exchange(body: object, signal?: AbortSignal) {
     body: JSON.stringify(body),
     signal,
   });
-  if (!response.ok) throw Error();
+  if (!response.ok) throw new ExchangeFailure(response.status);
   return response.json();
 }
 
@@ -142,6 +163,7 @@ function connect(
   let poll: number | undefined;
   let connected = false;
   let rang = false;
+  let invited = false;
   let noLocalRoute = false;
   let compared = false;
   let peer: GardenPeer;
@@ -227,9 +249,18 @@ function connect(
     peer?.close();
     void exchange({ action: 'stop' }).catch(() => {});
   }
-  function fail() {
+  function fail(problem?: unknown) {
     if (signal.aborted) return;
     stop();
+    if (direct && !saved && !joiningDirect && !invited && !connected) {
+      const reason = noLocalRoute
+        ? 'No media route on this TV. Check Wi-Fi or Ethernet and try again.'
+        : hostingProblem(problem);
+      return show({
+        state: 'failed',
+        message: reason + ' No connection service or relay was used.',
+      });
+    }
     if (meeting?.contact) {
       document.title = 'Call paused';
       return show({
@@ -313,6 +344,7 @@ function connect(
           );
           if (signal.aborted) return;
           if (!validInvitation(invitation)) return fail();
+          invited = true;
           show({ state: 'directHost', invitation });
           return answer();
         }

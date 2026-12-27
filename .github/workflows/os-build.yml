@@ -45,8 +45,14 @@ jobs:
     runs-on: ubuntu-24.04
     # On a TV-only candidate, test the installed x86 call window as
     # soon as its ISO exists. An explicit full install always wins.
+    permissions:
+      contents: read
+      actions: read
+    env:
+      TV_ONLY: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/') && contains(github.event.head_commit.message, '[test-tv-install]') && !contains(github.event.head_commit.message, '[test-install]') }}
     outputs:
-      tv_only: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/') && contains(github.event.head_commit.message, '[test-tv-install]') && !contains(github.event.head_commit.message, '[test-install]') }}
+      tv_only: ${{ env.TV_ONLY }}
+      tv_build: ${{ steps.previous.outputs.build }}
     steps:
       - name: Require an explicit package check on a feature branch
         if: github.event_name == 'workflow_dispatch' && inputs.target != 'installers'
@@ -60,13 +66,25 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: ${{ env.TV_ONLY == 'true' && 10 || 1 }}
+      - name: Reuse an unchanged installer for TV test edits only
+        id: previous
+        if: env.TV_ONLY == 'true' && !contains(github.event.head_commit.message, '[fresh-tv]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=installer-x86_64&per_page=30" > "$RUNNER_TEMP/tv-builds.json"; then
+            python3 -IB os/release/tv_recheck.py < "$RUNNER_TEMP/tv-builds.json" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: "!steps.previous.outputs.build"
         with:
           node-version-file: .nvmrc
       - name: Test the package checks without downloading dependencies
         if: github.event_name == 'workflow_dispatch' && inputs.target == 'packages'
         run: python3 -IB os/release/test_fedora_home.py
       - name: Assemble the pinned native renderer
+        if: "!steps.previous.outputs.build"
         env:
           # Public application identifiers ONLY. Both ship in the source kit.
           HOME_DROPBOX_APP_KEY: ${{ vars.HOME_DROPBOX_APP_KEY }}
@@ -81,6 +99,7 @@ jobs:
           "$RUNNER_TEMP/synthesis/bin/pip" install numpy==2.2.6
           PATH="$RUNNER_TEMP/synthesis/bin:$PATH" os/release/source-kit "$RUNNER_TEMP/kit"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: "!steps.previous.outputs.build"
         with:
           name: os-source
           path: ${{ runner.temp }}/kit/Home-sources.tar.gz
@@ -116,39 +135,28 @@ jobs:
     permissions:
       actions: read
       contents: read
-    outputs:
-      tv_build: ${{ steps.previous.outputs.build }}
     strategy:
       fail-fast: false
       matrix:
         arch: ${{ fromJSON(needs.source.outputs.tv_only == 'true' && '["x86_64"]' || '["x86_64","arm64"]') }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: "!needs.source.outputs.tv_build"
         with:
           persist-credentials: false
-          fetch-depth: ${{ needs.source.outputs.tv_only == 'true' && 10 || 1 }}
-      - name: Reuse an unchanged installer for TV test edits only
-        id: previous
-        if: needs.source.outputs.tv_only == 'true' && !contains(github.event.head_commit.message, '[fresh-tv]')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=installer-x86_64&per_page=30" > "$RUNNER_TEMP/tv-builds.json"; then
-            python3 -IB os/release/tv_recheck.py < "$RUNNER_TEMP/tv-builds.json" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        if: "!steps.previous.outputs.build"
+        if: "!needs.source.outputs.tv_build"
         with:
           name: os-source
           path: ${{ runner.temp }}/kit
       - name: Build and check the offline installer
-        if: "!steps.previous.outputs.build"
+        if: "!needs.source.outputs.tv_build"
         run: |
           tools/distribution/ubuntu-deps --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils seabios acl genisoimage
           sudo setfacl -m "u:$USER:rw" /dev/kvm
           os/release/build-host "${{ matrix.arch }}" "$RUNNER_TEMP/kit/Home-sources.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: "!steps.previous.outputs.build"
+        if: "!needs.source.outputs.tv_build"
         with:
           name: installer-${{ matrix.arch }}
           path: |
@@ -166,7 +174,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/os-boot.yml
     with:
-      build: ${{ needs.build.outputs.tv_build || format('{0}', github.run_id) }}
+      build: ${{ needs.source.outputs.tv_build || format('{0}', github.run_id) }}
       tv_only: ${{ needs.source.outputs.tv_only == 'true' }}
   arm-disk:
     if: needs.source.outputs.tv_only != 'true' && (github.event_name == 'push' || inputs.target == 'installers')

@@ -71,6 +71,10 @@ class Screen:
                     # timeout. Retry a fresh frame without replaying input.
                     try:
                         text = read_frame(mode, deadline)
+                        for reason in ('No media route', 'No direct address', 'No matching route',
+                                       'Secure setup failed', 'listen for calls', 'start the invitation'):
+                            if re.search(reason, text, re.I):
+                                raise RuntimeError('Installed TV invitation failed: ' + reason)
                         if re.search(r'No connection service or relay was used|Try hosting on the other TV|Visit ended', text, re.I):
                             raise RuntimeError('Installed direct route failed during ' + name)
                         if not re.search(pattern, text, re.I):
@@ -165,7 +169,11 @@ def check(controller, wire):
         controller['install']()
     for saved in (False, True):
         with ExitStack() as stack:
-            ports = stack.enter_context(wire['cable']())
+            def report(index, stage):
+                name = 'first-tv' if index == 0 else 'second-tv'
+                print(f'Installed pair: {name} {stage}', flush=True)
+
+            ports = stack.enter_context(wire['cable'](report))
             screens = []
             for i, path in enumerate((first, second)):
                 with chdir(path):

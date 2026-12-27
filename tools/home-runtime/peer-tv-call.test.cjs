@@ -200,7 +200,7 @@ for (const routeName of routes)
         await browser.close();
         assert.deepEqual(errors, []);
       });
-      let offer, reply;
+      let offer, reply, hostError;
       const knocks = [];
       let releaseReceipt;
       const waitForReceipt = new Promise((resolve) => {
@@ -352,6 +352,8 @@ for (const routeName of routes)
             case 'direct-card':
               return route.fulfill({ json: {} });
             case 'direct-host':
+              if (hostError)
+                return route.fulfill({ status: hostError, json: {} });
               offer = request.code;
               return route.fulfill({
                 json: { invitation: '400000000015400249' },
@@ -433,6 +435,27 @@ for (const routeName of routes)
         return page;
       }
 
+      if (direct && !process.env.CG_TV_CALL_EXCHANGE) {
+        for (const [status, expected] of [
+          [422, 'No direct address'],
+          [400, 'No matching route'],
+          [503, 'Secure setup failed'],
+          [409, 'Can’t listen for calls'],
+        ]) {
+          hostError = status;
+          const host = await tv(0);
+          await press(host, 'Direct visit');
+          await press(host, 'Host directly');
+          const message = host.getByRole('alert');
+          await message.waitFor();
+          assert.ok((await message.innerText()).includes(expected));
+          assert.equal(await host.getByLabel('Direct code').count(), 0);
+          assert.deepEqual(await host.evaluate(() => requests), []);
+          await host.close();
+        }
+        hostError = undefined;
+        assert.equal(traffic, 0);
+      }
       const a = await tv(0);
       let b;
       if (ring) {

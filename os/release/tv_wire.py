@@ -84,8 +84,24 @@ def receive(port):
             yield frame
 
 
+def link_stage(index, frame, result):
+    """Only fixed events. Never print frames, endpoints or guest identifiers."""
+    if len(frame) < 42 or frame[6:12] != MAC[index]:
+        return
+    if frame[12:14] == b'\x08\x06' and frame[28:32] == TV[index]:
+        return 'address in use'
+    if frame[12:15] != b'\x08\x00\x45':
+        return
+    if frame[23] == 17 and frame[34:38] == b'\0D\0C' and result:
+        return 'lease acknowledged' if result[1][284] == 5 else 'lease offered'
+    if frame[26:30] == TV[index]:
+        if result and result[0] != index:
+            return 'direct signaling' if frame[23] == 6 else 'direct datagram'
+        return 'address in use'
+
+
 @contextlib.contextmanager
-def cable():
+def cable(report=None):
     with contextlib.ExitStack() as stack:
         ends = [socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM) for _ in TV]
         for pair in ends:
@@ -95,8 +111,14 @@ def cable():
 
         def pump(index):
             try:
+                seen = set()
                 for frame in receive(ends[index][0]):
                     result = forward(index, frame)
+                    if report:
+                        stage = link_stage(index, frame, result)
+                        if stage and stage not in seen:
+                            seen.add(stage)
+                            report(index, stage)
                     if result:
                         target, body = result
                         with locks[target]:

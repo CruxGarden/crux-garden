@@ -12,6 +12,18 @@ from unittest.mock import Mock, patch
 
 
 class InstallerReuse(unittest.TestCase):
+    def test_only_tv_replays_skip_source_assembly(self):
+        path = Path(__file__).resolve().parents[2] / ".github/workflows/os-build.yml"
+        source, rest = path.read_text().split("  fedora-packages:", 1)
+        self.assertLess(source.index("tv_recheck.py"), source.index("os/release/source-kit"))
+        self.assertIn("env.TV_ONLY == 'true' && !contains(github.event.head_commit.message, '[fresh-tv]')", source)
+        self.assertIn("startsWith(github.ref, 'refs/heads/codex/')", source)
+        self.assertIn("!contains(github.event.head_commit.message, '[test-install]')", source)
+        self.assertEqual(source.count('if: "!steps.previous.outputs.build"'), 3)
+        self.assertIn("tv_build: ${{ steps.previous.outputs.build }}", source)
+        self.assertIn("needs.source.outputs.tv_build || format('{0}', github.run_id)", rest)
+        self.assertNotIn("needs.build.outputs.tv_build", rest)
+
     def test_only_same_branch_ancestor_with_test_changes_can_replace_build(self):
         previous = runpy.run_path(str(Path(__file__).with_name("tv_recheck.py")))["previous"]
         origin = {"repository_id": 7, "head_repository_id": 7, "head_branch": "codex/test",
@@ -26,6 +38,7 @@ class InstallerReuse(unittest.TestCase):
                 self.assertIsNone(previous([item], 7, "codex/test"))
         for paths, expected in ((b"ROADMAP.md\0os/release/inspect-tv-boot\0", 15),
                                 (b"os/poc/session\0", None),
+                         (b".github/workflows/os-build.yml\0", None),
                                 (b"os/release/test-installed-home\0os/poc/visit/main.cpp\0", None),
                                 (b"ROADMAP.md\nOS\0", None), (b"", None)):
             repo = Mock(side_effect=[b"current\nprevious\n", paths])
@@ -93,7 +106,8 @@ class InstalledPair(unittest.TestCase):
     def test_two_closed_ports_with_dhcp_and_no_other_destinations(self):
         from struct import pack, unpack
         wire = self.wire
-        with wire['cable']() as ports:
+        events = []
+        with wire['cable'](lambda index, label: events.append((index, label))) as ports:
             streams = [wire['receive'](p) for p in ports]
             try:
                 for i, port in enumerate(ports):
@@ -125,6 +139,10 @@ class InstalledPair(unittest.TestCase):
                     frame = header + other + pack('!4H', 50001, 50000, 8, 0)
                     port.sendall(pack('!I', len(frame)) + frame)
                     self.assertEqual(next(streams[1-i]), wire['MAC'][1-i] + router + frame[12:])
+                    self.assertEqual([label for index, label in events if index == i], [
+                        'lease offered', 'lease acknowledged', 'address in use', 'direct datagram'])
+                    self.assertEqual(wire['link_stage'](i, frame[:23] + bytes([6]) + frame[24:],
+                                                        (1-i, frame)), 'direct signaling')
             finally:
                 for stream in streams:
                     stream.close()

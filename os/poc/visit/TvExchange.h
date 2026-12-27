@@ -542,7 +542,9 @@ class TvExchange final : private QTcpServer {
         if ((action == "host" || action == "direct-host" || action == "direct-wait") && data.size() == 2) {
             auto offer = data.value("code").toString().toLatin1();
             const auto here = internet ? TvDirect::local(returning.peer) : localAddress();
-            if (here.isNull()) return respond(s, 503);
+            // The TV can explain why it could not issue an invitation
+            // without returning the interface, address or socket error.
+            if (here.isNull()) return respond(s, action == "direct-host" ? 422 : 503);
             if (!validCode(offer, "offer", here)) return respond(s, 400);
             if (!identity(config, returning.secret)) return respond(s, 503);
             for (int i = 0; i < (saved ? 1 : 12); ++i) {
@@ -562,7 +564,7 @@ class TvExchange final : private QTcpServer {
                 }
                 return respond(s, 200, {{"address", here.toString()}, {"port", port}});
             }
-            return respond(s, 503);
+            return respond(s, action == "direct-host" ? 409 : 503);
         }
         if ((action == "join" && data.size() == 3) || (action == "direct-join" && data.size() == 2) ||
             (action == "direct-call" && data.size() == 1)) {
