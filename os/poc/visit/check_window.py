@@ -203,13 +203,14 @@ def run_window(name, command, *, trace=False, script=SESSION):
 def runtime_symbol(line):
     # Newer Linux kernels include the file offset before the mapping.
     # Resolve it against the matching Fedora builder RPM, never a path
-    # from the journal. Omit hidden functions and legacy address formats.
+    # from the journal. Fedora's libc includes local functions in .symtab
+    # that are missing from .dynsym. Still require an exact function range.
     match = re.search(rb' in libc\.so\.6\[([0-9a-f]{1,16}),[0-9a-f]+\+[0-9a-f]+\]', line)
     if not match:
         return None
     offset = int(match[1], 16)
     try:
-        table = subprocess.run(['readelf', '--wide', '--program-headers', '--dyn-syms',
+        table = subprocess.run(['readelf', '--wide', '--program-headers', '--symbols',
                                 '/usr/lib64/libc.so.6'], capture_output=True, check=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -273,18 +274,34 @@ def guest_browser_event(start):
 
 
 def compare_runtime():
-    # Only in the disposable builder after a confirmed browser libc fault.
-    # Change one variable per fresh, offline container. The first two match
-    # the working systemd control. The last resolves symbols before sandbox
-    # startup. None of these trials can replace the original launch result.
-    base = command_for(False)
-    account = base.copy()
-    account[account.index('--user') + 1] = 'nobody'
-    run_window('Offline TV window probe: account:', account)
-    run_window('Offline TV window probe: no new privileges:',
-               base[:2] + ['--security-opt=no-new-privileges'] + base[2:])
-    run_window('Offline TV window probe: eager linking:', base,
-               script=SESSION.replace('env -i HOME=', 'env -i LD_BIND_NOW=1 HOME='))
+    # Disposable x86 builder only. Cross the two library trees under the
+    # same unprivileged systemd control. The image mount is read-only.
+    # No app profile or builder home is shared. These trials never pass
+    # the actual image check or change the contents of the installer.
+    try:
+        mount = subprocess.run(['podman', 'image', 'mount', IMAGE],
+                               capture_output=True, timeout=15, check=True)
+        try:
+            match = re.fullmatch(rb'(/var/lib/containers/storage/overlay/[0-9a-f]{64}/merged)\n?', mount.stdout)
+            if not match:
+                print('Offline TV window probe: unexpected image mount', flush=True)
+                return
+            path = match[1].decode('ascii')
+            control = command_for(True)
+            root = '--property=RootDirectory=' + path
+            for label, additions in (
+                    ('image under systemd', [root]),
+                    ('builder with image libraries', [
+                        '--property=BindReadOnlyPaths=' + path + '/usr/lib64:/usr/lib64']),
+                    ('image with builder libraries', [
+                        root, '--property=BindReadOnlyPaths=/usr/lib64:/usr/lib64'])):
+                run_window('Offline TV window probe: ' + label + ':',
+                           control[:1] + additions + control[1:])
+        finally:
+            subprocess.run(['podman', 'image', 'unmount', IMAGE],
+                           capture_output=True, timeout=15, check=True)
+    except (OSError, subprocess.SubprocessError):
+        print('Offline TV window probe: image comparison unavailable', flush=True)
 
 
 def check(native=False, *, guest=False):

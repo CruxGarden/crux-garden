@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 27 · Direct TV calls.** [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52081246934/job/161050389449) completed pairing and a return video call without a service. Newly saved TVs now suggest complementary actions after restart. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52084435729/job/161059966605) still failed before pairing. The isolated image also failed with both startup adjustments. No real household test yet.
+**December 27 · Direct TV calls.** [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52081246934/job/161050389449) paired and called back without a service. The [installed x86 VM](https://github.com/CruxGarden/crux-garden/actions/runs/52084435729/job/161059966605) failed before pairing. The packaged browser still needs a verified fix before a two-household trial.
 
 **December 26 · [Installed x86-64 TV](https://github.com/CruxGarden/crux-garden/actions/runs/52023803976/job/160872463254).** The VM reached Welcome and Call directly, then the installed call app crashed before the chooser. Software rendering alone did not resolve it. [Simulated TVs](https://github.com/CruxGarden/crux-garden/actions/runs/52023804019/job/160866573618) still passed direct video, saved callback, blocked route and separate assisted consent. No household trial yet.
 
@@ -2226,6 +2226,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 27 · Separate the installed TV libraries from the launcher.** The [x86 control](https://github.com/CruxGarden/crux-garden/actions/runs/52088608794/job/161063696846) opened the call window in the disposable Fedora builder. The bootc image crashed during the second browser startup handshake. The previous comparisons did not produce a working image. On this fault, run the packaged root under the working isolated systemd launch, then swap just the read-only library trees in both directions. A setup error is inconclusive. If the failure follows the libraries, compare their package versions and check the implicated function first. If the image works under systemd, investigate the session and process environment. Only the original image launch and the installed offline test count toward acceptance.
+
+The previous lookup only searched exported symbols. The Fedora 44 glibc 2.43-10 RPM also includes a local symbol table. Five synthetic lookups against the actual Fedora ELF resolved correctly, including three ranges absent from the dynamic table. Passed 221 OS tests, 20 release and boot tests, 22 preview tests and root verification. The comparison commands ran against simulated results locally. Fedora execution remains in CI. No runtime settings or permissions changed.
 
 **December 27 · One OK per saved choice.** Both screens previously highlighted Wait, which could leave both people listening for a connection. A new direct save keeps one local host flag in the existing private profile record. The page receives only the saved status and a suggested action. After restart, choose Direct visit. The host presses OK to wait and then the guest presses OK to connect. Both actions remain available on both TVs. Older contacts keep their existing choices. The gesture to open the menu cannot start a connection or authorize media. The remote test now checks the initial focus at both ends before using OK without directional keys, including the wrong-key refusal.
 

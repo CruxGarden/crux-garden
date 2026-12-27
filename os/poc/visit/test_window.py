@@ -139,26 +139,49 @@ class WindowTest(unittest.TestCase):
 
     def test_crash_comparisons_keep_isolation_and_cannot_hide_failure(self):
         crash = b'FATAL:zygote_host_impl_linux.cc] Check failed: kZygoteHelloMessage'
-        loaded = b'qml: TV call screen loaded'
         event = b'QtWebEngineProc[23]: segfault at private in libc.so.6[abcd]'
+        path = '/var/lib/containers/storage/overlay/' + 'a' * 64 + '/merged'
         with patch.object(subprocess, 'run', side_effect=[
                 subprocess.CompletedProcess([], 0, stdout=crash),
                 subprocess.CompletedProcess([], 0, stdout=event),
-                *[subprocess.CompletedProcess([], 124, stdout=loaded)] * 3]) as invoke, \
-                patch('sys.stdout', new_callable=io.StringIO) as output:
+                subprocess.CompletedProcess([], 0, stdout=path.encode() + b'\n'),
+                *[subprocess.CompletedProcess([], 124, stdout=b'TV session started\nqml: TV call screen loaded')] * 3,
+                subprocess.CompletedProcess([], 0)]) as invoke, patch('sys.stdout', new_callable=io.StringIO) as output:
             self.assertFalse(probe.check(guest=True))
-        normal, _, account, privileges, linker = invoke.call_args_list
-        baseline = normal.args[0]
-        self.assertIn('--network=none', baseline)
-        self.assertIn('--cap-drop=ALL', baseline)
-        self.assertEqual(account.args[0], ['nobody' if arg == 'greetd' else arg for arg in baseline])
-        self.assertEqual(privileges.args[0], baseline[:2] + ['--security-opt=no-new-privileges'] + baseline[2:])
-        self.assertEqual(linker.args, normal.args)
-        self.assertEqual(account.kwargs, normal.kwargs)
-        self.assertEqual(privileges.kwargs, normal.kwargs)
-        self.assertEqual(linker.kwargs['input'], normal.kwargs['input'].replace(
-            b'env -i HOME=', b'env -i LD_BIND_NOW=1 HOME='))
+        normal, _, mount, image, libraries, reverse, release = invoke.call_args_list
+        self.assertEqual(normal.args[0], probe.command_for(False))
+        self.assertEqual(mount.args[0], ['podman', 'image', 'mount', probe.IMAGE])
+        self.assertEqual(release.args[0], ['podman', 'image', 'unmount', probe.IMAGE])
+        control = probe.command_for(True)
+        root = '--property=RootDirectory=' + path
+        for call, additions in (
+                (image, [root]),
+                (libraries, ['--property=BindReadOnlyPaths=' + path + '/usr/lib64:/usr/lib64']),
+                (reverse, [root, '--property=BindReadOnlyPaths=/usr/lib64:/usr/lib64'])):
+            self.assertEqual(call.args[0], control[:1] + additions + control[1:])
+            self.assertEqual(call.kwargs['input'], probe.SESSION.encode())
         self.assertEqual(output.getvalue().count('loaded exit 124'), 3)
+        self.assertNotIn('private', output.getvalue())
+        self.assertNotIn(path, output.getvalue())
+
+    def test_comparison_rejects_ambiguous_mounts_and_cleans_up_on_error(self):
+        root = b'/var/lib/containers/storage/overlay/' + b'1' * 64 + b'/merged'
+        for path in (b'', b'/private', root + b'/..', root + b'\n' + root, root):
+            with self.subTest(path=path), patch.object(subprocess, 'run', side_effect=[
+                    subprocess.CompletedProcess([], 0, stdout=path),
+                    subprocess.CompletedProcess([], 0)]) as invoke, \
+                    patch.object(probe, 'run_window', side_effect=OSError('private')) as trial, \
+                    patch('sys.stdout', new_callable=io.StringIO) as output:
+                probe.compare_runtime()
+                self.assertEqual(trial.called, path == root)
+                self.assertEqual(invoke.call_args.args[0], ['podman', 'image', 'unmount', probe.IMAGE])
+                self.assertNotIn('private', output.getvalue())
+
+    def test_no_mount_no_comparison_or_unmount(self):
+        with patch.object(subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'private')) as invoke, \
+                patch('sys.stdout', new_callable=io.StringIO) as output:
+            probe.compare_runtime()
+        invoke.assert_called_once()
         self.assertNotIn('private', output.getvalue())
 
     def test_runtime_symbol_requires_an_exact_range_and_never_logs_addresses(self):
@@ -166,16 +189,18 @@ class WindowTest(unittest.TestCase):
           13: 00002100    16 FUNC GLOBAL DEFAULT 4 __libc_fork@@GLIBC_PRIVATE
           14: 00002110    40 OBJECT GLOBAL DEFAULT 4 other
           15: 00002110    ?? FUNC GLOBAL DEFAULT 4 unexpected
+          16: 00002140    22 FUNC LOCAL DEFAULT 4 __strlen_avx2
         """
         for marker, wanted in ((b'1100,abc+def', '__libc_fork'), (b'110f,abc+def', '__libc_fork'),
                                (b'1110,abc+def', None), (b'2100,abc+def', None),
-                               (b'1100+abc', None), (b'private', None)):
+                               (b'1140,abc+def', '__strlen_avx2'), (b'1100+abc', None), (b'private', None)):
             with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess(
                     [], 0, stdout=table)) as read:
                 line = b'QtWebEngineProc[1]: segfault at private in libc.so.6[' + marker + b']'
                 self.assertEqual(probe.runtime_symbol(line), wanted)
                 if read.called:
                     self.assertEqual(read.call_args.args[0][-1], '/usr/lib64/libc.so.6')
+                    self.assertIn('--symbols', read.call_args.args[0])
         with patch.object(subprocess, 'run', side_effect=OSError('private')):
             self.assertIsNone(probe.runtime_symbol(b' in libc.so.6[1100,abc+def]'))
 
