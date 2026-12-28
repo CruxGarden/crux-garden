@@ -58,7 +58,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         int last=progress ? *progress : 0;
         while (deadline.elapsed() < limit) {
             QCoreApplication::processEvents();
-            // Only the large resumed copy gets more time under emulation.
+            // The initial copy and its replay both report real progress under emulation.
             // Repeated progress or a stalled owner cannot keep this alive.
             if (progress && *progress>last) {
                 last=*progress;
@@ -2059,15 +2059,24 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         ui.property("reviewSource").callWithInstance(ui,{QUrl::fromLocalFile(resumeSource.path()).toString(),"incoming"});
         const auto paused=[&]{return readyDialog() && !ui.property("importing").toBool() && ui.property("job").isObject();};
         if (!wait(paused) || ui.property("job").property("count").toInt()!=256) return 236;
-        QObject observer;
-        QObject::connect(&files,&FileSession::progress,&observer,[&](int done,int total){
-            if (total && done==128) ui.property("pauseMigration").callWithInstance(ui);
-        });
-        ui.property("apply").callWithInstance(ui,{"migrate",0,QJSValue::NullValue});
-        if (!wait(paused)) return 237;
+        {
+            // On emulated ARM the first 128 files can take over 30 seconds.
+            // Only new, valid counts up to the requested pause may extend
+            // that deadline. Keep the same 90-second ceiling as resume.
+            int copied=0;
+            QObject copying;
+            QObject::connect(&files,&FileSession::progress,&copying,[&](int done,int total){
+                if (done<=copied || done>total || done>128) return;
+                copied=done;
+                if (done==128) ui.property("pauseMigration").callWithInstance(ui);
+            });
+            ui.property("apply").callWithInstance(ui,{"migrate",0,QJSValue::NullValue});
+            if (!wait(paused,"pause 256-file import at 128",&copied)) return 237;
+        }
         const auto checkpoint=ui.property("job").property("completed").toInt();
         if (checkpoint<128 || checkpoint>=256) return 238;
         bool visible=false;
+        QObject observer;
         QObject::connect(&files,&FileSession::rechecking,&observer,[&](int percent){
             if (visible || percent<20 || percent>=100) return;
             visible=manager->property("importing").toBool() &&
@@ -2075,7 +2084,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             if (visible) ui.property("pauseMigration").callWithInstance(ui);
         });
         ui.property("apply").callWithInstance(ui,{"migrate",0,QJSValue::NullValue});
-        if (!wait(paused) || !visible ||
+        if (!wait(paused,"pause copy verification") || !visible ||
             ui.property("job").property("completed").toInt()!=checkpoint) return 239;
         // Disconnect the reviewed directory after a real pause. A failed
         // retry and backing out of Stop must retain the very same checkpoint.
