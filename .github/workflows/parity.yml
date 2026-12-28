@@ -28,9 +28,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   clients:
-    # macOS 15 defaults to an SDK missing SecIdentityCreate. Use the newer
-    # SDK for ephemeral TLS identities without adding keys to the system.
-    runs-on: macos-26
+    # Use the same Apple silicon host as the preview build. Its default
+    # SDK lacks SecIdentityCreate, so select Xcode 26 for the entire job.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     # This job builds all four clients and the packaged Home runtime.
     # Run 18 reached the former 35-minute limit while compiling native tests.
     timeout-minutes: 90
@@ -49,6 +51,7 @@ jobs:
           python3 -B -m unittest discover -s apps/home-desktop
       - name: Prepare native toolchains
         run: |
+          xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
           swiftc -typecheck apps/home-ios/trial/{VisitRoute,VisitTLS}.swift
           command -v kotlinc || brew install kotlin
