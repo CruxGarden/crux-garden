@@ -20,8 +20,6 @@ class ReleaseTest(unittest.TestCase):
         (self.root / "source-kit").mkdir()
         (self.root / "source-kit/Home-sources.tar.gz").write_bytes(b"source")
         for runner, (target, ext) in TARGETS.items():
-            if runner == "macos-15":
-                runner = "macos-26"
             folder = self.root / f"Home-preview-{runner}"
             folder.mkdir()
             package = folder / f"Home-{target}.{ext}"
@@ -42,7 +40,7 @@ class ReleaseTest(unittest.TestCase):
                 (qt / "audit.json").write_text(json.dumps(dict(
                     product="Home", platform=platform, sources=self.pins[platform],
                     notice_sha256=digest(notice))))
-        self.mac = self.root / "Home-preview-macos-26"
+        self.mac = self.root / "Home-preview-macos-15"
 
     def build(self):
         assemble(self.root, self.out, self.source, "0.1.5", "internal")
@@ -65,7 +63,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(package_runners("preview"), list(TARGETS))
         self.assertNotIn("macos-15-intel", TARGETS)
         self.assertEqual(package_runners("internal"),
-                         ["macos-26", "windows-2025", "ubuntu-24.04", "ubuntu-24.04-arm", "macos-15-intel"])
+                         ["macos-15", "windows-2025", "ubuntu-24.04", "ubuntu-24.04-arm", "macos-15-intel"])
         self.assertRaises(ValueError, package_runners, "unknown")
 
     def test_separate_intel_test_cannot_enter_the_release(self):
@@ -90,7 +88,6 @@ class ReleaseTest(unittest.TestCase):
         self.assertRaisesRegex(ValueError, "VERSION", self.build)
 
     def test_preview_uses_the_original_signed_build_host(self):
-        self.mac.rename(self.root / "Home-preview-macos-15")
         for channel in self.root.glob("Home-preview-*/CHANNEL"):
             channel.write_text("preview")
         assemble(self.root, self.out, self.source, "0.1.5", "preview")
@@ -99,7 +96,6 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(set(manifest["packages"]), {name for name, _ in TARGETS.values()})
 
     def test_internal_promotion(self):
-        self.mac.rename(self.root / "Home-preview-macos-15")
         self.assertRaisesRegex(ValueError, "CHANNEL", assemble, self.root,
                                self.out, self.source, "0.1.5", "preview")
 

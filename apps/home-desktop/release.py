@@ -15,13 +15,9 @@ TARGETS = {
 
 
 def package_targets(channel):
-    # Exercise the newer Apple silicon runner without changing the signing host.
-    if channel == "preview":
-        return TARGETS
-    if channel == "internal":
-        return {("macos-26" if host == "macos-15" else host): package
-                for host, package in TARGETS.items()}
-    raise ValueError("Invalid channel")
+    if channel not in ("internal", "preview"):
+        raise ValueError("Invalid channel")
+    return TARGETS
 
 
 def package_runners(channel):

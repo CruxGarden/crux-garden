@@ -2084,20 +2084,25 @@ test(
                 const prior=await energy();
                 assert.equal(typeof prior,'number');
                 const sample=Buffer.alloc(2400,32).toString('base64');
-                for(let n=0;n<7;n++){
-                  linked.input('voice',sample);
-                  await new Promise(resolve=>setTimeout(resolve,50));
+                // Keep sending synthetic mic frames while checking playback and
+                // focus. A short burst can trip the real 1.5 s silence watchdog
+                // while the remote browser is still collecting audio stats.
+                const micFeed=setInterval(()=>linked.input('voice',sample),50);
+                try {
+                  await new Promise(resolve=>setTimeout(resolve,350));
+                  await a.waitForFunction(()=>window.voiceHeard);
+                  for(let n=0;n<12 && (await energy())<=prior;n++)
+                    await new Promise(resolve=>setTimeout(resolve,50));
+                  assert.ok((await energy())>prior,'Missing TV sound at the second Garden');
+                  await a.getByText('TV microphone live.',{exact:false}).waitFor();
+                  checkpoint('tv-mic');
+                  observations.tvMicrophone=true;
+                  await button(a,'Focus call').click();
+                  await a.getByText('Playing on TV',{exact:true}).waitFor();
+                  await button(a,'Stop TV mic').click();
+                } finally {
+                  clearInterval(micFeed);
                 }
-                await a.waitForFunction(()=>window.voiceHeard);
-                for(let n=0;n<12 && (await energy())<=prior;n++)
-                  await new Promise(resolve=>setTimeout(resolve,50));
-                assert.ok((await energy())>prior,'Missing TV sound at the second Garden');
-                await a.getByText('TV microphone live.',{exact:false}).waitFor();
-                checkpoint('tv-mic');
-                observations.tvMicrophone=true;
-                await button(a,'Focus call').click();
-                await a.getByText('Playing on TV',{exact:true}).waitFor();
-                await button(a,'Stop TV mic').click();
                 await tv.closed();
                 await a.getByText('Playing on TV',{exact:true}).waitFor({state:'detached'});
                 await button(a,'Show visit').click();
