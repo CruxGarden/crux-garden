@@ -100,6 +100,7 @@ internal abstract class HouseholdPanel(
     private var resumed = false
     protected abstract val hasDialog: Boolean
     protected abstract fun refreshData()
+    protected open fun refreshOnFocus() = refreshData()
     protected abstract fun clearData()
 
     fun resume() {
@@ -115,7 +116,7 @@ internal abstract class HouseholdPanel(
     private fun activate() {
         if (!resumed || active) return
         active = true
-        refreshData()
+        refreshOnFocus()
     }
 
     private fun interrupt() {

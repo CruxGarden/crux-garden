@@ -126,7 +126,20 @@ internal class CalendarPanel(
         show(Timeline.UPCOMING)
     }
 
+    // A failed deadline check can dismiss the timer confirmation before
+    // Android delivers its focus events. Clear private rows immediately on
+    // focus loss, but don't turn the delayed focus gain into a third read.
+    // Keep only the static error message until the user chooses Refresh.
+    private var readFailure: String? = null
+
+    override fun refreshOnFocus() {
+        val error = readFailure ?: return refreshData()
+        controls()
+        notice.text = error
+    }
+
     override fun refreshData() {
+        readFailure = null
         // A manual refresh can supersede an in-flight deadline read.
         // Recomputing from the phone's clock would drop the elapsed timer.
         request(scheduled = scheduledRead)
@@ -288,6 +301,7 @@ internal class CalendarPanel(
             "Allow Calendar for this phone in Devices on Home."
         fun deny() {
             clearData()
+            readFailure = denied
             notice.text = denied
         }
         if (needsAccessCheck(upload, background, agenda != null)) {
@@ -389,6 +403,7 @@ internal class CalendarPanel(
                             else -> if (mutation) "Save unconfirmed. Refresh Calendar before trying again."
                                     else "Home unavailable. Check your connection and refresh Calendar."
                         }
+                        if (op == "list") readFailure = notice.text.toString()
                     }
                     fun mayRetry() = scheduled?.mayRetry(op, error, System.currentTimeMillis(), pendingDeadlines()) == true
                     // A lost first read can leave an empty panel with no poll
