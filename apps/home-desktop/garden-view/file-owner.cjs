@@ -31,8 +31,24 @@ const migration = require('./migrate.cjs');
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
+function textOrImagePreview(detail) {
+  const format = imageName(detail.title);
+  if (
+    format &&
+    detail.image?.startsWith('data:image/' + format + ';base64,')
+  )
+    return {
+      image: detail.image,
+      pixelWidth: detail.pixelWidth,
+      pixelHeight: detail.pixelHeight,
+    };
+  if (textName(detail.title) && typeof detail.text === 'string')
+    return { text: detail.text, truncated: !!detail.truncated };
+  return {};
+}
+
 // Feed a bounded document to a disposable parser, never to the browser,
-// a paired device or a model. Only the private Open action reaches this.
+// a paired device or a model. Only owner requests can invoke the worker.
 async function readOffice(title, bytes) {
   const worker = new Worker(path.join(__dirname, 'office-worker.cjs'), {
     workerData: { title, bytes },
@@ -1316,6 +1332,30 @@ async function openFiles(
         : rights.canCreate;
     }
     const libraries = new Map();
+    async function documentText(atlas, id, title, size, reviewed) {
+      requireOk(await atlas.visibleOriginal(id));
+      const expected = await db.fileContentHead(id);
+      const { entry } = await db.lookupFileContent(
+        { cruxId: id, path: 'original', expected },
+        store.preview,
+      );
+      requireOk(
+        entry.size === size && entry.size <= 8 * 1024 * 1024,
+      );
+      const bytes = await store.read(entry.fingerprint);
+      requireOk(bytes && bytes.length === entry.size);
+      const text = await readOffice(title, bytes);
+      const current = await db.fileContentHead(id);
+      requireOk(
+        text &&
+          expected.root === current.root &&
+          expected.revision === current.revision &&
+          (await atlas.visibleOriginal(id)) &&
+          reviewed === revision,
+      );
+      return text;
+    }
+
     async function request(msg, signal, rechecking) {
       if (msg.op === 'mediaLibrary') {
         try {
@@ -1699,26 +1739,7 @@ async function openFiles(
             officeKind(row.title) &&
             !msg.browser
           ) {
-            requireOk(await atlas.visibleOriginal(msg.id));
-            const expected = await db.fileContentHead(msg.id);
-            const { entry } = await db.lookupFileContent(
-              { cruxId: msg.id, path: 'original', expected },
-              store.preview,
-            );
-            requireOk(
-              entry.size === info.size && entry.size <= 8 * 1024 * 1024,
-            );
-            const bytes = await store.read(entry.fingerprint);
-            requireOk(bytes && bytes.length === entry.size);
-            const text = await readOffice(row.title, bytes);
-            const current = await db.fileContentHead(msg.id);
-            requireOk(
-              text &&
-                expected.root === current.root &&
-                expected.revision === current.revision &&
-                (await atlas.visibleOriginal(msg.id)) &&
-                msg.revision === revision,
-            );
+            const text = await documentText(atlas, msg.id, row.title, info.size, msg.revision);
             return { revision, focus: msg.id, contentOnly: true, text };
           }
           if (info.file === 'original' && info.size > maxPreviewBytes)
@@ -2626,7 +2647,7 @@ async function openFiles(
         const note = detail.note || detail.version;
         const original = detail.file === 'original';
         const format = original && imageName(detail.title);
-        // Only the local browser adapter can request this narrower projection.
+        // Only the preview adapter can request this narrower projection.
         // Exclude note bodies, versions and unsupported formats before reading.
         if (browserPreview) {
           if (note || !original || detail.id !== cruxId) return unavailable();
@@ -3402,7 +3423,11 @@ async function openFiles(
         )
           return bytes;
       },
-      async browserPreview(cruxId, expected) {
+      async previewVisible(cruxId, expected) {
+        if (visibleUntil !== undefined || expected !== revision) return false;
+        return (await projection()).visibleOriginal(cruxId);
+      },
+      async browserPreview(cruxId, expected, { document = false, phone = false } = {}) {
         // Reuse Atlas visibility, head checks and bounded reads. Never pass
         // the inspector itself, or let the HTTP client choose an operation.
         const { result } = await route(
@@ -3412,19 +3437,50 @@ async function openFiles(
         const detail = result.detail;
         if (!detail || result.revision !== expected || revision !== expected)
           return null;
-        const format = imageName(detail.title);
-        if (
-          format &&
-          detail.image?.startsWith('data:image/' + format + ';base64,')
-        )
-          return {
-            image: detail.image,
-            pixelWidth: detail.pixelWidth,
-            pixelHeight: detail.pixelHeight,
-          };
-        if (textName(detail.title) && typeof detail.text === 'string')
-          return { text: detail.text, truncated: !!detail.truncated };
-        return {};
+        // Never add a new owner reader to the paired-device projection
+        // implicitly. The phone gets only the two bounded preview shapes.
+        if (phone) {
+          if (document || !(await this.previewVisible(cruxId, expected))) return null;
+          return textOrImagePreview(detail);
+        }
+        if (officeKind(detail.title) && detail.size > 0 &&
+            detail.size <= 8 * 1024 ** 2 && visibleUntil === undefined) {
+          const atlas = await projection();
+          if (!(await atlas.visibleOriginal(cruxId))) return null;
+          if (!document) return { document: true };
+          try {
+            const text = await documentText(
+              atlas, cruxId, detail.title, detail.size, expected,
+            );
+            return visibleUntil === undefined ? { text } : null;
+          } catch {
+            return {};
+          }
+        }
+        if (document) return null;
+        // A preview only describes playable originals. Do not open a native
+        // reader, send a path or load the entire movie on selection.
+        const kind = mediaKind(detail.title);
+        if ((kind === 'audio' || kind === 'video') && detail.size > 0 &&
+            detail.size <= 128 * 1024 ** 2 && visibleUntil === undefined) {
+          const atlas = await projection();
+          if (!(await atlas.visibleOriginal(cruxId))) return null;
+          const head = await db.fileContentHead(cruxId);
+          if (!head) return null;
+          const { entry } = await db.lookupFileContent(
+            { cruxId, expected: head, path: 'original' }, store.visit,
+          );
+          if (entry.size !== detail.size) return null;
+          const mime = await require('./media-types.cjs').mediaType(
+            detail.title, entry.size, undefined, store, entry.fingerprint,
+          );
+          const current = await db.fileContentHead(cruxId);
+          if (current?.root !== head.root || current?.revision !== head.revision ||
+              visibleUntil !== undefined || !(await atlas.visibleOriginal(cruxId)) ||
+              revision !== expected) return null;
+          return mime?.startsWith(kind + '/') ? { media: { kind, mime, size: entry.size } } : {};
+        }
+        return textOrImagePreview(detail);
       },
       async browserWrite(msg, ticket, action, device) {
         const entries =

@@ -77,21 +77,22 @@ internal object VisitWire {
         return prefix(local, 0, bits) == prefix(peer, 0, bits) && usableAddress(local, bits, peer)
     }
 
-    private val candidate = Regex("""a=candidate:[A-Za-z0-9+/]{1,32} [12] (?i:udp) [0-9]{1,10} ([a-zA-Z0-9.:-]+) ([0-9]{1,5}) typ (host|srflx)(?: raddr ([0-9a-fA-F:.]+) rport ([0-9]{1,5}))?(?: (?:generation|network-cost|network-id|ufrag) [0-9A-Za-z+/._-]+)*""")
+    private val candidate = Regex("""a=candidate:[A-Za-z0-9+/]{1,32} [12] (?i:udp) [0-9]{1,10} ([a-zA-Z0-9.:-]+) ([0-9]{1,5}) typ (host|srflx|relay)(?: raddr ([0-9a-fA-F:.]+) rport ([0-9]{1,5}))?(?: (?:generation|network-cost|network-id|ufrag) [0-9A-Za-z+/._-]+)*""")
     private val mdns = Regex("""(?i)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.local""")
 
     fun filter(sdp: String, address: InetAddress) = filter(sdp, address, false)
 
     /** Only an explicitly selected family setup can use other interfaces
      * or a mapped UDP candidate, and only after opting in to its STUN host. */
-    fun familyCandidates(sdp: String, lookup: Boolean) = filter(sdp, null, lookup)
+    fun familyCandidates(sdp: String, lookup: Boolean, relay: Boolean = false) = filter(sdp, null, lookup, relay)
 
     private fun numeric(host: String) = runCatching {
         if (':' in host && host.matches(Regex("[a-fA-F0-9.:]+"))) InetAddress.getByName(host)
         else ipv4(host)
     }.getOrNull()
 
-    private fun filter(sdp: String, address: InetAddress?, lookup: Boolean): String {
+    private fun filter(sdp: String, address: InetAddress?, lookup: Boolean, relay: Boolean = false): String {
+        require(!relay || (!lookup && address == null))
         require(sdp.startsWith("v=0\r\n") && '\u0000' !in sdp)
         var found = false
         val lines = sdp.split("\r\n").mapNotNull { line ->
@@ -104,13 +105,18 @@ internal object VisitWire {
                     val match = candidate.matchEntire(line) ?: return@mapNotNull null
                     val host = match.groupValues[1]
                     if (match.groupValues[2].toInt() !in 1..65535) return@mapNotNull null
-                    val mapped = match.groupValues[3] == "srflx"
-                    if (mapped && !lookup || !mapped && match.groups[4] != null) return@mapNotNull null
+                    val kind = match.groupValues[3]
+                    val mapped = kind != "host"
+                    if (relay != (kind == "relay") || (kind == "srflx" && !lookup) ||
+                        (!mapped && match.groups[4] != null)) return@mapNotNull null
                     if (mapped || !mdns.matches(host)) {
                         val ip = numeric(host) ?: return@mapNotNull null
                         if (address != null) {
                             if (address != ip) return@mapNotNull null
-                        } else if (!publicRoute(ip) && (mapped || !ip.isSiteLocalAddress)) return@mapNotNull null
+                        } else if (!publicRoute(ip) && (mapped || !ip.isSiteLocalAddress)) {
+                            // Only TURN-only sessions can use this internal allocator address.
+                            if (!relay || host != "127.0.0.1") return@mapNotNull null
+                        }
                     }
                     found = true
                     when {

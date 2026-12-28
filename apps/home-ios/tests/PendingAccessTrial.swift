@@ -227,13 +227,70 @@ private actor FakeOwner {
     return ApplianceReview(kind: .light, id: "1", revision: "1", on: true, unit: nil, target: nil)
   }
 }
+private struct FixtureVisits: View {
+  @StateObject private var visits = VisitExchange(
+    read: { [] }, write: { _ in fatalError() },
+    meetingPost: { _ in try await Task.sleep(for: .seconds(40)); throw VisitFailure.stopped })
+  var body: some View {
+    Button("Review test invitation") {
+      let file = [
+        "origin": "https://meet.example", "token": String(repeating: "a", count: 64),
+        "signingKey": String(repeating: "b", count: 64),
+        "peerKey": String(repeating: "c", count: 64)
+      ]
+      let data = try! JSONSerialization.data(withJSONObject: file, options: .withoutEscapingSlashes)
+      try! visits.reviewProfile(data, for: visits.visitID)
+    }
+    .modifier(VisitPresenter(visits: visits))
+    .onAppear { visits.foreground(true) }
+  }
+}
 @main
 struct PendingAccessTrial: App {
   private let owner = FakeOwner()
   @StateObject private var filesDue = CalendarDueCount()
   var body: some Scene {
     WindowGroup {
-      if CommandLine.arguments.contains("--smart") {
+      if CommandLine.arguments.contains("--visit-wait") {
+        FixtureVisits()
+      } else if CommandLine.arguments.contains("--preview") {
+        FilePreview(style: .night) { recheck in
+          if recheck { throw PreviewIssue.permission }
+          return try PhonePreview.decode(Data(#"{"text":"Private excerpt","truncated":true}"#.utf8))
+        }.onAppear {
+          let format = UIGraphicsImageRendererFormat()
+          format.scale = 1
+          let data = UIGraphicsImageRenderer(size: CGSize(width: 2,height: 2), format: format)
+            .pngData { $0.fill(CGRect(x: 0,y: 0,width: 2,height: 2)) }
+          func payload(_ width: Int, mime: String = "png") -> Data {
+            try! JSONSerialization.data(withJSONObject: [
+              "image":"data:image/" + mime + ";base64," + data.base64EncodedString(),
+              "pixelWidth": width, "pixelHeight":2
+            ])
+          }
+          precondition((try? PhonePreview.decode(payload(2))) != nil)
+          precondition((try? PhonePreview.decode(payload(3))) == nil)
+          precondition((try? PhonePreview.decode(payload(2, mime:"jpeg"))) == nil)
+          func textPayload(_ text: String) -> Data {
+            try! JSONSerialization.data(withJSONObject: ["text": text, "truncated": false])
+          }
+          let full = String(repeating: "x", count: 4096)
+          precondition((try? PhonePreview.decode(textPayload(full))) != nil)
+          precondition((try? PhonePreview.decode(textPayload(full + "x"))) == nil)
+          precondition((try? PhonePreview.decode(textPayload(String(repeating: "🌱", count: 2049)))) == nil)
+          precondition((try? PhonePreview.decode(Data(count: PhonePreview.limit + 1))) == nil)
+          precondition((try? PhonePreview.decode(Data(#"{"text":"wrong","truncated":0}"#.utf8))) == nil)
+        }
+      } else if CommandLine.arguments.contains("--note-copy") {
+        let note = "First line\n\nRésumé 🌱\nLast line"
+        NoteReading(title: "Garden", text: note, style: .night, validate: {
+          !CommandLine.arguments.contains("--note-revoked")
+        }).onAppear {
+          precondition(NoteCopy(note).bytes == Data(note.utf8))
+          precondition(NoteCopy.filename("../.\u{202e}/") == "Note.txt")
+          precondition(NoteCopy.filename("Day/night: saved") == "Day night saved.txt")
+        }
+      } else if CommandLine.arguments.contains("--smart") {
         PairedSmartHome(
           style: .night, request: { try await owner.smart($0, expiry: $1) },
           review: { _, _, expiry in await owner.reviewLight(expiry: expiry) })

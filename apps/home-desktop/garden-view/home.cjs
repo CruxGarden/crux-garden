@@ -21,6 +21,7 @@ function snapshot({ rows, revision, focus, shelf }) {
       garden: row.garden,
       modifiable: row.modifiable === true,
       canCreate: row.canCreate === true,
+      ...(row.file === 'original' && !row.garden && { original: true }),
       text: note ? row.description : undefined,
       tags: row.tags,
     });
@@ -51,6 +52,7 @@ function compactAtlas({ nodes, edges, window, detail, revision }) {
         garden: row.garden,
         modifiable: false,
         canCreate: false,
+        ...(id === focus && detail.file === 'original' && !detail.version && { original: true }),
         linked: links.includes(id),
         tags: row.tags,
         openable: !row.version && (!row.role || row.role === 'library'),
@@ -553,7 +555,8 @@ async function startHome(
     const path = req.url.split('?')[0];
     const calendar = phone && path === '/api/agenda';
     const controls = phone && path === '/api/lights';
-    const allowed = controls ? () => phone.allowed() && phone.appliances?.allowed()
+    const preview = phone && path === '/api/preview';
+    const allowed = preview ? phone.previewsAllowed : controls ? () => phone.allowed() && phone.appliances?.allowed()
       : calendar ? phone.calendarAllowed : phone?.allowed;
     function send(status, body = '', type = 'text/plain') {
       // A grant may have changed while the owner was resolving a shelf,
@@ -568,6 +571,7 @@ async function startHome(
         'Referrer-Policy': 'no-referrer',
         'Content-Security-Policy':
           "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" +
+          (!phone && req.url === '/' && status === 200 ? "; media-src 'self' blob:" : '') +
           (!phone && req.url === '/' && status === 200 && (roomService?.url || secondService?.url)
             ? "; connect-src 'self' " + [roomService.url, secondService.url].filter(Boolean).join(' ') : ''),
         'X-Content-Type-Options': 'nosniff',
@@ -598,8 +602,9 @@ async function startHome(
         req.method === 'GET' &&
         (path === '/api/atlas' ||
           (phone.manage && ['/api/trash', '/api/destinations'].includes(path)));
+      const previewRead = preview && (req.method === 'GET' || req.method === 'HEAD');
       const householdPost = (calendar || controls) && req.method === 'POST';
-      if (!allowed() || (path !== '/api/shelf' && !read && !householdPost))
+      if (!allowed() || (path !== '/api/shelf' && !read && !previewRead && !householdPost))
         return send(403);
     }
     if (
@@ -714,13 +719,21 @@ async function startHome(
     )
       return send(400);
     if (path === '/api/preview') {
-      if (phone) return send(403);
-      if (req.method !== 'GET') return send(405);
+      if (phone && params.has('document')) return send(403);
+      if (req.method !== 'GET' && !(phone && req.method === 'HEAD')) return send(405);
       const revision = params.get('revision');
-      if (!id || !revision || revision.length > 128 || params.size !== 2)
+      const document = params.get('document') === 'text';
+      if (!id || !revision || revision.length > 128 || params.size !== (document ? 3 : 2))
         return send(400);
       try {
-        const data = await betweenItems(() => owner.browserPreview(id, revision));
+        if (phone && req.method === 'HEAD') {
+          const visible = await betweenItems(() => owner.previewVisible(id, revision));
+          if (revision !== owner.currentRevision()) return send(409);
+          return send(visible ? 204 : 404);
+        }
+        const data = await betweenItems(() =>
+          owner.browserPreview(id, revision, { document, phone: !!phone }),
+        );
         if (revision !== owner.currentRevision()) return send(409);
         if (!data) return send(404);
         return send(200, JSON.stringify(data), 'application/json');

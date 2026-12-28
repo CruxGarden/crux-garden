@@ -2,6 +2,7 @@
 
 #include "FrameStats.h"
 #include "ControllerDevices.h"
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -173,6 +174,26 @@ public:
             if (code || status != QProcess::NormalExit) powerFailed();
         });
         connect(&power, &QProcess::errorOccurred, this, [this] { powerFailed(); });
+    }
+
+    // Only read the two public numbers. The shared TV account has no
+    // access to the update database or the privileged stage command.
+    Q_INVOKABLE QVariantMap previewBuilds() const {
+        auto number = [](const QString &path) -> QString {
+            const QFileInfo info(path);
+            if (!info.isFile() || info.isSymLink() || info.ownerId() != 0 ||
+                info.permission(QFileDevice::WriteOther) || info.permission(QFileDevice::WriteGroup) ||
+                info.size() > 20) return {};
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly)) return {};
+            const QString sequence = QString::fromLatin1(file.read(21)).trimmed();
+            static const QRegularExpression valid("^[1-9][0-9]{0,18}$");
+            return valid.match(sequence).hasMatch() ? sequence : QString{};
+        };
+        const auto running = number("/usr/share/crux-os/sequence");
+        if (running.isEmpty()) return {};
+        const auto staged = number("/run/crux-preview-staged");
+        return {{"running", running}, {"staged", staged.toULongLong() > running.toULongLong() ? staged : QString{}}};
     }
 
     Q_INVOKABLE void requestPower(bool restart) {

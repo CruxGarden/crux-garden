@@ -2723,14 +2723,14 @@ async function phoneSession(
     edit: true,
   });
   const [, host, port, pin, code] = invite.code.split(':');
-  function call(path, token, data, ticket) {
+  function call(path, token, data, ticket, head = false) {
     return new Promise((resolve, reject) => {
       const r = https.request(
         {
           host,
           port,
           path,
-          method: data ? 'POST' : 'GET',
+          method: head ? 'HEAD' : data ? 'POST' : 'GET',
           rejectUnauthorized: false,
           agent: false,
           headers: {
@@ -6324,8 +6324,8 @@ for (const phase of ['stream-in', 'manifest verification']) {
   );
 }
 
-test('Files preview serves only current local originals and never extends a phone grant', async (t) => {
-  const { home, call, code } = await phoneSession(t);
+test('Files preview serves current originals only within the owner or separate phone grant', async (t) => {
+  const { home, call, code, devices, host } = await phoneSession(t);
   const dir = fs.mkdtempSync(join(tmpdir(), 'browser-preview-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const { token } = await call('/api/pair', code, {});
@@ -6339,6 +6339,12 @@ test('Files preview serves only current local originals and never extends a phon
     'Map.html': '<img src="outside">secret text',
     'Path.md': 'a'.repeat(4095) + '🌿'.repeat(36000),
     'Hidden.svg': '<svg onload="alert(1)"/>',
+    'Fake.docx': '<script>never</script>',
+    'Leaf.png': Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+    'Fake.wav': 'not a real wave file',
     'Fake.png': 'not an image',
     'Binary.txt': 'x\0x',
     'Film.bin': Buffer.alloc(16 * 1024 ** 2 + 7, 77),
@@ -6405,27 +6411,50 @@ test('Files preview serves only current local originals and never extends a phon
   assert.equal(copy.headers.get('cache-control'), 'no-store');
   assert.equal(copy.headers.get('content-type'), 'application/octet-stream');
   assert.equal(await copy.text(), originals['Map.html']);
-  const review = { ...selection, op: 'prepare', id: row('Film.bin'),
-    name: 'Film.bin', size: originals['Film.bin'].length };
+  const review = {
+    ...selection,
+    op: 'prepare',
+    id: row('Film.bin'),
+    name: 'Film.bin',
+    size: originals['Film.bin'].length,
+  };
   assert.equal((await call('/api/visit-file', token, review)).status, 403);
-  assert.equal((await share({...review, op: 'read'})).status, 400);
-  assert.equal((await share({...review, op:'stream',ticket:'missing'})).status,409);
+  assert.equal((await share({ ...review, op: 'read' })).status, 400);
+  assert.equal(
+    (await share({ ...review, op: 'stream', ticket: 'missing' })).status,
+    409,
+  );
   const approved = await share(review);
-  assert.equal(approved.status,200);
-  const {ticket} = await approved.json();
-  const stream = {...review,op:'stream',ticket};
-  assert.equal((await call('/api/visit-file', token, stream)).status,403);
-  assert.equal((await share({...stream,revision:start.revision})).status,409);
-  assert.equal((await share({...stream,name:'Other'})).status,409);
-  assert.equal((await share({...stream,path:'Film.bin'})).status,400);
+  assert.equal(approved.status, 200);
+  const { ticket } = await approved.json();
+  const stream = { ...review, op: 'stream', ticket };
+  assert.equal((await call('/api/visit-file', token, stream)).status, 403);
+  assert.equal(
+    (await share({ ...stream, revision: start.revision })).status,
+    409,
+  );
+  assert.equal((await share({ ...stream, name: 'Other' })).status, 409);
+  assert.equal((await share({ ...stream, path: 'Film.bin' })).status, 400);
   const bytes = await share(stream);
-  assert.equal(bytes.status,200);
-  assert.equal(bytes.headers.get('cache-control'),'no-store');
+  assert.equal(bytes.status, 200);
+  assert.equal(bytes.headers.get('cache-control'), 'no-store');
   assert(Buffer.from(await bytes.arrayBuffer()).equals(originals['Film.bin']));
-  assert.equal((await share(stream)).status,409);
+  assert.equal((await share(stream)).status, 409);
   assert.equal((await read(link)).status, 200);
   assert.equal((await fetch(origin + link)).status, 401);
   assert.equal((await call(link, token)).status, 403);
+  const document = path(row('Fake.docx'));
+  assert.deepEqual(await (await read(document)).json(), { document: true });
+  assert.deepEqual(await (await read(document + '&document=text')).json(), {});
+  assert.equal((await call(document + '&document=text', token)).status, 403);
+  assert.equal((await read(document + '&document=raw')).status, 400);
+  assert.equal((await read(document + '&document=text&path=a')).status, 400);
+  assert.equal(
+    (await read(path(row('Fake.docx'), start.revision) + '&document=text'))
+      .status,
+    409,
+  );
+  assert.deepEqual(await (await read(path(row('Fake.wav')))).json(), {});
   assert.equal((await read(link + '&path=original')).status, 400);
   assert.equal((await read(link + '&id=' + id)).status, 400);
   assert.equal((await read(path(item, start.revision))).status, 409);
@@ -6447,7 +6476,69 @@ test('Files preview serves only current local originals and never extends a phon
     await (await read('/api/atlas?id=' + item)).text(),
     /secret text/,
   );
+  const first = (await devices()).devices[0];
+  assert.equal(first.previews, undefined);
+  const head = () => call(link, token, undefined, undefined, true);
+  assert.equal((await head()).status, 403);
+  const preview = (enabled) =>
+    devices({ op: 'previews', id: first.id, enabled });
+  await preview(true);
+  const second = await devices({
+    op: 'invite',
+    name: 'Second',
+    host,
+    edit: false,
+  });
+  const stranger = await call('/api/pair', second.code.split(':').at(-1), {});
+  assert.equal((await call(link, stranger.token)).status, 403);
+  assert.deepEqual(await head(), { status: 204 });
+  // A response started under a withdrawn grant cannot use a replacement.
+  const prototype = require(runtime).LocalGraphRuntime.prototype;
+  const query = prototype.all;
+  let replaced = false;
+  const pending = t.mock.method(prototype, 'all', async function (sql, args) {
+    const rows = await query.call(this, sql, args);
+    if (
+      !replaced &&
+      sql.includes('chain(member,id)') &&
+      rows.some((row) => row.member === item)
+    ) {
+      replaced = true;
+      await preview(false);
+      await preview(true);
+    }
+    return rows;
+  });
+  assert.deepEqual(await call(link, token), { status: 403 });
+  assert.equal(replaced, true);
+  pending.mock.restore();
+  assert.equal((await call(link, token)).text, originals['Map.html']);
+  assert.equal((await call(path(row('Leaf.png')), token)).pixelWidth, 1);
+  assert.equal((await call(path(row('Path.md')), token)).truncated, true);
+  assert.equal((await call(document + '&document=text', token)).status, 403);
+  assert.deepEqual(await call(document, token), { status: 200 });
+  assert.equal((await call('/api/visit-file', token, selection)).status, 403);
+  assert.equal(
+    (
+      await call('/api/devices', token, {
+        op: 'previews',
+        id: first.id,
+        enabled: true,
+      })
+    ).status,
+    403,
+  );
+  const phoneFiles = await call('/api/shelf?view=files&id=' + item, token);
+  assert.equal(phoneFiles.items.find((r) => r.id === item).original, true);
+  assert.doesNotMatch(JSON.stringify(phoneFiles), /secret text/);
+  await preview(false);
+  assert.equal((await head()).status, 403);
+  assert.equal((await call(link, token)).status, 403);
+  assert.equal((await call('/api/shelf', token)).status, 200);
+  await preview(true);
   const trash = await home.request({ op: 'trash', id: item, revision });
+  assert.equal((await head()).status, 409);
+  assert.equal((await call(path(item, trash.revision), token)).status, 404);
   assert.ifError(trash.error);
   assert.equal((await read(link)).status, 409);
   assert.equal((await read(path(item, trash.revision))).status, 404);

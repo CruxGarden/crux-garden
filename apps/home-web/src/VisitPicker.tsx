@@ -44,7 +44,7 @@ function request(token: string, body: object, signal: AbortSignal) {
 // visibility and the revision of the listing the sender actually reviewed.
 export async function prepareOriginal(
   token: string,
-  original: Original,
+  original: Omit<Original, 'path'>,
   signal: AbortSignal,
 ): Promise<Source> {
   const { id, name, size } = original;

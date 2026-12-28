@@ -25,9 +25,9 @@ test.after(() => {
   }
 });
 
-async function setup(t, count = 2) {
+async function setup(t, count = 2, expiry = 3000) {
   const token = randomBytes(32).toString('hex');
-  const server = meetingServer(token, 3000);
+  const server = meetingServer(token, expiry);
   const packets = [];
   server.on('request', (req) => {
     let packet = '';
@@ -61,7 +61,7 @@ async function setup(t, count = 2) {
       : { groupKeys: keys.map((k) => k[1]) }),
   }));
 
-  async function screen(i, useTV = false) {
+  async function screen(i, useTV = false, relay = '') {
     const file = files[i];
     const child = useTV
       ? spawn(tv, ['--serve', String(port)], {
@@ -73,7 +73,7 @@ async function setup(t, count = 2) {
             CG_TV_TEST_SIGNING_KEY: file.signingKey,
             CG_TV_TEST_MEETING_TOKEN: token,
             CG_TV_TEST_DISCOVERY: discovery,
-            CG_TV_TEST_RELAY_ADDRESS: '',
+            CG_TV_TEST_RELAY_ADDRESS: relay,
             ...(count === 2
               ? { CG_TV_TEST_PEER_KEY: file.peerKey }
               : { CG_TV_TEST_GROUP_KEYS: file.groupKeys.join(',') }),
@@ -163,6 +163,7 @@ test(
         family,
         discovery,
         paired: true,
+        canRing: true,
       });
       await phone(attempted, 409);
       await phone({ action: 'family-join', family }, 409);
@@ -176,9 +177,11 @@ test(
 );
 
 for (const count of [2, 3])
-  for (const lookup of [false, true]) {
+  for (const path of ['direct', 'lookup', 'relay']) {
+    const lookup = path === 'lookup';
+    const relayed = path === 'relay';
     test(
-      'iOS signed ' + count + '-seat visit, lookup ' + lookup,
+      'iOS signed ' + count + '-seat visit via ' + path,
       options,
       async (t) => {
         const { files, family, discovery, packets, screen } = await setup(
@@ -188,35 +191,44 @@ for (const count of [2, 3])
         const peers = [];
         for (let i = 0; i < count; ++i) {
           const useTV = !!tv && (count === 2 ? i === +lookup : i !== 1);
-          const peer = await screen(i, useTV);
+          const peer = await screen(i, useTV, relayed ? relay : '');
           peers.push(peer);
           if (!useTV) {
             await peer({ file: JSON.stringify(files[i]) });
-            await peer({ approve: true });
+            await peer({
+              approve: true,
+              ...(relayed && { pass: JSON.stringify(freshPass()) }),
+            });
           }
           assert.deepEqual(await peer({ action: 'options' }), {
             family,
             discovery,
+            ...(relayed && { relay }),
             ...(count === 2
-              ? { paired: true }
+              ? { paired: true, ...(!useTV && { canRing: true }) }
               : {
                   groupSeat: i,
                   ...(!useTV && { temporary: true, groupOnly: true }),
                 }),
           });
+          if (!useTV && relayed) await peer({ grant: relay });
         }
         assert.equal(packets.length, 0);
         const prefix = count === 2 ? 'family-' : 'group-';
         const other = (i) => (count === 2 ? {} : { other: i });
-        const route = { family, ...(lookup && { discovery }) };
+        const route = {
+          family,
+          ...(lookup && { discovery }),
+          ...(relayed && { relay }),
+        };
         function check(response) {
           assert.equal(response.verifiedPair, true);
           const { sdp } = JSON.parse(
             Buffer.from(response.code.split('.')[1], 'base64'),
           );
-          assert.match(sdp, /typ host/);
+          assert.equal(sdp.includes('typ host'), !relayed);
           assert.equal(sdp.includes('typ srflx'), lookup);
-          assert.doesNotMatch(sdp, /typ relay/);
+          assert.equal(sdp.includes('typ relay'), relayed);
         }
         for (let i = 0; i < count; ++i)
           for (let j = i + 1; j < count; ++j) {
@@ -380,5 +392,146 @@ test(
       assert.equal(packets.length, 0),
     );
     t.diagnostic('VISIT_PAIR_MEDIA ' + JSON.stringify(observed));
+  },
+);
+
+const relay = 'turns:relay.example:5349';
+function freshPass() {
+  return {
+    format: 'crux-family-relay-1',
+    address: relay,
+    user: randomBytes(16).toString('hex'),
+    credential: randomBytes(32).toString('hex'),
+    expires: Math.floor(Date.now() / 1000) + 3600,
+  };
+}
+test(
+  'relay requires a separate valid pass and a single matching native prompt',
+  options,
+  async (t) => {
+    const { files, family, screen, packets } = await setup(t);
+    const phone = await screen(0);
+    const file = JSON.stringify(files[0]);
+    const pass = freshPass();
+    for (const mutation of [
+      { expires: 2 },
+      { expires: pass.expires + 90 * 86400 },
+      { address: 'turn:relay.example:5349' },
+      { address: 'turns:relay.example:65536' },
+      { credential: 'short' },
+      { url: 'https://unexpected.example' },
+    ]) {
+      await phone({ file });
+      await phone(
+        { approve: true, pass: JSON.stringify({ ...pass, ...mutation }) },
+        400,
+      );
+    }
+    await phone({ file });
+    await phone({ approve: true, pass: JSON.stringify(pass) });
+    await phone({ action: 'family-join', family, relay }, 409);
+    await phone({ file });
+    await phone({ approve: true, pass: JSON.stringify(pass) });
+    await phone({ grant: 'turns:different.example:5349' }, 403);
+    await phone({ grant: relay });
+    await phone({ grant: relay }, 403);
+    await phone({ action: 'family-join', family }, 409);
+    assert.equal(packets.length, 0);
+  },
+);
+
+for (const listen of ['Direct', 'Address lookup', 'Family relay']) {
+  test(
+    'Swift accepts a signed invitation on the reviewed route only: ' + listen,
+    options,
+    async (t) => {
+      const { files, family, discovery, screen, packets } = await setup(t);
+      const pass = freshPass();
+      const usingRelay = listen === 'Family relay';
+      const lookup = listen === 'Address lookup';
+      const route = {
+        family,
+        ...(usingRelay ? { relay } : lookup ? { discovery } : {}),
+      };
+      const caller = await screen(0, !!tv, usingRelay ? relay : '');
+      const receiver = await screen(1);
+      if (!tv) {
+        await caller({ file: JSON.stringify(files[0]) });
+        await caller({
+          approve: true,
+          ...(usingRelay && { pass: JSON.stringify(freshPass()) }),
+        });
+      }
+      assert.equal((await caller({ action: 'options' })).paired, true);
+      await receiver({ file: JSON.stringify(files[1]) });
+      const wait = receiver({
+        approve: true,
+        listen,
+        ...(usingRelay && { pass: JSON.stringify(pass) }),
+      });
+      await Promise.all([caller({ action: 'ring', ...route }), wait]);
+      assert.equal(packets.length, 4);
+      await receiver({ action: 'options' }, 403);
+      await receiver({ grant: relay }, 403);
+      await receiver({ accept: true });
+      assert.deepEqual(await receiver({ action: 'options' }), {
+        ...route,
+        paired: true,
+        ...(usingRelay
+          ? { answerRelay: relay }
+          : lookup
+            ? { answerDiscovery: discovery }
+            : { answerDirect: true }),
+      });
+      if (usingRelay) {
+        if (!tv) await caller({ grant: relay });
+        await receiver({ grant: relay });
+      }
+      const host = caller({
+        action: 'family-host',
+        ...route,
+        code: code('offer'),
+      });
+      const offer = await receiver({ action: 'family-join', ...route });
+      await receiver({ action: 'family-reply', code: code('answer') });
+      const answer = await host;
+      for (const reply of [offer, answer]) {
+        assert.equal(reply.verifiedPair, true);
+        const { sdp } = JSON.parse(
+          Buffer.from(reply.code.split('.')[1], 'base64'),
+        );
+        assert.equal(sdp.includes('typ relay'), usingRelay);
+        assert.equal(sdp.includes('typ host'), !usingRelay);
+        assert.equal(sdp.includes('typ srflx'), lookup);
+      }
+      for (const packet of packets) {
+        assert.ok(
+          !packet.includes(pass.credential) && !packet.includes(pass.user),
+        );
+      }
+    },
+  );
+}
+
+test(
+  'a phone can retry an empty listener timeout and decline without opening WebRTC',
+  options,
+  async (t) => {
+    const { files, family, packets, screen } = await setup(t, 2, 800);
+    const [a, b] = await Promise.all([screen(0), screen(1)]);
+    await a({ file: JSON.stringify(files[0]) });
+    await b({ file: JSON.stringify(files[1]) });
+    await a({ approve: true });
+    const waiting = b({ approve: true, listen: 'Direct' });
+    for (let i = 0; i < 200 && packets.length < 2; ++i)
+      await new Promise((r) => setTimeout(r, 25));
+    assert.equal(packets.length, 2);
+    await a({ action: 'ring', family });
+    await waiting;
+    await b({ leave: true });
+    await b({ accept: true }, 403);
+    await a({ action: 'ring', family }, 409);
+    assert.equal(packets.length, 5);
+    assert.ok(packets.every((p) => !p.includes('crux-visit-1')));
   },
 );

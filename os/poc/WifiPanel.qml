@@ -9,7 +9,8 @@ Rectangle {
     required property var home
     signal closeRequested()
     width: Math.min(600, parent.width - 32)
-    height: Math.min(parent.height - 28, Math.max(224, Math.min(parent.height - 128, body.implicitHeight + 96)))
+    height: Math.min(parent.height - 28, Math.max(224,
+            Math.min(parent.height - (typing ? 48 : 128), body.implicitHeight + 96)))
     radius: home.sky.sheetRadius
     color: home.fieldTint
     border.color: home.rule
@@ -31,6 +32,52 @@ Rectangle {
     readonly property string action: reviewing === "forget" ? "Forget" :
                                      reviewing === "disconnect" ? "Disconnect" : "Connect"
 
+    property bool typing: false
+    property bool caps: false
+    property bool symbols: false
+    readonly property string letters: "1234567890qwertyuiopasdfghjkl-zxcvbnm_./"
+    readonly property string characters: symbols ? "1234567890!\"#$%&'()*+,/:;<=>?@[\\]^_`{|}~" :
+                                         caps ? letters.toUpperCase() : letters
+
+    function showKeys() {
+        if (!password.visible || busy || typing) return
+        caps = false
+        symbols = false
+        typing = true
+        keyboard.forceLayout()
+        body.forceLayout()
+        keys.itemAt(20).forceActiveFocus(Qt.TabFocusReason)
+    }
+    function pressKey(index) {
+        if (!typing || !password.visible || busy) return
+        if (index === 40) {
+            caps = !caps
+            symbols = false
+        } else if (index === 41) symbols = !symbols
+        else if (index === 43) {
+            if (password.length) password.remove(password.length - 1, password.length)
+        } else if (index === 44) {
+            if (password.length) review("connect")
+        } else if (password.length < password.maximumLength) {
+            password.insert(password.length, index === 42 ? " " : characters[index])
+        }
+    }
+    function moveKey(index, direction) {
+        // Character rows have ten keys. Each command below spans two columns.
+        const commands = index >= 40
+        const width = commands ? 5 : 10
+        const x = index % width
+        const row = index - x
+        let target = index
+        if (direction === Qt.Key_Left) target = row + (x + width - 1) % width
+        else if (direction === Qt.Key_Right) target = row + (x + 1) % width
+        else if (direction === Qt.Key_Up)
+            target = commands ? 30 + 2*x : index < 10 ? 40 + Math.floor(x/2) : index - 10
+        else if (direction === Qt.Key_Down)
+            target = commands ? 2*x : index >= 30 ? 40 + Math.floor(x/2) : index + 10
+        keys.itemAt(target).forceActiveFocus(Qt.TabFocusReason)
+    }
+
     function start() {
         reset()
         check("scan")
@@ -42,6 +89,7 @@ Rectangle {
         osControls.wifiClear()
     }
     function reset() {
+        typing = false
         password.text = ""
         reviewing = ""
         selected = null
@@ -70,7 +118,12 @@ Rectangle {
         if (needsPassword && canJoin) password.forceActiveFocus(Qt.TabFocusReason)
     }
     function back() {
-        if (reviewing) {
+        if (typing) {
+            typing = false
+            password.text = ""
+            body.forceLayout()
+            password.forceActiveFocus(Qt.TabFocusReason)
+        } else if (reviewing) {
             password.text = ""
             reviewing = ""
             scroll.contentY = 0
@@ -91,7 +144,9 @@ Rectangle {
     }
     function review(op) {
         if (!visible || busy || reviewing || !allowed(op)) return
+        typing = false
         reviewing = op
+        body.forceLayout()
         scroll.contentY = 0
         cancelButton.forceActiveFocus(Qt.TabFocusReason)
     }
@@ -110,13 +165,16 @@ Rectangle {
     function controls() {
         const items = [backButton, scan, refresh]
         for (let i = 0; i < rows.count; ++i) items.push(rows.itemAt(i))
-        items.push(password, connectButton, disconnectButton, forgetButton, cancelButton, confirmButton)
+        if (typing) {
+            for (let i = 0; i < keys.count; ++i) items.push(keys.itemAt(i))
+        }
+        items.push(password, remoteButton, connectButton, disconnectButton, forgetButton, cancelButton, confirmButton)
         return items.filter(item => item?.visible && item.enabled)
     }
     function activate() {
         if (!visible) return
         const item = controls().find(button => button.activeFocus)
-        if (item === password) review("connect")
+        if (item === password) password.length ? review("connect") : showKeys()
         else if (item) item.click()
     }
     function reveal(item) {
@@ -185,7 +243,10 @@ Rectangle {
             width: parent.width - backButton.width - 12; height: 42
             verticalAlignment: Text.AlignVCenter
             font.pixelSize: wifi.home.sky.titleSize
-            text: "Wi-Fi"
+            text: wifi.typing && password.y + password.height <= scroll.contentY && password.length ?
+                  "Wi-Fi  " + password.displayText : "Wi-Fi"
+            wrapMode: Text.NoWrap
+            elide: Text.ElideRight
         }
         Action {
             id: backButton; objectName: "wifiBack"
@@ -274,14 +335,14 @@ Rectangle {
                     text: wifi.describe(wifi.selected)
                 }
                 Label {
-                    visible: !!wifi.selected && !wifi.reviewing
+                    visible: !!wifi.selected && !wifi.reviewing && !wifi.typing
                     text: wifi.conflict ? "Wi-Fi security differs for this name. Check your router before reconnecting." :
                           !wifi.supported ? "Home can manage personal and open Wi-Fi networks on an available adapter." :
                           wifi.canDisconnect ? (wifi.selected.saved ? "Disconnect before forgetting this saved network." :
                               "Connected for this session. This network was not saved.") :
                           wifi.connected ? "Disconnect the current Wi-Fi network first." :
                           wifi.canForget && wifi.personal ? "To change the saved password, forget this network and connect again." :
-                          wifi.needsPassword && wifi.canJoin ? "Enter the Wi-Fi password with a keyboard." : ""
+                          wifi.needsPassword && wifi.canJoin ? "Press OK for the on-screen keyboard or type the password." : ""
                 }
                 C.TextField {
                     id: password; objectName: "wifiPassword"
@@ -290,6 +351,8 @@ Rectangle {
                     placeholderText: "Wi-Fi password"; placeholderTextColor: wifi.home.mint
                     Accessible.name: placeholderText
                     echoMode: TextInput.Password; passwordMaskDelay: 0
+                    readOnly: wifi.typing
+                    activeFocusOnPress: !wifi.typing
                     maximumLength: 128
                     inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText | Qt.ImhNoAutoUppercase
                     color: wifi.home.ink; font.family: outfitFamily; font.pixelSize: wifi.home.sky.chatText
@@ -303,12 +366,45 @@ Rectangle {
                              Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(event.key)) event.accepted = true
                     }
                     onActiveFocusChanged: if (activeFocus) wifi.reveal(password)
-                    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) wifi.review("connect") }
-                    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) wifi.review("connect") }
+                    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) wifi.activate() }
+                    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) wifi.activate() }
+                }
+                Action {
+                    id: remoteButton; objectName: "wifiRemote"
+                    visible: password.visible && !wifi.typing
+                    text: "On-screen keyboard"; onClicked: wifi.showKeys()
+                }
+                Flow {
+                    id: keyboard
+                    visible: wifi.typing && password.visible
+                    width: parent.width; spacing: 4
+                    Repeater {
+                        id: keys
+                        model: wifi.typing ? 45 : 0
+                        delegate: Action {
+                            required property int index
+                            objectName: "wifiKey" + index
+                            leftPadding: 0; rightPadding: 0
+                            width: (index < 40 ? 1 : 2) * Math.floor((keyboard.width + keyboard.spacing) / 10) - keyboard.spacing
+                            text: index < 40 ? wifi.characters[index] : [
+                                wifi.caps ? "abc" : "ABC", wifi.symbols ? "Letters" : "#+=",
+                                "Space", "Erase", "Next"
+                            ][index - 40]
+                            onClicked: wifi.pressKey(index)
+                            Keys.onPressed: event => {
+                                if ([Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right].includes(event.key))
+                                    wifi.moveKey(index, event.key)
+                                else if ([Qt.Key_Select, Qt.Key_Enter, Qt.Key_Return, Qt.Key_Space].includes(event.key)) {
+                                    if (!event.isAutoRepeat) wifi.pressKey(index)
+                                } else return
+                                event.accepted = true
+                            }
+                        }
+                    }
                 }
                 Action {
                     id: connectButton; objectName: "wifiConnect"
-                    visible: wifi.canJoin && !wifi.reviewing
+                    visible: wifi.canJoin && !wifi.reviewing && !wifi.typing
                     enabled: !wifi.needsPassword || password.length > 0
                     text: "Connect…"; onClicked: wifi.review("connect")
                 }

@@ -7,11 +7,13 @@ import tempfile
 
 
 @contextmanager
-def paired_owner(runtime, *, repeated_hour=False, calendar_only=False, review_only=False, lighting_only=False, replay_only=False, access_only=False, household_only=False):
+def paired_owner(runtime, *, repeated_hour=False, calendar_only=False, review_only=False, lighting_only=False, replay_only=False, access_only=False, household_only=False, preview_only=False):
     fixture = Path(__file__).parent / 'probes/files/linked.cjs'
     with tempfile.TemporaryDirectory(prefix='paired-home-') as profile:
         args = ['node', fixture, Path(runtime).resolve(), profile]
-        if repeated_hour:
+        if preview_only:
+            args.append('--preview-only')
+        elif repeated_hour:
             args.append('--repeated-hour')
         elif household_only:
             args.append('--household-only')
@@ -36,7 +38,7 @@ def paired_owner(runtime, *, repeated_hour=False, calendar_only=False, review_on
                         if host.returncode:
                             raise RuntimeError('Home could not verify the paired trial')
                         for result in output.splitlines():
-                            if result.startswith(('CALENDAR_HOUR ', 'FILE_ACCESS_OWNER ', 'FILE_REPLAY_OWNER ', 'HOUSEHOLD_PAIR ', 'CALENDAR_RETRY ', 'CALENDAR_SNOOZE ', 'REVIEW_OWNER ')):
+                            if result.startswith(('FILE_PREVIEW_OWNER ', 'CALENDAR_HOUR ', 'FILE_ACCESS_OWNER ', 'FILE_REPLAY_OWNER ', 'HOUSEHOLD_PAIR ', 'CALENDAR_RETRY ', 'CALENDAR_SNOOZE ', 'REVIEW_OWNER ')):
                                 print(result)
                         return
                 raise RuntimeError('Missing owner')

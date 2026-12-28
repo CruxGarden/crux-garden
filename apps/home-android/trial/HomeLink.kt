@@ -78,7 +78,14 @@ class HomeLink(private val address:String, private val pin:String, private val t
 
     fun call(path:String,body:JSONObject?=null):JSONObject = call(path,body,null)
     internal fun call(path:String,body:JSONObject?,upload:ReviewUpload?):JSONObject = call(path,body,upload,null)
-    private fun call(path:String,body:JSONObject?,upload:ReviewUpload?,historyHeader:String?):JSONObject{
+    internal fun preview(id: String, revision: String, recheck: Boolean): JSONObject {
+        val path = "/api/preview?id=" + android.net.Uri.encode(id) +
+            "&revision=" + android.net.Uri.encode(revision)
+        return call(path, null, null, null, recheck)
+    }
+
+    private fun call(path:String,body:JSONObject?,upload:ReviewUpload?,historyHeader:String?,
+                     head: Boolean = false):JSONObject{
         val trust=object:X509TrustManager{
             override fun getAcceptedIssuers()=emptyArray<X509Certificate>()
             override fun checkClientTrusted(chain:Array<X509Certificate>,authType:String){throw CertificateException()}
@@ -94,10 +101,19 @@ class HomeLink(private val address:String, private val pin:String, private val t
         try{
             conn.sslSocketFactory=ctx.socketFactory
             conn.instanceFollowRedirects=false
-            conn.connectTimeout=10000
-            conn.readTimeout=15000
+            conn.connectTimeout=if (head) 5000 else 10000
+            conn.readTimeout=if (head) 5000 else 15000
             conn.useCaches=false
             conn.setRequestProperty("Authorization","Bearer "+token)
+            if (path.startsWith("/api/preview?")) {
+                check(body == null && upload == null)
+                conn.requestMethod = if (head) "HEAD" else "GET"
+                conn.setRequestProperty("Accept-Encoding", "identity")
+                conn.setRequestProperty("Cache-Control", "no-store")
+                if (conn.responseCode != (if (head) 204 else 200)) throw Failure(conn.responseCode)
+                if (head) return JSONObject()
+                return PreviewData.read(conn.inputStream)
+            }
             if(body!=null){
                 conn.requestMethod="POST"
                 conn.doOutput=true

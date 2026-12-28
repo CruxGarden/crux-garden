@@ -9,6 +9,21 @@ from household_pair import calendar_pair, check_calendar, observe, review_result
 
 class HouseholdPairTests(unittest.TestCase):
     @patch('household_pair.run')
+    def test_previews_require_independent_owner_and_phone_observations(self, run):
+        for target in ('android->desktop', 'ios->desktop'):
+            def check(output):
+                run.return_value = output
+                return observe(Path('/fresh'), target, kit=Path('/kit'), preview=True)
+            ui = 'FILE_PREVIEW_UI [true,true,true]\n'
+            owner = 'FILE_PREVIEW_OWNER [true,true,true]\n'
+            self.assertEqual(check(ui + owner), {'preview-grant': [True] * 6})
+            self.assertEqual(run.call_args.kwargs['GARDEN_FILES_PREVIEW_ONLY'], '1')
+            for invalid in [ui, owner, ui + ui + owner, ui + owner.replace('true', '1')]:
+                with self.assertRaises(ValueError):
+                    check(invalid)
+
+
+    @patch('household_pair.run')
     def test_android_household_leaves_time_for_cleanup_and_requires_live_evidence(self, run):
         def check():
             return observe(Path('/fresh'), 'android->desktop', household_only=True)
@@ -210,6 +225,7 @@ class HouseholdPairTests(unittest.TestCase):
         directions = {'ios->desktop', 'android->desktop'}
         for name, tests in [
             ('personal-files', {'paired-history'}),
+            ('files-preview', {'preview-grant'}),
             ('files-access', {'withdrawal'}),
             ('lighting', {'paired-surfaces', 'paired-calendar-colors', 'paired-smart-colors'}),
             ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped', 'paired-due', 'paired-count', 'paired-repeated-hour'}),

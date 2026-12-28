@@ -107,6 +107,48 @@ struct VisitMeetingProfile {
   }
 }
 
+// This grant is separate from the meeting file. Only the TURN configuration
+// for the selected visit may cross the trusted, one-page WebKit boundary.
+struct VisitRelay {
+  let address: String
+  let expires: Int64
+  private let serialized: String
+  var valid: Bool { expires > Int64(Date().timeIntervalSince1970) }
+
+  init(_ file: Data) throws {
+    let now = Int64(Date().timeIntervalSince1970)
+    guard (1...4096).contains(file.count), let text = String(data: file, encoding: .ascii),
+      !text.contains("\\"), text.matches(of: #/"[^"]*"\s*:/#).count == 5,
+      let fields = try JSONSerialization.jsonObject(with: file) as? [String: Any],
+      fields.count == 5, fields["format"] as? String == "crux-family-relay-1",
+      let address = fields["address"] as? String,
+      let match = address.wholeMatch(
+        of:
+          #/turns:((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}):([1-9][0-9]{0,4})/#
+      ),
+      match.1.count <= 253, UInt16(match.2) != nil,
+      let user = fields["user"] as? String, user.wholeMatch(of: #/[0-9a-f]{32}/#) != nil,
+      let key = fields["credential"] as? String, key.wholeMatch(of: #/[0-9a-f]{64}/#) != nil,
+      let expires = fields["expires"] as? Int64, expires > now, expires <= now + 90 * 86400
+    else { throw VisitFailure.invalid }
+    self.address = address
+    self.expires = expires
+    serialized = text
+  }
+
+  func grant(for address: String) -> String? {
+    valid && address == self.address ? serialized : nil
+  }
+}
+
+enum VisitPath: String, CaseIterable {
+  case direct = "Direct"
+  case lookup = "Address lookup"
+  case relay = "Family relay"
+}
+
+private enum VisitWait: Error { case noCaller }
+
 // A single approved origin, no credentials from other apps or redirects, and
 // a bounded response even when the meeting server omits Content-Length.
 final class MeetingTransport: NSObject, URLSessionTaskDelegate {
@@ -126,13 +168,17 @@ final class MeetingTransport: NSObject, URLSessionTaskDelegate {
       configuration: config, delegate: MeetingTransport(), delegateQueue: nil)
     defer { session.invalidateAndCancel() }
     let (stream, response) = try await session.bytes(for: request)
-    guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+    guard let http = response as? HTTPURLResponse, [200, 408].contains(http.statusCode),
       http.url == request.url, http.expectedContentLength <= 66000
     else { throw VisitFailure.unavailable }
     var bytes = Data()
     for try await byte in stream {
       guard bytes.count < 66000 else { throw VisitFailure.unavailable }
       bytes.append(byte)
+    }
+    if http.statusCode == 408 {
+      guard bytes.isEmpty else { throw VisitFailure.unavailable }
+      throw VisitWait.noCaller
     }
     return bytes
   }
@@ -148,20 +194,53 @@ final class VisitMeeting {
   private let profile: VisitMeetingProfile
   private let post: Post
   private var round = 0
-  private var lookup: Bool?
+  private let relay: VisitRelay?
+  private var route: VisitPath?
+  private var notified = false
+  private var guest = false
+  private var granted = false
   private var answering: String?
   private var stopped = false
   private var busy = false
-  var options: Body { profile.options }
+  var options: Body {
+    if guest {
+      var result: Body = ["family": profile.family, "paired": true]
+      switch route {
+      case .direct: result["answerDirect"] = true
+      case .lookup:
+        result["discovery"] = profile.discovery
+        result["answerDiscovery"] = profile.discovery
+      case .relay:
+        result["relay"] = relay?.address
+        result["answerRelay"] = relay?.address
+      case nil: break
+      }
+      return result
+    }
+    var result = profile.options
+    if profile.seat == nil { result["canRing"] = true }
+    if let relay, relay.valid { result["relay"] = relay.address }
+    return result
+  }
   var completed: Bool { stopped }
 
-  init(_ profile: VisitMeetingProfile, post: Post? = nil) {
+  init(_ profile: VisitMeetingProfile, relay: VisitRelay? = nil, post: Post? = nil) {
     self.profile = profile
+    self.relay = relay
     self.post = post ?? MeetingTransport.post
   }
 
+  func grant(_ address: String) -> String? {
+    guard !stopped, !busy, !granted, round == 0,
+      route == nil || route == .relay, let serialized = relay?.grant(for: address)
+    else { return nil }
+    granted = true
+    route = .relay
+    return serialized
+  }
+
   private func send(
-    _ phase: String, payload: String, other: Int, side: Int, attempt: String
+    _ phase: String, payload: String, other: Int, side: Int, attempt: String, ringing: Bool = false
   ) async throws -> String {
     try Task.checkCancellation()
     var prefix = "crux-tv-auth-1/\(profile.family)/"
@@ -169,10 +248,15 @@ final class VisitMeeting {
       prefix =
         "crux-tv-group-1/\(profile.family)/\(profile.roster)/\(min(seat,other))-\(max(seat,other))/"
     }
-    if lookup == true, let address = profile.discovery {
-      prefix += "lookup/\(address)/"
-    } else {
-      prefix += "direct/"
+    switch route {
+    case .direct: prefix += ringing ? "notify/" : "direct/"
+    case .lookup:
+      guard let address = profile.discovery else { throw VisitFailure.denied }
+      prefix += (ringing ? "notify-lookup/" : "lookup/") + address + "/"
+    case .relay:
+      guard let relay, relay.valid else { throw VisitFailure.denied }
+      prefix += (ringing ? "notify-relay/" : "relay/") + relay.address + "/"
+    case nil: throw VisitFailure.denied
     }
     let path = prefix + phase + "/"
     let room = VisitMeetingProfile.hex(
@@ -191,6 +275,7 @@ final class VisitMeeting {
       options: .withoutEscapingSlashes)
     let raw = try await post(request)
     try Task.checkCancellation()
+    guard route != .relay || relay?.valid == true else { throw VisitFailure.denied }
     guard raw.count <= 66000,
       let response = try JSONSerialization.jsonObject(with: raw) as? [String: String],
       let message = response["data"], message.utf8.count <= 65536,
@@ -204,6 +289,56 @@ final class VisitMeeting {
         signature, for: Data("\(context)\(1-side)/\(reply)".utf8))
     else { throw VisitFailure.denied }
     return reply
+  }
+
+  // Ringing uses separate signed rooms and a fresh challenge. Never send
+  // media descriptions or TURN credentials while waiting for an invitation.
+  private func notify(listen: Bool) async throws {
+    let side = listen ? 1 : 0
+    let deadline = ContinuousClock.now + .seconds(listen ? 300 : 45)
+    while ContinuousClock.now < deadline {
+      let nonce = Self.nonce()
+      let expected = listen ? "knock." : "listen."
+      let message: String
+      do {
+        message = try await send(
+          "ready", payload: (listen ? "listen." : "knock.") + nonce,
+          other: 0, side: side, attempt: "", ringing: true)
+      } catch VisitWait.noCaller where listen {
+        try await Task.sleep(for: .seconds(1))
+        continue
+      }
+      let peer = String(message.dropFirst(expected.count))
+      guard ContinuousClock.now < deadline, message.hasPrefix(expected), peer != nonce,
+        peer.wholeMatch(of: #/[0-9a-f]{32}/#) != nil
+      else { throw VisitFailure.denied }
+      let confirmation = try await send(
+        "confirm", payload: "confirm." + peer, other: 0,
+        side: side, attempt: listen ? peer + nonce : nonce + peer, ringing: true)
+      guard ContinuousClock.now < deadline, confirmation == "confirm." + nonce else {
+        throw VisitFailure.denied
+      }
+      notified = true
+      return
+    }
+    throw VisitFailure.stopped
+  }
+
+  static func nonce() -> String {
+    var rng = SystemRandomNumberGenerator()
+    return VisitMeetingProfile.hex((0..<16).map { _ in UInt8.random(in: 0...255, using: &rng) })
+  }
+
+  func listen(_ chosen: VisitPath) async throws {
+    guard !busy, !stopped, profile.seat == nil, route == nil else { throw VisitFailure.denied }
+    route = chosen
+    guest = true
+    busy = true
+    defer { busy = false }
+    do { try await notify(listen: true) } catch {
+      stopped = true
+      throw error
+    }
   }
 
   func exchange(_ data: Body) async throws -> Body {
@@ -223,7 +358,10 @@ final class VisitMeeting {
     guard let action = data["action"] as? String else { throw VisitFailure.denied }
     let host = action == prefix + "host"
     let reply = action == prefix + "reply"
-    guard host || reply || action == prefix + "join" else { throw VisitFailure.denied }
+    let ring = !group && action == "ring" && !notified
+    guard ring || host || reply || action == prefix + "join",
+      !notified || reply || host != guest
+    else { throw VisitFailure.denied }
     let other: Int
     if let seat = profile.seat {
       let expected = round < seat ? round : round + 1
@@ -245,26 +383,37 @@ final class VisitMeeting {
         }
         fields.insert("discovery")
       }
-      guard data["family"] as? String == profile.family, lookup == nil || lookup == discover else {
-        throw VisitFailure.denied
+      let usingRelay = data["relay"] != nil
+      if usingRelay {
+        guard !discover, let relay, relay.valid, data["relay"] as? String == relay.address
+        else { throw VisitFailure.denied }
+        fields.insert("relay")
       }
-      lookup = discover
+      let chosen: VisitPath = usingRelay ? .relay : discover ? .lookup : .direct
+      guard data["family"] as? String == profile.family, route == nil || route == chosen
+      else { throw VisitFailure.denied }
+      route = chosen
     }
     guard fields == Set(data.keys), reply == (answering != nil) else { throw VisitFailure.denied }
-    let lookup = self.lookup == true
+    if ring {
+      try await notify(listen: false)
+      return [:]
+    }
+    let lookup = route == .lookup
+    let relayOnly = route == .relay
+    guard !relayOnly || granted else { throw VisitFailure.denied }
     var result: Body = ["verifiedPair": true]
     if let attempt = answering {
-      let answer = try VisitSDP.meeting(data["code"], "answer", lookup: lookup)
+      let answer = try VisitSDP.meeting(data["code"], "answer", lookup: lookup, relay: relayOnly)
       guard
         try await send("answer", payload: answer, other: other, side: 1, attempt: attempt).isEmpty
       else { throw VisitFailure.denied }
       answering = nil
     } else {
-      let offer = host ? try VisitSDP.meeting(data["code"], "offer", lookup: lookup) : ""
+      let offer =
+        host ? try VisitSDP.meeting(data["code"], "offer", lookup: lookup, relay: relayOnly) : ""
       let side = host ? 0 : 1
-      var rng = SystemRandomNumberGenerator()
-      let nonce = VisitMeetingProfile.hex(
-        (0..<16).map { _ in UInt8.random(in: 0...255, using: &rng) })
+      let nonce = Self.nonce()
       let peer = try await send("ready", payload: nonce, other: other, side: side, attempt: "")
       guard peer != nonce, peer.wholeMatch(of: #/[0-9a-f]{32}/#) != nil else {
         throw VisitFailure.denied
@@ -275,16 +424,16 @@ final class VisitMeeting {
       else { throw VisitFailure.denied }
       // Waiting for someone can outlast the local invitation. Never forward
       // an expired description, even to the correctly authenticated peer.
-      if host { _ = try VisitSDP.meeting(offer, "offer", lookup: lookup) }
+      if host { _ = try VisitSDP.meeting(offer, "offer", lookup: lookup, relay: relayOnly) }
       let sent = try await send("offer", payload: offer, other: other, side: side, attempt: attempt)
       if !host {
-        result["code"] = try VisitSDP.meeting(sent, "offer", lookup: lookup)
+        result["code"] = try VisitSDP.meeting(sent, "offer", lookup: lookup, relay: relayOnly)
         answering = attempt
         return result
       }
       guard sent.isEmpty else { throw VisitFailure.denied }
       let answer = try await send("answer", payload: "", other: other, side: side, attempt: attempt)
-      result["code"] = try VisitSDP.meeting(answer, "answer", lookup: lookup)
+      result["code"] = try VisitSDP.meeting(answer, "answer", lookup: lookup, relay: relayOnly)
     }
     round += 1
     stopped = round == (group ? 2 : 1)

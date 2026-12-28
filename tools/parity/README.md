@@ -710,7 +710,13 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ## Check Garden visits
 
+### Files and previews
+
+Run `npm run parity -- check --feature personal-files --target web --level ui --strict` to cover saved Note copies and on-demand Office text and silent media through the local browser. Run `npm run parity -- check --feature files-preview --target 'ios->desktop' --level pair --strict` on a simulator host or substitute `'android->desktop'` for the emulator. Use one mobile trial at a time. The phone must show the refusal, display approved text and image content, and clear the preview after withdrawal. The disposable owner independently records denied, approved and revoked checks without logging contents.
+
 ### Direct contacts and ringing
+
+The [mobile browser checks](../home-runtime/peer-mobile.test.cjs) exercise explicit approval, invitation review, a private relay and three-person route selection with synthetic media. Set `CG_TV_RELAY_BIN` to the built family relay for the loopback TURN check. A temporary phone listener needs a separate device check for app suspension and notification behavior.
 
 AC-garden-visits-22 observes contact counts before and after per-contact permission changes in Qt, Swift and Kotlin. Set `QT_HOST` to Qt 6 with its OpenSSL backend and `OPENSSL_ROOT_DIR` to the OpenSSL 3 prefix on macOS. Use a JDK with `JAVA_HOME` and Kotlin on PATH or point `KOTLINC` to its script. Install the pinned Home runtime dependencies and Playwright Chromium as in the browser checks.
 

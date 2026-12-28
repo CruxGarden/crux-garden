@@ -19,16 +19,38 @@ fun main() {
     invalid("""{"origin":"https://x",${config.drop(1)}""")
     invalid(config + " ".repeat(4096))
     val profile = readMeeting(config.byteInputStream())
-    val session = VisitAssistance(profile) { url, token, room, side, wire ->
+    val setup = JSONObject(read())
+    val pass = setup.optJSONObject("pass")
+    if (pass != null) {
+        val text = pass.toString()
+        fun refuse(raw: String) = check(runCatching { readPass(raw.byteInputStream()) }.isFailure)
+        refuse(text + " ".repeat(2048))
+        refuse(JSONObject(text).put("token", true).toString())
+        refuse(JSONObject(text).put("expires", 1).toString())
+        refuse(JSONObject(text).put("expires", pass.getLong("expires").toString()).toString())
+        refuse("""{"user":"duplicate",${text.drop(1)}""")
+        profile.attach(readPass(text.byteInputStream()))
+    }
+    val send: MeetingPost = { url, token, room, side, wire ->
         check(url == "https://$family/v1/meet" && value.getString("token") == token)
         println(JSONObject().put("room", room).put("side", side).put("data", wire))
         read()
     }
+    val answer = if (setup.optBoolean("listen")) MeetingRoute.LOOKUP else null
+    val session = VisitAssistance(profile, answer, send)
     while (true) {
         val command = JSONObject(read())
         val action = command.getString("action")
         try {
-            println(JSONObject().put("result", session.handle(action, command)))
+            if (answer != null && action == "options") profile.ring(true, answer, send)
+            val result = if (action == "testGrant") {
+                val address = command.getString("address")
+                val grant = JSONObject(session.grant(address))
+                check(pass != null && grant.getString("credential") == pass.getString("credential"))
+                check(runCatching { session.grant(address) }.isFailure)
+                JSONObject()
+            } else session.handle(action, command)
+            println(JSONObject().put("result", result))
         } catch (_: Exception) {
             println("""{"rejected":true}""")
             return

@@ -3,11 +3,130 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
+private func privateFile(_ url: URL) throws -> Data {
+  let scoped = url.startAccessingSecurityScopedResource()
+  defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+  guard url.isFileURL else { throw VisitFailure.invalid }
+  let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+  guard info.isRegularFile == true, let size = info.fileSize, (1...4096).contains(size)
+  else { throw VisitFailure.invalid }
+  let input = try FileHandle(forReadingFrom: url)
+  defer { try? input.close() }
+  guard let data = try input.read(upToCount: 4097), data.count == size else {
+    throw VisitFailure.invalid
+  }
+  return data
+}
+
+private struct VisitApproval {
+  let relay: VisitRelay?
+  let listen: VisitPath?
+}
+
+private struct ProfileReview: View {
+  let profile: VisitMeetingProfile
+  let decide: (VisitApproval?) -> Void
+  @State private var picking = false
+  @State private var invalid = false
+  @State private var relay: VisitRelay?
+  @State private var route: VisitPath = .direct
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section {
+          Text(profile.family).font(.headline)
+          Text(profile.seat.map { "Seat \($0 + 1) of 3" } ?? "Two people")
+        } header: {
+          Text("Meeting service")
+        } footer: {
+          Text(
+            "This service sees network addresses and invitations. Continue only if you trust the file and recognize the service. Closing the visit or switching apps ends it."
+          )
+        }
+        Section {
+          if let discovery = profile.discovery {
+            Text("Optional address lookup at \(discovery)")
+          }
+          if let relay {
+            Text(relay.address)
+            Button("Remove relay pass", role: .destructive) {
+              self.relay = nil
+              if route == .relay { route = .direct }
+            }
+          } else {
+            Button("Add a relay pass…", systemImage: "doc.badge.plus") { picking = true }
+          }
+        } header: {
+          Text("Optional routes")
+        } footer: {
+          Text(
+            "Try Direct first. If you both choose Family relay, it forwards encrypted traffic and sees addresses and timing. A pass stays in memory for this visit only."
+          )
+        }
+        Section {
+          Button(profile.seat == nil ? "Open visit" : "Open group visit") {
+            decide(VisitApproval(relay: relay, listen: nil))
+          }
+        } footer: {
+          Text("Choose your route on the next screen.")
+        }
+        if profile.seat == nil {
+          Section {
+            Picker("Listen via", selection: $route) {
+              ForEach(
+                VisitPath.allCases.filter {
+                  ($0 != .lookup || profile.discovery != nil) && ($0 != .relay || relay != nil)
+                }, id: \.self
+              ) { path in Text(path.rawValue).tag(path) }
+            }
+            Button("Listen for five minutes", systemImage: "bell") {
+              decide(VisitApproval(relay: route == .relay ? relay : nil, listen: route))
+            }
+          } header: {
+            Text("While browsing")
+          } footer: {
+            Text(
+              "Wait for one invitation on this route while Crux Garden is open. Other callers wait until you stop listening. You decide whether to join. Camera and microphone stay off."
+            )
+          }
+        }
+      }
+      .navigationTitle("Review visit")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel") { decide(nil) }
+        }
+      }
+      .fileImporter(
+        isPresented: $picking, allowedContentTypes: [.json], allowsMultipleSelection: false,
+        onCompletion: { result in
+          do {
+            guard let url = try result.get().first else { throw VisitFailure.invalid }
+            relay = try VisitRelay(privateFile(url))
+          } catch { invalid = true }
+        }, onCancellation: {}
+      )
+      .alert("Couldn’t use this relay pass", isPresented: $invalid) {
+        Button("OK", role: .cancel) {}
+      } message: {
+        Text("Choose a current family relay pass, or use Direct.")
+      }
+    }
+  }
+}
+
 struct VisitPresenter: ViewModifier {
   @ObservedObject var visits: VisitExchange
   var enabled = true
   @State private var loadFailed = false
-  @State private var confirming = false
+  private struct Review: Identifiable {
+    let id: UUID
+    let profile: VisitMeetingProfile
+  }
+  @State private var reviewing: Review?
+  @State private var reviewID: UUID?
+  @State private var approval: VisitApproval?
 
   private func loadProfile(_ result: Result<URL, Error>, for id: UUID) {
     guard enabled, visits.visitID == id else { return }
@@ -16,19 +135,7 @@ struct VisitPresenter: ViewModifier {
       return
     }
     do {
-      let scoped = url.startAccessingSecurityScopedResource()
-      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-      guard url.isFileURL else { throw VisitFailure.invalid }
-      let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-      guard info.isRegularFile == true, let size = info.fileSize, (1...4096).contains(size)
-      else { throw VisitFailure.invalid }
-      let input = try FileHandle(forReadingFrom: url)
-      defer { try? input.close() }
-      guard let data = try input.read(upToCount: 4097), data.count == size else {
-        throw VisitFailure.invalid
-      }
-      try visits.reviewProfile(data, for: id)
-      confirming = true
+      try visits.reviewProfile(privateFile(url), for: id)
     } catch {
       visits.close()
       loadFailed = true
@@ -38,7 +145,41 @@ struct VisitPresenter: ViewModifier {
   func body(content: Content) -> some View {
     let id = visits.visitID
     content
-      .onChange(of: id) { confirming = false }
+      .onChange(of: id) {
+        reviewing = nil
+        approval = nil
+      }
+      .onChange(of: visits.review != nil) { _, visible in
+        guard enabled, visible, let profile = visits.review else { return }
+        reviewID = id
+        approval = nil
+        reviewing = Review(id: id, profile: profile)
+      }
+      .safeAreaInset(edge: .top) {
+        if enabled, let waiting = visits.waiting {
+          VStack(spacing: 6) {
+            HStack {
+              Label(waiting.incoming ? "Visit invitation" : "Listening", systemImage: "bell")
+                .font(.headline)
+              Spacer()
+              Text(waiting.until, style: .timer).monospacedDigit().fixedSize()
+              if !waiting.incoming {
+                Button("Stop") { visits.close(ifCurrent: id) }.buttonStyle(.bordered)
+              }
+            }
+            if waiting.incoming {
+              Text(waiting.family)
+              Text(waiting.route.rawValue + (waiting.endpoint.map { " · " + $0 } ?? ""))
+                .font(.footnote)
+              Text("Camera and microphone are off.").font(.footnote)
+              HStack {
+                Button("Decline", role: .cancel) { visits.close(ifCurrent: id) }
+                Button("Join") { visits.acceptInvitation(for: id) }
+              }.buttonStyle(.bordered)
+            }
+          }.padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+        }
+      }
       .overlay(alignment: .top) {
         if enabled, !visits.presented, let contact = visits.incoming {
           VStack {
@@ -67,16 +208,34 @@ struct VisitPresenter: ViewModifier {
       } message: {
         Text("Choose your private family.json file for two or three people.")
       }
-      .alert("Use this file for one visit?", isPresented: $confirming, presenting: visits.review) {
-        _ in
-        Button("Cancel", role: .cancel) { visits.close(ifCurrent: id) }
-        Button("Continue") { visits.approveProfile(for: id) }
-      } message: { profile in
-        let group = profile.seat.map { "Seat \($0 + 1) of 3" } ?? "Two people"
-        let discovery = profile.discovery.map { "\nOptional address lookup at \($0)." } ?? ""
-        Text(
-          "\(group)\n\(profile.family) will see network addresses and invitations. Only continue if you trust this file and recognize the service.\(discovery)\nThe visit starts after you choose a route."
-        )
+      .alert(
+        "Couldn’t verify the invitation",
+        isPresented: Binding(
+          get: { enabled && visits.waitFailed },
+          set: { if enabled { visits.waitFailed = $0 } })
+      ) {
+        Button("OK", role: .cancel) {}
+      } message: {
+        Text("Listening stopped. Check the service and route before trying again.")
+      }
+      .sheet(
+        item: $reviewing,
+        onDismiss: {
+          guard let reviewID, reviewID == visits.visitID else { return }
+          if enabled, let approval {
+            visits.approveProfile(for: reviewID, relay: approval.relay, listen: approval.listen)
+          } else {
+            visits.close(ifCurrent: reviewID)
+          }
+          self.reviewID = nil
+          self.approval = nil
+        }
+      ) { prompt in
+        ProfileReview(profile: prompt.profile) { choice in
+          guard prompt.id == visits.visitID else { return }
+          approval = choice
+          reviewing = nil
+        }
       }
       .fullScreenCover(
         isPresented: Binding(
@@ -249,6 +408,19 @@ private struct VisitPage: UIViewRepresentable {
       owner.visits.handle(data) { status, body in
         replyHandler(["status": status, "data": body], nil)
       }
+    }
+    func webView(
+      _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+      defaultText: String?, initiatedByFrame frame: WKFrameInfo,
+      completionHandler: @escaping (String?) -> Void
+    ) {
+      guard current, let expected, frame.isMainFrame, frame.request.url == expected,
+        webView.url == expected, prompt == "TV family relay", let address = defaultText
+      else {
+        completionHandler(nil)
+        return
+      }
+      completionHandler(owner.visits.grant(address, for: owner.id))
     }
     func webView(
       _ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,

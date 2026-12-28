@@ -7,7 +7,7 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /** One explicitly chosen family.json. Never a Home grant, web credential or saved direct contact.
- * Wire format matches TvPair.h and TvMeeting.h, with no listeners, ring or relay permission. */
+ * Wire format matches TvPair.h and TvMeeting.h, with a distinct challenge for an incoming ring. */
 internal class VisitMeeting(
     origin: String, private val token: String, seed: String, keys: List<String>, val discovery: String?,
 ) {
@@ -23,6 +23,16 @@ internal class VisitMeeting(
     private fun key(value: String): ByteArray {
         require(value.matches(Regex("[a-f0-9]{64}")) && value != "0".repeat(64) && value != token)
         return ByteArray(32) { value.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+    }
+
+    private val reserved = (keys + seed + token.lowercase()).map { digest(it.toByteArray()) }.toSet()
+    var relay: MeetingPass? = null
+        private set
+
+    fun attach(pass: MeetingPass) {
+        check(round == 0 && pinned == null && relay == null)
+        require(digest(pass.credential.toByteArray()) !in reserved && !pass.address.contains(token, true))
+        relay = pass
     }
 
     init {
@@ -41,8 +51,7 @@ internal class VisitMeeting(
         }
         require(token.matches(Regex("[a-zA-Z0-9_-]{43,128}")) && !host.contains(token, ignoreCase = true))
         require(keys.size == 1 || keys.size == 3)
-        val privateFields = keys + seed + token.lowercase()
-        require(privateFields.toSet().size == privateFields.size && privateFields.none { it in origin })
+        require(reserved.size == keys.size + 2 && (keys + seed + token.lowercase()).none { it in origin })
         val privateSeed = key(seed)
         val local = try {
             signer = Ed25519Sign(privateSeed)
@@ -60,7 +69,18 @@ internal class VisitMeeting(
     // State belongs to the single native exchange worker. Links in a group run
     // in the same order on all three screens, pinned to one explicit route.
     private var round = 0
-    private var pinned: Boolean? = null
+    private var pinned: MeetingRoute? = null
+    private var incoming: Boolean? = null
+    private fun path(route: MeetingRoute, ring: Boolean = false) = when (route) {
+        MeetingRoute.DIRECT -> if (ring) "notify/" else "direct/"
+        MeetingRoute.LOOKUP -> (if (ring) "notify-lookup/" else "lookup/") + requireNotNull(discovery) + "/"
+        MeetingRoute.RELAY -> {
+            val pass = requireNotNull(relay)
+            check(pass.valid())
+            (if (ring) "notify-relay/" else "relay/") + pass.address + "/"
+        }
+    }
+
     private var pending: Edge? = null
     private inner class Edge(val other: Int, val side: Int, val path: String) {
         var attempt = ""
@@ -81,9 +101,27 @@ internal class VisitMeeting(
         }
     }
 
+    /** Ringing signs a fresh, route-specific challenge. No SDP, display name,
+     * pass or media permission travels in the notification. */
+    fun ring(listen: Boolean, route: MeetingRoute, send: MeetingPost) {
+        check(groupSeat == null && pinned == null && round == 0 && pending == null)
+        val edge = Edge(0, if (listen) 1 else 0, "crux-tv-auth-1/$family/" + path(route, true))
+        val nonce = ByteArray(16).also(random::nextBytes).hex()
+        val expected = if (listen) "knock." else "listen."
+        val data = edge.post("ready", (if (listen) "listen." else "knock.") + nonce, send)
+        require(data.startsWith(expected))
+        val peer = data.removePrefix(expected)
+        require(peer.matches(Regex("[a-f0-9]{32}")) && peer != nonce)
+        edge.attempt = if (listen) peer + nonce else nonce + peer
+        require(edge.post("confirm", "confirm.$peer", send) == "confirm.$nonce")
+        pinned = route
+        incoming = listen
+    }
+
     /** A signed fresh challenge is required before exchanging any SDP. */
-    fun start(other: Int?, lookup: Boolean, offer: String?, send: MeetingPost): String {
-        check(pending == null && (pinned == null || pinned == lookup))
+    fun start(other: Int?, route: MeetingRoute, offer: String?, send: MeetingPost): String {
+        check(pending == null && (pinned == null || pinned == route))
+        check(incoming == null || incoming == (offer == null))
         val seat = groupSeat
         val base = if (seat == null) {
             require(other == null && round == 0)
@@ -93,8 +131,8 @@ internal class VisitMeeting(
             require((seat < other) == (offer != null))
             "crux-tv-group-1/$family/$roster/${minOf(other, seat)}-${maxOf(other, seat)}/"
         }
-        val path = base + if (lookup) "lookup/${requireNotNull(discovery)}/" else "direct/"
-        pinned = lookup
+        val path = base + path(route)
+        pinned = route
         val edge = Edge(other ?: 0, if (offer == null) 1 else 0, path)
         val nonce = ByteArray(16).also(random::nextBytes).hex()
         val peer = edge.post("ready", nonce, send)
@@ -122,3 +160,21 @@ internal class VisitMeeting(
 }
 
 internal typealias MeetingPost = (url: String, token: String, room: String, side: Int, wire: String) -> String
+
+
+internal enum class MeetingRoute { DIRECT, LOOKUP, RELAY }
+
+// A separately issued, per-participant pass. Avoid a data class so logging a
+// session can never accidentally stringify the credential.
+internal class MeetingPass(val address: String, val user: String, val credential: String, val expires: Long) {
+    fun valid() = expires - System.currentTimeMillis() / 1000 in 1L..90L * 86400
+    init {
+        val host = address.substringAfter("turns:").substringBefore(':')
+        val port = address.substringAfterLast(':').toInt()
+        require(address == "turns:$host:$port" && port in 1..65535 && host.length <= 253 && '.' in host &&
+            host.substringAfterLast('.').matches(Regex("[a-zA-Z]{2,63}")) &&
+            host.split('.').all { it.matches(Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")) })
+        require(user.matches(Regex("[0-9a-f]{32}")) && credential.matches(Regex("[0-9a-f]{64}")))
+        require(!host.contains(user, true) && !host.contains(credential, true) && valid())
+    }
+}

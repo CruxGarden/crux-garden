@@ -99,6 +99,7 @@ async function devices(
             typeof d.name === 'string' &&
             typeof d.edit === 'boolean' &&
             (d.manage === undefined || typeof d.manage === 'boolean') &&
+            (d.previews === undefined || typeof d.previews === 'boolean') &&
             (d.calendar === undefined || typeof d.calendar === 'boolean') &&
             /^[a-f0-9]{64}$/.test(d.hash),
         ) &&
@@ -204,8 +205,12 @@ async function devices(
           filesDevice: device.id,
           allowed,
           appliances: appliances?.lookup(device.id),
-          // Replacing the grant invalidates in-flight Calendar requests even
-          // if the same phone is granted calendar access again immediately.
+          // Replacing the grant invalidates pending preview and Calendar reads even
+          // if the same phone is granted access again immediately.
+          previewsAllowed: () =>
+            live === server &&
+            device.previews === true &&
+            state?.devices.includes(device),
           calendarAllowed: () =>
             live === server &&
             device.calendar === true &&
@@ -279,14 +284,14 @@ async function devices(
       )
         throw Error();
       appliances.share(input);
-    } else if (input?.op === 'calendar') {
+    } else if (input?.op === 'calendar' || input?.op === 'previews') {
       const device = state?.devices.find((d) => d.id === input.id);
       if (!device || typeof input.enabled !== 'boolean') throw Error();
-      if ((device.calendar === true) !== input.enabled) {
+      if ((device[input.op] === true) !== input.enabled) {
         persist({
           ...state,
           devices: state.devices.map((d) =>
-            d === device ? { ...d, calendar: input.enabled } : d,
+            d === device ? { ...d, [input.op]: input.enabled } : d,
           ),
         });
       }
@@ -317,11 +322,12 @@ async function devices(
       ...(pairAgain ? { pairAgain: true } : {}),
       code,
       devices:
-        state?.devices.map(({ id, name, edit, manage, calendar }) => ({
+        state?.devices.map(({ id, name, edit, manage, calendar, previews }) => ({
           id,
           name,
           edit,
           manage,
+          ...(previews === true ? { previews: true } : {}),
           ...(calendar === true ? { calendar: true } : {}),
           ...appliances?.summary(id),
         })) || [],

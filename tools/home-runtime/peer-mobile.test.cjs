@@ -2,7 +2,11 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { resolve } = require('node:path');
 const { build } = require('esbuild');
-const { visitBrowser, closeVisitBrowser, bundleVisit } = require('./visit-fixtures.cjs');
+const {
+  visitBrowser,
+  closeVisitBrowser,
+  bundleVisit,
+} = require('./visit-fixtures.cjs');
 
 // Exercise the shared companion UI over two real local GardenPeer connections.
 // No owner API, native bridge, external service, device access or real files.
@@ -288,161 +292,299 @@ test(
 
 // Native signatures and service requests have separate protocol tests. Bridge
 // only the approved offers and answers here. WebRTC still carries the media.
-test(
-  'mobile assisted profiles keep the approved audience and wait for explicit consent',
-  { timeout: 60000 },
-  async (t) => {
-    const scripts = await bundleVisit(true);
-    const browser = await visitBrowser(t);
-    t.after(() => closeVisitBrowser(browser));
-    const family = 'meet.invalid:9443',
-      discovery = 'stun:meet.invalid:3478';
-    const pair = { family, paired: true, discovery };
-    const group = { family, groupOnly: true, temporary: true, groupSeat: 0 };
-    const failures = [];
-    const rooms = new Map();
-    const click = (page, name) =>
-      page.getByRole('button', { name, exact: true }).click();
-    async function open(options, seat = 0, signed = true) {
-      const page = await browser.newPage({
-        viewport: { width: 375, height: 720 },
-        reducedMotion: 'reduce',
-      });
-      page.setDefaultTimeout(9000);
-      page.on('pageerror', (e) => failures.push(e.name));
-      const actions = [];
-      await page.addInitScript(() => {
-        const media = navigator.mediaDevices;
-        const capture = media.getUserMedia.bind(media);
-        window.captures = 0;
-        media.getUserMedia = (arg) => {
-          window.captures++;
-          return capture(arg);
-        };
-      });
-      await page.route('**/*', async (route) => {
-        const req = route.request();
-        const { pathname, origin } = new URL(req.url());
-        if (origin === 'https://visit.invalid') {
-          if (pathname === '/')
-            return route.fulfill({
-              contentType: 'text/html',
-              body: '<!doctype html><div id="visit"></div>',
-            });
-          if (pathname === '/face.ttf') return route.fulfill({ status: 204 });
-          if (pathname === '/exchange' && req.method() === 'POST') {
-            const input = req.postDataJSON();
-            const { action, other, code } = input;
-            actions.push(action);
-            if (action === 'options') return route.fulfill({ json: options });
-            if (action === 'stop') return route.fulfill({ json: {} });
-            const mode = options.groupOnly ? 'group' : 'family';
-            if (
-              [mode + '-host', mode + '-join', mode + '-reply'].includes(action)
-            ) {
-              if (
-                input.discovery ||
-                input.relay ||
-                (!action.endsWith('reply') && input.family !== family)
-              )
-                failures.push('wrong endpoint');
-              const target = mode === 'group' ? other : 1 - seat;
-              const key = mode + [seat, target].sort().join('-');
-              if (!rooms.has(key))
-                rooms.set(key, {
-                  offer: Promise.withResolvers(),
-                  reply: Promise.withResolvers(),
-                });
-              const { offer, reply } = rooms.get(key);
-              if (action.endsWith('host')) offer.resolve(code);
-              if (action.endsWith('reply')) reply.resolve(code);
-              const result = action.endsWith('host')
-                ? await reply.promise
-                : action.endsWith('join')
-                  ? await offer.promise
-                  : undefined;
+for (const scenario of [
+  'approval',
+  'ring',
+  ...(process.env.CG_TV_RELAY_BIN ? ['relay'] : []),
+  'trio',
+])
+  test(
+    'mobile assisted profiles keep the approved audience and wait for explicit consent · ' +
+      scenario,
+    { timeout: 60000 },
+    async (t) => {
+      const scripts = await bundleVisit(true);
+      const browser = await visitBrowser(t);
+      t.after(() => closeVisitBrowser(browser));
+      const family = 'meet.invalid:9443',
+        discovery = 'stun:meet.invalid:3478';
+      const pair = { family, paired: true, discovery };
+      const group = { family, groupOnly: true, temporary: true, groupSeat: 0 };
+      const failures = [];
+      const rooms = new Map();
+      const click = (page, name) =>
+        page.getByRole('button', { name, exact: true }).click();
+      async function open(options, seat = 0, signed = true, grant) {
+        const page = await browser.newPage({
+          viewport: { width: 375, height: 720 },
+          deviceScaleFactor: 0.5,
+          reducedMotion: 'reduce',
+        });
+        page.setDefaultTimeout(9000);
+        page.on('pageerror', (e) => failures.push(e.name));
+        const actions = [];
+        page.on('dialog', async (dialog) => {
+          if (
+            !grant ||
+            dialog.type() !== 'prompt' ||
+            dialog.message() !== 'TV family relay' ||
+            dialog.defaultValue() !== grant.address
+          ) {
+            failures.push('unexpected relay request');
+            return dialog.dismiss();
+          }
+          actions.push('pass');
+          await dialog.accept(JSON.stringify(grant));
+        });
+        await page.addInitScript(() => {
+          window.policies = [];
+          window.RTCPeerConnection = class extends RTCPeerConnection {
+            constructor(config) {
+              super(config);
+              window.policies.push(this.getConfiguration().iceTransportPolicy);
+            }
+          };
+          const media = navigator.mediaDevices;
+          const capture = media.getUserMedia.bind(media);
+          window.captures = 0;
+          media.getUserMedia = (arg) => {
+            window.captures++;
+            return capture(arg);
+          };
+        });
+        await page.route('**/*', async (route) => {
+          const req = route.request();
+          const { pathname, origin } = new URL(req.url());
+          if (origin === 'https://visit.invalid') {
+            if (pathname === '/')
               return route.fulfill({
-                json: { verifiedPair: signed, code: result },
+                contentType: 'text/html',
+                body: '<!doctype html><div id="visit"></div>',
               });
+            if (pathname === '/face.ttf') return route.fulfill({ status: 204 });
+            if (pathname === '/exchange' && req.method() === 'POST') {
+              const input = req.postDataJSON();
+              const { action, other, code } = input;
+              actions.push(action);
+              if (action === 'options') return route.fulfill({ json: options });
+              if (action === 'stop') return route.fulfill({ json: {} });
+              if (action === 'ring') {
+                if (
+                  !options.canRing ||
+                  input.family !== family ||
+                  input.discovery ||
+                  input.relay !== grant?.address ||
+                  actions.join() !== 'options,ring'
+                )
+                  failures.push('unexpected ring');
+                return route.fulfill({ json: {} });
+              }
+              const mode = options.groupOnly ? 'group' : 'family';
+              if (
+                [mode + '-host', mode + '-join', mode + '-reply'].includes(
+                  action,
+                )
+              ) {
+                if (
+                  input.discovery ||
+                  (!action.endsWith('reply') &&
+                    (input.relay !== grant?.address ||
+                      input.family !== family)) ||
+                  (action === 'family-reply' && input.relay) ||
+                  (grant && !actions.includes('pass'))
+                )
+                  failures.push('wrong endpoint');
+                const target = mode === 'group' ? other : 1 - seat;
+                const key = mode + [seat, target].sort().join('-');
+                if (!rooms.has(key))
+                  rooms.set(key, {
+                    offer: Promise.withResolvers(),
+                    reply: Promise.withResolvers(),
+                  });
+                const { offer, reply } = rooms.get(key);
+                if (action.endsWith('host')) offer.resolve(code);
+                if (action.endsWith('reply')) reply.resolve(code);
+                const result = action.endsWith('host')
+                  ? await reply.promise
+                  : action.endsWith('join')
+                    ? await offer.promise
+                    : undefined;
+                return route.fulfill({
+                  json: { verifiedPair: signed, code: result },
+                });
+              }
             }
           }
+          failures.push(pathname);
+          return route.abort();
+        });
+        await page.goto('https://visit.invalid/');
+        await page.addStyleTag({ content: scripts.css });
+        await page.addScriptTag({ content: scripts.js });
+        if (
+          options.paired &&
+          !options.discovery &&
+          !options.canRing &&
+          (options.answerDirect === true ||
+            (grant && options.answerRelay === grant.address))
+        )
+          return page;
+        await page.locator('dialog h2').waitFor();
+        assert.deepEqual(actions, ['options']);
+        if (
+          grant ||
+          (options.canRing === true &&
+            !options.groupOnly &&
+            !options.answerDirect)
+        )
+          return page;
+        assert.equal(
+          await page
+            .getByRole('button', {
+              name: /Ring|Direct visit|Host a visit|relay/i,
+            })
+            .count(),
+          0,
+        );
+        return page;
+      }
+      if (scenario === 'approval') {
+        for (const invalid of [
+          { ...pair, answerDirect: true },
+          { ...pair, contact: 'host' },
+          { ...pair, answerDiscovery: 'stun:meet.invalid:3479' },
+          { ...pair, answerDirect: true, canRing: true },
+          { ...group, canRing: true },
+          { ...pair, relay: 'turns:relay.invalid:65536' },
+          { ...pair, relay: 'turns:user@relay.invalid:443' },
+          {
+            ...pair,
+            relay: 'turns:relay.invalid:443',
+            answerRelay: 'turns:other.invalid:443',
+          },
+          { ...pair, discovery: 'stun:different.invalid:3478' },
+          { ...pair, relay: 'turn:meet.invalid:3478' },
+          { ...group, temporary: false },
+          { family },
+        ]) {
+          const page = await open(invalid);
+          assert.match(
+            await page.getByRole('alert').innerText(),
+            /Close visit/,
+          );
+          await page.getByRole('button', { name: 'Close visit' }).waitFor();
+          await page.close();
         }
-        failures.push(pathname);
-        return route.abort();
-      });
-      await page.goto('https://visit.invalid/');
-      await page.addStyleTag({ content: scripts.css });
-      await page.addScriptTag({ content: scripts.js });
-      await page.locator('dialog h2').waitFor();
-      assert.deepEqual(actions, ['options']);
-      assert.equal(
-        await page
-          .getByRole('button', {
-            name: /Ring|Direct visit|Host a visit|relay/i,
-          })
-          .count(),
-        0,
-      );
-      return page;
-    }
-    for (const invalid of [
-      { ...pair, answerDirect: true },
-      { ...pair, contact: 'host' },
-      { ...pair, discovery: 'stun:different.invalid:3478' },
-      { ...pair, relay: 'turn:meet.invalid:3478' },
-      { ...group, temporary: false },
-      { family },
-    ]) {
-      const page = await open(invalid);
-      assert.match(await page.getByRole('alert').innerText(), /Close visit/);
-      await page.getByRole('button', { name: 'Close visit' }).waitFor();
-      await page.close();
-    }
-    for (const signed of [false, true]) {
-      rooms.clear();
-      const a = await open(pair, 0, signed),
-        b = await open(pair, 1);
-      assert.equal(
-        await a
-          .getByRole('button', { name: 'Direct', exact: true })
-          .getAttribute('aria-pressed'),
-        'true',
-      );
-      await click(a, 'Invite');
-      await click(b, 'Wait for invitation');
-      if (!signed) {
-        await a.getByRole('alert').waitFor();
-        assert.equal(await a.getByText('Continue visit').count(), 0);
-      } else {
-        await click(a, 'Continue visit');
-        await click(b, 'Continue visit');
-        await a.getByLabel('Visit message', { exact: true }).fill('Hello');
+        for (const signed of [false, true]) {
+          rooms.clear();
+          const a = await open(pair, 0, signed),
+            b = await open(pair, 1);
+          assert.equal(
+            await a
+              .getByRole('button', { name: 'Direct', exact: true })
+              .getAttribute('aria-pressed'),
+            'true',
+          );
+          await click(a, 'Invite');
+          await click(b, 'Wait for invitation');
+          if (!signed) {
+            await a.getByRole('alert').waitFor();
+            assert.equal(await a.getByText('Continue visit').count(), 0);
+          } else {
+            await click(a, 'Continue visit');
+            await click(b, 'Continue visit');
+            await a.getByLabel('Visit message', { exact: true }).fill('Hello');
+            await click(a, 'Send');
+            await b.getByText('Hello', { exact: true }).waitFor();
+          }
+          for (const page of [a, b]) {
+            assert.equal(await page.evaluate(() => window.captures), 0);
+            await page.close();
+          }
+        }
+      } else if (scenario === 'ring' || scenario === 'relay') {
+        // Simulate acceptance in the native prompt. Ringing needs no pass.
+        const fixture =
+          scenario === 'relay'
+            ? await require('./tv-call-fixtures.cjs').familyRelay(t, 3)
+            : undefined;
+        rooms.clear();
+        const relay = fixture?.relay;
+        const a = await open(
+          { ...pair, canRing: true, relay },
+          0,
+          true,
+          fixture?.grants[0],
+        );
+        assert.equal(
+          await a
+            .getByRole('button', { name: 'Direct', exact: true })
+            .getAttribute('aria-pressed'),
+          'true',
+        );
+        if (relay) await click(a, 'Family relay');
+        await click(a, 'Ring');
+        await a.getByText('Invitation delivered').waitFor();
+        const b = await open(
+          {
+            family,
+            paired: true,
+            ...(relay ? { relay, answerRelay: relay } : { answerDirect: true }),
+          },
+          1,
+          true,
+          fixture?.grants[1],
+        );
+        for (const page of [a, b]) await click(page, 'Continue visit');
+        await a.getByLabel('Visit message', { exact: true }).fill('Hi');
         await click(a, 'Send');
-        await b.getByText('Hello', { exact: true }).waitFor();
+        await b.getByText('Hi', { exact: true }).waitFor();
+        for (const page of [a, b]) {
+          assert.deepEqual(await page.evaluate(() => window.policies), [
+            relay ? 'relay' : 'all',
+          ]);
+          assert.equal(await page.evaluate(() => window.captures), 0);
+          await page.close();
+        }
+        if (relay) {
+          const trio = await open(
+            { ...group, relay },
+            0,
+            true,
+            fixture.grants[2],
+          );
+          assert.equal(
+            await trio
+              .getByRole('button', { name: 'Direct', exact: true })
+              .getAttribute('aria-pressed'),
+            'true',
+          );
+          await click(trio, 'Family relay');
+          assert.equal(await trio.evaluate(() => window.policies.length), 0);
+          await trio.close();
+        }
+      } else {
+        const pages = await Promise.all(
+          [0, 1, 2].map((groupSeat) =>
+            open({ ...group, groupSeat }, groupSeat),
+          ),
+        );
+        const all = (fn) => Promise.all(pages.map(fn));
+        await all((page) => click(page, 'Start together'));
+        await all((page) =>
+          page
+            .getByText('All three participants verified.', { exact: false })
+            .waitFor(),
+        );
+        await all(async (page) =>
+          assert.equal(await page.evaluate(() => window.captures), 0),
+        );
+        await all((page) => click(page, 'Audio only'));
+        await all((page) => page.locator('.tv-tiles figure').nth(1).waitFor());
+        await all(async (page) =>
+          assert.equal(await page.evaluate(() => window.captures), 1),
+        );
       }
-      for (const page of [a, b]) {
-        assert.equal(await page.evaluate(() => window.captures), 0);
-        await page.close();
-      }
-    }
-    const pages = await Promise.all(
-      [0, 1, 2].map((groupSeat) => open({ ...group, groupSeat }, groupSeat)),
-    );
-    const all = (fn) => Promise.all(pages.map(fn));
-    await all((page) => click(page, 'Start together'));
-    await all((page) =>
-      page
-        .getByText('All three participants verified.', { exact: false })
-        .waitFor(),
-    );
-    await all(async (page) =>
-      assert.equal(await page.evaluate(() => window.captures), 0),
-    );
-    await all((page) => click(page, 'Audio only'));
-    await all((page) => page.locator('.tv-tiles figure').nth(1).waitFor());
-    await all(async (page) =>
-      assert.equal(await page.evaluate(() => window.captures), 1),
-    );
-    assert.deepEqual(failures, []);
-  },
-);
+      assert.deepEqual(failures, []);
+    },
+  );

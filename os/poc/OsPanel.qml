@@ -53,7 +53,16 @@ Item {
     }
     onWifiOpenChanged: if (!wifiOpen) wifi.clear()
     onBluetoothOpenChanged: if (!bluetoothOpen) bluetooth.clear()
+    property var preview: ({})
+    function refreshPreview() { preview = osControls.previewBuilds() }
+    Timer {
+        interval: 5000
+        running: menu.visible
+        repeat: true
+        onTriggered: panel.refreshPreview()
+    }
     function openMenu() {
+        refreshPreview()
         wifiOpen = false
         bluetoothOpen = false
         home.customizing = false
@@ -150,6 +159,18 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 font.pixelSize: 28
                 text: panel.confirmation ? panel.actions[panel.confirmation] + "?" : "Crux Garden OS"
+            }
+            Caption {
+                objectName: "osVersion"
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: menu.width - 32
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                visible: !!panel.preview.running
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+                text: visible ? "Preview " + panel.preview.running +
+                    (panel.preview.staged && panel.confirmation !== 3 ? " · Restart to apply " + panel.preview.staged : "") : ""
             }
             Caption {
                 anchors.horizontalCenter: parent.horizontalCenter

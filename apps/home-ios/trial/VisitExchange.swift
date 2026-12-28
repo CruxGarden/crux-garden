@@ -16,6 +16,15 @@ final class VisitExchange: ObservableObject {
   @Published private(set) var presented = false
   @Published var selectingProfile = false
   @Published private(set) var review: VisitMeetingProfile?
+  struct Wait {
+    let family: String
+    let route: VisitPath
+    let endpoint: String?
+    let until: Date
+    let incoming: Bool
+  }
+  @Published private(set) var waiting: Wait?
+  @Published var waitFailed = false
   private(set) var assisted = false
   private var meeting: VisitMeeting?
   private var introduction: Task<Void, Never>?
@@ -52,14 +61,16 @@ final class VisitExchange: ObservableObject {
     if enabled { monitor() } else { close() }
   }
   func selectProfile() {
-    guard active, !presented, !selectingProfile, review == nil, incoming == nil, wire == nil else {
+    guard active, waiting == nil, !presented, !selectingProfile, review == nil, incoming == nil,
+      wire == nil
+    else {
       return
     }
     stopWatching()
     selectingProfile = true
   }
   func reviewProfile(_ file: Data, for id: UUID) throws {
-    guard active, visitID == id, !presented, review == nil,
+    guard active, waiting == nil, visitID == id, !presented, review == nil,
       incoming == nil, wire == nil, watchers.isEmpty
     else {
       throw VisitFailure.denied
@@ -67,17 +78,70 @@ final class VisitExchange: ObservableObject {
     review = try VisitMeetingProfile(file)
     selectingProfile = false
   }
-  func approveProfile(for id: UUID) {
+  func approveProfile(for id: UUID, relay: VisitRelay? = nil, listen: VisitPath? = nil) {
     guard active, visitID == id, !presented, let profile = review, incoming == nil, wire == nil
     else { return }
     review = nil
     selectingProfile = false
+    guard relay?.valid != false,
+      listen == nil || profile.seat == nil,
+      listen != .lookup || profile.discovery != nil,
+      listen != .relay || relay != nil
+    else {
+      close()
+      waitFailed = true
+      return
+    }
     assisted = true
-    meeting = VisitMeeting(profile, post: meetingPost)
+    let session = VisitMeeting(profile, relay: relay, post: meetingPost)
+    meeting = session
+    guard let listen else {
+      presented = true
+      return
+    }
+    let endpoint = listen == .relay ? relay?.address : listen == .lookup ? profile.discovery : nil
+    let until = Date().addingTimeInterval(300)
+    waiting = Wait(
+      family: profile.family, route: listen, endpoint: endpoint, until: until, incoming: false)
+    waitDeadline(300, id)
+    introduction = Task { [weak self] in
+      do {
+        try await session.listen(listen)
+        guard let self, !Task.isCancelled, self.active, self.meeting === session else { return }
+        guard Date() < until else { throw VisitFailure.stopped }
+        self.introduction = nil
+        self.waiting = Wait(
+          family: profile.family, route: listen, endpoint: endpoint,
+          until: Date().addingTimeInterval(40), incoming: true)
+        self.waitDeadline(40, id)
+      } catch {
+        guard let self, !Task.isCancelled, self.meeting === session else { return }
+        self.close(ifCurrent: id)
+        self.waitFailed = true
+      }
+    }
+  }
+  private func waitDeadline(_ seconds: Int, _ id: UUID) {
+    deadline?.cancel()
+    let work = DispatchWorkItem { [weak self] in self?.close(ifCurrent: id) }
+    deadline = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds), execute: work)
+  }
+  func acceptInvitation(for id: UUID) {
+    guard active, visitID == id, let waiting, waiting.incoming, Date() < waiting.until,
+      meeting != nil, !presented
+    else { return }
+    deadline?.cancel()
+    self.waiting = nil
     presented = true
+    limit(15)
+  }
+  func grant(_ address: String, for id: UUID) -> String? {
+    guard active, presented, visitID == id, assisted else { return nil }
+    return meeting?.grant(address)
   }
   func open() {
-    guard active, !presented, review == nil, !selectingProfile else { return }
+    guard active, waiting == nil, !presented, review == nil, !selectingProfile else { return }
     stopWatching()
     if incoming == nil { reset() }
     presented = true
@@ -87,6 +151,8 @@ final class VisitExchange: ObservableObject {
     visitID = UUID()
     selectingProfile = false
     review = nil
+    waiting = nil
+    waitFailed = false
     assisted = false
     stopWatching()
     reset()
@@ -133,7 +199,8 @@ final class VisitExchange: ObservableObject {
   // No push registration, polling or background audio. These are incoming
   // listeners only, active while using the app outside the visit screen.
   private func monitor() {
-    guard active, !presented, !selectingProfile, review == nil, wire == nil, watchers.isEmpty,
+    guard active, waiting == nil, !presented, !selectingProfile, review == nil, wire == nil,
+      watchers.isEmpty,
       let list = try? read()
     else { return }
     for contact in list where contact.ringing {
@@ -191,7 +258,7 @@ final class VisitExchange: ObservableObject {
           return
         }
         pending = reply
-        limit(action.hasSuffix("-reply") ? 15 : 85)
+        limit(action == "ring" ? 45 : action.hasSuffix("-reply") ? 15 : 85)
         introduction = Task { [weak self] in
           do {
             let result = try await meeting.exchange(data)

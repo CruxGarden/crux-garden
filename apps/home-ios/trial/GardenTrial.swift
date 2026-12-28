@@ -146,8 +146,12 @@ private struct Explorer: View {
                     Spacer()
                     if !nav.previewing {
                         Menu {
-                            Button("Visit family",systemImage:"video"){visits.open()}
-                            Button("Use a visit file…", systemImage: "doc.badge.plus") { visits.selectProfile() }
+                            if visits.waiting != nil {
+                              Button("Stop listening", systemImage: "bell.slash") { visits.close() }
+                            } else {
+                              Button("Visit family",systemImage:"video"){visits.open()}
+                              Button("Use a visit file…", systemImage: "doc.badge.plus") { visits.selectProfile() }
+                            }
                             Button("Connect to Home",systemImage:"house"){connected=true}
                             Button("Search Files", systemImage: "magnifyingglass") { searching = true }
                             if nav.current.modifiable {

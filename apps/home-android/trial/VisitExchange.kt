@@ -206,8 +206,10 @@ internal class VisitAttempt(
 
 /** Page actions run in sequence off the UI thread. Listening never blocks polls. */
 internal class VisitExchange(private val context: Context, private val contacts: VisitContacts,
-    private var incoming: VisitAttempt?, meeting: VisitMeeting? = null) : Closeable {
-    private val assisted = meeting?.let { VisitAssistance(it) }
+    private var incoming: VisitAttempt?, meeting: VisitMeeting? = null,
+    answer: MeetingRoute? = null) : Closeable {
+    private val assisted = meeting?.let { VisitAssistance(it, answer) }
+    fun grant(address: String): String = checkNotNull(assisted).grant(address)
     @Volatile private var closed = false
     private val work = Executors.newSingleThreadExecutor()
     private val host = Executors.newSingleThreadExecutor()

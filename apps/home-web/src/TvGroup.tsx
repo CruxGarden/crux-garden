@@ -736,7 +736,8 @@ export function TvGroup({
   post: Post;
 }) {
   const { family, relay, discovery } = options;
-  const fixedRelay = !!(temporary && relay);
+  // A phone may have a pass available without choosing to use it.
+  const fixedRelay = !!(!mobile && temporary && relay);
   const [route, choose] = useState<Route>(
     fixedRelay ? 'relay' : (incoming ?? 'direct'),
   );

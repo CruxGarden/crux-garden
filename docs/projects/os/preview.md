@@ -6,7 +6,7 @@
 
 ### Already running Home on a TV?
 
-Leave the installer USB unplugged. Back up your [Home library](#protect-the-library) before updating. Connect the installed PC to the internet and leave it on. It starts a check 10–20 minutes after startup, then about every 12 hours. Downloads can take longer. A signed update takes effect on the **next restart after the download finishes**. On the TV press **F12 → Restart**.
+Leave the installer USB unplugged. Back up your [Home library](#protect-the-library) before updating. Connect the installed PC to the internet and leave it on. It starts a check 10–20 minutes after startup, then about every 12 hours. Downloads can take longer. A signed update takes effect on the **next restart after the download finishes**. On the TV press **F12 → Restart**. On builds with the update indicator, open **Settings → System** to check the running preview number. **Restart to apply** appears when the next verified update is ready.
 
 If you want to check progress, press **Ctrl+Alt+F2** and sign in with your local administrator account. Run `cat /usr/share/crux-os/sequence` for the running build number and `sudo crux-update status` for pending updates. Use [the update commands](#administrator-commands) to request an immediate check. Return to Home with **Ctrl+Alt+F1**. If the version file is missing, stop and identify the installed image first.
 
@@ -76,7 +76,7 @@ In the living Plasma Garden, Gyro lights the flowers. Choose lighting in Setting
 
 ### Connect and update
 
-**Newer development builds only.** Open **Settings → Wi-Fi** or **F12 → Wi-Fi**. Select a network, enter the password with a keyboard and confirm **Connect**. To switch, disconnect first. For a changed password, disconnect, choose **Forget** and join again. Home manages networks it saved. The offline USB preview stays offline.
+**Newer development builds only.** Open **Settings → Wi-Fi** or **F12 → Wi-Fi**. Select a network. On builds with the on-screen keypad, use the remote arrows and Select to enter a password with printable ASCII characters. A keyboard also works and supports international characters. Confirm **Connect**. To switch, disconnect first. For a changed password, disconnect, choose **Forget** and join again. Home manages networks it saved. The offline USB preview stays offline.
 
 Connect Ethernet, or press **Ctrl+Alt+F2** and sign in with your administrator account. Run `sudo nmtui` and choose **Activate a connection** for supported Wi-Fi. Log out and press **Ctrl+Alt+F1** to return to Home.
 

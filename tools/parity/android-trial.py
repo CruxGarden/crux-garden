@@ -25,9 +25,10 @@ CALENDAR_ONLY = os.environ.get('GARDEN_CALENDAR_TRIAL') == '1'
 REVIEW_ONLY = os.environ.get('GARDEN_REVIEW_TRIAL') == '1'
 REPLAY_ONLY = os.environ.get('GARDEN_FILES_REPLAY_ONLY') == '1'
 ACCESS_ONLY = os.environ.get('GARDEN_FILES_ACCESS_ONLY') == '1'
+PREVIEW_ONLY = os.environ.get('GARDEN_FILES_PREVIEW_ONLY') == '1'
 # Stop inside the trial so the owner and AVD finally blocks can still run.
 FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not any(
-    (CALENDAR_ONLY, REPEATED_HOUR, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY, ACCESS_ONLY, HOUSEHOLD_ONLY))
+    (CALENDAR_ONLY, REPEATED_HOUR, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY, ACCESS_ONLY, HOUSEHOLD_ONLY, PREVIEW_ONLY))
 DEADLINE = time.monotonic() + (1500 if FULL_TOUR else 780)
 
 
@@ -595,11 +596,40 @@ def connected(runtime, screen):
 
     with paired_owner(runtime, repeated_hour=REPEATED_HOUR, calendar_only=CALENDAR_ONLY, review_only=REVIEW_ONLY,
                       lighting_only=LIGHTING_ONLY, replay_only=REPLAY_ONLY, access_only=ACCESS_ONLY,
-                      household_only=HOUSEHOLD_ONLY) as owner:
+                      household_only=HOUSEHOLD_ONLY, preview_only=PREVIEW_ONLY) as owner:
         action("File actions")
         action("Connect to Home")
         pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
+        if PREVIEW_ONLY:
+            denied = 'On Home, open Devices → Share previews → Allow previews.'
+            action('Cloud.txt', wait_for_text('Cloud.txt'))
+            action('Preview', wait_for_text('Preview'))
+            action('Close', wait_for_text(denied))
+            owner.step('allow-previews')
+            action('Preview', wait_for_text('Preview'))
+            action('Close', wait_for_text('Garden field notes'))
+            action('Up', wait_for_text('Preview'))
+            action('Leaf.png', wait_for_text('Leaf.png'))
+            action('Preview', wait_for_text('Preview'))
+
+            def photo_visible(nodes):
+                return any(n['class'] == 'android.widget.ImageView' and n['content-desc'] == 'Leaf.png' for n in nodes)
+
+            until = time.monotonic() + 25
+            while not photo_visible(wait_for_text('Leaf.png')):
+                if time.monotonic() >= until:
+                    raise ValueError('Missing the authorized photo')
+                time.sleep(.3)
+            owner.step('stop-previews')
+            cleared = wait_for_text(denied)
+            if photo_visible(cleared):
+                raise ValueError('Photo remained after revoking access')
+            action('Close', cleared)
+            action('Up', wait_for_text('Preview'))
+            wait_for_text('Dewdrop')
+            print('FILE_PREVIEW_UI [true,true,true]')
+            return
         if REPEATED_HOUR:
             call('shell', 'settings', 'put', 'global', 'auto_time_zone', '0')
             call('shell', 'cmd', 'alarm', 'set-timezone', 'America/Los_Angeles')

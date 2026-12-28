@@ -2,6 +2,7 @@
 // transport is substituted. Run the packaged Android code against the TV
 // C++ helper and family signaling service with generated identities.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -43,17 +44,20 @@ const cases = [
   [2, 0, false],
   [2, 1, true],
   [3, 1, false],
+  [2, 0, false, false, false, true],
+  [3, 1, false, false, false, true],
 ];
 if (swift) cases.push([3, 1, true, true]);
 // Fresh identities for the app UI. Chromium supplies only synthetic tracks.
 cases.push([2, 0, false, false, true]);
-for (const [count, mobile, lookup, mixed, media] of cases) {
+for (const [count, mobile, lookup, mixed, media, viaRelay] of cases) {
   test(
     'Android seat ' +
       (mobile + 1) +
       ' of ' +
       count +
-      (lookup ? ' with lookup' : '') +
+      (lookup ? ' with incoming lookup ring' : '') +
+      (viaRelay ? ' with relay' : '') +
       (mixed ? ' alongside iOS + TV' : '') +
       (media ? ' with bidirectional TV media' : ''),
     { timeout: media ? 60000 : 30000 },
@@ -81,7 +85,13 @@ for (const [count, mobile, lookup, mixed, media] of cases) {
       const { port } = service.address();
       const family = '127.0.0.1:' + port;
       const discovery = 'stun:127.0.0.1:3478';
-      const route = lookup ? { family, discovery } : { family };
+      const relay = viaRelay ? 'turns:relay.example:443' : undefined;
+      const pass = viaRelay ? {
+        format: 'crux-family-relay-1', address: relay,
+        user: randomBytes(16).toString('hex'), credential: randomBytes(32).toString('hex'),
+        expires: Math.floor(Date.now()/1000) + 900,
+      } : undefined;
+      const route = lookup ? { family, discovery } : viaRelay ? { family, relay } : { family };
       const prefix = count === 2 ? 'family-' : 'group-';
       const profiles = ['first', 'second', 'third']
         .slice(0, count)
@@ -105,15 +115,17 @@ for (const [count, mobile, lookup, mixed, media] of cases) {
           },
         ];
       };
-      const phone = () => {
+      const phone = (listen = false) => {
         const [send, next] = line(adb, launch);
         send(JSON.stringify(profiles[mobile]));
+        send(JSON.stringify({ pass, listen }));
         return async (request, corrupt = false) => {
           send(JSON.stringify(request));
           for (;;) {
             const packet = JSON.parse(await next());
             if (packet.result || packet.rejected) return packet;
             assert.ok(/^[0-9a-f]{64}$/.test(packet.room));
+            if (pass) assert.ok(!JSON.stringify(packet).includes(pass.credential));
             if (corrupt) {
               // Echoing our own signed nonce cannot solicit a confirmation or SDP.
               send(packet.data);
@@ -133,24 +145,38 @@ for (const [count, mobile, lookup, mixed, media] of cases) {
           }
         };
       };
+      const infoFor = (profile) => ({
+        ...process.env,
+        CG_TV_TEST_MEETING_TOKEN: token,
+        CG_TV_TEST_DISCOVERY: discovery,
+        CG_TV_TEST_RELAY_ADDRESS: relay,
+        CG_TV_TEST_SIGNING_KEY: profile.signingKey,
+        CG_TV_TEST_GROUP_KEYS: profile.groupKeys?.join(','),
+        CG_TV_TEST_PEER_KEY: profile.peerKey,
+      });
+      const listen = count === 2 && lookup;
       const screens = await Promise.all(
         profiles.map(async (profile, index) => {
           if (index === mobile) {
-            const request = phone();
+            const request = phone(listen);
             const exchange = async (data) => {
               const packet = await request(data);
               assert.ok(packet.result, data.action);
               return packet.result;
             };
             if (media) return exchange;
+            // Qt must start the incoming ring before Android can read its
+            // approved answer route. Defer this options read to avoid deadlock.
+            if (listen) return exchange;
             const info = await exchange({ action: 'options' });
             assert.deepEqual(
               info,
               count === 2
-                ? { family, discovery, paired: true }
+                ? { family, discovery, paired: true, canRing: true, ...(relay && { relay }) }
                 : {
                     family,
                     discovery,
+                    ...(relay && { relay }),
                     groupOnly: true,
                     temporary: true,
                     groupSeat: mobile,
@@ -171,14 +197,7 @@ for (const [count, mobile, lookup, mixed, media] of cases) {
             assert.equal((await ask({ action: 'options' })).groupSeat, index);
             return ask;
           }
-          const [, next] = line(tv, ['--serve', String(port)], {
-            ...process.env,
-            CG_TV_TEST_MEETING_TOKEN: token,
-            CG_TV_TEST_DISCOVERY: discovery,
-            CG_TV_TEST_SIGNING_KEY: profile.signingKey,
-            CG_TV_TEST_GROUP_KEYS: profile.groupKeys?.join(','),
-            CG_TV_TEST_PEER_KEY: profile.peerKey,
-          });
+          const [, next] = line(tv, ['--serve', String(port)], infoFor(profile));
           const origin = 'http://' + (await next());
           assert.match(origin, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
           const request = async (data) => {
@@ -203,6 +222,18 @@ for (const [count, mobile, lookup, mixed, media] of cases) {
         t.diagnostic('VISIT_PAIR_MEDIA ' + JSON.stringify(observations));
         return;
       }
+      if (listen) {
+        await Promise.all([
+          screens[0]({action: 'ring', ...route}),
+          screens[1]({action: 'options'}).then(info => assert.deepEqual(info,
+            { family, discovery, paired: true, answerDiscovery: discovery })),
+        ]);
+      } else if (viaRelay && count === 2) {
+        const [, ring] = line(tv, ['--listen-relay', String(port)], infoFor(profiles[1]));
+        await screens[0]({action: 'ring', ...route});
+        assert.equal(await ring(), 'RING');
+      }
+      if (viaRelay) await screens[mobile]({action: 'testGrant', address: relay});
       const verify = (result, type) => {
         assert.equal(result.verifiedPair, true);
         const data = JSON.parse(
@@ -211,7 +242,7 @@ for (const [count, mobile, lookup, mixed, media] of cases) {
         assert.equal(data.type, type);
         assert.deepEqual(
           data.sdp.match(/typ \w+/g),
-          lookup ? ['typ host', 'typ srflx'] : ['typ host'],
+          viaRelay ? ['typ relay'] : lookup ? ['typ host', 'typ srflx'] : ['typ host'],
         );
       };
       const edge = (other) => (count === 2 ? {} : { other });
@@ -249,6 +280,11 @@ for (const [count, mobile, lookup, mixed, media] of cases) {
       await expectBlocked({ ...start, relay: 'turn:other.invalid:53' });
       await expectBlocked({ action: 'direct-status' });
       if (count === 3) await expectBlocked({ ...start, other: 2 });
+      if (viaRelay) {
+        await expectBlocked(start);
+        await expectBlocked({action: 'testGrant', address: 'turns:wrong.example:443'});
+        return;
+      }
       const tamper = phone();
       await tamper({ action: 'options' });
       await tamper(start, true);

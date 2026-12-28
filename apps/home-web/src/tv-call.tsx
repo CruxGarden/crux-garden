@@ -33,9 +33,10 @@ function validAlias(v: unknown): v is Pick<SavedTV, 'id' | 'label'> {
   );
 }
 type Place = { address: string; port: number };
-type FamilyProfile = Family & { paired: boolean };
+type FamilyProfile = Family & { paired: boolean; canRing?: true };
 type FamilyOptions = Family & {
   paired?: true;
+  canRing?: true;
   contact?: 'host' | 'guest';
   incoming?: Pick<SavedTV, 'id' | 'label'>;
   groupSeat?: number;
@@ -46,11 +47,30 @@ type FamilyOptions = Family & {
   answerDiscovery?: string;
 };
 
-// A phone opens an assisted visit from a single native approval. A profile
-// cannot answer, ring, supply TURN credentials or fall back to the TV menu.
-// Native code keeps the keys and checks the selected route on every exchange.
+// Accept only the public address in a native family pass. Never accept
+// credentials in options. The call window asks for the pass only on use.
+function mobileRelay(address: unknown) {
+  if (typeof address !== 'string') return false;
+  const loopback = /^turn:127\.0\.0\.1:([1-9]\d{0,4})\?transport=tcp$/.exec(
+    address,
+  );
+  if (loopback) return Number(loopback[1]) <= 65535;
+  const tls = /^turns:([a-zA-Z0-9.-]{1,253}):([1-9]\d{0,4})$/.exec(address);
+  if (!tls?.[1] || Number(tls[2]) > 65535) return false;
+  const labels = tls[1].split('.');
+  return (
+    labels.length > 1 &&
+    /^[a-z]/i.test(labels.at(-1)!) &&
+    labels.every((label) =>
+      /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label),
+    )
+  );
+}
+
+// Native code approves one audience. Only a separately accepted incoming
+// invitation can start a join, bound to its single approved route.
 function mobileMeeting(options: FamilyOptions) {
-  const { family, discovery, groupSeat } = options;
+  const { family, discovery, relay, groupSeat, canRing } = options;
   if (typeof family !== 'string' || !family || family.length > 259)
     return false;
   const url = new URL('https://' + family);
@@ -71,11 +91,18 @@ function mobileMeeting(options: FamilyOptions) {
     )
       return false;
   }
+  if (relay !== undefined && !mobileRelay(relay)) return false;
   const fields = Object.keys(options).filter(
-    (k) => k !== 'family' && k !== 'discovery',
+    (k) => k !== 'family' && k !== 'discovery' && k !== 'relay',
   );
-  if (groupSeat === undefined)
-    return fields.length === 1 && options.paired === true;
+  if (groupSeat === undefined) {
+    if (options.paired !== true) return false;
+    if (fields.length === 1) return true;
+    if (fields.length !== 2) return false;
+    if (canRing === true) return true;
+    const answer = approvedAnswer(options);
+    return !!answer && answer.discovery === discovery && answer.relay === relay;
+  }
   return (
     fields.length === 3 &&
     [0, 1, 2].includes(groupSeat) &&
@@ -356,25 +383,31 @@ function connect(
           ? mobile
             ? 'The other person left or the connection was lost.'
             : 'The other TV left or the connection was lost.'
-          : meeting?.ring && !rang
-            ? meeting.server.relay
-              ? 'No answer. Ask the other home to choose Wait via relay with the same family relay.'
-              : meeting.server.discovery
-                ? 'No answer. Ask the other home to choose Wait with lookup using the same address helper.'
-                : 'No answer. Ask the other home to select Wait for a call in Visit family.'
-            : meeting?.server.relay
-              ? 'Couldn’t connect through the family relay. Check both passes and choose the same route on both TVs.'
-              : rang
-                ? 'The other TV didn’t join. If a direct connection fails, you can both choose another route.'
-                : meeting
-                  ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
-                  : saved
-                    ? 'Couldn’t reach or verify your saved TV. Check that the other TV is waiting or has ringing on. No connection service or relay was used.'
-                    : direct
-                      ? mobile
-                        ? 'Couldn’t connect directly. Try hosting on the other device. No connection service or relay was used.'
-                        : 'The TVs couldn’t connect directly. Try hosting on the other TV. No connection service or relay was used.'
-                      : failure,
+          : mobile && meeting
+            ? meeting.ring && !rang
+              ? 'No answer. Ask the other person to listen using the same connection.'
+              : meeting.server.relay
+                ? 'Couldn’t connect through the relay. Check that both passes are current and use the same relay.'
+                : 'Couldn’t connect. Start within 45 seconds of each other. If direct calls are blocked, reopen the visit with a family relay pass on each device.'
+            : meeting?.ring && !rang
+              ? meeting.server.relay
+                ? 'No answer. Ask the other home to choose Wait via relay with the same family relay.'
+                : meeting.server.discovery
+                  ? 'No answer. Ask the other home to choose Wait with lookup using the same address helper.'
+                  : 'No answer. Ask the other home to select Wait for a call in Visit family.'
+              : meeting?.server.relay
+                ? 'Couldn’t connect through the family relay. Check both passes and choose the same route on both TVs.'
+                : rang
+                  ? 'The other TV didn’t join. If a direct connection fails, you can both choose another route.'
+                  : meeting
+                    ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
+                    : saved
+                      ? 'Couldn’t reach or verify your saved TV. Check that the other TV is waiting or has ringing on. No connection service or relay was used.'
+                      : direct
+                        ? mobile
+                          ? 'Couldn’t connect directly. Try hosting on the other device. No connection service or relay was used.'
+                          : 'The TVs couldn’t connect directly. Try hosting on the other TV. No connection service or relay was used.'
+                        : failure,
     });
   }
   async function answer() {
@@ -1288,12 +1321,21 @@ function TVCall() {
             setGroup({
               family,
               discovery,
+              relay,
               seat: options.groupSeat,
               temporary: true,
             });
             return show({ state: 'group' });
           }
-          configure({ family, discovery, paired: true });
+          const server = approvedAnswer(options);
+          if (server) return start({ host: false, server, paired: true });
+          configure({
+            family,
+            discovery,
+            relay,
+            paired: true,
+            canRing: options.canRing,
+          });
           return show({ state: 'family' });
         }
         if (options.contact !== undefined) {
@@ -1408,7 +1450,7 @@ function TVCall() {
     if (
       options &&
       !document.hidden &&
-      !(mobile && ring) &&
+      (!mobile || !ring || options.canRing === true) &&
       (route !== 'relay' || options.relay) &&
       (route !== 'lookup' || options.discovery)
     )
@@ -1535,9 +1577,11 @@ function TVCall() {
         )}
         {view.state === 'ringing' && (
           <>
-            <h2>Ringing the other TV…</h2>
+            <h2>{mobile ? 'Ringing…' : 'Ringing the other TV…'}</h2>
             <p role="status">
-              Waiting for the other TV to receive your invitation.
+              {mobile
+                ? 'Waiting for delivery.'
+                : 'Waiting for the other TV to receive your invitation.'}
             </p>
           </>
         )}
@@ -1636,15 +1680,16 @@ function TVCall() {
               <bdi>{options.family}</bdi> exchanges invitations and sees network
               addresses.
             </p>
-            {(!mobile || options.discovery) && (
+            {(!mobile || options.discovery || options.relay) && (
               <RoutePicker options={options} route={route} choose={choose} />
             )}
             <p>
               {route === 'relay' ? (
                 <>
-                  Encrypted calls go through <bdi>{options.relay}</bdi>. Ring if
-                  they chose Wait via relay. Otherwise both TVs choose Family
-                  relay here.
+                  Encrypted calls go through <bdi>{options.relay}</bdi>.{' '}
+                  {mobile
+                    ? 'The relay sees your network address. Each person needs their own pass for the same relay.'
+                    : 'Ring if they chose Wait via relay. Otherwise both TVs choose Family relay here.'}
                 </>
               ) : route === 'lookup' ? (
                 <>
@@ -1660,9 +1705,17 @@ function TVCall() {
                 'If they chose Wait for a call, ring them at Home. If you’re both here, one invites and the other waits.'
               )}
             </p>
+            {mobile && options.canRing && (
+              <p>
+                Ring someone who is listening on this connection, or invite them
+                while they wait here.
+              </p>
+            )}
             <div className="visit-choices">
-              {!mobile && (
-                <button onClick={() => meet(true, true)}>Ring at Home</button>
+              {(!mobile || options.canRing) && (
+                <button onClick={() => meet(true, true)}>
+                  {mobile ? 'Ring' : 'Ring at Home'}
+                </button>
               )}
               <button onClick={() => meet(true)}>
                 {mobile ? 'Invite' : 'Invite the other TV'}

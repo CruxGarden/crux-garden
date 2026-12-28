@@ -24,6 +24,9 @@ ARCH = {"x86_64": "x86_64", "aarch64": "arm64"}.get(platform.machine())
 LIMIT = 1024 * 1024
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 READY_DIR = Path("/run/crux-os")
+# Unlike READY_DIR, this path lives directly in the root-owned /run.
+# A restart clears it. It is a UI hint only and never an update input.
+STAGED_NOTICE = Path("/run/crux-preview-staged")
 
 
 def require(condition, message):
@@ -223,6 +226,7 @@ def stage(history, check):
     finally:
         SOURCE.unlink()
     print(f"Staged preview {seq} for the next reboot")
+    return seq
 
 
 def ready_processes():
@@ -337,7 +341,14 @@ def main():
                   "An older Home may be unable to open them. Keep a separate backup "
                   "of the entire profile with Home closed.")
         else:
-            stage(history, action == "check")
+            staged = stage(history, action == "check")
+            if staged is not None:
+                # Publish just the verified sequence, never private state.
+                try:
+                    atomic(STAGED_NOTICE, str(staged).encode("ascii"))
+                    STAGED_NOTICE.chmod(0o644)
+                except OSError:
+                    print("Could not show the restart notice on TV.", file=sys.stderr)
 
 
 if __name__ == "__main__":

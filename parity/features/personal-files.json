@@ -3,6 +3,22 @@
   "goal": "Keep the same Crux and its contents while changing its placement. Use each platform’s own controls.",
   "criteria": [
     {
+      "id": "AC-personal-files-10",
+      "level": "ui",
+      "require": ["web"],
+      "test": "local-copy",
+      "expect": "Save a plain text copy of a saved note and an empty note. Reject stale, modified or unauthorized responses without starting another download.",
+      "expected": [2, 0]
+    },
+    {
+      "id": "AC-personal-files-9",
+      "level": "ui",
+      "require": ["web"],
+      "test": "local-playback",
+      "expect": "Read document text without interpreting markup, decline a mislabeled MP4, load a silent WAV on demand from Files and decode a WebM in Atlas Meta. Revoke the previous source and never read the original on selection.",
+      "expected": [1, 64, true, 2]
+    },
+    {
       "id": "AC-personal-files-8",
       "level": "pair",
       "require": ["ios->desktop", "android->desktop"],

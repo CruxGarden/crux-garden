@@ -14,6 +14,7 @@ async function main() {
   const lightingOnly = process.argv[4] === '--lighting-only';
   const repeatedHour = process.argv[4] === '--repeated-hour';
   const calendarOnly = process.argv[4] === '--calendar-only';
+  const previewOnly = process.argv[4] === '--preview-only';
   const reviewOnly = process.argv[4] === '--review-only';
   // Advance only this disposable owner process, never a phone or the system clock.
   const realNow = Date.now;
@@ -126,8 +127,35 @@ async function main() {
       text: '',
     });
     let revision = folder.revision;
+    if (previewOnly) {
+      const fs = require('node:fs');
+      const scratch = fs.mkdtempSync(join(require('node:os').tmpdir(), 'phone-preview-'));
+      try {
+        const samples = [
+          ['Cloud.txt', 'Garden field notes'],
+          ['Leaf.png', Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            'base64',
+          )],
+        ];
+        const urls = samples.map(([name, bytes]) => {
+          const source = join(scratch, name);
+          fs.writeFileSync(source, bytes);
+          return require('node:url').pathToFileURL(source).href;
+        });
+        const plan = await home.request({ op: 'inspect', id, revision, value: { folder: false, urls } });
+        assert.ifError(plan.error);
+        const saved = await home.request({ op: 'migrate', id, revision: plan.revision });
+        assert.ifError(saved.error);
+        revision = saved.revision;
+        for (const [name] of samples)
+          assert.ok(saved.rows.some(row => row.title === name && saved.rows[row.parent]?.id === id));
+      } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      }
+    }
     // Cross both the 24-connection Atlas page and the 96-hit search page.
-    for (let i = 1; !householdOnly && !lightingOnly && !accessOnly && !replayOnly && !calendarOnly && !repeatedHour && !reviewOnly && i <= 98; i++) {
+    for (let i = 1; !householdOnly && !lightingOnly && !accessOnly && !replayOnly && !calendarOnly && !repeatedHour && !reviewOnly && !previewOnly && i <= 98; i++) {
       const entry = await api('shelf', {
         op: 'create',
         id: folder.focus,
@@ -170,7 +198,7 @@ async function main() {
         revision,
       });
     }
-    finished.subscribe(afterRead);
+    if (!previewOnly) finished.subscribe(afterRead);
     // Count only outcomes on the phone transport. Never inspect request
     // headers, pairing secrets or draft bodies.
     const shelfPosts = [];
@@ -691,6 +719,21 @@ async function main() {
       ];
       steps.splice(1, steps.length - 1, ...reviews);
     }
+    const previewReads = [];
+    function observePreview({request, response}) {
+      if (request.socket.encrypted && request.url.startsWith('/api/preview?'))
+        previewReads.push([request.method, response.statusCode]);
+    }
+    if (previewOnly) {
+      finished.subscribe(observePreview);
+      async function authorize(enabled) {
+        const {devices: [phone]} = await api('devices');
+        assert.equal(!!phone.previews, !enabled);
+        await api('devices', { op: 'previews', id: phone.id, enabled });
+      }
+      steps.splice(1, steps.length - 1, ['allow-previews', () => authorize(true)],
+        ['stop-previews', () => authorize(false)]);
+    }
     let pending = false;
     control.on('request', async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
@@ -733,6 +776,16 @@ async function main() {
           devices.map((d) => d.name),
           ['Trial'],
         );
+        if (previewOnly) {
+          finished.unsubscribe(observePreview);
+          assert.equal(!!devices[0].previews, false);
+          const restricted = previewReads.some(([method, status]) => method === 'GET' && status === 403);
+          const seen = previewReads.filter(([method, status]) => method === 'GET' && status === 200).length >= 2;
+          const revoked = previewReads.some(([method, status]) => method === 'HEAD' && status === 403);
+          assert.ok(restricted && seen && revoked, JSON.stringify(previewReads));
+          console.log('FILE_PREVIEW_OWNER ' + JSON.stringify([restricted, seen, revoked]));
+          return;
+        }
         if (accessOnly) {
           finished.unsubscribe(observeRefusal);
           assert.ok(concurrentEdit && !(await concurrentEdit).error && inspected);

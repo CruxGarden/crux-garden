@@ -53,6 +53,21 @@ struct VisitMeetingCheck {
     try await Task.sleep(for: .milliseconds(20))
     precondition(replies == [409] && direct && !waiting.assisted)
     waiting.close()
+    started = false
+    waiting.selectProfile()
+    try waiting.reviewProfile(data, for: waiting.visitID)
+    let invitation = waiting.visitID
+    waiting.approveProfile(for: invitation, listen: .direct)
+    precondition(!waiting.presented && waiting.waiting?.incoming == false)
+    waiting.open()
+    precondition(!waiting.presented)
+    for _ in 0..<100 where !started { try await Task.sleep(for: .milliseconds(5)) }
+    precondition(started)
+    waiting.foreground(false)
+    waiting.foreground(true)
+    waiting.acceptInvitation(for: invitation)
+    try await Task.sleep(for: .milliseconds(20))
+    precondition(waiting.waiting == nil && !waiting.presented && !waiting.waitFailed)
   }
 
   static func main() async throws {
@@ -82,8 +97,27 @@ struct VisitMeetingCheck {
           response["status"] = 400
         }
       } else if command["approve"] != nil {
-        app.approveProfile(for: app.visitID)
-        if !app.presented { response["status"] = 403 }
+        do {
+          let pass = try (command["pass"] as? String).map { try VisitRelay(Data($0.utf8)) }
+          let path = (command["listen"] as? String).flatMap(VisitPath.init(rawValue:))
+          app.approveProfile(for: app.visitID, relay: pass, listen: path)
+          if path != nil {
+            for _ in 0..<1200 where app.waiting?.incoming == false {
+              try await Task.sleep(for: .milliseconds(10))
+            }
+            if app.waiting?.incoming != true || app.presented { response["status"] = 409 }
+          } else if !app.presented || !app.assisted {
+            response["status"] = 403
+          }
+        } catch {
+          app.close()
+          response["status"] = 400
+        }
+      } else if command["accept"] != nil {
+        app.acceptInvitation(for: app.visitID)
+        if !app.presented || !app.assisted { response["status"] = 403 }
+      } else if let grant = command["grant"] as? String {
+        if app.grant(grant, for: app.visitID) == nil { response["status"] = 403 }
       } else if command["leave"] != nil {
         app.foreground(false)
         app.foreground(true)

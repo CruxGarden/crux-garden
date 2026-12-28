@@ -125,6 +125,12 @@ private final class HomeTrust: NSObject, URLSessionTaskDelegate {
     self.applianceExpiry = applianceExpiry
   }
   func urlSession(
+    _ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    urlSession(session, didReceive: challenge, completionHandler: completionHandler)
+  }
+  func urlSession(
     _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
   ) {
@@ -163,7 +169,7 @@ private struct Shelf: Decodable {
     let parent, text: String?
     let garden, canCreate, modifiable: Bool
     let tags: [String]?
-    let openable, linked: Bool?
+    let openable, linked, original: Bool?
     var pearl: GardenItem {
       GardenItem(id: id, title: title, parent: parent, garden: garden, links: [])
     }
@@ -327,6 +333,44 @@ struct PlasmaInput: View {
             .allowsHitTesting(false)
         }
       }
+  }
+}
+
+extension Link {
+  // Use a distinct, capped read. Missing preview permission never revokes Files.
+  fileprivate func preview(id: String, revision: String, recheck: Bool) async throws -> PhonePreview? {
+    guard var parts = URLComponents(string: address + "/api/preview") else { throw PreviewIssue.unavailable }
+    parts.queryItems = [URLQueryItem(name: "id", value: id), URLQueryItem(name: "revision", value: revision)]
+    guard let url = parts.url else { throw PreviewIssue.unavailable }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 5)
+    request.httpMethod = recheck ? "HEAD" : "GET"
+    request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+    request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+    let config = URLSessionConfiguration.ephemeral
+    config.urlCache = nil
+    config.httpCookieStorage = nil
+    config.timeoutIntervalForResource = 5
+    let trust = HomeTrust(pin, applianceExpiry: nil)
+    let session = URLSession(configuration: config, delegate: trust, delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    let (stream, response) = try await session.bytes(for: request, delegate: trust)
+    guard let http = response as? HTTPURLResponse, http.url == url else { throw PreviewIssue.unavailable }
+    switch http.statusCode {
+    case 403: throw PreviewIssue.permission
+    case 404, 409: throw PreviewIssue.stale
+    case 204 where recheck: return nil
+    case 200 where !recheck:
+      guard http.mimeType == "application/json", http.expectedContentLength <= PhonePreview.limit
+      else { throw PreviewIssue.unavailable }
+      var data = Data()
+      for try await byte in stream {
+        guard data.count < PhonePreview.limit else { throw PreviewIssue.unavailable }
+        data.append(byte)
+      }
+      try Task.checkCancellation()
+      return try PhonePreview.decode(data)
+    default: throw PreviewIssue.unavailable
+    }
   }
 }
 
@@ -685,10 +729,22 @@ struct LinkedHome: View {
     ForEach(query.isEmpty ? (item.tags ?? []) : [], id: \.self) { tag in
       Button("#" + tag) { browse(lastFile, 0, "#" + tag, follow: true) }
     }
-    if query.isEmpty, let text = item.text {
-      Text(text).font(.title3).lineSpacing(5).textSelection(.enabled).padding(.vertical, 12)
+    if query.isEmpty, let text = item.text, let link {
+      NoteReading(title: item.title, text: text, style: style) {
+        guard let id = item.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
+          let current: Shelf = try? await link.call("/api/shelf?view=files&id=" + id + "&start=0&query="),
+          current.revision == data.revision, current.focus == item.id, let row = current.current,
+          row.id == item.id, row.title == item.title, let latest = row.text
+        else { return false }
+        return latest.utf8.elementsEqual(text.utf8)
+      }.id(data.revision)
     }
     if mode == 0 {
+      if query.isEmpty, item.original == true, let link {
+        FilePreview(style: style) { recheck in
+          try await link.preview(id: item.id, revision: data.revision, recheck: recheck)
+        }.id(data.revision)
+      }
       if link?.edit == true && query.isEmpty { organize(item, data) }
       if searching || !query.isEmpty {
         HStack {
@@ -966,8 +1022,12 @@ struct LinkedHome: View {
         .buttonStyle(PlasmaButton(style: style, compact: true))
         .disabled(busy)
         Menu {
-          Button("Visit family", systemImage: "video") { visits.open() }
-          Button("Use a visit file…", systemImage: "doc.badge.plus") { visits.selectProfile() }
+          if visits.waiting != nil {
+            Button("Stop listening", systemImage: "bell.slash") { visits.close() }
+          } else {
+            Button("Visit family", systemImage: "video") { visits.open() }
+            Button("Use a visit file…", systemImage: "doc.badge.plus") { visits.selectProfile() }
+          }
           Button("Smart Home", systemImage: "house") { household = .appliances }
           Menu("Lighting", systemImage: "sun.max") {
             Picker("Lighting", selection: Binding(get: { mood }, set: { next in
