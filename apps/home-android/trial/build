@@ -15,12 +15,14 @@ if [[ -n ${KOTLINC:-} ]]; then compiler=(bash "$KOTLINC"); fi
 mkdir "$out/assets" "$out/dex"
 cp apps/home-desktop/garden-view/sample.json "$out/assets/"
 cp apps/home-scene/plasma.frag apps/home-scene/lighting.json apps/home-scene/solar.json "$out/assets/"
+"$trial/visit-tink" "$out/tink.jar"
+cp "$trial/Tink-LICENSE.txt" "$out/assets/"
 node "$trial/build-visits.mjs" "$out/assets"
-"${compiler[@]}" apps/home-android/GardenNavigation.kt apps/home-android/GardenLighting.kt "$trial"/*.kt -cp "$platform" -include-runtime -d "$out/trial.jar"
-d8 --min-api 30 --lib "$platform" --output "$out/dex" "$out/trial.jar"
+"${compiler[@]}" apps/home-android/GardenNavigation.kt apps/home-android/GardenLighting.kt "$trial"/*.kt -cp "$platform:$out/tink.jar" -include-runtime -d "$out/trial.jar"
+d8 --min-api 30 --lib "$platform" --output "$out/dex" "$out/trial.jar" "$out/tink.jar"
 aapt package -M "$trial/AndroidManifest.xml" -A "$out/assets" -I "$platform" -F "$out/raw.apk"
 cd "$out"
-(cd dex && zip -q ../raw.apk classes.dex)
+(cd dex && zip -q ../raw.apk classes*.dex)
 zipalign -f 4 raw.apk aligned.apk
 export TRIAL_PASS=$(openssl rand -hex 20)
 trap 'rm -f trial.p12' EXIT

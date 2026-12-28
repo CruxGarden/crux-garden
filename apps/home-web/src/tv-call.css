@@ -120,3 +120,23 @@
   margin: 0;
   padding: 0.4em 0;
 }
+
+.tv-digits {
+  flex: 0 0 44%;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.4em;
+}
+.tv-direct .tv-digits button {
+  margin: 0;
+  padding: 0.25em 0;
+  font-variant-numeric: tabular-nums;
+}
+.tv-digits button:last-child {
+  grid-column: 1 / -1;
+}
+.tv-selected-digit {
+  color: var(--ink);
+  background: var(--rest);
+  text-decoration: underline;
+}

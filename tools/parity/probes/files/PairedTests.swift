@@ -46,6 +46,33 @@ final class NavigationTests: XCTestCase {
       }
     }
     try await pair("invite")
+    if "FIXTURE_PREVIEW" == "1" {
+      try tap("Cloud.txt")
+      try tap("Preview")
+      let denial = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Allow previews")).firstMatch
+      guard denial.waitForExistence(timeout: 8) else { throw NSError(domain: "No permission prompt", code: 1) }
+      _ = try await step("allow-previews")
+      try tap("Preview")
+      let excerpt = app.staticTexts["Garden field notes"]
+      let text = excerpt.waitForExistence(timeout: 8)
+      XCTAssertTrue(text)
+      try tap("linkedBack")
+      try tap("Leaf.png")
+      try tap("Preview")
+      let photo = app.images["Photo preview"]
+      let image = photo.waitForExistence(timeout: 8)
+      XCTAssertTrue(image)
+      _ = try await step("stop-previews")
+      let withdrawn = denial.waitForExistence(timeout: 16) && !photo.exists
+      XCTAssertTrue(withdrawn)
+      try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
+      let evidence = XCTAttachment(string: "[\(text),\(image),\(withdrawn)]")
+      evidence.name = "file-preview"
+      evidence.lifetime = .keepAlways
+      add(evidence)
+      return
+    }
     if repeatedHour {
       _ = try await step("hour-start")
       for title in ["Early fern", "Late fern"] {

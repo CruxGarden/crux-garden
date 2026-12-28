@@ -33,9 +33,10 @@ function validAlias(v: unknown): v is Pick<SavedTV, 'id' | 'label'> {
   );
 }
 type Place = { address: string; port: number };
-type FamilyProfile = Family & { paired: boolean };
+type FamilyProfile = Family & { paired: boolean; canRing?: true };
 type FamilyOptions = Family & {
   paired?: true;
+  canRing?: true;
   contact?: 'host' | 'guest';
   incoming?: Pick<SavedTV, 'id' | 'label'>;
   groupSeat?: number;
@@ -45,6 +46,70 @@ type FamilyOptions = Family & {
   answerRelay?: string;
   answerDiscovery?: string;
 };
+
+// Accept only the public address in a native family pass. Never accept
+// credentials in options. The call window asks for the pass only on use.
+function mobileRelay(address: unknown) {
+  if (typeof address !== 'string') return false;
+  const loopback = /^turn:127\.0\.0\.1:([1-9]\d{0,4})\?transport=tcp$/.exec(
+    address,
+  );
+  if (loopback) return Number(loopback[1]) <= 65535;
+  const tls = /^turns:([a-zA-Z0-9.-]{1,253}):([1-9]\d{0,4})$/.exec(address);
+  if (!tls?.[1] || Number(tls[2]) > 65535) return false;
+  const labels = tls[1].split('.');
+  return (
+    labels.length > 1 &&
+    /^[a-z]/i.test(labels.at(-1)!) &&
+    labels.every((label) =>
+      /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label),
+    )
+  );
+}
+
+// Native code approves one audience. Only a separately accepted incoming
+// invitation can start a join, bound to its single approved route.
+function mobileMeeting(options: FamilyOptions) {
+  const { family, discovery, relay, groupSeat, canRing } = options;
+  if (typeof family !== 'string' || !family || family.length > 259)
+    return false;
+  const url = new URL('https://' + family);
+  if (
+    url.host !== family ||
+    url.port === '0' ||
+    !/^[a-z0-9.-]+$/.test(url.hostname)
+  )
+    return false;
+  if (discovery !== undefined) {
+    if (typeof discovery !== 'string') return false;
+    const port = Number(discovery.split(':').pop());
+    if (
+      !Number.isInteger(port) ||
+      port < 1 ||
+      port > 65535 ||
+      discovery !== 'stun:' + url.hostname + ':' + port
+    )
+      return false;
+  }
+  if (relay !== undefined && !mobileRelay(relay)) return false;
+  const fields = Object.keys(options).filter(
+    (k) => k !== 'family' && k !== 'discovery' && k !== 'relay',
+  );
+  if (groupSeat === undefined) {
+    if (options.paired !== true) return false;
+    if (fields.length === 1) return true;
+    if (fields.length !== 2) return false;
+    if (canRing === true) return true;
+    const answer = approvedAnswer(options);
+    return !!answer && answer.discovery === discovery && answer.relay === relay;
+  }
+  return (
+    fields.length === 3 &&
+    [0, 1, 2].includes(groupSeat) &&
+    options.groupOnly === true &&
+    options.temporary === true
+  );
+}
 
 // The installed helper authorizes exactly one incoming route. A stale
 // endpoint or conflicting instruction must leave the TV at the menu.
@@ -279,9 +344,11 @@ function connect(
     if (signal.aborted) return;
     stop();
     if (direct && !saved && !joiningDirect && !invited && !connected) {
-      const reason = noLocalRoute
-        ? 'No media route on this TV. Check Wi-Fi or Ethernet and try again.'
-        : hostingProblem(problem);
+      const reason = mobile
+        ? 'Couldn’t host a direct visit. Check your network or ask the other person to host.'
+        : noLocalRoute
+          ? 'No media route on this TV. Check Wi-Fi or Ethernet and try again.'
+          : hostingProblem(problem);
       return show({
         state: 'failed',
         message: reason + ' No connection service or relay was used.',
@@ -309,26 +376,38 @@ function connect(
     show({
       state: 'failed',
       message: unexpectedPair
-        ? 'Couldn’t verify the other TV. Check that each TV has its own setup file from the same pair.'
+        ? mobile
+          ? 'Couldn’t verify the other device. Check that each device has its own setup file from the same pair.'
+          : 'Couldn’t verify the other TV. Check that each TV has its own setup file from the same pair.'
         : connected
-          ? 'The other TV left or the connection was lost.'
-          : meeting?.ring && !rang
-            ? meeting.server.relay
-              ? 'No answer. Ask the other home to choose Wait via relay with the same family relay.'
-              : meeting.server.discovery
-                ? 'No answer. Ask the other home to choose Wait with lookup using the same address helper.'
-                : 'No answer. Ask the other home to select Wait for a call in Visit family.'
-            : meeting?.server.relay
-              ? 'Couldn’t connect through the family relay. Check both passes and choose the same route on both TVs.'
-              : rang
-                ? 'The other TV didn’t join. If a direct connection fails, you can both choose another route.'
-                : meeting
-                  ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
-                  : saved
-                    ? 'Couldn’t reach or verify your saved TV. Check that the other TV is waiting or has ringing on. No connection service or relay was used.'
-                    : direct
-                      ? 'The TVs couldn’t connect directly. Try hosting on the other TV. No connection service or relay was used.'
-                      : failure,
+          ? mobile
+            ? 'The other person left or the connection was lost.'
+            : 'The other TV left or the connection was lost.'
+          : mobile && meeting
+            ? meeting.ring && !rang
+              ? 'No answer. Ask the other person to listen using the same connection.'
+              : meeting.server.relay
+                ? 'Couldn’t connect through the relay. Check that both passes are current and use the same relay.'
+                : 'Couldn’t connect. Start within 45 seconds of each other. If direct calls are blocked, reopen the visit with a family relay pass on each device.'
+            : meeting?.ring && !rang
+              ? meeting.server.relay
+                ? 'No answer. Ask the other home to choose Wait via relay with the same family relay.'
+                : meeting.server.discovery
+                  ? 'No answer. Ask the other home to choose Wait with lookup using the same address helper.'
+                  : 'No answer. Ask the other home to select Wait for a call in Visit family.'
+              : meeting?.server.relay
+                ? 'Couldn’t connect through the family relay. Check both passes and choose the same route on both TVs.'
+                : rang
+                  ? 'The other TV didn’t join. If a direct connection fails, you can both choose another route.'
+                  : meeting
+                    ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
+                    : saved
+                      ? 'Couldn’t reach or verify your saved TV. Check that the other TV is waiting or has ringing on. No connection service or relay was used.'
+                      : direct
+                        ? mobile
+                          ? 'Couldn’t connect directly. Try hosting on the other device. No connection service or relay was used.'
+                          : 'The TVs couldn’t connect directly. Try hosting on the other TV. No connection service or relay was used.'
+                        : failure,
     });
   }
   async function answer() {
@@ -525,6 +604,10 @@ function Keypad({
 }) {
   const [text, set] = useState('');
   const [badPrefix, warnPrefix] = useState(false);
+  // Pick the mistake first. Keep the original code intact until a replacement
+  // is chosen, then run the same whole-code check before enabling Connect.
+  const [fix, edit] = useState<{ index: number; choosing: boolean }>();
+  const cursor = useRef<HTMLButtonElement>(null);
   const firstDigit = useRef<HTMLButtonElement>(null);
   const [address, save] = useState('');
   const [step, next] = useState<'code' | 'address' | 'port'>('code');
@@ -561,6 +644,10 @@ function Keypad({
   const deleteButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (!direct) return;
+    if (fix) {
+      (fix.choosing ? cursor : firstDigit).current?.focus();
+      return;
+    }
     if (!text) {
       firstDigit.current?.focus();
       return;
@@ -568,13 +655,19 @@ function Keypad({
     if (text.length !== length) return;
     // A long code should take just one more OK. Never dial on the final digit.
     (enabled ? connectButton : deleteButton).current?.focus();
-  }, [direct, text, length, enabled]);
+  }, [direct, text, length, enabled, fix]);
   function reset(to: typeof step, value = '') {
     set(value);
     next(to);
     document.querySelector<HTMLButtonElement>('.tv-pad button')?.focus();
   }
   function press(value: string) {
+    if (fix) {
+      if (fix.choosing || !/^[0-9]$/.test(value)) return;
+      set(text.slice(0, fix.index) + value + text.slice(fix.index + 1));
+      edit(undefined);
+      return;
+    }
     // A mistyped prefix must never turn into a dead end 48 digits later.
     if (direct && !text && /^[0-9]$/.test(value) && !/^[46]$/.test(value)) {
       warnPrefix(true);
@@ -595,10 +688,19 @@ function Keypad({
       set(text + value);
   }
   const code = step === 'code';
+  const formatted = direct ? directDigits(text) : code ? group(text) : text;
+  const position = fix ? fix.index + Math.floor(fix.index / 6) : 0;
   return (
     <div
       className="tv-dial"
       onKeyDown={(event) => {
+        if (fix && (event.key === 'Escape' || event.key === 'BrowserBack')) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat)
+            edit(fix.choosing ? undefined : { ...fix, choosing: true });
+          return;
+        }
         if (event.repeat) return;
         if (/^[0-9.]$/.test(event.key)) press(event.key);
         if (event.key === 'Backspace') {
@@ -611,77 +713,136 @@ function Keypad({
     >
       <div>
         <h2>
-          {direct
-            ? 'Enter direct code'
-            : code
-              ? 'Enter the join code'
-              : step === 'port'
-                ? 'Enter the port'
-                : 'Enter the address'}
+          {fix
+            ? fix.choosing
+              ? 'Choose a digit'
+              : `Replace digit ${fix.index + 1}`
+            : direct
+              ? 'Enter direct code'
+              : code
+                ? 'Enter the join code'
+                : step === 'port'
+                  ? 'Enter the port'
+                  : 'Enter the address'}
         </h2>
         <p>
-          {direct
-            ? 'Only enter a code from someone you trust. It contains their network address.'
-            : code
-              ? 'On the other TV, choose Host a visit. Enter its seven digits here.'
-              : step === 'port'
-                ? 'Connecting to ' + address
-                : 'Open Network details on the hosting TV. Include the dots.'}
+          {fix
+            ? fix.choosing
+              ? 'Choose the digit to change. To start with a different first digit, clear the code.'
+              : 'Choose the correct number. The rest of your code will stay the same.'
+            : direct
+              ? 'Only enter a code from someone you trust. It contains their network address.'
+              : code
+                ? 'On the other TV, choose Host a visit. Enter its seven digits here.'
+                : step === 'port'
+                  ? 'Connecting to ' + address
+                  : 'Open Network details on the hosting TV. Include the dots.'}
         </p>
-        <output
-          aria-label={code ? 'Join code' : step === 'port' ? 'Port' : 'Address'}
-        >
-          {(direct ? directDigits(text) : code ? group(text) : text) || '—'}
-        </output>
+        {!fix?.choosing && (
+          <output
+            aria-label={
+              code ? 'Join code' : step === 'port' ? 'Port' : 'Address'
+            }
+          >
+            {fix ? (
+              <>
+                {formatted.slice(0, position)}
+                <strong className="tv-selected-digit">
+                  {formatted[position]}
+                </strong>
+                {formatted.slice(position + 1)}
+              </>
+            ) : (
+              formatted || '—'
+            )}
+          </output>
+        )}
         {badPrefix && <p role="alert">Check the code. Start with 4 or 6.</p>}
-        {code && text.length === length && (direct || local) && !enabled && (
-          <p role="alert">Check the code.</p>
-        )}
+        {!fix &&
+          code &&
+          text.length === length &&
+          (direct || local) &&
+          !enabled && <p role="alert">Check the code.</p>}
       </div>
-      <div className="tv-pad">
-        {pad.map((digit, i) => {
-          const value = step !== 'address' && digit === '.' ? 'Clear' : digit;
-          return (
+      {fix?.choosing ? (
+        <div className="tv-digits">
+          {Array.from(text, (digit, index) => (
             <button
-              key={i}
-              ref={
-                value === 'Delete'
-                  ? deleteButton
-                  : value === '4'
-                    ? firstDigit
-                    : undefined
-              }
-              autoFocus={!direct && !i}
-              onClick={() => press(value)}
+              key={index}
+              aria-label={`Digit ${index + 1}`}
+              ref={fix.index === index ? cursor : undefined}
+              disabled={index === 0}
+              onClick={() => edit({ index, choosing: false })}
             >
-              {value}
+              {digit}
             </button>
-          );
-        })}
-        <button
-          className="primary"
-          ref={connectButton}
-          disabled={!enabled}
-          onClick={() => {
-            if (!enabled) return;
-            if (direct) return join({ invitation: text });
-            if (step !== 'address') return join(target);
-            save(text);
-            reset('port');
-          }}
-        >
-          {step === 'address' ? 'Next' : 'Connect'}
-        </button>
-        {direct ? null : code ? (
-          <button onClick={() => reset('address')}>Use address instead</button>
-        ) : step === 'port' ? (
-          <button onClick={() => reset('address', address)}>
-            Edit address
-          </button>
-        ) : (
-          local && <button onClick={() => reset('code')}>Use join code</button>
-        )}
-      </div>
+          ))}
+          <button onClick={() => edit(undefined)}>Cancel</button>
+        </div>
+      ) : (
+        <div className="tv-pad">
+          {pad.map((digit, i) => {
+            const value = step !== 'address' && digit === '.' ? 'Clear' : digit;
+            return (
+              <button
+                key={i}
+                ref={
+                  value === 'Delete'
+                    ? deleteButton
+                    : value === '4'
+                      ? firstDigit
+                      : undefined
+                }
+                disabled={!!fix && !/^[0-9]$/.test(value)}
+                autoFocus={!direct && !i}
+                onClick={() => press(value)}
+              >
+                {value}
+              </button>
+            );
+          })}
+          {fix ? (
+            <button onClick={() => edit({ ...fix, choosing: true })}>
+              Cancel
+            </button>
+          ) : (
+            <button
+              className="primary"
+              ref={connectButton}
+              disabled={!enabled}
+              onClick={() => {
+                if (!enabled) return;
+                if (direct) return join({ invitation: text });
+                if (step !== 'address') return join(target);
+                save(text);
+                reset('port');
+              }}
+            >
+              {step === 'address' ? 'Next' : 'Connect'}
+            </button>
+          )}
+          {direct ? (
+            !fix &&
+            text.length === length && (
+              <button onClick={() => edit({ index: 1, choosing: true })}>
+                Fix a digit
+              </button>
+            )
+          ) : code ? (
+            <button onClick={() => reset('address')}>
+              Use address instead
+            </button>
+          ) : step === 'port' ? (
+            <button onClick={() => reset('address', address)}>
+              Edit address
+            </button>
+          ) : (
+            local && (
+              <button onClick={() => reset('code')}>Use join code</button>
+            )
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -696,19 +857,33 @@ function move(dialog: HTMLDialogElement, key: string) {
   const back = key === 'ArrowLeft' || key === 'ArrowUp';
   const vertical = key === 'ArrowUp' || key === 'ArrowDown';
   for (let i = 0; i < buttons.length; i++) {
-    if (vertical && buttons[index]?.closest('.tv-letters')) {
+    const digits = buttons[index]?.closest('.tv-digits');
+    if (vertical && digits) {
+      const count = digits.children.length - 1;
+      const target = index + (back ? -6 : 6);
+      if (index === count) index = back ? count - 1 : buttons.length - 1;
+      else if (target < 0) index = buttons.length - 1;
+      else index = Math.min(count, Math.max(1, target));
+    } else if (vertical && buttons[index]?.closest('.tv-letters')) {
       const next = index + (back ? -9 : 9);
       if (buttons[next]?.closest('.tv-letters')) return buttons[next]!.focus();
       return buttons[back ? buttons.length - 1 : 36]?.focus();
+    } else {
+      const grid = !!buttons[index]?.closest('.tv-pad');
+      if (index < 0) index = 0;
+      else if (
+        vertical &&
+        grid &&
+        index < 12 &&
+        (back ? index >= 3 : index < 9)
+      )
+        index += back ? -3 : 3;
+      else if (key === 'ArrowDown' && grid && index >= 9 && index < 12)
+        index = 12;
+      else if (key === 'ArrowUp' && grid && index < 3)
+        index = buttons.length - 1;
+      else index = (index + (back ? -1 : 1) + buttons.length) % buttons.length;
     }
-    const grid = !!buttons[index]?.closest('.tv-pad');
-    if (index < 0) index = 0;
-    else if (vertical && grid && index < 12 && (back ? index >= 3 : index < 9))
-      index += back ? -3 : 3;
-    else if (key === 'ArrowDown' && grid && index >= 9 && index < 12)
-      index = 12;
-    else if (key === 'ArrowUp' && grid && index < 3) index = buttons.length - 1;
-    else index = (index + (back ? -1 : 1) + buttons.length) % buttons.length;
     if (!buttons[index]!.disabled) return buttons[index]!.focus();
   }
 }
@@ -963,15 +1138,24 @@ const directInstructions = {
 function NameTV({
   save,
   cancel,
+  otherNames,
 }: {
+  otherNames: string[];
   save: (label: string) => void;
   cancel: () => void;
 }) {
   const [name, change] = useState('');
+  const duplicate = otherNames.some(
+    (label) => label.toLowerCase() === name.trim().toLowerCase(),
+  );
   return (
     <>
       <h2>Name this TV</h2>
-      <p>Choose a name you’ll recognize on this device.</p>
+      {duplicate ? (
+        <p role="alert">Name already in use. Choose another name.</p>
+      ) : (
+        <p>Choose a name you’ll recognize on this device.</p>
+      )}
       {mobile ? (
         <input
           aria-label="TV name"
@@ -1018,7 +1202,9 @@ function NameTV({
       )}
       <button onClick={cancel}>Cancel</button>
       <button
-        disabled={!/^[a-z0-9][a-z0-9 '-]{0,23}$/i.test(name.trim())}
+        disabled={
+          duplicate || !/^[a-z0-9][a-z0-9 '-]{0,23}$/i.test(name.trim())
+        }
         onClick={() => save(name.trim())}
       >
         Save name
@@ -1028,6 +1214,8 @@ function NameTV({
 }
 function TVCall() {
   const [contacts, setContacts] = useState<SavedTV[]>([]);
+  // Same ceiling as the native direct-contact stores. One-off visits still work.
+  const full = contacts.length >= 16;
   const [selected, select] = useState<SavedTV>();
   const [single, setSingle] = useState<keyof typeof directInstructions>('new');
   const directChoice = selected
@@ -1104,7 +1292,9 @@ function TVCall() {
     const unavailable = () =>
       show({
         state: 'failed',
-        message: 'Couldn’t verify the call setup. Return Home and try again.',
+        message: mobile
+          ? 'Couldn’t verify the call setup. Choose Close visit and check your setup file.'
+          : 'Couldn’t verify the call setup. Return Home and try again.',
       });
     const timeout = window.setTimeout(() => {
       controller.abort();
@@ -1123,6 +1313,30 @@ function TVCall() {
             throw Error();
           show({ state: 'incomingDirect', from: options.incoming });
           return;
+        }
+        if (mobile) {
+          if (!Object.keys(options).length) return show({ state: 'start' });
+          if (document.hidden || !mobileMeeting(options)) return unavailable();
+          if (options.groupSeat !== undefined) {
+            setGroup({
+              family,
+              discovery,
+              relay,
+              seat: options.groupSeat,
+              temporary: true,
+            });
+            return show({ state: 'group' });
+          }
+          const server = approvedAnswer(options);
+          if (server) return start({ host: false, server, paired: true });
+          configure({
+            family,
+            discovery,
+            relay,
+            paired: true,
+            canRing: options.canRing,
+          });
+          return show({ state: 'family' });
         }
         if (options.contact !== undefined) {
           if (
@@ -1235,6 +1449,8 @@ function TVCall() {
   function meet(host: boolean, ring = false) {
     if (
       options &&
+      !document.hidden &&
+      (!mobile || !ring || options.canRing === true) &&
       (route !== 'relay' || options.relay) &&
       (route !== 'lookup' || options.discovery)
     )
@@ -1248,6 +1464,11 @@ function TVCall() {
           relay: route === 'relay' ? options.relay : undefined,
         },
       });
+  }
+  const restoreAction = useRef<Screen['state'] | undefined>(undefined);
+  function cancelEdit() {
+    restoreAction.current = view.state;
+    show({ state: 'direct' });
   }
   function start(target?: Place | Meeting | Direct) {
     if (session.current) return;
@@ -1299,7 +1520,10 @@ function TVCall() {
     };
   }, []);
   useLayoutEffect(() => {
-    dialog.current?.querySelector<HTMLButtonElement>('[data-default]')?.focus();
+    const action = restoreAction.current;
+    restoreAction.current = undefined;
+    const selector = action ? `[data-action="${action}"]` : '[data-default]';
+    dialog.current?.querySelector<HTMLButtonElement>(selector)?.focus();
     if (view.state === 'incomingDirect') {
       const expires = window.setTimeout(exit, 40000);
       return () => window.clearTimeout(expires);
@@ -1319,13 +1543,45 @@ function TVCall() {
         ref={dialog}
         aria-label={mobile ? 'Visit family' : 'Call from TV'}
         onCancel={exit}
+        onKeyDown={(event) => {
+          // On the TV, Back cancels a local choice and restores its focus.
+          // Live sessions, incoming prompts and the keypad still exit on Back.
+          if (
+            mobile ||
+            event.altKey ||
+            event.metaKey ||
+            event.ctrlKey ||
+            (event.key !== 'Escape' && event.key !== 'BrowserBack')
+          )
+            return;
+          const state = view.state;
+          if (
+            state === 'allowDirect' ||
+            state === 'forgetDirect' ||
+            state === 'renameDirect'
+          ) {
+            if (!event.repeat && !updating.current) cancelEdit();
+          } else if (
+            state === 'chooseDirect' ||
+            (state === 'direct' && contacts.length > 1)
+          ) {
+            if (!event.repeat && !updating.current)
+              show({ state: state === 'direct' ? 'chooseDirect' : 'start' });
+          } else return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
       >
-        {view.state === 'loading' && <p role="status">Opening TV calls…</p>}
+        {view.state === 'loading' && (
+          <p role="status">{mobile ? 'Opening visit…' : 'Opening TV calls…'}</p>
+        )}
         {view.state === 'ringing' && (
           <>
-            <h2>Ringing the other TV…</h2>
+            <h2>{mobile ? 'Ringing…' : 'Ringing the other TV…'}</h2>
             <p role="status">
-              Waiting for the other TV to receive your invitation.
+              {mobile
+                ? 'Waiting for delivery.'
+                : 'Waiting for the other TV to receive your invitation.'}
             </p>
           </>
         )}
@@ -1413,31 +1669,57 @@ function TVCall() {
         )}
         {view.state === 'family' && options && (
           <>
-            <h2>{options.paired ? 'Visit paired TV' : 'Meet another home'}</h2>
+            <h2>
+              {mobile
+                ? 'Assisted visit'
+                : options.paired
+                  ? 'Visit paired TV'
+                  : 'Meet another home'}
+            </h2>
             <p>
               <bdi>{options.family}</bdi> exchanges invitations and sees network
               addresses.
             </p>
-            <RoutePicker options={options} route={route} choose={choose} />
+            {(!mobile || options.discovery || options.relay) && (
+              <RoutePicker options={options} route={route} choose={choose} />
+            )}
             <p>
               {route === 'relay' ? (
                 <>
-                  Encrypted calls go through <bdi>{options.relay}</bdi>. Ring if
-                  they chose Wait via relay. Otherwise both TVs choose Family
-                  relay here.
+                  Encrypted calls go through <bdi>{options.relay}</bdi>.{' '}
+                  {mobile
+                    ? 'The relay sees your network address. Each person needs their own pass for the same relay.'
+                    : 'Ring if they chose Wait via relay. Otherwise both TVs choose Family relay here.'}
                 </>
               ) : route === 'lookup' ? (
                 <>
                   Ask <bdi>{options.discovery}</bdi> for your address to try a
-                  direct call. Ring if they chose Wait with lookup.
+                  direct call.{' '}
+                  {mobile
+                    ? 'Both people must choose address lookup.'
+                    : 'Ring if they chose Wait with lookup.'}
                 </>
+              ) : mobile ? (
+                'This approval is for one visit. One person invites and the other waits. Your microphone and camera stay off until you choose to share them.'
               ) : (
                 'If they chose Wait for a call, ring them at Home. If you’re both here, one invites and the other waits.'
               )}
             </p>
+            {mobile && options.canRing && (
+              <p>
+                Ring someone who is listening on this connection, or invite them
+                while they wait here.
+              </p>
+            )}
             <div className="visit-choices">
-              <button onClick={() => meet(true, true)}>Ring at Home</button>
-              <button onClick={() => meet(true)}>Invite the other TV</button>
+              {(!mobile || options.canRing) && (
+                <button onClick={() => meet(true, true)}>
+                  {mobile ? 'Ring' : 'Ring at Home'}
+                </button>
+              )}
+              <button onClick={() => meet(true)}>
+                {mobile ? 'Invite' : 'Invite the other TV'}
+              </button>
               <button onClick={() => meet(false)}>Wait for invitation</button>
             </div>
           </>
@@ -1484,7 +1766,7 @@ function TVCall() {
                   show({ state: 'direct' });
                 }}
               >
-                Add another TV
+                {full ? 'Visit once' : 'Add another TV'}
               </button>
               <button onClick={() => show({ state: 'start' })}>
                 Back to calls
@@ -1502,7 +1784,7 @@ function TVCall() {
               directly. You choose whether to open each visit. Your camera and
               microphone stay off.
             </p>
-            <button data-default onClick={() => show({ state: 'direct' })}>
+            <button data-default onClick={cancelEdit}>
               Cancel
             </button>
             <button
@@ -1516,10 +1798,13 @@ function TVCall() {
         )}
         {view.state === 'renameDirect' && selected && (
           <NameTV
+            otherNames={contacts
+              .filter((tv) => tv.id !== selected.id)
+              .map((tv) => tv.label)}
             save={(label) =>
               void directMenu({ action: 'direct-rename', label })
             }
-            cancel={() => show({ state: 'direct' })}
+            cancel={cancelEdit}
           />
         )}
         {view.state === 'direct' && (
@@ -1532,6 +1817,12 @@ function TVCall() {
               )}
             </h2>
             <p>{directInstructions[directChoice]}</p>
+            {full && !selected && (
+              <p>
+                You have 16 saved TVs. You can visit now. To save a new TV,
+                forget one first.
+              </p>
+            )}
             <p>No service or relay. Both networks must allow the connection.</p>
             <div className="visit-choices">
               {directSaved && (
@@ -1562,16 +1853,25 @@ function TVCall() {
                           Silence ringing
                         </button>
                       ) : (
-                        <button onClick={() => show({ state: 'allowDirect' })}>
+                        <button
+                          data-action="allowDirect"
+                          onClick={() => show({ state: 'allowDirect' })}
+                        >
                           Allow ringing
                         </button>
                       )}
-                      <button onClick={() => show({ state: 'renameDirect' })}>
+                      <button
+                        data-action="renameDirect"
+                        onClick={() => show({ state: 'renameDirect' })}
+                      >
                         Rename TV
                       </button>
                     </>
                   )}
-                  <button onClick={() => show({ state: 'forgetDirect' })}>
+                  <button
+                    data-action="forgetDirect"
+                    onClick={() => show({ state: 'forgetDirect' })}
+                  >
                     Forget saved TV
                   </button>
                 </>
@@ -1602,7 +1902,7 @@ function TVCall() {
               Forget {selected ? <bdi>{selected.label}</bdi> : 'this TV'}?
             </h2>
             <p>Both TVs will need a new code and number check to reconnect.</p>
-            <button data-default onClick={() => show({ state: 'direct' })}>
+            <button data-default onClick={cancelEdit}>
               Cancel
             </button>
             <button
@@ -1663,7 +1963,9 @@ function TVCall() {
           <p role="status">
             {session.current?.contact
               ? 'Trying a direct connection…'
-              : 'Connecting the two TVs…'}
+              : mobile
+                ? 'Connecting both devices…'
+                : 'Connecting the two TVs…'}
           </p>
         )}
         {view.state === 'relaying' && (
@@ -1674,11 +1976,17 @@ function TVCall() {
         {(view.state === 'compare' || view.state === 'waiting') && (
           <>
             <h2>
-              {view.verified ? 'Paired TV verified' : 'Compare both screens'}
+              {view.verified
+                ? mobile
+                  ? 'Paired device verified'
+                  : 'Paired TV verified'
+                : 'Compare both screens'}
             </h2>
             <p>
               {view.verified
-                ? 'Anyone at the paired TV can answer. Continue only if you expect this visit. Comparing numbers is optional.'
+                ? mobile
+                  ? 'Anyone using the paired device can answer. Continue only if you expect this visit.'
+                  : 'Anyone at the paired TV can answer. Continue only if you expect this visit. Comparing numbers is optional.'
                 : 'Check all eight digits directly with the other person, in person or by phone. If any differ, leave the visit.'}
             </p>
             <strong className="visit-number">{view.message}</strong>
@@ -1702,7 +2010,7 @@ function TVCall() {
         )}
         {view.state === 'connected' && peer && !session.current?.contact && (
           <>
-            <h2>TV connected</h2>
+            <h2>{mobile ? 'Visit connected' : 'TV connected'}</h2>
             <p className="tv-tip">
               {notice ||
                 'Start a call or wait for the other person to call you.'}
@@ -1716,7 +2024,7 @@ function TVCall() {
               channel={peer.calls}
               interruption={notice}
             />
-            {session.current?.direct && <SaveDirect peer={peer} />}
+            {session.current?.direct && !full && <SaveDirect peer={peer} />}
             {typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__ && (
               <MobileVisit peer={peer} />
             )}
@@ -1749,7 +2057,9 @@ function TVCall() {
                 view.state === 'compare' ||
                 view.state === 'waiting'
               ? 'Leave visit'
-              : 'Return Home'}
+              : mobile
+                ? 'Close visit'
+                : 'Return Home'}
         </button>
       </dialog>
     </main>

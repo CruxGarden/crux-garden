@@ -16,6 +16,7 @@ type Devices = {
     edit: boolean;
     manage?: boolean;
     calendar?: boolean;
+    previews?: boolean;
     appliances?: { ids: string[]; until: number };
   }[];
 };
@@ -39,7 +40,7 @@ export function Connections({
   const [edit, allow] = useState(false);
   const [review, setReview] = useState<{
     id: string;
-    area: 'calendar' | 'appliances';
+    area: 'calendar' | 'appliances' | 'previews';
   }>();
   function open() {
     if (!panel.current || panel.current.open) return;
@@ -74,7 +75,10 @@ export function Connections({
         const current: Devices = await response.json();
         if (control.signal.aborted || !panel.current?.open) return;
         // The invitation code is returned only to the tab that requested it.
-        if (current.invitationId && current.invitationId === state?.invitationId)
+        if (
+          current.invitationId &&
+          current.invitationId === state?.invitationId
+        )
           current.code = state.code;
         if (JSON.stringify(current.devices) !== JSON.stringify(state?.devices))
           setReview(undefined);
@@ -121,9 +125,9 @@ export function Connections({
       if (!res.ok) throw Error();
       const data: Devices = await res.json();
       if (!panel.current?.open) return;
-      if (body?.op === 'calendar') {
+      if (body?.op === 'calendar' || body?.op === 'previews') {
         const device = data.devices.find((d) => d.id === body.id);
-        if (!device || (device.calendar === true) !== body.enabled)
+        if (!device || (device[body.op] === true) !== body.enabled)
           throw Error();
       } else if (body?.op === 'appliances') {
         const device = data.devices.find((d) => d.id === body.id);
@@ -139,14 +143,20 @@ export function Connections({
       set(data);
       choose(data.host || data.hosts[0] || '');
     } catch {
-      if (body?.op === 'calendar' || body?.op === 'appliances') {
+      if (
+        body?.op === 'calendar' ||
+        body?.op === 'appliances' ||
+        body?.op === 'previews'
+      ) {
         // A dropped response may still mean access changed. Read it back
         // before offering another action, without resending the change.
         set(undefined);
         report(
-          body.op === 'calendar'
-            ? 'Couldn’t confirm Calendar access. Reconnect to check.'
-            : 'Couldn’t confirm appliance access. Reconnect and review the current selection.',
+          body.op === 'previews'
+            ? 'Couldn’t confirm preview access. Reconnect to check.'
+            : body.op === 'calendar'
+              ? 'Couldn’t confirm Calendar access. Reconnect to check.'
+              : 'Couldn’t confirm appliance access. Reconnect and review the current selection.',
         );
       } else {
         report('Couldn’t update devices. Check your network and try again.');
@@ -157,11 +167,7 @@ export function Connections({
   }
   return (
     <>
-      <button
-        className="devices"
-        disabled={busy}
-        onClick={open}
-      >
+      <button className="devices" disabled={busy} onClick={open}>
         Devices
       </button>
       <dialog
@@ -214,6 +220,8 @@ export function Connections({
                     Files ·{' '}
                     {d.manage ? 'Organize' : d.edit ? 'Edit' : 'Read only'}
                     <br />
+                    Previews · {d.previews ? 'Shared' : 'Private'}
+                    <br />
                     Calendar · {d.calendar ? 'Shared' : 'Private'}
                     <br />
                     Appliances ·{' '}
@@ -254,6 +262,28 @@ export function Connections({
                       cancel={() => setReview(undefined)}
                     />
                   ) : review?.id === d.id &&
+                    review.area === 'previews' &&
+                    !d.previews ? (
+                    <>
+                      <p>
+                        Allow {name} to read text excerpts and view small PNG
+                        and JPEG images from Files? Anyone using this phone can
+                        see them and keep a copy. You can stop sharing at any
+                        time.
+                      </p>
+                      <button
+                        className="primary"
+                        onClick={() =>
+                          request({ op: 'previews', id: d.id, enabled: true })
+                        }
+                      >
+                        Allow previews
+                      </button>{' '}
+                      <button onClick={() => setReview(undefined)}>
+                        Cancel
+                      </button>
+                    </>
+                  ) : review?.id === d.id &&
                     review.area === 'calendar' &&
                     !d.calendar ? (
                     <>
@@ -276,6 +306,29 @@ export function Connections({
                     </>
                   ) : (
                     <>
+                      {d.previews ? (
+                        <button
+                          className="primary"
+                          onClick={() =>
+                            request({
+                              op: 'previews',
+                              id: d.id,
+                              enabled: false,
+                            })
+                          }
+                        >
+                          Stop sharing previews
+                        </button>
+                      ) : (
+                        <button
+                          className="primary"
+                          onClick={() =>
+                            setReview({ id: d.id, area: 'previews' })
+                          }
+                        >
+                          Share previews
+                        </button>
+                      )}{' '}
                       {d.calendar ? (
                         <button
                           className="primary"

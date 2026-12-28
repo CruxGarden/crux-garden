@@ -71,7 +71,7 @@ If the short code doesn't work across your network, try **Network details** and 
 
 1. On both TVs, choose **Visit family → Call directly → Open TV calls → Direct visit**.
 2. Choose **Host directly** on one TV. Privately read the code to the other person. It contains your network address. It expires within five minutes.
-3. On the second TV, choose **Enter direct code**. Only use a code from someone you trust. Start with **4** or **6**. If you press another digit first, try again without deleting it. Check the digits if **Delete** lights up. Press **OK** on **Connect** when ready.
+3. On the second TV, choose **Enter direct code**. Only use a code from someone you trust. Start with **4** or **6**. If you press another digit first, try again without deleting it. If you mistype a digit after the first one, choose **Fix a digit**, move to the mistake with the remote, press **OK** and choose its replacement. To change the first digit, clear the code. Press **OK** on **Connect** when ready.
 4. Compare the new eight digits together. If they differ, exit. If they match, confirm on both screens.
 5. Choose **Video call**. The other person chooses **Answer with video**. Each TV asks about the microphone first and the camera second. Press Right, then OK for each device you agree to share. Cancelling either prompt leaves both devices off. To talk without video, choose **Audio call** instead.
 
@@ -85,7 +85,7 @@ If the short code doesn't work across your network, try **Network details** and 
 
 **Prefer to wait just once?** Choose **Wait for saved TV** on the original host and **Connect to saved TV** on the other TV within five minutes.
 
-**Manage contacts.** Each Home profile remembers up to 16 direct TVs. Repeat the invitation and number check for each one. Use **Host directly** or **Enter direct code**, or choose **Add another TV** from the list. New contacts start silent. **Silence ringing** keeps the contact. **Forget saved TV → Forget TV** removes it here. If an address changes, forget the contact on both TVs and use a new invitation.
+**Manage contacts.** Each Home profile remembers up to 16 direct TVs. Repeat the invitation and number check for each one. Use **Host directly** or **Enter direct code**, or choose **Add another TV** from the list. With all 16 slots full, choose **Visit once** to connect without replacing a saved TV. Press Back to cancel a name change, forget request or ringing approval. New contacts start silent. **Silence ringing** keeps the contact. **Forget saved TV → Forget TV** removes it here. If an address changes, forget the contact on both TVs and use a new invitation.
 
 **When it rings.** Home must be running, in front, and available for a prompt. The idle scene can wake. Other calls, games, private prompts and some open panels can block a ring. Only the first verified request can appear. If it goes unanswered, try again. Direct visits need reachable network addresses. They never turn on a relay automatically.
 
@@ -639,6 +639,28 @@ The server can see connection codes, network addresses and when the same pair me
 
 If you don’t see **Meet now**, check that you selected a contact, the invitation field is empty and this Home has a meeting server configured. A meeting server introduces two Homes. You might still need a TURN relay for the connection. For a longer wait, use **Allow one request** below.
 
+### Listen for several people in the browser
+
+On the owner’s Home page choose **Visit → Saved contacts → Listen for several people**. This appears when at least two people have [Meet now](#meet-now) set up. Start with a blank invitation and leave the relay and address helper off.
+
+1. Choose two to four people and check the listed meeting addresses. Choose **Listen for five minutes**. You can **Keep listening in Home** while browsing. Keep that tab open.
+2. A caller selects your contact and chooses **Ask to visit**. The first verified request stops every wait. You can **Decline visit** or **Accept visit**. Nobody gets automatic access to the microphone, camera or files.
+3. If you accept, compare the eight digits together before confirming. If you decline, clear the selection and start a new wait to hear from someone else. **Stop listening** ends a wait early.
+
+This option uses each contact’s meeting service for the introduction. Each service can observe addresses and timing. The call itself needs a direct route. Use the [single-contact option](#ask-to-visit) to arrange a relay or a separate TV.
+
+### Join an assisted visit from a phone
+
+Direct visits still work without any setup file. If your family already operates a [meeting service](../../os/poc/visit/README.md#another-home), the person running it can make a [pair](../../os/poc/visit/README.md#pair-two-tvs) or [trio](../../os/poc/visit/README.md#prepare-three-tvs). Give each person a different participant file privately. Never share the server configuration.
+
+1. On iPhone choose **Use a visit file…**. On Android choose **Assisted visit → Choose file**. Select your participant’s `family.json`.
+2. Check the address with the person who set up the call before tapping **Continue**. Leave **Direct** selected unless everyone agrees to use the optional address lookup.
+3. For two people, choose **Invite** on one device and **Wait for invitation** on the other. For three, choose **Start together** on all three. Verify the participants before sharing audio or video.
+
+**Receive an invitation while browsing.** For two people, choose the same route as the caller. On iPhone use **Listen via → Listen for five minutes** and keep Crux Garden open. On Android choose **More → Wait while browsing** for five minutes. On supported Android 14+ devices, **Wait in other apps** lets you switch apps for two minutes with a visible notification. Allow notifications first. Stop waiting to end early. These are temporary waits. A suspended iPhone cannot ring.
+
+**If the direct route fails.** Ask the person running your family relay for a private relay pass. Add the pass on each phone and explicitly choose **Family relay** on each device. This also works for a trio starting together. The relay forwards encrypted traffic and can see addresses and timing. No automatic fallback or answer. Check who is calling before joining. Keep participant files and relay passes private. Approval lasts for one visit.
+
 ### Ask to visit
 
 If you’ve [set up Meet now](#meet-now) together, you can take turns instead of clicking at the same time.
@@ -944,7 +966,7 @@ Choose **Meta** beside **Graph** to see details and a preview. Select a sidebar 
 
 In the browser and on paired phones, **Meta** shows up to three levels of folders. Choose a folder to open its graph. **Back** returns to the previous item. For a file, **Modified** refers to the original file. **Created** and **Updated** describe the item in Home. Dates use your device’s time zone. Expand **Contents** in a browser for up to five titles. These details do not download the original.
 
-In the local browser, select an imported file in **Files** or **Atlas → Meta** to preview it. Text and code show up to 4,096 UTF-16 units. HTML appears as plain text. PNG and JPEG previews require a file up to 128 KiB, no side over 4,096 pixels and at most 4,194,304 pixels. Use the desktop app for larger images, documents and playback. Paired phones receive file details only.
+In the local browser, select an imported file in **Files** or **Atlas → Meta** to preview it. Text and code show up to 4,096 UTF-16 units. HTML appears as plain text. PNG and JPEG previews require a file up to 128 KiB, no side over 4,096 pixels and at most 4,194,304 pixels. See [file reading options](#read-files-and-save-copies) for browser playback, document text and phone permissions. Use the desktop app for larger images.
 
 To inspect access, select the built-in **Settings** item in Meta and choose **Paired devices**. Each entry shows the name and library permissions granted to a personal device. The list describes access even if the phone is asleep or offline. **Hide devices** closes it. On your personal computer choose **Manage in browser** to pair or revoke. Opening the panel grants no permissions.
 
@@ -1051,11 +1073,17 @@ In desktop Files choose **More actions → Open in browser**. Home serves this R
 7. Choose **Stop sharing appliances** to withdraw just those controls. To change the selection, stop sharing and approve a new list. Disconnecting or replacing the browser’s Home Assistant connection or restarting Home ends access early. Closing the browser tab alone keeps it active. Home checks permission before sending a change. A command already sent may still take effect.
 8. Close and reopen the phone app to reconnect. **Forget on this phone** removes the local credential. In desktop **Devices**, use **Revoke device** to invalidate a lost device or **Disconnect all** to stop sharing. Re-pair after changing address. Keep the pairing file out of restored profiles.
 
-These are owner-only previews for iPhone Simulator and Android test devices. Each device can see personal filenames, Note contents and tags across the owner's library. A phone displays up to six results at a time in Graph. A parent pearl provides context without taking up a result. Use the arrows to browse or tap the range to jump to another group. Select a pearl and switch to Meta to see its location and details. Open in Files to work there. Search across folders by name, Note content, `#tag`, `type:pdf` or `text:words`. Tap a tag and choose Graph to view matches together. Pages keep large libraries off the phone. Choose **Move**, browse from the root, then **Move here**. **Trash → Restore** returns items to the original folder, including after restarting Home. Restore a deleted parent first. The browser also has a persistent Trash view. Native file payloads, full desktop graph controls, version management and offline edits remain outside the linked UI. The bundled exploration sample is still separate. See [the pairing decision](../../docs/adr/0106-home-pairing.md).
+These are owner-only previews for iPhone Simulator and Android test devices. Each device can see personal filenames, Note contents and tags across the owner's library. A phone displays up to six results at a time in Graph. A parent pearl provides context without taking up a result. Use the arrows to browse or tap the range to jump to another group. Select a pearl and switch to Meta to see its location and details. Open in Files to work there. Search across folders by name, Note content, `#tag`, `type:pdf` or `text:words`. Tap a tag and choose Graph to view matches together. Pages keep large libraries off the phone. Choose **Move**, browse from the root, then **Move here**. **Trash → Restore** returns items to the original folder, including after restarting Home. Restore a deleted parent first. The browser also has a persistent Trash view. Access to arbitrary originals, full desktop graph controls, version management and offline edits remain outside the linked UI. The bundled exploration sample is still separate. See [the pairing decision](../../docs/adr/0106-home-pairing.md).
 
 **After an upgrade or restore.** If Devices asks you to pair again, Home could not match the saved pairings to both this Home and its owner. This includes pairings made before the profile check was introduced. Sharing stays off until you create a new invitation. On each phone, forget the old connection or choose **Pair again**, then use a fresh code. The first successful pairing replaces the old list.
 
 Revoking a phone also blocks an Atlas preview that Home is still preparing for it. Revocation cannot erase data already delivered or undo an edit already accepted. The phone may continue showing the current screen until it checks in again.
+
+### Read files and save copies
+
+- **Paired phones.** In the local browser open **Devices**, find the phone, then choose **Share previews → Allow previews**. This grants that phone access to small previews across your Files. Other phones keep their own settings. Open a file on the phone and request its preview. Home shares plain text excerpts and small PNG or JPEG images. **Stop sharing previews** ends this permission without removing Files access. An open preview clears on the next failed check or when its short permission expires. Previously delivered information cannot be recalled.
+- **Local browser.** In Files or Atlas use **Read document text** for DOCX, XLSX, PPTX, ODT, ODS or ODP up to 8 MiB. The reader extracts up to 60,000 characters without formatting. Choose **Load audio** or **Load video** for supported media up to 128 MiB. Press Play when ready. Use desktop for larger files or codecs the browser cannot play.
+- **Notes.** Use **Save a copy** on a saved Note in the browser or on iPhone. On Android choose **Save text copy…**. Home checks the saved content before export. Save pending edits first. A copy you keep outside Home is independent of future edits and permission changes.
 
 ### If Home disconnects
 

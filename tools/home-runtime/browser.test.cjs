@@ -2215,6 +2215,15 @@ test('Calendar permission is separate from Files, revocable and confirmed by Hom
   const calendar = (data = { op: 'list' }) => phone('/api/agenda', token, data);
   const denied = { status: 403, body: '' };
   const device = page.getByRole('region', { name: 'My phone' });
+  await press('Share previews');
+  await press('Cancel');
+  await device.getByText(/Previews · Private/).waitFor();
+  await press('Share previews');
+  await press('Allow previews');
+  await device.getByText(/Previews · Shared/).waitFor();
+  assert.deepEqual(await calendar(),denied);
+  await press('Stop sharing previews');
+  await device.getByText(/Previews · Private/).waitFor();
   await device.getByText(/Calendar · Private/).waitFor();
   await press('Share Calendar');
   await device
@@ -3103,6 +3112,153 @@ test(
   },
 );
 
+test('Files preview plays verified local audio and video only on request', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-playback-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--mute-audio'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(15000);
+  const errors = [],
+    reads = [];
+  page.on('pageerror', (e) => errors.push(e.name));
+  page.on('dialog', (d) => d.accept());
+  page.on('request', (req) => {
+    if (req.url().endsWith('/api/visit-file'))
+      reads.push(req.postDataJSON().name);
+  });
+  await page.goto(home.url);
+  await page.getByText('New Garden').waitFor();
+  const doc = fs.readFileSync(
+    join(
+      process.env.HOME_RUNTIME,
+      '../apps/home-desktop/tests/reader-samples/Field.docx',
+    ),
+  );
+  const dataTransfer = await page.evaluateHandle(async (content) => {
+    const files = new DataTransfer();
+    const wav = new Uint8Array(8044);
+    const header = new DataView(wav.buffer);
+    const write = (i, s) => wav.set(new TextEncoder().encode(s), i);
+    write(0, 'RIFF');
+    header.setUint32(4, wav.length - 8, true);
+    write(8, 'WAVEfmt ');
+    header.setUint32(16, 16, true);
+    header.setUint16(20, 1, true);
+    header.setUint16(22, 1, true);
+    header.setUint32(24, 8000, true);
+    header.setUint32(28, 8000, true);
+    header.setUint16(32, 1, true);
+    header.setUint16(34, 8, true);
+    write(36, 'data');
+    header.setUint32(40, 8000, true);
+    wav.fill(128, 44);
+    files.items.add(
+      new File(
+        [Uint8Array.from(atob(content), (c) => c.charCodeAt(0))],
+        'Field.docx',
+      ),
+    );
+    files.items.add(new File([wav], 'Silence.wav'));
+    files.items.add(
+      new File(['<script>throw Error()</script>'], 'Invalid.mp4'),
+    );
+    // Record only a synthetic canvas. No microphone or camera.
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 48;
+    const ctx = canvas.getContext('2d');
+    const stream = canvas.captureStream(10);
+    const recorder = new MediaRecorder(stream, {
+      mimeType: 'video/webm;codecs=vp8',
+    });
+    const chunks = [];
+    recorder.ondataavailable = (event) => chunks.push(event.data);
+    const done = new Promise((resolve) => (recorder.onstop = resolve));
+    recorder.start();
+    for (let i = 1; i <= 6; i++) {
+      ctx.fillRect(0, 0, i * 10, 48);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    recorder.stop();
+    await done;
+    stream.getTracks().forEach((track) => track.stop());
+    files.items.add(new File(chunks, 'Frame.webm'));
+    return files;
+  }, doc.toString('base64'));
+  await page.dispatchEvent('main', 'drop', { dataTransfer });
+  const press = (name) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await press('Field.docx');
+  await press('Read document text');
+  const text = page.getByLabel('Document text', { exact: true });
+  assert.match(await text.textContent(), /Fern & <b>leaf<\/b>/);
+  assert.equal(await text.locator('*').count(), 0);
+  await press('Close document');
+  assert.equal(await text.count(), 0);
+  await press('Invalid.mp4');
+  await page.getByText('Open this file in the desktop app.').waitFor();
+  await press('Silence.wav');
+  await page.getByText('Load audio', { exact: true }).waitFor();
+  assert.deepEqual(reads, []);
+  await page.evaluate(() => {
+    window.revokedPlayers = new Set();
+    const revoke = URL.revokeObjectURL.bind(URL);
+    URL.revokeObjectURL = (url) => {
+      window.revokedPlayers.add(url);
+      revoke(url);
+    };
+  });
+  await press('Load audio');
+  const audio = page.locator('article audio');
+  await page.waitForFunction(
+    () => document.querySelector('article audio')?.readyState >= 2,
+  );
+  const seconds = await audio.evaluate((node) => {
+    if (!node.paused || !node.controls) throw Error('Expected user control');
+    window.previousMedia = node.src;
+    return node.duration;
+  });
+  assert.equal(seconds, 1);
+  await press('Frame.webm');
+  await press('Atlas');
+  await press('Meta');
+  await press('Load video');
+  await page.waitForFunction(
+    () => document.querySelector('.atlas video')?.readyState >= 2,
+  );
+  const width = await page.locator('.atlas video').evaluate((node) => {
+    window.previousVideo = node.src;
+    return node.videoWidth;
+  });
+  assert.equal(width, 64);
+  await press('Close player');
+  const revoked = await page.evaluate(() =>
+    [window.previousMedia, window.previousVideo].every(
+      (url) => url.startsWith('blob:') && window.revokedPlayers.has(url),
+    ),
+  );
+
+  assert.equal(revoked, true);
+  assert.equal(await page.locator('audio,video').count(), 0);
+  assert.deepEqual(reads, ['Silence.wav', 'Frame.webm']);
+  assert.deepEqual(errors, []);
+  t.diagnostic(
+    'FILES_UI ' +
+      JSON.stringify({
+        'local-playback': [seconds, width, revoked, reads.length],
+      }),
+  );
+});
+
 test('Files preview shows inert code and small images in Files and Atlas Meta', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-preview-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -3888,5 +4044,127 @@ test('Home vault browser backs up and restores to a separate drive, then shows u
   );
   await click('Sign out');
   await click('Close');
+  assert.deepEqual(errors, []);
+});
+
+test('Files saves a verified note copy from search and cancels stale downloads', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-note-copy-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--mute-audio'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+    viewport: { width: 390, height: 810 },
+  });
+  const errors = [],
+    downloads = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('download', (download) => downloads.push(download));
+  page.setDefaultTimeout(10000);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const copy = button('Save a copy');
+  const text =
+    'First line\n🌱 A garden in 雨\n<script>throw Error()</script>\n';
+  await page.goto(home.url);
+  await button('New Crux').click();
+  await page.getByLabel('Name').fill('Garden sketch.html');
+  await page.getByLabel('Note').fill(text);
+  await button('Save').click();
+  await button('Edit note').waitFor();
+
+  await button('New Crux').click();
+  await page.getByLabel('Name').fill('Empty.txt');
+  await button('Save').click();
+  await page.getByText('Empty note').waitFor();
+  await copy.waitFor();
+  async function checkDownload(name, contents) {
+    const waitForFile = page.waitForEvent('download');
+    await copy.click();
+    const download = await waitForFile;
+    assert.equal(download.suggestedFilename(), name);
+    assert.deepEqual(
+      fs.readFileSync(await download.path()),
+      Buffer.from(contents),
+    );
+  }
+  await checkDownload('Empty.txt', '');
+  const saved = await home.request({ op: 'read' });
+  await page.getByRole('searchbox', { name: 'Search Files' }).fill('sketch');
+  await page
+    .locator('button.match-title')
+    .filter({ hasText: 'Garden sketch' })
+    .click();
+  await page.getByRole('heading', { name: 'Garden sketch.html' }).waitFor();
+  await checkDownload('Garden sketch html.txt', text);
+  assert.equal((await home.request({ op: 'read' })).revision, saved.revision);
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+
+  // Only intercept the explicit read. Polls must retain their normal behavior.
+  const explicit = '**/api/shelf?view=files&*';
+  let resolve;
+  const read = new Promise((done, reject) => {
+    const timer = setTimeout(() => reject(Error('No export read')), 10000);
+    resolve = (release) => {
+      clearTimeout(timer);
+      done(release);
+    };
+  });
+  await page.route(explicit, async (route) => {
+    const response = await route.fetch();
+    resolve(() => route.fulfill({ response }));
+  });
+  await copy.click();
+  const release = await read;
+  await button('Edit note').click();
+  await page.getByLabel('Note').fill('Private unsaved changes');
+  await release();
+  assert.equal(await copy.count(), 0);
+  assert.equal(
+    await page.getByLabel('Note').inputValue(),
+    'Private unsaved changes',
+  );
+  await button('Cancel').click();
+  await page.unroute(explicit);
+
+  // Reject different bytes even if a malformed response repeats the revision.
+  await page.route(explicit, async (route) => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    snapshot.items.find((item) => item.id === snapshot.focus).text =
+      'Unseen change';
+    await route.fulfill({ response, json: snapshot });
+  });
+  await copy.click();
+  await page.getByText(/Couldn’t verify this note/).waitFor();
+  await page.unroute(explicit);
+  const downloaded = downloads.at(-1).url();
+  assert(downloaded.startsWith('blob:'));
+  await page.waitForFunction(
+    async (address) => {
+      try {
+        await fetch(address);
+        return false;
+      } catch {
+        return true;
+      }
+    },
+    downloaded,
+    { polling: 150 },
+  );
+  await page.route(explicit, (route) => route.fulfill({ status: 401 }));
+  await copy.click();
+  await page
+    .getByText('Open this page again from Files in Crux Garden Home.')
+    .waitFor();
+  assert.equal(await copy.count(), 0);
+  assert.equal(await page.locator('article .note').count(), 0);
+  t.diagnostic('FILES_UI ' + JSON.stringify({ 'local-copy': [downloads.length, errors.length] }));
+  assert.equal(downloads.length, 2);
   assert.deepEqual(errors, []);
 });

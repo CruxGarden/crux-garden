@@ -61,6 +61,13 @@ class GardenTrial : Activity() {
     private var hero = false
     private val familyVisits by lazy { PhoneVisits(this) { style } }
     private var resumed = false
+    private var noteCopy: NoteCopy? = null
+    private var filePreview: PhonePreview? = null
+    private fun closePreview() {
+        filePreview?.close()
+        filePreview = null
+    }
+    private companion object { const val COPY_NOTE = 912 }
     override fun onResume() {
         super.onResume()
         resumed = true
@@ -77,6 +84,7 @@ class GardenTrial : Activity() {
     }
     override fun onPause() {
         resumed = false
+        closePreview()
         familyVisits.pause()
         hideDueCount()
         unregisterReceiver(clock)
@@ -94,7 +102,12 @@ class GardenTrial : Activity() {
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        familyVisits.document(requestCode, data?.data?.takeIf { resultCode == RESULT_OK })
+        val uri = data?.data?.takeIf { resultCode == RESULT_OK }
+        if (requestCode == COPY_NOTE) {
+            val copy = noteCopy ?: return
+            noteCopy = null
+            if (uri != null) writeNoteCopy(copy, uri)
+        } else familyVisits.document(requestCode, uri)
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -292,6 +305,7 @@ class GardenTrial : Activity() {
         style.choices(anchor) {
             item("Connect to Home") { connect() }
             item("Visit family") { familyVisits.open() }
+            item(familyVisits.assistedLabel) { familyVisits.chooseMeeting() }
             item("Search Files") {
                 val query = EditText(this@GardenTrial).apply { hint = "Title, text or #tag"; setSingleLine() }
                 android.app.AlertDialog.Builder(this@GardenTrial).setTitle("Search Files").setView(query)
@@ -315,6 +329,7 @@ class GardenTrial : Activity() {
     }
 
     private fun render() {
+        closePreview()
         val item = nav.current
         val page = column().apply { setPadding(dp(20),dp(16),dp(20),dp(30)) }
         fun gap(height: Int) = page.addView(Space(this), full, dp(height))
@@ -489,7 +504,59 @@ class GardenTrial : Activity() {
         }.start()
     }
 
+    private fun exportNote(item: GardenItem, revision: String) {
+        if (pending || noteCopy != null || item.text == null || link == null) return
+        val selection = NoteCopy(item.id, revision, item.title, item.text)
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain")
+            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+            .putExtra(Intent.EXTRA_TITLE, selection.filename())
+        noteCopy = selection
+        try {
+            startActivityForResult(intent, COPY_NOTE)
+        } catch (_: RuntimeException) {
+            noteCopy = null
+            Toast.makeText(this, "Couldn’t open the save dialog.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun writeNoteCopy(copy: NoteCopy, destination: android.net.Uri) {
+        val home = link ?: return
+        if (destination.scheme != "content" || destination.authority.isNullOrEmpty() ||
+            destination.authority?.startsWith(packageName) != false || !connected || pending) return
+        // Recheck Home after the picker. Access or the note itself may have
+        // changed. Never open the output stream before checking the response.
+        Thread {
+            val result = runCatching {
+                val fresh = home.call("/api/shelf?view=files&id=" + android.net.Uri.encode(copy.id) + "&start=0&query=")
+                val rows = fresh.getJSONArray("items")
+                val note = (0 until rows.length()).map { rows.getJSONObject(it) }
+                    .single { it.getString("id") == copy.id }
+                copy.bytes(fresh.getString("focus"), fresh.getString("revision"),
+                    note.getString("title"), note.opt("text"))
+            }
+            runOnUiThread {
+                if (isDestroyed || isFinishing || home !== link || !connected) return@runOnUiThread
+                val bytes = result.getOrNull()
+                if (bytes == null || copy.revision != snapshot?.optString("revision")) {
+                    Toast.makeText(this, "Couldn’t verify this note. Refresh Files and try again.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                val context = applicationContext
+                Thread {
+                    val saved = runCatching {
+                        checkNotNull(context.contentResolver.openOutputStream(destination, "wt")).use { it.write(bytes) }
+                    }.isSuccess
+                    runOnUiThread {
+                        if (!isDestroyed && !isFinishing) Toast.makeText(this,
+                            if (saved) "Saved a text copy." else "Couldn’t save a text copy.", Toast.LENGTH_LONG).show()
+                    }
+                }.start()
+            }
+        }.start()
+    }
+
     private fun forget() {
+        noteCopy = null
         filesDue.forget()
         hideDueCount()
         countBadge = null
@@ -688,6 +755,7 @@ class GardenTrial : Activity() {
     }
     private val exploring get() = interruption == null && directory == null && bin == null
     private fun showLive(retheme: Boolean = false) {
+        closePreview()
         if (!exploring) hideDueCount()
         countBadge = null
         homeOptions = null
@@ -757,6 +825,7 @@ class GardenTrial : Activity() {
                             CalendarPanel(host, owner, colors, close, filesDue)
                         } }
                         item("Visit family") { familyVisits.open() }
+                        item(familyVisits.assistedLabel) { familyVisits.chooseMeeting() }
                         item("Smart Home") { openPanel(::SmartHomePanel) }
                         item("Lighting") {
                             style.choices(options) {
@@ -968,7 +1037,32 @@ class GardenTrial : Activity() {
                         },full,wrap)
                     }
                 }
-                if(filter.isEmpty() && item.text!=null)page.addView(label(item.text,19).apply{setTextIsSelectable(true)})
+                if (filter.isEmpty() && liveMode == "Files" && !item.garden && item.text == null &&
+                    (0 until rows.length()).any { index ->
+                        val candidate = rows.getJSONObject(index)
+                        candidate.getString("id") == item.id && candidate.opt("original") == true
+                    }) {
+                    control("Preview") {
+                        val home = link
+                        if (home != null && !pending && resumed) {
+                            closePreview()
+                            val preview = PhonePreview(this, style, home, item, revision) {
+                                connected && resumed && !isFinishing && !isDestroyed && !pending &&
+                                    home === link && liveId == item.id && liveMode == "Files" && data === snapshot
+                            }
+                            filePreview = preview
+                            preview.open()
+                        }
+                    }
+                    gap()
+                }
+                if (filter.isEmpty() && item.text != null) {
+                    if (liveMode == "Files") {
+                        control("Save text copy…") { exportNote(item, revision) }
+                        gap()
+                    }
+                    page.addView(label(item.text, 19).apply { setTextIsSelectable(true) })
+                }
                 gap()
                 if(liveMode=="Files"){
                     if(link?.edit==true && filter.isEmpty()){

@@ -24,6 +24,8 @@ Item {
         property string renderer: ""
         property string timing: ""
         property string powerError: ""
+        property var builds: ({})
+        function previewBuilds() { return builds }
         property bool bluetoothBusy: false
         property var bluetoothResult: ({})
         function bluetoothClear() { bluetoothResult = {} }
@@ -115,6 +117,143 @@ Item {
             press("Network0")
             keyClick(Qt.Key_Z, Qt.ControlModifier)
             compare(field.text, "")
+        }
+        function test_passwordWithJustRemote() {
+            for (let i=0; i<3; ++i) keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            verify(control("Password").activeFocus)
+            keyClick(Qt.Key_Return)
+            verify(control("Key20").activeFocus)
+            // The last row should be visible before the first D-pad move.
+            const sheet = control("Panel")
+            const nextKey = control("Key44")
+            tryVerify(() => nextKey.mapToItem(sheet, 0, nextKey.height).y <= sheet.height - 20, 500)
+            keyClick(Qt.Key_Select) // a
+            keyClick(Qt.Key_Down)
+            for (let i=0; i<4; ++i) keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Enter) // b
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Select) // c
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            verify(control("Key42").activeFocus)
+            keyClick(Qt.Key_Return) // space
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Select) // d
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Select) // e
+            keyClick(Qt.Key_Down)
+            for (let i=0; i<3; ++i) {
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Select)
+            }
+            const field = control("Password")
+            compare(field.length, 9)
+            verify(!field.displayText.includes("abc"))
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            verify(control("Key44").activeFocus)
+            keyClick(Qt.Key_Return)
+            verify(control("Cancel").activeFocus)
+            verify(!findChild(panel, "wifiKey44")?.visible)
+            compare(osControls.sent.length, 1)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            compare(osControls.sent[1], {op:"connect", id:"a", password:"match"})
+            compare(field.text, "")
+        }
+        function test_remoteOnShortScreen() {
+            const before = [app.width, app.height]
+            try {
+                app.width = 384
+                app.height = 216
+                press("Network0")
+                keyClick(Qt.Key_Return)
+                const panelItem = control("Panel")
+                function inside(key) {
+                    const button = control("Key"+key)
+                    if (!button.activeFocus) return false
+                    const pt = button.mapToItem(panelItem, 0, 0)
+                    return pt.y >= 74 && pt.y + button.height <= panelItem.height - 20 &&
+                        pt.x >= 0 && pt.x+button.width <= panelItem.width
+                }
+                tryVerify(() => inside(20), 500)
+                keyClick(Qt.Key_Return)
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Left)
+                tryVerify(() => inside(44), 500)
+                keyClick(Qt.Key_Down)
+                tryVerify(() => inside(8), 500)
+                keyClick(Qt.Key_Up)
+                keyClick(Qt.Key_Return)
+                verify(control("Cancel").activeFocus)
+                compare(osControls.sent.length, 1)
+            } finally {
+                app.width = before[0]
+                app.height = before[1]
+            }
+        }
+        function test_remoteSymbolsAndCancellation() {
+            press("Network0")
+            keyClick(Qt.Key_Down)
+            verify(control("Remote").activeFocus)
+            keyClick(Qt.Key_Select)
+            const field = control("Password")
+            const chars = new Set()
+            function collect() {
+                for (let i=0; i<40; ++i) chars.add(control("Key"+i).text)
+            }
+            collect()
+            press("Key40")
+            collect()
+            press("Key20")
+            compare(field.text, "A")
+            press("Key41")
+            collect()
+            for (let i=33; i<=126; ++i) verify(chars.has(String.fromCharCode(i)), "Printable "+i)
+            press("Key10")
+            compare(field.length, 2)
+            press("Key43")
+            compare(field.text, "A")
+            keyClick(Qt.Key_Back)
+            verify(!findChild(panel, "wifiKey20")?.visible)
+            verify(field.activeFocus)
+            compare(field.text, "")
+            keyClick(Qt.Key_Enter)
+            compare(control("Key20").text, "a")
+            keyClick(Qt.Key_Select)
+            compare(field.length, 1)
+            panel.opened = false
+            compare(field.text, "")
+            compare(osControls.sent.length, 1)
+        }
+        function test_previewOnlyAfterStaging() {
+            const label = findChild(panel, "osVersion")
+            panel.openMenu()
+            verify(!label.visible)
+            osControls.builds = {running:"397", staged:""}
+            panel.openMenu()
+            compare(label.text, "Preview 397")
+            osControls.builds = {running:"397", staged:"398"}
+            panel.refreshPreview()
+            verify(label.text.includes("Restart") && label.text.includes("398"))
+            compare(panel.choice, 0)
+            compare(panel.confirmation, 0)
+            panel.select(2)
+            compare(panel.choice, 0)
+            verify(label.text.includes("398"))
+            panel.cancel()
+            panel.select(3)
+            verify(!label.text.includes("Restart"))
+            panel.cancel()
+            osControls.builds = {}
         }
         function test_confirmations() {
             press("Network1")

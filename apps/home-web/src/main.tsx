@@ -6,7 +6,7 @@ import { Household } from './Household';
 import { expiredMessage } from './useHomeRead';
 import { useHomeNavigation } from './navigation';
 import { Plasma, surfaceStyle, lightingAt } from './Plasma';
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LightingPicker, skyHour, type Lighting } from './GardenLighting';
 import { Atlas, Destination, FolderTrail } from './Atlas';
@@ -78,8 +78,10 @@ async function files(
   revision?: string,
   params = '',
   ticket?: string,
+  signal?: AbortSignal,
 ): Promise<Garden | null> {
   const response = await fetch('/api/shelf' + params, {
+    signal,
     method: draft ? 'POST' : 'GET',
     headers: {
       Authorization: 'Bearer ' + key,
@@ -98,7 +100,8 @@ async function files(
     throw Error(
       'Files changed or a migration is in progress. Copy your draft before reloading.',
     );
-  if (response.status === 401) throw Error(expiredMessage);
+  if (response.status === 401 || (!draft && response.status === 403))
+    throw Error(expiredMessage);
   if (!response.ok)
     throw Error('Couldn’t complete that change. Check Files on the desktop.');
   return response.json();
@@ -110,6 +113,106 @@ const message = (e: unknown) =>
 function localHour() {
   const time = new Date();
   return time.getHours() + time.getMinutes() / 60 + time.getSeconds() / 3600;
+}
+
+function noteFilename(title: string) {
+  // A shared title must never become a path, device name or other extension.
+  const words = title
+    .replace(/\.txt$/i, '')
+    .replace(/[^\p{L}\p{M}\p{N}_-]+/gu, ' ');
+  const stem = [...words.trim()].slice(0, 55).join('').trimEnd();
+  return (
+    (!stem || /^(con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³])$/i.test(stem)
+      ? 'Note'
+      : stem) + '.txt'
+  );
+}
+
+function SaveNoteCopy({
+  note,
+  revision,
+  expired,
+}: {
+  note: Item;
+  revision: string;
+  expired: () => void;
+}) {
+  const request = useRef<AbortController | null>(null);
+  const [checking, check] = useState(false);
+  const [error, fail] = useState('');
+  // Keyed to the saved note and revision. Switching away, opening an
+  // editor or receiving a newer snapshot cancels the outstanding read.
+  useLayoutEffect(() => () => request.current?.abort(), []);
+
+  async function download() {
+    if (request.current || typeof note.text !== 'string') return;
+    const controller = new AbortController();
+    request.current = controller;
+    check(true);
+    fail('');
+    try {
+      // Request Files explicitly. The compact default shelf can focus a parent.
+      const params = new URLSearchParams({
+        view: 'files',
+        id: note.id,
+        start: '0',
+        query: '',
+      });
+      const fresh = await files(
+        undefined,
+        undefined,
+        '?' + params,
+        undefined,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      const matches = fresh?.items?.filter((i) => i.id === note.id);
+      const item = matches?.length === 1 ? matches[0] : undefined;
+      if (
+        !fresh ||
+        fresh.progress ||
+        fresh.revision !== revision ||
+        fresh.focus !== note.id ||
+        !item ||
+        item.garden ||
+        item.title !== note.title ||
+        item.text !== note.text
+      ) {
+        fail('Couldn’t verify this note. Refresh Files and try again.');
+        return;
+      }
+      const link = document.createElement('a');
+      link.download = noteFilename(item.title);
+      link.href = URL.createObjectURL(
+        new Blob([item.text], { type: 'text/plain;charset=utf-8' }),
+      );
+      try {
+        link.click();
+      } finally {
+        // Give the browser time to start consuming the temporary URL.
+        window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      }
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      if (message(e) === expiredMessage) expired();
+      else
+        fail(
+          'Couldn’t save this copy. Check your connection to Home and try again.',
+        );
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) check(false);
+    }
+  }
+
+  return (
+    <>
+      <button type="button" disabled={checking} onClick={download}>
+        {checking ? 'Checking note…' : 'Save a copy'}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
 }
 
 function App() {
@@ -138,6 +241,7 @@ function App() {
   const editing = !!draft;
   const [error, report] = useState('');
   const [saving, save] = useState(false);
+  const expired = error === expiredMessage;
 
   const { weather, picker } = useWeather();
   const [hour, tick] = useState(localHour);
@@ -158,7 +262,7 @@ function App() {
       window.addEventListener('beforeunload', guard);
       return () => window.removeEventListener('beforeunload', guard);
     }
-    if (saving) return;
+    if (saving || expired) return;
     let previous = '',
       retry: number | undefined;
     const params =
@@ -215,7 +319,7 @@ function App() {
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online', refresh);
     };
-  }, [editing, saving, selected, query, start, reload]);
+  }, [editing, saving, selected, query, start, reload, expired]);
   const items = garden?.items ?? [];
   const current = items.find((i) => i.id === selected) ?? items[0];
   const folder = current?.garden
@@ -872,21 +976,35 @@ function App() {
                       {current.text !== undefined ? (
                         <>
                           <p className="note">{current.text || 'Empty note'}</p>
-                          <button
-                            className="primary"
-                            onClick={() =>
-                              edit({
-                                op: 'edit',
-                                id: current.id,
-                                revision: garden.revision,
-                                title: current.title,
-                                garden: false,
-                                text: current.text ?? '',
-                              })
-                            }
-                          >
-                            Edit note
-                          </button>
+                          <div className="actions">
+                            <button
+                              className="primary"
+                              onClick={() =>
+                                edit({
+                                  op: 'edit',
+                                  id: current.id,
+                                  revision: garden.revision,
+                                  title: current.title,
+                                  garden: false,
+                                  text: current.text ?? '',
+                                })
+                              }
+                            >
+                              Edit note
+                            </button>
+                            {!saving && !uploading && (
+                              <SaveNoteCopy
+                                key={JSON.stringify([current.id, garden.revision])}
+                                note={current}
+                                revision={garden.revision}
+                                expired={() => {
+                                  setGarden(undefined);
+                                  setRestore(undefined);
+                                  report(expiredMessage);
+                                }}
+                              />
+                            )}
+                          </div>
                         </>
                       ) : (
                         <OriginalPreview

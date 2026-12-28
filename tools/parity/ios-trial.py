@@ -15,6 +15,7 @@ calendar_only = os.environ.get("GARDEN_CALENDAR_TRIAL") == "1"
 pending_access = os.environ.get("GARDEN_PENDING_ACCESS_TRIAL") == "1"
 lighting_only = os.environ.get("GARDEN_LIGHTING_TRIAL") == "1"
 review_only = os.environ.get("GARDEN_REVIEW_TRIAL") == "1"
+preview_only = os.environ.get("GARDEN_FILES_PREVIEW_ONLY") == "1"
 access_only = os.environ.get("GARDEN_FILES_ACCESS_ONLY") == "1"
 replay_only = os.environ.get("GARDEN_FILES_REPLAY_ONLY") == "1"
 
@@ -61,13 +62,14 @@ private var fixtureNow: Date {
 }
 """)
         with paired_owner(runtime, repeated_hour=repeated_hour, calendar_only=calendar_only, review_only=review_only, lighting_only=lighting_only,
-                          replay_only=replay_only, access_only=access_only) as owner:
+                          replay_only=replay_only, access_only=access_only, preview_only=preview_only) as owner:
             (ios / "trial/NavigationTests.swift").write_text(
                 test.read_text().replace("FIXTURE_PORT", str(owner.port)).replace("FIXTURE_KEY", owner.key)
                 .replace("FIXTURE_HOUR", str(int(repeated_hour)))
                 .replace("FIXTURE_CALENDAR", str(int(calendar_only)))
                 .replace("FIXTURE_LIGHTING", str(int(lighting_only)))
                 .replace("FIXTURE_ACCESS", str(int(access_only)))
+                .replace("FIXTURE_PREVIEW", str(int(preview_only)))
                 .replace("FIXTURE_REPLAY", str(int(replay_only)))
                 .replace("FIXTURE_REVIEW", str(int(review_only))))
             yield ios / "trial/GardenTrial.xcodeproj"
@@ -130,7 +132,9 @@ def main():
                    "lighting-Dawn", "lighting-Daylight", "lighting-Twilight",
                    "lighting-Midnight", "lighting-Local time", "lighting-Night",
                    "weather-Snow", "weather-Clear", "atlas-detail"}
-    if runtime and access_only:
+    if runtime and preview_only:
+        pending = {"file-preview"}
+    elif runtime and access_only:
         pending = {"file-access"}
     elif runtime and replay_only:
         pending = {"file-replay"}
@@ -151,6 +155,8 @@ def main():
                 source = screens / attachment["exportedFileName"]
                 if name == "review-access":
                     print("REVIEW_UI " + json.dumps(json.loads(source.read_text())))
+                elif name == "file-preview":
+                    print("FILE_PREVIEW_UI " + json.dumps(json.loads(source.read_text())))
                 elif name == "file-access":
                     print("FILE_ACCESS_UI " + json.dumps(json.loads(source.read_text())))
                 elif name == "file-replay":
@@ -180,7 +186,7 @@ def main():
                 pending.remove(name)
     if pending:
         raise RuntimeError(f"Missing navigation screenshots: {sorted(pending)}")
-    if runtime and not review_only and not replay_only and not access_only:
+    if runtime and not review_only and not replay_only and not access_only and not preview_only:
         with tempfile.TemporaryDirectory(prefix="lighting-check-") as scratch:
             check = Path(scratch) / "lighting"
             run("xcrun", "swiftc", "-O", "apps/home-ios/tests/LightingCheck.swift", "-o", check)

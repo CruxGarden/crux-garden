@@ -36,7 +36,7 @@ def build_kit(work):
 
 
 def observe(work, target, *, kit=None, repeated_hour=False, review_only=False,
-            lighting_only=False, files=False, access=False, household_only=False):
+            lighting_only=False, files=False, access=False, preview=False, household_only=False):
     calendar_only = target in ('ios', 'android')
     client = target if calendar_only else {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]
     if kit is None:
@@ -50,11 +50,12 @@ def observe(work, target, *, kit=None, repeated_hour=False, review_only=False,
         budget = 900 if calendar_only else (1200 if client == 'ios' else 1620)
         # Parity kills an adapter after 900 seconds. Leave time to reap the
         # emulator and remove the temporary Home on the focused Android trip.
-        if household_only:
+        if household_only or preview:
             budget = 820
         output = run(sys.executable, '-B', f'tools/parity/{client}-trial.py',
                      timeout=budget, GARDEN_PAIRED_RUNTIME=str(kit / 'src/runtime'),
                      GARDEN_HOUSEHOLD_TRIAL='1' if household_only else '0',
+                     GARDEN_FILES_PREVIEW_ONLY='1' if preview else '0',
                      GARDEN_FILES_ACCESS_ONLY='1' if access else '0',
                      GARDEN_FILES_REPLAY_ONLY='1' if files else '0',
                      GARDEN_CALENDAR_TRIAL='1' if calendar_only and not repeated_hour else '0',
@@ -95,6 +96,12 @@ def observe(work, target, *, kit=None, repeated_hour=False, review_only=False,
                 not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00[.]000Z', v) for v in timestamps)):
             raise ValueError('Invalid repeated-hour observation')
         return {'repeated-hour': timestamps}
+    if preview:
+        ui = single(output, 'FILE_PREVIEW_UI ')
+        owner = single(output, 'FILE_PREVIEW_OWNER ')
+        if len(ui) != 3 or len(owner) != 3 or any(type(v) is not bool for v in ui + owner):
+            raise ValueError('Invalid paired preview observation')
+        return {'preview-grant': ui + owner}
     if access:
         ui = single(output, 'FILE_ACCESS_UI ')
         owner = single(output, 'FILE_ACCESS_OWNER ')
@@ -208,6 +215,7 @@ if __name__ == '__main__':
                 data = observe(Path(scratch), request['target'],
                                household_only=(request['target'] == 'android->desktop'
                                                and request['feature'] == 'household'),
+                               preview=request['feature'] == 'files-preview',
                                access=request['feature'] == 'files-access',
                                files=request['feature'] == 'personal-files',
                                review_only=request['feature'] == 'household-controls',

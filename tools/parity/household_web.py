@@ -21,7 +21,7 @@ def observe(work, feature, target="web"):
     else:
         run("node", "tools/home-runtime/build.mjs", kit / "src")
     pattern = {
-        "personal-files": "^Files (preview|history)",
+        "personal-files": "^Files (preview|history|saves a verified note)",
         "calendar": "^(Month view|Home uses Qt surfaces)",
         "calendar-alerts": "^Calendar sound",
         "calendar-owner": "^Calendar and Smart Home|^Calendar timer sound",

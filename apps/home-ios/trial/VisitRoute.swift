@@ -224,6 +224,19 @@ enum VisitContacts {
 
 enum VisitSDP {
   static func checked(_ raw: String, _ kind: String, _ ip: VisitAddress) throws -> String {
+    try filter(raw, kind, ip: ip, lookup: false)
+  }
+  static func meeting(_ raw: Any?, _ kind: String, lookup: Bool, relay: Bool = false) throws
+    -> String
+  {
+    guard let raw = raw as? String else { throw VisitFailure.invalid }
+    return try filter(raw, kind, ip: nil, lookup: lookup, relay: relay)
+  }
+  private static func filter(
+    _ raw: String, _ kind: String, ip: VisitAddress?, lookup: Bool, relay: Bool = false
+  ) throws
+    -> String
+  {
     let prefix = "crux-visit-1."
     let payload = String(raw.dropFirst(prefix.count))
     guard raw.utf8.count <= 65536, raw.hasPrefix(prefix), let data = Data(base64Encoded: payload),
@@ -245,17 +258,38 @@ enum VisitSDP {
         guard
           line.wholeMatch(
             of:
-              #/a=candidate:[A-Za-z0-9+\/]{1,32} [12] (?i:udp) [0-9]{1,10} [a-zA-Z0-9.:-]+ [0-9]{1,5} typ host(?: (?:generation|network-cost|network-id|ufrag) [0-9A-Za-z+\/._-]+)*/#
+              #/a=candidate:[A-Za-z0-9+\/]{1,32} [12] (?i:udp) [0-9]{1,10} [a-zA-Z0-9.:-]+ [0-9]{1,5} typ (?:host|srflx|relay)(?: raddr [0-9A-Fa-f:.]+ rport [0-9]{1,5})?(?: (?:generation|network-cost|network-id|ufrag) [0-9A-Za-z+\/._-]+)*/#
           ) != nil
         else { continue }
         var parts = line.components(separatedBy: " ")
         guard let port = UInt16(parts[5]), port > 0 else { continue }
         let name = parts[4]
-        guard
-          VisitAddress(name) == ip
-            || (name.hasSuffix(".local") && UUID(uuidString: String(name.dropLast(6))) != nil)
-        else { continue }
-        parts[4] = ip.text
+        let masked = name.hasSuffix(".local") && UUID(uuidString: String(name.dropLast(6))) != nil
+        // ICE extension values can also be the literal string "raddr".
+        // Only slot 8 introduces the optional address and port pair.
+        let related = parts.count >= 12 && parts[8] == "raddr"
+        guard (parts[7] == "relay") == relay else { continue }
+        if parts[7] == "host" {
+          guard !related else { continue }
+          if let ip {
+            guard VisitAddress(name) == ip || masked else { continue }
+            parts[4] = ip.text
+          } else if !masked {
+            guard let candidate = VisitAddress(name), candidate.isDirect || candidate.isLAN else {
+              continue
+            }
+          }
+        } else {
+          // Only relay-only WebRTC can use the private TURN allocator's loopback.
+          guard ip == nil, lookup || relay,
+            (relay && name == "127.0.0.1") || VisitAddress(name)?.isDirect == true
+          else { continue }
+          // The related interface is unnecessary for connectivity.
+          if related {
+            parts[9] = name.contains(":") ? "::" : "0.0.0.0"
+            parts[11] = "0"
+          }
+        }
         lines.append(parts.joined(separator: " "))
         found = true
       } else if lower.hasPrefix("c=in ip") {

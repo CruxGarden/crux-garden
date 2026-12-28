@@ -206,13 +206,17 @@ internal class VisitAttempt(
 
 /** Page actions run in sequence off the UI thread. Listening never blocks polls. */
 internal class VisitExchange(private val context: Context, private val contacts: VisitContacts,
-    private var incoming: VisitAttempt?) : Closeable {
+    private var incoming: VisitAttempt?, meeting: VisitMeeting? = null,
+    answer: MeetingRoute? = null) : Closeable {
+    private val assisted = meeting?.let { VisitAssistance(it, answer) }
+    fun grant(address: String): String = checkNotNull(assisted).grant(address)
     @Volatile private var closed = false
     private val work = Executors.newSingleThreadExecutor()
     private val host = Executors.newSingleThreadExecutor()
     @Volatile private var attempt: VisitAttempt? = null
     private var result: Future<String>? = null
     private fun stop() {
+        assisted?.close()
         incoming?.close()
         incoming = null
         attempt?.close()
@@ -223,7 +227,10 @@ internal class VisitExchange(private val context: Context, private val contacts:
 
     fun post(body: JSONObject, done: (Int, JSONObject) -> Unit) {
         val action = body.getString("action")
-        if (action == "stop") attempt?.interrupt()
+        if (action == "stop") {
+            attempt?.interrupt()
+            assisted?.close()
+        }
         work.execute {
             try {
                 if (!closed) done(200, handle(action, body))
@@ -235,6 +242,7 @@ internal class VisitExchange(private val context: Context, private val contacts:
     }
 
     private fun handle(action: String, body: JSONObject): JSONObject {
+        if (assisted != null) return assisted.handle(action, body)
         val id = body.optString("id", "")
         when (action) {
             "stop" -> stop()
@@ -290,6 +298,7 @@ internal class VisitExchange(private val context: Context, private val contacts:
 
     override fun close() {
         closed = true
+        assisted?.close()
         attempt?.interrupt()
         incoming?.interrupt()
         work.execute { stop() }

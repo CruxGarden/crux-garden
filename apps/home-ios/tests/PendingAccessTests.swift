@@ -1,6 +1,66 @@
 import XCTest
 
 final class NavigationTests: XCTestCase {
+  @MainActor func testVisitWait() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--visit-wait"]
+    app.launch()
+    app.buttons["Review test invitation"].tap()
+    XCTAssertTrue(app.buttons["Add a relay pass…"].waitForExistence(timeout: 6))
+    let listen = app.buttons["Listen for five minutes"]
+    if !listen.isHittable { app.swipeUp() }
+    listen.tap()
+    let stop = app.buttons["Stop"]
+    XCTAssertTrue(stop.waitForExistence(timeout: 6))
+    XCTAssertFalse(app.webViews.firstMatch.exists)
+    stop.tap()
+    XCTAssertTrue(stop.waitForNonExistence(timeout: 6))
+    app.buttons["Review test invitation"].tap()
+    app.buttons["Open visit"].tap()
+    XCTAssertTrue(app.webViews.buttons["Wait for invitation"].waitForExistence(timeout: 10))
+    app.buttons["Close"].tap()
+    XCTAssertTrue(app.buttons["Review test invitation"].waitForExistence(timeout: 5))
+  }
+
+  @MainActor func testPreview() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    app.buttons["Preview"].tap()
+    let excerpt = app.staticTexts["Private excerpt"]
+    XCTAssertTrue(excerpt.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Excerpt"].exists)
+    XCTAssertTrue(excerpt.waitForNonExistence(timeout: 15))
+    let denial = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "Allow previews"))
+    XCTAssertTrue(denial.firstMatch.waitForExistence(timeout: 2))
+    XCTAssertTrue(app.buttons["Preview"].exists)
+  }
+  @MainActor func testRevokedNoteCopy() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--note-copy","--note-revoked"]
+    app.launch()
+    app.buttons["Read note"].tap()
+    app.buttons["Save a copy"].tap()
+    XCTAssertTrue(app.alerts["Couldn’t verify this note"].waitForExistence(timeout: 8))
+  }
+  @MainActor func testNoteCopy() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--note-copy"]
+    app.launch()
+    app.buttons["Read note"].tap()
+    let save = app.buttons["Save a copy"]
+    XCTAssertTrue(save.waitForExistence(timeout: 6))
+    save.tap()
+    // The Files picker can reopen inside a folder with a Back arrow in
+    // place of Cancel. No personal account or file is needed for this check.
+    XCTAssertTrue(app.buttons["Save"].firstMatch.waitForExistence(timeout: 10))
+    app.swipeDown(velocity: .fast)
+    let done = app.buttons["Done"].firstMatch
+    XCTAssertTrue(done.waitForExistence(timeout: 5))
+    done.tap()
+    XCTAssertTrue(app.buttons["Read note"].waitForExistence(timeout: 4))
+  }
+
   // A successful response can still show a pending timer if Home's clock
   // trails the phone. Read it again before the next 15-second poll.
   @MainActor func testPendingDeadline() { checkDeadlineRead("--pending") }

@@ -6,6 +6,8 @@ A Fedora 44 bootc experiment for OS-13. For tagged public previews see [OS relea
 
 The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DEVICE=ON`. Both distribution paths use the same entry point, 960 × 540 scaled composition, Plasma plugin, forest, Gyro, weather and synthesized sound. The device session starts fullscreen with audio muted. Press M for sound. F8 toggles performance stats. F12 or Q opens the system menu. See the [interactive demo controls](../../experiments/plasma-daylight/README.md#try-the-demo). The encounter is scripted.
 
+Open **Settings → System** on the TV to see the running OS preview number. After [the updater](update/crux_update.py) verifies the staged image, it publishes the new build number in a root-owned file in `/run` until reboot. The System menu refreshes while open and shows **Restart to apply** with the new number. Save work and back up first. Choose **Restart** and confirm, then check the running number again. A missing notice alone cannot tell you whether there is a newer release. See the [update instructions](../../docs/projects/os/preview.md#already-running-home-on-a-tv) for diagnosis and recovery.
+
 ## Set up calls between TVs
 
 Use [Call from TV](../../apps/home-desktop/README.md#call-from-tv) on the same network with just the remotes. For different networks, see [the two setup options](../../docs/projects/os/first-install.md#optional-tv-calls). Remote setup needs an operator who has enabled all participating networks. The separate family server setup needs a keyboard and private USB drive once per TV.
@@ -268,7 +270,9 @@ For Atlas cache versions 6 and 7, set `PREVIOUS_HOME_RUNTIME` and `HOME_RUNTIME`
 
 ## Qualify Wi-Fi after installation
 
-In an installed OS session, **Settings → Wi-Fi** and **F12 → Wi-Fi** use the same [panel](WifiPanel.qml) and [NetworkManager helper](wifi.py). The system manages saved credentials. Use one enabled adapter, a visible personal or open network and a keyboard for a password. The list shows up to 32 networks. Use the [administrator console](../../docs/projects/os/preview.md#connect-and-update) for other profiles or advanced setup. Desktop uses its host settings. The read-only USB runner keeps NetworkManager masked.
+In an installed OS session, **Settings → Wi-Fi** and **F12 → Wi-Fi** use the same [panel](WifiPanel.qml) and [NetworkManager helper](wifi.py). The system manages saved credentials. Use one enabled adapter and a visible personal or open network. The list shows up to 32 networks. Use the [administrator console](../../docs/projects/os/preview.md#connect-and-update) for other profiles or advanced setup. Desktop uses its host settings. The read-only USB runner keeps NetworkManager masked.
+
+For a new personal network, press OK in the empty password field, or move down to **On-screen keyboard**. Use the D-pad and OK to enter characters. The field is masked, but people nearby can see which keys you select. The bottom row switches case, opens symbols, inserts a space, erases the last character or continues to review. Choose **Next**, check the network name and select **Connect**. Back clears the draft. A physical keyboard still works, including for characters outside printable ASCII.
 
 Run `os/poc/check` for simulated devices. Run `--check-home-navigation --check-wifi --ai-off` outside the installed OS session for both entry points and Back. Neither test uses a real adapter. Before hardware sign-off, verify the following on a spare machine with SELinux enforcing and the stock seat policy.
 

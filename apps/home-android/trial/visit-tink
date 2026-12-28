@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# APK and JVM tests use the same Ed25519 implementation on API 30 through 35.
+# Set TINK_ANDROID_JAR for offline builds. Always check the bytes we compile.
+set -euo pipefail
+out=${1:?Supply a new jar path}
+test ! -e "$out"
+if [[ -n ${TINK_ANDROID_JAR:-} ]]; then
+  cp "$TINK_ANDROID_JAR" "$out"
+else
+  curl --fail --silent --show-error --proto '=https' --max-time 90 --retry 2 \
+    https://repo.maven.apache.org/maven2/com/google/crypto/tink/tink-android/1.24.0/tink-android-1.24.0.jar \
+    -o "$out"
+fi
+python3 - "$out" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+import sys
+
+if sha256(Path(sys.argv[1]).read_bytes()).hexdigest() != "86ff5d879d4ac5e827ae3974c90fce1a25e7c2698538af833ed824efbfe4c06e":
+    raise SystemExit('Unexpected Tink Android artifact')
+PY

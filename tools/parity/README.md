@@ -710,20 +710,33 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ## Check Garden visits
 
+### Files and previews
+
+Run `npm run parity -- check --feature personal-files --target web --level ui --strict` to cover saved Note copies and on-demand Office text and silent media through the local browser. Run `npm run parity -- check --feature files-preview --target 'ios->desktop' --level pair --strict` on a simulator host or substitute `'android->desktop'` for the emulator. Use one mobile trial at a time. The phone must show the refusal, display approved text and image content, and clear the preview after withdrawal. The disposable owner independently records denied, approved and revoked checks without logging contents.
+
 ### Direct contacts and ringing
+
+The [mobile browser checks](../home-runtime/peer-mobile.test.cjs) exercise explicit approval, invitation review, a private relay and three-person route selection with synthetic media. Set `CG_TV_RELAY_BIN` to the built family relay for the loopback TURN check. A temporary phone listener needs a separate device check for app suspension and notification behavior.
 
 AC-garden-visits-22 observes contact counts before and after per-contact permission changes in Qt, Swift and Kotlin. Set `QT_HOST` to Qt 6 with its OpenSSL backend and `OPENSSL_ROOT_DIR` to the OpenSSL 3 prefix on macOS. Use a JDK with `JAVA_HOME` and Kotlin on PATH or point `KOTLINC` to its script. Install the pinned Home runtime dependencies and Playwright Chromium as in the browser checks.
 
 ```sh
 npm run --silent parity -- check --feature garden-visits --level logic --target desktop --target ios --target android --strict
 npm run --silent parity -- check --feature garden-visits --level pair --target 'ios->android'
+npm run --silent parity -- check --feature assisted-visits --level pair --target 'ios->desktop' --strict
 node --test tools/home-runtime/peer-mobile.test.cjs
 node apps/home-ios/tests/visit-page-check.mjs
 ```
 
 AC-garden-visits-23 uses temporary identities and local sockets with each native phone transport hosting once. The separate internet case stays planned. The [remote test](../home-runtime/peer-tv-call.test.cjs) exercises all 16 slots, private defaults and decline. The [phone tests](../home-runtime/peer-mobile.test.cjs) use real peer channels in isolated browser pages and simulated device bridges. For Android, run `node apps/home-android/tests/VisitScreenCheck.mjs <build>/assets` after building the trial. The [CI workflow](../../.github/workflows/parity.yml) runs both phone renderers without real device access.
 
-The mobile trial clients keep contacts on each device. Open **Visit family** for direct or local visits. Ringing requires the app to remain visible. Chat and files appear only after both peers announce support. A browser can keep one approved request open in Home for five minutes using the configured meeting service. Its browser tab cannot listen on a direct TV socket.
+The mobile trial clients keep contacts on each device. Open **Visit family** for direct or local visits. Ringing requires the app to remain visible. Chat and files appear only after both peers announce support. A browser owner can wait for one request from up to four chosen people for five minutes using their configured meeting services. Its browser tab cannot listen on a direct TV socket.
+
+AC-garden-visits-24 uses the [owner browser](../home-runtime/peer-contacts.test.cjs) to decline a caller, answer someone else after a fresh wait, compare numbers and send a message without capture. The same suite checks conflicting arrivals, cancellation and stale decisions.
+
+AC-garden-visits-25 checks signed pair and trio signaling separately on Qt, Swift and Kotlin. Android uses the pinned Tink Android jar. Set `TINK_ANDROID_JAR` to use a local copy with the same hash. The [optional device test](../../apps/home-android/tests/check-meeting.py) can also join the Android APK, a Swift process and a Qt process using synthetic profiles. It substitutes local signaling transport for Android HTTPS. The [mobile browser test](../home-runtime/peer-mobile.test.cjs) separately exercises consent and simulated media. Neither proves a call across two household networks.
+
+AC-assisted-visits-1 joins a Swift exchange or an Android APK to the Qt helper using isolated profiles. On the Android test host, use the same command with `--target 'android->desktop'` and the disposable API 35 emulator. The two [client pages](../../apps/home-ios/tests/visit-meeting.test.cjs) use real WebRTC with muted, simulated inputs. Both must receive audio and decode video. Hanging up on the phone must stop every capture track on both sides. The Swift check runs on macOS with the same Qt and browser dependencies as the other checks.
 
 ### Other visit checks
 

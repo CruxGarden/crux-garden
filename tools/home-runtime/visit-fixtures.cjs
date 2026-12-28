@@ -1,3 +1,4 @@
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -109,7 +110,159 @@ function standardPad(initial = 0) {
   };
 }
 
+async function bundleVisit(mobile) {
+  const { build } = require('esbuild');
+  const { resolve } = require('node:path');
+  const { outputFiles } = await build({
+    define: { __MOBILE_VISIT__: String(mobile), __TV_PROBE__: 'true' },
+    entryPoints: [resolve(__dirname, '../../apps/home-web/src/tv-call.tsx')],
+    write: false,
+    bundle: true,
+    jsx: 'automatic',
+    target: 'es2022',
+    minify: true,
+    external: ['/*.ttf', '/mark.png'],
+    loader: { '.frag': 'text' },
+    outfile: 'visit.js',
+  });
+  const scripts = Object.fromEntries(
+    outputFiles.map((f) => [f.path.endsWith('.css') ? 'css' : 'js', f.text]),
+  );
+  assert.doesNotMatch(
+    scripts.js,
+    /\/api\/|sessionStorage|localStorage|clipboard\.writeText/,
+  );
+  if (!mobile)
+    assert.doesNotMatch(
+      scripts.js,
+      /createObjectURL|saveVisitFile|mobile-share-v1|Messages and files/,
+    );
+  else assert.match(scripts.js, /mobile-share-v1:hello/);
+  return scripts;
+}
+
+// Send actual WebRTC offers through the supplied native exchanges.
+// The rendered phone and TV clients share only their meeting service.
+async function verifyPairMedia(t, phoneExchange, tvExchange, beforeInvite) {
+  const browser = await visitBrowser(t);
+  t.after(() => closeVisitBrowser(browser));
+  const errors = [];
+  async function open(mobile) {
+    const peer = mobile ? phoneExchange : tvExchange;
+    const page = await browser.newPage({
+      reducedMotion: 'reduce',
+      viewport: mobile
+        ? { width: 375, height: 740 }
+        : { width: 960, height: 540 },
+    });
+    page.setDefaultTimeout(10000);
+    page.on('pageerror', (error) => errors.push(error.name));
+    await page.route('**/*', async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.origin === 'https://visit.invalid') {
+        if (url.pathname === '/')
+          return route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><div id="visit"></div>',
+          });
+        if (url.pathname === '/face.ttf')
+          return route.fulfill({ status: 204 });
+        if (url.pathname === '/exchange' && req.method() === 'POST') {
+          const body = req.postDataJSON();
+          try {
+            const json = await peer(body);
+            return route.fulfill({ json });
+          } catch {
+            errors.push(body.action);
+            return route.fulfill({ status: 400 });
+          }
+        }
+      }
+      errors.push('unexpected network request');
+      return route.abort();
+    });
+    await page.addInitScript(() => {
+      window.tracks = [];
+      const media = navigator.mediaDevices;
+      const capture = media.getUserMedia.bind(media);
+      media.getUserMedia = async (constraints) => {
+        const stream = await capture(constraints);
+        window.tracks.push(...stream.getTracks());
+        return stream;
+      };
+      window.RTCPeerConnection = class extends RTCPeerConnection {
+        constructor(...args) {
+          super(...args);
+          window.connection = this;
+        }
+      };
+    });
+    const code = await bundleVisit(mobile);
+    await page.goto('https://visit.invalid/');
+    await page.addStyleTag({ content: code.css });
+    await page.addScriptTag({ content: code.js });
+    return page;
+  }
+  const phone = await open(true);
+  const television = await open(false);
+  const pages = [phone, television];
+  const click = (page, name) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await click(television, 'Another home');
+  await beforeInvite?.();
+  await click(phone, 'Invite');
+  await click(television, 'Wait for invitation');
+  for (const page of pages) {
+    await page.getByText('Continue visit').waitFor();
+    assert.equal(await page.evaluate(() => window.tracks.length), 0);
+    await click(page, 'Continue visit');
+  }
+  await click(television, 'Video call');
+  await click(phone, 'Answer with video');
+  const received = [];
+  for (const page of pages) {
+    await page.getByText('Video call connected').waitFor();
+    await page.waitForFunction(async () => {
+      const stats = [...(await window.connection.getStats()).values()];
+      return ['audio', 'video'].every((kind) =>
+        stats.some(
+          (s) =>
+            s.type === 'inbound-rtp' &&
+            s.kind === kind &&
+            s.bytesReceived > 0 &&
+            (kind !== 'video' || s.framesDecoded > 0),
+        ),
+      );
+    });
+    const tracks = await page.evaluate(() =>
+      window.tracks
+        .filter((t) => t.readyState === 'live')
+        .map((t) => t.kind)
+        .sort(),
+    );
+    assert.deepEqual(tracks, ['audio', 'video']);
+    received.push(tracks);
+  }
+  await phone.keyboard.press('Escape');
+  const remaining = [];
+  for (const page of pages) {
+    await page.waitForFunction(() =>
+      window.tracks.every((t) => t.readyState === 'ended'),
+    );
+    remaining.push(
+      await page.evaluate(
+        () => window.tracks.filter((t) => t.readyState === 'live').length,
+      ),
+    );
+  }
+  assert.deepEqual(errors, []);
+  return { received, remaining };
+}
+
 module.exports = {
+  verifyPairMedia,
+  bundleVisit,
   launchSimulatedBrowser,
   standardPad,
   visitBrowser,

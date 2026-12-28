@@ -5,6 +5,10 @@ import { GardenPeer, type VisitEvent } from './gardenPeer';
 import { RoutePicker, takeRelay, type Family, type Route } from './TvRoute';
 import { Playback } from './PeerCall';
 
+declare const __MOBILE_VISIT__: boolean;
+const mobile = typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__;
+const participant = mobile ? 'Seat' : 'TV';
+
 type Display = { seat: number; stream: MediaStream };
 type View =
   | 'review'
@@ -86,7 +90,7 @@ function room(
     () =>
       state === 'ringing'
         ? fail()
-        : leave('The three TVs didn’t meet in time. Start again together.'),
+        : leave('The three devices didn’t meet in time. Start again together.'),
     120000,
   );
   function close(stopped?: () => void) {
@@ -102,7 +106,7 @@ function room(
       .catch(() => {});
   }
   function leave(
-    reason = 'A TV left or the connection was interrupted. Start a new visit on all three TVs.',
+    reason = 'A participant left or the connection was interrupted. Start a new visit on all three devices.',
   ) {
     if (signal.aborted) return;
     close(state === 'ringing' ? () => change('missed', reason) : undefined);
@@ -124,6 +128,10 @@ function room(
   }
   // Saved groups and one-time codes share the same short-lived call profile.
   function retryGroup(reason: string) {
+    if (mobile)
+      return leave(
+        'Couldn’t connect all three participants. Check the meeting service and choose the same connection on each device before trying again.',
+      );
     return leave(
       reason +
         ' Return Home. Open your saved group and choose Try a relay. For a new code, choose Meet on three TVs, then Try a relay. All three TVs must agree.',
@@ -191,7 +199,7 @@ function room(
     if (!published && state !== 'paused') throw Error();
     stopMedia();
     phase('handoff');
-    const timeout = () => leave('The TVs couldn’t confirm who stayed.');
+    const timeout = () => leave('The devices couldn’t confirm who stayed.');
     timer = window.setTimeout(() => {
       // One edge can close immediately while the other waits for ICE's
       // 30-second deadline. Give that deadline time to report a real loss.
@@ -262,7 +270,7 @@ function room(
     stopMedia();
     phase('paused');
     const timeout = () =>
-      leave('The TVs couldn’t reconnect. Start a new visit.');
+      leave('The devices couldn’t reconnect. Start a new visit.');
     timer = window.setTimeout(() => {
       // A pause from the healthy guest may have started this clock before
       // our own ICE disconnect. Let the silent leg's independent timeout
@@ -356,7 +364,9 @@ function room(
     try {
       if (typeof value !== 'string' || value.length > 112) throw Error();
       if (value === 'left')
-        return leave('TV ' + (m.seat + 1) + ' ended the visit for everyone.');
+        return leave(
+          participant + ' ' + (m.seat + 1) + ' ended the visit for everyone.',
+        );
       if (leaving || !members.includes(m)) return;
       if (/^depart:[0-9a-f-]{36}$/.test(value))
         return removeMember(m, value.slice(7));
@@ -726,7 +736,8 @@ export function TvGroup({
   post: Post;
 }) {
   const { family, relay, discovery } = options;
-  const fixedRelay = !!(temporary && relay);
+  // A phone may have a pass available without choosing to use it.
+  const fixedRelay = !!(!mobile && temporary && relay);
   const [route, choose] = useState<Route>(
     fixedRelay ? 'relay' : (incoming ?? 'direct'),
   );
@@ -812,7 +823,9 @@ export function TvGroup({
     return (
       <>
         <div ref={panel} className="tv-group">
-          <h2>Group visit ended · TV {seat + 1}</h2>
+          <h2>
+            Group visit ended · {participant} {seat + 1}
+          </h2>
           <p role="alert">{reason}</p>
         </div>
         {phase === 'missed' && reviewAgain && (
@@ -828,11 +841,14 @@ export function TvGroup({
     );
   return (
     <div ref={panel} className="tv-group">
-      <h2>Family call · TV {seat + 1}</h2>
+      <h2>
+        Family call · {participant} {seat + 1}
+      </h2>
       {phase === 'review' && (
         <>
           <p>
-            <bdi>{family}</bdi> introduces the three TVs and sees your address.
+            <bdi>{family}</bdi> introduces the three{' '}
+            {mobile ? 'devices' : 'TVs'} and sees your address.
           </p>
           {!incoming && !fixedRelay && (discovery || relay) && (
             <RoutePicker options={options} route={route} choose={choose} />
@@ -848,21 +864,27 @@ export function TvGroup({
                 Ask <bdi>{discovery}</bdi> for your public address to try a
                 direct call.
               </>
+            ) : mobile ? (
+              'Calls go directly between devices.'
             ) : (
               'Calls go directly between the TVs.'
             )}
           </p>
           <p>
-            {fixedRelay
-              ? 'Select Start together on all three TVs. Your camera and microphone are off.'
-              : temporary
-                ? 'Choose the same connection on all three TVs, then select Start together. Your camera and microphone are off.'
-                : incoming
-                  ? 'TV 1 invited TVs 2 and 3. Your microphone and camera are off.'
-                  : seat === 0
-                    ? 'Ring TVs 2 and 3 if both are waiting on this connection. Otherwise start together.'
-                    : 'Choose the same connection on all three TVs.'}{' '}
-            Back ends the call for everyone.
+            {mobile
+              ? 'Choose the same connection on all three devices, then tap Start together. Your microphone and camera are off.'
+              : fixedRelay
+                ? 'Select Start together on all three TVs. Your camera and microphone are off.'
+                : temporary
+                  ? 'Choose the same connection on all three TVs, then select Start together. Your camera and microphone are off.'
+                  : incoming
+                    ? 'TV 1 invited TVs 2 and 3. Your microphone and camera are off.'
+                    : seat === 0
+                      ? 'Ring TVs 2 and 3 if both are waiting on this connection. Otherwise start together.'
+                      : 'Choose the same connection on all three TVs.'}{' '}
+            {mobile
+              ? 'Close visit ends the call for everyone.'
+              : 'Back ends the call for everyone.'}
             {!fixedRelay &&
               ' Choose Leave call to let the others decide whether to stay.'}
           </p>
@@ -883,7 +905,9 @@ export function TvGroup({
         <p role="status">
           {inviting
             ? 'Both invitations delivered. Waiting for everyone to join…'
-            : 'Checking all three TVs…'}
+            : mobile
+              ? 'Checking all three participants…'
+              : 'Checking all three TVs…'}
         </p>
       )}
       {phase === 'handoff' && (
@@ -893,7 +917,8 @@ export function TvGroup({
       )}
       {phase === 'paused' && (
         <p role="status">
-          Call paused. Microphone and camera off. Reconnecting the same TVs…
+          Call paused. Microphone and camera off. Reconnecting the same{' '}
+          {mobile ? 'devices' : 'TVs'}…
         </p>
       )}
       {phase === 'choose' && (
@@ -901,9 +926,12 @@ export function TvGroup({
           <p>
             {pair ? (
               <>
-                TV {pair.gone + 1} {pair.planned ? 'left' : 'disconnected'}.
-                Continue with TV {pair.other + 1} only?
+                {participant} {pair.gone + 1}{' '}
+                {pair.planned ? 'left' : 'disconnected'}. Continue with{' '}
+                {participant} {pair.other + 1} only?
               </>
+            ) : mobile ? (
+              'All three participants verified.'
             ) : (
               'All three TVs verified.'
             )}{' '}
@@ -912,7 +940,9 @@ export function TvGroup({
               : 'Connected directly.'}{' '}
             {mic === 'muted'
               ? 'Choose again to resume. Your microphone will start muted. Share video turns your camera on.'
-              : 'Anyone on the other two TVs can hear you and see any video you share.'}
+              : mobile
+                ? 'Other participants can hear you and see any video you share.'
+                : 'Anyone on the other two TVs can hear you and see any video you share.'}
           </p>
           <button onClick={() => call.current?.choose('audio')}>
             Audio only
@@ -945,7 +975,7 @@ export function TvGroup({
               <figure key={tile.seat}>
                 <Playback stream={tile.stream} />
                 <figcaption>
-                  TV {tile.seat + 1}
+                  {participant} {tile.seat + 1}
                   {!tile.stream.getVideoTracks().length ? ' · Audio only' : ''}
                 </figcaption>
               </figure>

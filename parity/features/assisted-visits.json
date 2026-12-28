@@ -1,0 +1,7 @@
+{
+  "title": "Join a TV visit from a phone",
+  "goal": "Verify a signed invitation and the actual two-way media path between a phone and a TV, including release on hangup.",
+  "criteria": [
+    {"id":"AC-assisted-visits-1","level":"pair","require":["ios->desktop","android->desktop"],"test":"phone-tv-media","expect":"Approve a phone invitation on Qt. In the two browser pages, verify inbound audio and decoded video with simulated devices. End the call on the phone and check both peers release their tracks.","expected":{"received":[["audio","video"],["audio","video"]],"remaining":[0,0]}}
+  ]
+}

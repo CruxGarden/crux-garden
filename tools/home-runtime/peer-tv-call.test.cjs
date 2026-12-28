@@ -531,7 +531,25 @@ for (const routeName of routes)
           await b.getByRole('button', { name: 'Connect' }).isEnabled(),
           false,
         );
-        for (const digit of code) await b.keyboard.press(digit);
+        // A slip near the beginning must be fixable without re-entering
+        // the rest. Only the final, explicit OK may start the connection.
+        const typo = code[1] === '0' ? '1' : '0';
+        for (const digit of code[0] + typo + code.slice(2))
+          await b.keyboard.press(digit);
+        assert.equal(await b.locator(':focus').innerText(), 'Delete');
+        await press(b, 'Fix a digit');
+        assert.equal(
+          await b.locator(':focus').getAttribute('aria-label'),
+          'Digit 2',
+        );
+        await b.keyboard.press('Enter');
+        await press(b, code[1]);
+        assert.equal(await b.locator(':focus').innerText(), 'Connect');
+        assert.equal(
+          (await b.getByLabel('Join code').innerText()).replace(/\s/g, ''),
+          code,
+        );
+        assert.equal(await b.evaluate(() => !!window.pc), false);
         await press(b, 'Connect');
         // Media negotiation can finish before the joining TV receives its
         // final native response. Don't let it confirm or save a partial visit.
@@ -622,24 +640,29 @@ for (const routeName of routes)
             await p.evaluate(() => pc.getConfiguration().iceTransportPolicy),
             'relay',
           );
-          assert.equal(
-            await p.evaluate(async () => {
-              const rows = Array.from((await pc.getStats()).values());
-              const pair = rows.find(
+          // Chromium may publish the nominated pair and candidate rows
+          // after the channel opens. Only missing stats may be retried.
+          await p.waitForFunction(
+            async () => {
+              if (pc.getConfiguration().iceTransportPolicy !== 'relay')
+                throw Error('Unexpected ICE policy');
+              const stats = await pc.getStats();
+              const pair = [...stats.values()].find(
                 (s) =>
                   s.type === 'candidate-pair' &&
                   s.nominated &&
                   s.state === 'succeeded',
               );
-              return (
-                !!pair &&
-                [pair.localCandidateId, pair.remoteCandidateId].every(
-                  (id) =>
-                    rows.find((s) => s.id === id)?.candidateType === 'relay',
-                )
+              if (!pair) return false;
+              const ends = [pair.localCandidateId, pair.remoteCandidateId].map(
+                (id) => stats.get(id),
               );
-            }),
-            true,
+              if (ends.some((row) => row && row.candidateType !== 'relay'))
+                throw Error('Expected both TV candidates to be relayed');
+              return ends.every(Boolean);
+            },
+            undefined,
+            { polling: 100, timeout: 3000 },
           );
         }
         assert.equal(await p.locator(':focus').innerText(), 'Leave visit');
@@ -924,7 +947,7 @@ test(
     const origin = 'http://127.0.0.1:3020';
     let directory = Array.from({ length: 16 }, (_, i) => ({
       id: 'entry' + i,
-      label: 'TV ' + (i + 1),
+      label: i === 13 ? 'J' : 'TV ' + (i + 1),
       ringing: false,
       suggestion: i ? 'call' : 'wait',
     }));
@@ -985,7 +1008,7 @@ test(
       await page.goto(origin);
       return page;
     }
-    const page = await screen();
+    const dial = await screen();
     const focused = async (page, name) => {
       const button = page.getByRole('button', { name, exact: true });
       await button.waitFor();
@@ -1003,6 +1026,53 @@ test(
         name + ' should be on screen',
       );
     };
+    await press(dial, 'Direct visit');
+    await press(dial, 'Visit once');
+    await dial.getByText(/16 saved TVs/).waitFor();
+    await press(dial, 'Enter direct code');
+    const digits = '6' + '123456789'.repeat(5);
+    const code = digits + (BigInt(digits) % 97n).toString().padStart(2, '0');
+    const wrong = code.slice(0, 42) + '0' + code.slice(43);
+    for (const digit of wrong) await dial.keyboard.press(digit);
+    await focused(dial, 'Delete');
+    await press(dial, 'Fix a digit');
+    for (let row = 0; row < 7; row++) await dial.keyboard.press('ArrowDown');
+    await dial.keyboard.press('ArrowLeft');
+    const position = () => dial.locator(':focus').getAttribute('aria-label');
+    assert.equal(await position(), 'Digit 43');
+    await dial.keyboard.press('Enter');
+    await dial.keyboard.press('Escape');
+    assert.equal(await position(), 'Digit 43');
+    await dial.keyboard.press('Escape');
+    await focused(dial, 'Delete');
+    const entry = async () =>
+      (await dial.getByLabel('Join code').innerText()).replace(/\s/g, '');
+    assert.equal(await entry(), wrong);
+    await press(dial, 'Fix a digit');
+    for (let row = 0; row < 7; row++) await dial.keyboard.press('ArrowDown');
+    await dial.keyboard.press('ArrowLeft');
+    await dial.keyboard.press('Enter');
+    await press(dial, code[42]);
+    assert.equal(await entry(), code);
+    await focused(dial, 'Connect');
+    assert.deepEqual(events, []);
+    await dial.keyboard.press('Escape');
+    await dial.waitForFunction(() => document.title === 'Visit ended');
+    await dial.close();
+    const page = await screen();
+    await press(page, 'Direct visit');
+    await press(page, 'TV 16 · Silent');
+    await focused(page, 'Connect to saved TV');
+    for (const action of ['Forget saved TV', 'Allow ringing', 'Rename TV']) {
+      await press(page, action);
+      await page.keyboard.press('Escape');
+      await focused(page, action);
+    }
+    await page.keyboard.press('Escape');
+    await focused(page, 'TV 16 · Silent');
+    await page.keyboard.press('Escape');
+    await focused(page, 'Direct visit');
+    assert.deepEqual(events, []);
     await press(page, 'Direct visit');
     await press(page, 'TV 16 · Silent');
     await focused(page, 'Connect to saved TV');
@@ -1018,7 +1088,14 @@ test(
     await page.keyboard.press('ArrowDown');
     await focused(page, 'J');
     await press(page, 'J');
+    await page.getByText(/Name already in use/).waitFor();
+    assert.ok(
+      await page.getByRole('button', { name: 'Save name' }).isDisabled(),
+    );
     await press(page, 'O');
+    assert.ok(
+      await page.getByRole('button', { name: 'Save name' }).isEnabled(),
+    );
     for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
     await press(page, 'Save name');
     await press(page, 'Saved TVs');
@@ -1031,6 +1108,7 @@ test(
     await press(page, 'Forget TV');
     await focused(page, 'TV 1 · Silent');
     assert.equal(directory.length, 15);
+    await page.getByRole('button', { name: 'Add another TV' }).waitFor();
     assert.deepEqual(events, [
       { action: 'direct-ringing', id: 'entry15', enabled: true },
       { action: 'direct-rename', id: 'entry15', label: 'Jo' },

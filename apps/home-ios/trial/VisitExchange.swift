@@ -10,7 +10,25 @@ final class VisitExchange: ObservableObject {
   typealias Object = [String: Any]
   typealias Reply = (Int, Object) -> Void
   @Published private(set) var incoming: VisitContact?
+  // A dismissed picker, alert or WKWebView can still deliver callbacks as
+  // another visit opens. Closing a visit invalidates all of its old UI.
+  private(set) var visitID = UUID()
   @Published private(set) var presented = false
+  @Published var selectingProfile = false
+  @Published private(set) var review: VisitMeetingProfile?
+  struct Wait {
+    let family: String
+    let route: VisitPath
+    let endpoint: String?
+    let until: Date
+    let incoming: Bool
+  }
+  @Published private(set) var waiting: Wait?
+  @Published var waitFailed = false
+  private(set) var assisted = false
+  private var meeting: VisitMeeting?
+  private var introduction: Task<Void, Never>?
+  private let meetingPost: VisitMeeting.Post?
   private var active = false
   private var watchers: [String: NWListener] = [:]
   private var listener: NWListener?
@@ -29,30 +47,122 @@ final class VisitExchange: ObservableObject {
   init(
     read: @escaping () throws -> [VisitContact] = VisitContacts.read,
     write: @escaping ([VisitContact]) throws -> Void = VisitContacts.write,
+    meetingPost: VisitMeeting.Post? = nil,
     route: @escaping (Bool, VisitAddress?) throws -> VisitAddress = VisitAddress.local
   ) {
     self.read = read
     self.write = write
     self.route = route
+    self.meetingPost = meetingPost
   }
 
   func foreground(_ enabled: Bool) {
     active = enabled
     if enabled { monitor() } else { close() }
   }
+  func selectProfile() {
+    guard active, waiting == nil, !presented, !selectingProfile, review == nil, incoming == nil,
+      wire == nil
+    else {
+      return
+    }
+    stopWatching()
+    selectingProfile = true
+  }
+  func reviewProfile(_ file: Data, for id: UUID) throws {
+    guard active, waiting == nil, visitID == id, !presented, review == nil,
+      incoming == nil, wire == nil, watchers.isEmpty
+    else {
+      throw VisitFailure.denied
+    }
+    review = try VisitMeetingProfile(file)
+    selectingProfile = false
+  }
+  func approveProfile(for id: UUID, relay: VisitRelay? = nil, listen: VisitPath? = nil) {
+    guard active, visitID == id, !presented, let profile = review, incoming == nil, wire == nil
+    else { return }
+    review = nil
+    selectingProfile = false
+    guard relay?.valid != false,
+      listen == nil || profile.seat == nil,
+      listen != .lookup || profile.discovery != nil,
+      listen != .relay || relay != nil
+    else {
+      close()
+      waitFailed = true
+      return
+    }
+    assisted = true
+    let session = VisitMeeting(profile, relay: relay, post: meetingPost)
+    meeting = session
+    guard let listen else {
+      presented = true
+      return
+    }
+    let endpoint = listen == .relay ? relay?.address : listen == .lookup ? profile.discovery : nil
+    let until = Date().addingTimeInterval(300)
+    waiting = Wait(
+      family: profile.family, route: listen, endpoint: endpoint, until: until, incoming: false)
+    waitDeadline(300, id)
+    introduction = Task { [weak self] in
+      do {
+        try await session.listen(listen)
+        guard let self, !Task.isCancelled, self.active, self.meeting === session else { return }
+        guard Date() < until else { throw VisitFailure.stopped }
+        self.introduction = nil
+        self.waiting = Wait(
+          family: profile.family, route: listen, endpoint: endpoint,
+          until: Date().addingTimeInterval(40), incoming: true)
+        self.waitDeadline(40, id)
+      } catch {
+        guard let self, !Task.isCancelled, self.meeting === session else { return }
+        self.close(ifCurrent: id)
+        self.waitFailed = true
+      }
+    }
+  }
+  private func waitDeadline(_ seconds: Int, _ id: UUID) {
+    deadline?.cancel()
+    let work = DispatchWorkItem { [weak self] in self?.close(ifCurrent: id) }
+    deadline = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds), execute: work)
+  }
+  func acceptInvitation(for id: UUID) {
+    guard active, visitID == id, let waiting, waiting.incoming, Date() < waiting.until,
+      meeting != nil, !presented
+    else { return }
+    deadline?.cancel()
+    self.waiting = nil
+    presented = true
+    limit(15)
+  }
+  func grant(_ address: String, for id: UUID) -> String? {
+    guard active, presented, visitID == id, assisted else { return nil }
+    return meeting?.grant(address)
+  }
   func open() {
-    guard active else { return }
+    guard active, waiting == nil, !presented, review == nil, !selectingProfile else { return }
     stopWatching()
     if incoming == nil { reset() }
     presented = true
   }
-  func close() {
+  func close(ifCurrent id: UUID? = nil) {
+    guard id == nil || id == visitID else { return }
+    visitID = UUID()
+    selectingProfile = false
+    review = nil
+    waiting = nil
+    waitFailed = false
+    assisted = false
     stopWatching()
     reset()
     presented = false
     monitor()
   }
   private func reset() {
+    introduction?.cancel()
+    introduction = nil
+    meeting = nil
     deadline?.cancel()
     deadline = nil
     listener?.cancel()
@@ -89,7 +199,10 @@ final class VisitExchange: ObservableObject {
   // No push registration, polling or background audio. These are incoming
   // listeners only, active while using the app outside the visit screen.
   private func monitor() {
-    guard active, !presented, wire == nil, watchers.isEmpty, let list = try? read() else { return }
+    guard active, waiting == nil, !presented, !selectingProfile, review == nil, wire == nil,
+      watchers.isEmpty,
+      let list = try? read()
+    else { return }
     for contact in list where contact.ringing {
       guard let peer = VisitAddress(contact.address),
         let here = try? route(true, peer), let identity = try? VisitTLS(saved: contact),
@@ -120,9 +233,10 @@ final class VisitExchange: ObservableObject {
     }
   }
   private func enabled(_ contact: VisitContact) -> Bool {
-    (try? read().contains { $0.id == contact.id && $0.pin == contact.pin && $0.ringing &&
-      $0.address == contact.address && $0.port == contact.port &&
-      $0.secret == contact.secret && $0.label == contact.label }) == true
+    (try? read().contains {
+      $0.id == contact.id && $0.pin == contact.pin && $0.ringing && $0.address == contact.address
+        && $0.port == contact.port && $0.secret == contact.secret && $0.label == contact.label
+    }) == true
   }
 
   func handle(_ data: Object, reply: @escaping Reply) {
@@ -135,6 +249,29 @@ final class VisitExchange: ObservableObject {
       if action == "stop" {
         reset()
         reply(200, [:])
+        return
+      }
+      if assisted {
+        guard let meeting, introduction == nil else { throw VisitFailure.stopped }
+        if action == "options", data.count == 1 {
+          reply(200, meeting.options)
+          return
+        }
+        pending = reply
+        limit(action == "ring" ? 45 : action.hasSuffix("-reply") ? 15 : 85)
+        introduction = Task { [weak self] in
+          do {
+            let result = try await meeting.exchange(data)
+            guard let self, !Task.isCancelled, self.meeting === meeting else { return }
+            self.introduction = nil
+            self.deadline?.cancel()
+            if meeting.completed { self.meeting = nil } else { self.limit(40) }
+            self.finish(200, result)
+          } catch {
+            guard let self, !Task.isCancelled, self.meeting === meeting else { return }
+            self.reset()
+          }
+        }
         return
       }
       if let contact = incoming {

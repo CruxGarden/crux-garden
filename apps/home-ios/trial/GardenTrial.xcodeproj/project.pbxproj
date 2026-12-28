@@ -17,10 +17,12 @@
 		ABA888947979EA1AE8C102B1 /* Plasma.msl in Resources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D391 /* Plasma.msl */; };
 		BAD98C047979EA1AE8C102B7 /* GardenTrial.swift in Sources */ = {isa = PBXBuildFile; fileRef = 430349860A7294141878D398 /* GardenTrial.swift */; };
 		107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D398 /* LinkedHome.swift */; };
+		232D9104531DA906192308BC /* PairedPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 413BB2205812A8B1E5DC52A2 /* PairedPreview.swift */; };
 		114888947979EA1AE8C102B0 /* VisitRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991849860A7294141878D390 /* VisitRoute.swift */; };
 		114888947979EA1AE8C102B1 /* VisitTLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991849860A7294141878D391 /* VisitTLS.swift */; };
 		114888947979EA1AE8C102B2 /* VisitExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991849860A7294141878D392 /* VisitExchange.swift */; };
 		114888947979EA1AE8C102B3 /* VisitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991849860A7294141878D393 /* VisitView.swift */; };
+		114888947979EA1AE8C102B4 /* VisitMeeting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991849860A7294141878D394 /* VisitMeeting.swift */; };
 		107888947979EA1AE8C102C7 /* PairedCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D399 /* PairedCalendar.swift */; };
 		107888947979EA1AE8C102F7 /* AgendaMonth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39C /* AgendaMonth.swift */; };
 		107888947979EA1AE8C102FA /* CalendarDueCount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39F /* CalendarDueCount.swift */; };
@@ -50,10 +52,12 @@
 		859530C3F2EF70EA0FBECF0D /* GardenLighting.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GardenLighting.swift; path = ../GardenLighting.swift; sourceTree = "<group>"; };
 		430349860A7294141878D398 /* GardenTrial.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GardenTrial.swift; sourceTree = "<group>"; };
 		990349860A7294141878D398 /* LinkedHome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LinkedHome.swift; sourceTree = "<group>"; };
+		413BB2205812A8B1E5DC52A2 /* PairedPreview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairedPreview.swift; sourceTree = "<group>"; };
 		991849860A7294141878D390 /* VisitRoute.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VisitRoute.swift; sourceTree = "<group>"; };
 		991849860A7294141878D391 /* VisitTLS.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VisitTLS.swift; sourceTree = "<group>"; };
 		991849860A7294141878D392 /* VisitExchange.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VisitExchange.swift; sourceTree = "<group>"; };
 		991849860A7294141878D393 /* VisitView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VisitView.swift; sourceTree = "<group>"; };
+		991849860A7294141878D394 /* VisitMeeting.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VisitMeeting.swift; sourceTree = "<group>"; };
 		990349860A7294141878D399 /* PairedCalendar.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairedCalendar.swift; sourceTree = "<group>"; };
 		990349860A7294141878D39C /* AgendaMonth.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgendaMonth.swift; sourceTree = "<group>"; };
 		990349860A7294141878D39F /* CalendarDueCount.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CalendarDueCount.swift; sourceTree = "<group>"; };
@@ -115,10 +119,12 @@
 				859530C3F2EF70EA0FBECF0D /* GardenLighting.swift */,
 				430349860A7294141878D398 /* GardenTrial.swift */,
 				990349860A7294141878D398 /* LinkedHome.swift */,
+				413BB2205812A8B1E5DC52A2 /* PairedPreview.swift */,
 				991849860A7294141878D390 /* VisitRoute.swift */,
 				991849860A7294141878D391 /* VisitTLS.swift */,
 				991849860A7294141878D392 /* VisitExchange.swift */,
 				991849860A7294141878D393 /* VisitView.swift */,
+				991849860A7294141878D394 /* VisitMeeting.swift */,
 				990349860A7294141878D399 /* PairedCalendar.swift */,
 				990349860A7294141878D39C /* AgendaMonth.swift */,
 				990349860A7294141878D39F /* CalendarDueCount.swift */,
@@ -264,10 +270,12 @@
 				8593AC7473071DCE739D2AF1 /* GardenLighting.swift in Sources */,
 				BAD98C047979EA1AE8C102B7 /* GardenTrial.swift in Sources */,
 				107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */,
+				232D9104531DA906192308BC /* PairedPreview.swift in Sources */,
 				114888947979EA1AE8C102B0 /* VisitRoute.swift in Sources */,
 				114888947979EA1AE8C102B1 /* VisitTLS.swift in Sources */,
 				114888947979EA1AE8C102B2 /* VisitExchange.swift in Sources */,
 				114888947979EA1AE8C102B3 /* VisitView.swift in Sources */,
+				114888947979EA1AE8C102B4 /* VisitMeeting.swift in Sources */,
 				107888947979EA1AE8C102C7 /* PairedCalendar.swift in Sources */,
 				107888947979EA1AE8C102F7 /* AgendaMonth.swift in Sources */,
 				107888947979EA1AE8C102FA /* CalendarDueCount.swift in Sources */,

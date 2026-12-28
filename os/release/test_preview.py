@@ -320,6 +320,32 @@ class UpdateTests(unittest.TestCase):
         for field in ("staged", "rollbackQueued"):
             self.assertTrue(client.decide(st | {field: True}, {}, 3, 4, "new"))
 
+    def test_tv_notified_only_after_staging(self):
+        notice = self.d / "crux-preview-staged"
+        with patch.multiple(client, STATE=self.d, STAGED_NOTICE=notice), \
+             patch.object(client.os, "umask"), patch.object(client.sys, "argv", ["crux-update", "stage"]), \
+             patch.object(client, "stage") as stage:
+            stage.side_effect = ValueError("bad digest")
+            with self.assertRaisesRegex(ValueError, "bad digest"):
+                client.main()
+            self.assertFalse(notice.exists())
+            stage.side_effect = None
+            stage.return_value = None
+            client.main()
+            self.assertFalse(notice.exists())
+            stage.return_value = 8
+            client.main()
+            self.assertEqual(notice.read_bytes(), b"8")
+            self.assertEqual(notice.stat().st_mode & 0o777, 0o644)
+            # A repeat while pending must not lose the notice.
+            stage.return_value = None
+            client.main()
+            self.assertEqual(notice.read_bytes(), b"8")
+            # A failed notification cannot invalidate a successful stage.
+            stage.return_value = 9
+            with patch.object(client, "atomic", side_effect=OSError("full")):
+                client.main()
+
     def test_download_does_not_overwrite_a_new_deployment_decision(self):
         old = {"image": {"imageDigest": "old"}}
         other = {"image": {"imageDigest": "other"}}
@@ -343,7 +369,7 @@ class UpdateTests(unittest.TestCase):
                     run.assert_not_called()
                     self.assertFalse(state.exists())
                 else:
-                    client.stage({}, False)
+                    self.assertEqual(client.stage({}, False), 8)
                     run.assert_called_once_with(["bootc", "upgrade"], check=True)
                     self.assertEqual(json.loads(state.read_text()), {
                         "sequence": 8, "pending": {"boot": "current", "target": self.ref["digest"], "before": "old"}

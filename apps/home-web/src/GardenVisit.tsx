@@ -14,7 +14,9 @@ import {
 import { PeerFiles, type FileDestination } from './PeerFiles';
 import {
   ContactSession,
+  VisitInbox,
   VisitRequest,
+  type Review,
   type Arrival,
   type VisitTV,
   MeetingSetup,
@@ -135,6 +137,11 @@ export function Visit({
   useLayoutEffect(() => () => closeScreen(display), [display]);
   const [removing, setRemoving] = useState(false);
   const [requesting, setRequesting] = useState(false);
+  const [inbox, setInbox] = useState<Contact[]>();
+  const [incoming, setIncoming] = useState<Review>();
+  useLayoutEffect(() => {
+    if (!requesting) setIncoming(undefined);
+  }, [requesting]);
   const [input, change] = useState('');
   // Invitation codes must never appear as a message or a recovered draft.
   const [draft, setDraft] = useState('');
@@ -167,7 +174,7 @@ export function Visit({
     const at = Date.now();
     log((previous) => [...previous.slice(-199), { mine, body, at, sequence }]);
   }
-  // Keep a single signed wait alive while the owner uses Home. A request
+  // Keep an explicit, bounded wait alive while the owner uses Home. A request
   // reopens the decision screen, never the microphone or camera.
   useLayoutEffect(() => {
     const el = dialog.current!;
@@ -484,6 +491,14 @@ export function Visit({
                 <>
                   <VisitContacts
                     token={token}
+                    inbox={
+                      !code && !pass && !useRelay && !helper.trim()
+                        ? (people) => {
+                            setRequesting(true);
+                            setInbox(people);
+                          }
+                        : undefined
+                    }
                     select={(person) => {
                       if (person?.relay) {
                         choosePass(undefined);
@@ -593,6 +608,7 @@ export function Visit({
             token &&
             !code && (
               <VisitRequest
+                initialReview={incoming}
                 key={selected.id}
                 token={token}
                 contact={selected}
@@ -603,6 +619,27 @@ export function Visit({
                 setDisplay={setDisplay}
                 canStart={() => relaySelection() !== null}
                 connect={(arrival, tv) => start(undefined, true, arrival, tv)}
+              />
+            )}
+          {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+            token &&
+            inbox && (
+              <VisitInbox
+                token={token}
+                contacts={inbox}
+                listen={listen}
+                arrived={(person, review) => {
+                  listen?.(false);
+                  setInbox(undefined);
+                  setIncoming(review);
+                  changeDirect(true);
+                  select(person);
+                }}
+                cancel={() => {
+                  listen?.(false);
+                  setInbox(undefined);
+                  setRequesting(false);
+                }}
               />
             )}
           {!requesting && (
