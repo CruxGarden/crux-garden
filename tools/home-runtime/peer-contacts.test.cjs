@@ -2089,12 +2089,26 @@ test(
                 // while the remote browser is still collecting audio stats.
                 const micFeed=setInterval(()=>linked.input('voice',sample),50);
                 try {
-                  await new Promise(resolve=>setTimeout(resolve,350));
+                  // Check the live indicator as the mic starts, then again
+                  // after the receiver reports audio. Distinguish a dropped
+                  // link from a missing indicator without logging call data.
+                  const live=a.getByText('TV microphone live.',{exact:true});
+                  const lost=a.getByText('Home controls disconnected. Your call continues here.',{exact:true});
+                  async function requireLiveMic() {
+                    await live.or(lost).waitFor();
+                    if (await lost.isVisible()) {
+                      checkpoint('tv-mic-disconnected');
+                      assert.fail('TV mic link dropped during playback');
+                    }
+                    assert.ok(await live.isVisible(),'Missing live TV mic indicator');
+                  }
+                  await requireLiveMic();
+                  checkpoint('tv-mic-started');
                   await a.waitForFunction(()=>window.voiceHeard);
                   for(let n=0;n<12 && (await energy())<=prior;n++)
                     await new Promise(resolve=>setTimeout(resolve,50));
                   assert.ok((await energy())>prior,'Missing TV sound at the second Garden');
-                  await a.getByText('TV microphone live.',{exact:false}).waitFor();
+                  await requireLiveMic();
                   checkpoint('tv-mic');
                   observations.tvMicrophone=true;
                   await button(a,'Focus call').click();
