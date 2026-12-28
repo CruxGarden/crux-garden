@@ -488,14 +488,22 @@ def connected(runtime, screen):
         wait_for_text('Dewdrop')
         return initial, after
 
+    def prefix_note(original, prefix):
+        action('Edit note')
+        # Opening a dialog does not guarantee that its field has input focus.
+        # Deliberately place the cursor and verify input before leaving or saving.
+        nodes = wait_for_screen('note-editor', original, 'SAVE')
+        action(original, [n for n in nodes if n['class'] == 'android.widget.EditText'])
+        call('shell', 'input', 'keyevent', 'MOVE_HOME')
+        call('shell', 'input', 'text', prefix)
+        wait_for_screen('note-input', prefix + original, 'SAVE')
+
     def replay_note():
         action('Dewdrop')
         branch = screen('history-branch','Dewdrop','Edit note')
         if any(n['content-desc']=='Forward' for n in branch):
             raise ValueError('New branch kept obsolete Forward history')
-        action('Edit note')
-        call('shell','input','keyevent','MOVE_END')
-        call('shell','input','text','fog')
+        prefix_note('Silver', 'fog')
         call('shell','input','keyevent','HOME')
         time.sleep(1)
         call('shell','am','start','-W','-n',PACKAGE+'/garden.crux.home.GardenTrial')
@@ -506,9 +514,7 @@ def connected(runtime, screen):
         action('Home options')
         action('Refresh')
         screen('current','Dewdrop','Golden')
-        action('Edit note')
-        call('shell','input','keyevent','MOVE_END')
-        call('shell','input','text','forest')
+        prefix_note('Golden', 'forest')
         action('Save')
         time.sleep(1)
         screen('edit','Dewdrop','forestGolden')
@@ -560,9 +566,7 @@ def connected(runtime, screen):
         action('Connect to Home')
         fresh_pair('second', 'second')
         action('Dewdrop')
-        action('Edit note')
-        call('shell', 'input', 'keyevent', 'MOVE_END')
-        call('shell', 'input', 'text', 'mist')
+        prefix_note('forestGolden', 'mist')
         owner.step('revoke')
         action('Save')
         warning = 'Save unconfirmed. Copy your draft and check Home before trying again.'
