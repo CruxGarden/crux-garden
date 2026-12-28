@@ -4,7 +4,7 @@ This table records **required checks**. See the [run guide](README.md) for evide
 A dash means there is no assignment here. A phone-to-Home test runs separately from a phone-only check.
 Unassigned proposals are listed for review. They contribute no passes.
 
-## 214 required checks
+## 215 required checks
 
 | Client or connection | Required |
 | --- | ---: |
@@ -14,7 +14,7 @@ Unassigned proposals are listed for review. They contribute no passes.
 | iOS | 20 |
 | iOS → Android | 1 |
 | iOS → Desktop | 22 |
-| Web | 60 |
+| Web | 61 |
 
 ## [Join a TV visit from a phone](../../parity/features/assisted-visits.json)
 
@@ -122,6 +122,7 @@ Unassigned proposals are listed for review. They contribute no passes.
 | Check | Level | Desktop | Web | iOS | Android | Paired checks |
 | --- | --- | --- | --- | --- | --- | --- |
 | AC-home-account-1 · allowances | ui | – | yes | – | – | – |
+| AC-home-account-2 · plan-actions | ui | – | yes | – | – | – |
 
 ## [Navigate Home as a Garden](../../parity/features/home-navigation.json)
 

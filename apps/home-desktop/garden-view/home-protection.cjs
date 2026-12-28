@@ -289,6 +289,29 @@ function protection({
           result = undefined;
           if (schedule?.destination === 'cloud') stopDaily();
         }
+      } else if (
+        [
+          'plans',
+          'syncPlan',
+          'checkout',
+          'portal',
+          'resumeCheckout',
+          'cancelCheckout',
+        ].includes(op)
+      ) {
+        const identity = account.identity();
+        rejectUnless(
+          !running && identity,
+          'Sign in and finish any transfer first.',
+        );
+        const data = await account.billing(input);
+        rejectUnless(
+          !closed &&
+            identity === account.identity() &&
+            input.revision === revision,
+          'Account changed. Reopen Account to see plans.',
+        );
+        return { ...status(), ...data };
       } else if (op === 'usage') {
         const identity = account.identity();
         rejectUnless(identity, 'Sign in to see usage.');

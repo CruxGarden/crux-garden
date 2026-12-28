@@ -402,19 +402,19 @@ test('usage rejects malformed or unbounded amounts and never forwards private re
   }
 });
 
+const meter = {
+  planName: 'Gardener',
+  planId: 'gardener',
+  storageBytes: 5,
+  usedBytes: 10,
+  limitBytes: 8,
+  hardLimitBytes: 16,
+  publishedBytes: 3,
+  transferBytes: 12,
+  transferLimitBytes: 64,
+  publishedTransferBytes: 6,
+};
 test('allowances exclude private site and backup details and reject impossible totals', async () => {
-  const meter = {
-    planName: 'Gardener',
-    planId: 'gardener',
-    storageBytes: 5,
-    usedBytes: 10,
-    limitBytes: 8,
-    hardLimitBytes: 16,
-    publishedBytes: 3,
-    transferBytes: 12,
-    transferLimitBytes: 64,
-    publishedTransferBytes: 6,
-  };
   const { account, login, calls } = fixture(
     reply(credentials),
     reply({ ...meter, snapshots: ['private'], customer: 'private' }),
@@ -486,4 +486,208 @@ test('billing reports only the effective plan and event, with no automatic check
   assert.ok(
     calls.slice(1).every((r) => r.path === '/billing/me' && r.method === 'GET'),
   );
+});
+
+const free = {
+  provider: 'stripe',
+  plan: { id: 'free' },
+  status: 'none',
+  pendingCheckout: false,
+  trialEligible: true,
+};
+const price = {
+  amount: 700,
+  currency: 'usd',
+  interval: 'month',
+  priceId: 'private-price',
+};
+const entry = {
+  plan: { id: 'gardener', storageBytes: 10737418240 },
+  prices: [price],
+  includedCollaboration: {
+    fiveHourMicrodollars: 750000,
+    thirtyDayMicrodollars: 4000000,
+    effort: 'medium',
+  },
+};
+const catalog = {
+  provider: 'stripe',
+  instant: false,
+  taxBehavior: 'exclusive',
+  trialDays: 7,
+  plans: [entry],
+};
+function offer(
+  storage = reply({ ...meter, planId: 'free' }),
+  inference = reply({ ...usage, planId: 'free', eligible: false }),
+) {
+  return [reply(free), reply(catalog), storage, inference];
+}
+const order = {
+  storageBytes: entry.plan.storageBytes,
+  fiveHour: 750000,
+  thirtyDay: 4000000,
+  effort: 'medium',
+  backupsAvailable: true,
+  aiAvailable: true,
+  op: 'checkout',
+  confirm: true,
+  planId: 'gardener',
+  interval: 'month',
+  amount: 700,
+  currency: 'USD',
+  trialDays: 7,
+  tax: 'exclusive',
+};
+test('an owner sees only current public offers, and checkout posts exactly the reviewed choice', async () => {
+  const url = 'https://checkout.stripe.com/c/pay/test#opaque';
+  const { account, login, calls } = fixture(
+    reply(credentials),
+    ...offer(),
+    ...offer(),
+    reply({ url }),
+  );
+  await login();
+  const { plans } = await account.billing({ op: 'plans' });
+  assert.equal(plans.trialDays, 7);
+  assert.equal(plans.choices.length, 1);
+  assert.doesNotMatch(JSON.stringify(plans), /private-price/);
+  assert.deepEqual(
+    await account.billing({
+      ...order,
+      email: 'ignored',
+      url: 'https://invalid.test',
+    }),
+    { billingUrl: url },
+  );
+  const posts = calls.filter(
+    (c) => c.path.startsWith('/billing/') && c.method === 'POST',
+  );
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].path, '/billing/checkout');
+  assert.deepEqual(JSON.parse(posts[0].body), {
+    planId: 'gardener',
+    interval: 'month',
+  });
+});
+
+test('stale prices, trial or tax changes, past due, pending, non-Stripe and double submits cannot start a second checkout', async () => {
+  for (const patch of [
+    { amount: 600 },
+    { storageBytes: 9000 },
+    { fiveHour: 10000 },
+    { effort: 'high' },
+    { aiAvailable: false },
+    { tax: 'inclusive' },
+    { trialDays: 0 },
+    { planId: 'gardener_plus' },
+    { interval: 'year' },
+    { confirm: false },
+  ]) {
+    const { account, login, calls } = fixture(reply(credentials), ...offer());
+    await login();
+    await assert.rejects(account.billing({ ...order, ...patch }), AccountError);
+    assert.equal(
+      calls.some((c) => c.path === '/billing/checkout'),
+      false,
+    );
+  }
+  for (const patch of [
+    { status: 'past_due' },
+    { status: 'incomplete' },
+    { pendingCheckout: true },
+    { provider: 'simulation' },
+    { provider: 'mock' },
+    { attention: { action: 'portal' } },
+  ]) {
+    const { account, login, calls } = fixture(
+      reply(credentials),
+      reply({ ...free, ...patch }),
+    );
+    await login();
+    await assert.rejects(account.billing(order), AccountError);
+    assert.equal(calls.length, 2);
+  }
+  const { account, login } = fixture(reply(credentials), ...offer());
+  await login();
+  const first = account.billing({ op: 'plans' });
+  await assert.rejects(account.billing(order), /in progress/);
+  await first;
+});
+
+test('owner billing accepts only the matching hosted destination and discards a response after sign-out', async () => {
+  const manage = {
+    ...free,
+    canManage: true,
+    status: 'active',
+    plan: { id: 'gardener' },
+  };
+  for (const url of [
+    'https://billing.stripe.com.invalid.test/',
+    'http://billing.stripe.com/x',
+    'https://billing.stripe.com@invalid.test/x',
+    'https://billing.stripe.com:8080/',
+    'https://checkout.stripe.com/c/',
+    'file:///tmp/x',
+  ]) {
+    const { account, login } = fixture(
+      reply(credentials),
+      reply(manage),
+      reply({ url }),
+    );
+    await login();
+    await assert.rejects(
+      account.billing({ op: 'portal', confirm: true }),
+      AccountError,
+    );
+  }
+  const { account, login, calls } = fixture(reply(credentials), ...offer());
+  await login();
+  const request = account.billing(order);
+  account.signOut();
+  await assert.rejects(request);
+  assert.equal(calls.length, 2);
+});
+test('resume and cancel operate on the open checkout only', async () => {
+  const pending = { ...free, pendingCheckout: true };
+  const url = 'https://checkout.stripe.com/c/pay/pending';
+  const { account, login, calls } = fixture(
+    reply(credentials),
+    reply(pending),
+    reply({ url }),
+    reply(pending),
+    reply(free),
+    ...offer(),
+  );
+  await login();
+  assert.deepEqual(
+    await account.billing({ op: 'resumeCheckout', confirm: true }),
+    { billingUrl: url },
+  );
+  const result = await account.billing({ op: 'cancelCheckout', confirm: true });
+  assert.equal(result.plans.pending, false);
+  assert.deepEqual(
+    calls.filter((c) => c.method === 'POST').map((c) => c.path),
+    ['/auth/login', '/billing/checkout/resume', '/billing/checkout/cancel'],
+  );
+});
+
+test('a missing backup route is visible before purchase and an old quote cannot be used', async () => {
+  const offline = () => reply({}, 404);
+  const { account, login, calls } = fixture(
+    reply(credentials),
+    ...offer(offline()),
+    ...offer(offline()),
+    ...offer(offline(), offline()),
+    ...offer(reply(meter)),
+  );
+  await login();
+  const { plans } = await account.billing({ op: 'plans' });
+  assert.equal(plans.backupsAvailable, false);
+  assert.equal(plans.aiAvailable, true);
+  assert.equal(plans.choices.length, 1);
+  await assert.rejects(account.billing(order), /plan changed/);
+  assert.deepEqual((await account.billing({ op: 'plans' })).plans.choices, []);
+  await assert.rejects(account.billing({ op: 'plans' }), /plan changed/);
+  assert.equal(calls.filter((c) => c.path === '/billing/checkout').length, 0);
 });

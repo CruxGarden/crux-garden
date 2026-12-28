@@ -4110,6 +4110,174 @@ test('Home vault browser backs up and restores to a separate drive, then shows u
   assert.deepEqual(errors, []);
 });
 
+test('Home vault browser reviews a plan and manages billing only after an explicit owner action', async (t) => {
+  const { Readable } = require('node:stream');
+  const { homeAccount } = require(join(process.env.HOME_RUNTIME, 'home.cjs'));
+  const directory = fs.mkdtempSync(join(tmpdir(), 'home-plan-ui-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const posts = [];
+  let subscribed = false,
+    pending = false;
+  const account = homeAccount(async ({ path, method, body }) => {
+    if (method === 'POST' && path.startsWith('/billing/')) posts.push(path);
+    if (path === '/billing/checkout') {
+      assert.deepEqual(JSON.parse(body), {
+        planId: 'gardener',
+        interval: 'year',
+      });
+      pending = true;
+    }
+    if (path === '/billing/sync') {
+      subscribed = true;
+      pending = false;
+    }
+    if (path === '/home-backups/usage')
+      return Object.assign(Readable.from([]), { statusCode: 404 });
+    const data = {
+      '/inference/usage': {
+        planId: subscribed ? 'gardener' : 'free',
+        available: true,
+        eligible: subscribed,
+        windows: [],
+      },
+
+      '/auth/code': {},
+      '/auth/login': {
+        accessToken: 'private-access',
+        refreshToken: 'private-refresh',
+        expiresIn: 3600,
+      },
+      '/billing/me': {
+        provider: 'stripe',
+        status: subscribed ? 'active' : 'none',
+        plan: { id: subscribed ? 'gardener' : 'free' },
+        trialEligible: !subscribed,
+        canManage: subscribed,
+        pendingCheckout: pending,
+      },
+      '/billing/plans': {
+        provider: 'stripe',
+        instant: false,
+        trialDays: 7,
+        taxBehavior: 'exclusive',
+        plans: [
+          {
+            plan: { id: 'gardener', storageBytes: 10 * 1024 ** 3 },
+            includedCollaboration: {
+              effort: 'medium',
+              fiveHourMicrodollars: 750000,
+              thirtyDayMicrodollars: 4000000,
+            },
+            prices: [
+              {
+                amount: 7000,
+                currency: 'usd',
+                interval: 'year',
+                priceId: 'private-price',
+              },
+            ],
+          },
+        ],
+      },
+      '/billing/checkout': { url: 'https://checkout.stripe.com/c/pay/fixture' },
+      '/billing/portal': {
+        url: 'https://billing.stripe.com/p/session/fixture',
+      },
+      '/billing/sync': {},
+    }[path];
+    assert.ok(data);
+    return Object.assign(Readable.from([Buffer.from(JSON.stringify(data))]), {
+      statusCode: 200,
+    });
+  });
+  const home = await startHome(process.env.HOME_RUNTIME, directory, {
+    account,
+    personalOpenAI: true,
+  });
+  t.after(() => home.close());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const context = await browser.newContext({
+    ...interactive,
+    viewport: { width: 390, height: 750 },
+  });
+  // Never contact the payment provider. Both new tabs are served locally.
+  await context.route('**/*', (route) =>
+    new URL(route.request().url()).origin === new URL(home.url).origin
+      ? route.continue()
+      : route.fulfill({
+          contentType: 'text/plain',
+          body: 'Simulated hosted page',
+        }),
+  );
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  await page.goto(home.url.replace('#', '#account:'));
+  const dialog = page.getByRole('dialog', { name: 'Account and backups' });
+  const click = (name) =>
+    dialog.getByRole('button', { name, exact: true }).click();
+  await click('Sign in');
+  await dialog.getByLabel('Email', { exact: true }).fill('owner@example.test');
+  await click('Send code');
+  await dialog.getByLabel(/Code sent to/).fill('mock-email-code');
+  await click('Verify code');
+  await click('Plans');
+  await dialog.getByText(/7-day trial/).waitFor();
+  await dialog.getByText(/Cloud backups are unavailable/).waitFor();
+  assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1));
+  const price = /70\.00 per year/;
+  await page.evaluate(() => {
+    window.originalOpen = window.open;
+    window.open = () => null;
+  });
+  await click(price);
+  await dialog.getByText(/Allow a new tab/).waitFor();
+  assert.equal(posts.length, 0);
+  await page.evaluate(() => {
+    window.open = window.originalOpen;
+  });
+  async function openBilling(button, host) {
+    const next = context.waitForEvent('page', { timeout: 15000 });
+    await click(button);
+    const popup = await next;
+    await popup.waitForURL('https://' + host + '/**', { timeout: 15000 });
+    assert.equal(await popup.evaluate(() => window.opener), null);
+    assert.equal(await popup.evaluate(() => document.referrer), '');
+    await popup.close();
+    return new URL(popup.url()).hostname;
+  }
+  const checkout = await openBilling(price, 'checkout.stripe.com');
+  await click('Plans');
+  await dialog.getByRole('button', { name: 'Resume checkout' }).waitFor();
+  assert.equal(await dialog.getByRole('button', { name: price }).count(), 0);
+  await click('Check for changes');
+  await dialog.getByText('Current plan · Gardener').waitFor();
+  const manage = await openBilling('Manage billing', 'billing.stripe.com');
+  assert.deepEqual(posts, [
+    '/billing/checkout',
+    '/billing/sync',
+    '/billing/portal',
+  ]);
+  await click('Sign out');
+  await dialog.getByRole('button', { name: 'Sign in' }).waitFor();
+  assert.equal(await dialog.getByRole('button', { name: 'Plans' }).count(), 0);
+  assert.doesNotMatch(
+    await page.evaluate(() =>
+      JSON.stringify([
+        sessionStorage,
+        localStorage,
+        location.href,
+        document.body.innerHTML,
+      ]),
+    ),
+    /private-access|private-refresh|private-price|stripe\.com/,
+  );
+  t.diagnostic(
+    'ACCOUNT_UI ' +
+      JSON.stringify({ 'plan-actions': [checkout, manage, posts.length] }),
+  );
+});
+
 test('Files saves a verified note copy from search and cancels stale downloads', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-note-copy-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

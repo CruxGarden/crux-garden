@@ -5,6 +5,7 @@ type Destination = 'drive' | 'cloud';
 type Snapshot = { id: string; createdAt: string };
 type Size = { bytes: number; files: number };
 type BackupState = {
+  plans?: Plans;
   revision: string;
   email?: string;
   drive: boolean;
@@ -204,6 +205,192 @@ function Usage({ usage, ai }: Pick<BackupState, 'usage' | 'ai'>) {
   );
 }
 
+type Choice = {
+  planId: 'gardener' | 'gardener_plus';
+  interval: 'month' | 'year';
+  amount: number;
+  currency: string;
+  storageBytes: number;
+  fiveHour: number;
+  thirtyDay: number;
+  effort: 'low' | 'medium' | 'high';
+};
+type Plans = {
+  plan: 'free' | Choice['planId'];
+  choices: Choice[];
+  backupsAvailable?: boolean;
+  aiAvailable?: boolean;
+  trialDays?: number;
+  tax?: 'inclusive' | 'exclusive';
+  manage: boolean;
+  pending: boolean;
+  attention: boolean;
+};
+const names = {
+  free: 'Free',
+  gardener: 'Gardener',
+  gardener_plus: 'Gardener Plus',
+};
+function PlansPanel({
+  plans,
+  run,
+}: {
+  plans?: Plans;
+  run: (op: string, data?: Record<string, unknown>) => Promise<void>;
+}) {
+  const [cancel, confirmCancel] = useState(false);
+  return (
+    <>
+      {plans && (
+        <section>
+          <h3>Current plan · {names[plans.plan]}</h3>
+          {plans.backupsAvailable === false && (
+            <p role="status">Cloud backups are unavailable on this server.</p>
+          )}
+          {plans.aiAvailable === false && (
+            <p role="status">Crux Garden AI is unavailable right now.</p>
+          )}
+          {plans.attention && (
+            <p role="status">
+              Payment needs attention. Resolve the existing payment before
+              starting another subscription.
+            </p>
+          )}
+          {plans.manage && (
+            <button onClick={() => void run('portal', { confirm: true })}>
+              Manage billing
+            </button>
+          )}
+          {plans.pending && (
+            <>
+              <p>
+                Checkout is pending. Resume it or cancel the unfinished checkout
+                to choose another plan.
+              </p>
+              <div className="actions">
+                <button
+                  onClick={() => void run('resumeCheckout', { confirm: true })}
+                >
+                  Resume checkout
+                </button>
+                {cancel ? (
+                  <>
+                    <button
+                      onClick={() =>
+                        void run('cancelCheckout', { confirm: true })
+                      }
+                    >
+                      Confirm cancellation of checkout
+                    </button>
+                    <button onClick={() => confirmCancel(false)}>
+                      Keep checkout
+                    </button>
+                  </>
+                ) : (
+                  <button onClick={() => confirmCancel(true)}>
+                    Cancel checkout
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          {!plans.manage && !plans.pending && !plans.choices.length && (
+            <p>Plan changes are unavailable right now.</p>
+          )}
+        </section>
+      )}
+      {plans && plans.choices.length > 0 && (
+        <>
+          <p>
+            Storage is shared across backups and published sites. AI allowances
+            renew gradually and never turn AI on automatically.
+          </p>
+          {plans.trialDays ? (
+            <p>
+              Eligible for a {plans.trialDays}-day trial. Your plan renews at
+              the selected price unless you cancel.
+            </p>
+          ) : null}
+          {(['gardener', 'gardener_plus'] as const).map((planId) => {
+            const choices = plans.choices.filter((c) => c.planId === planId);
+            if (!choices[0]) return null;
+            const { storageBytes, fiveHour, thirtyDay, effort } = choices[0];
+            const money = (n: number) =>
+              new Intl.NumberFormat(undefined, {
+                style: 'currency',
+                currency: 'USD',
+              }).format(n / 1e6);
+            return (
+              <section key={planId} aria-label={names[planId]}>
+                <h3>{names[planId]}</h3>
+                <p>
+                  {size(storageBytes)} storage ·{' '}
+                  {effort === 'high' ? 'Deeper' : 'Standard'} thinking
+                </p>
+                <p>
+                  Included AI · {money(fiveHour)} per 5 hours and{' '}
+                  {money(thirtyDay)} per 30 days
+                </p>
+                <div className="actions">
+                  {choices.map(({ interval, amount, currency }) => (
+                    <button
+                      key={interval}
+                      onClick={() =>
+                        void run('checkout', {
+                          confirm: true,
+                          planId,
+                          interval,
+                          amount,
+                          currency,
+                          storageBytes,
+                          fiveHour,
+                          thirtyDay,
+                          effort,
+                          backupsAvailable: plans.backupsAvailable,
+                          aiAvailable: plans.aiAvailable,
+                          trialDays: plans.trialDays,
+                          tax: plans.tax,
+                        })
+                      }
+                    >
+                      {new Intl.NumberFormat(undefined, {
+                        style: 'currency',
+                        currency,
+                        currencyDisplay: 'code',
+                      }).format(amount / 100)}{' '}
+                      per {interval}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+          <p>
+            {plans.tax === 'inclusive'
+              ? 'Prices include tax.'
+              : plans.tax === 'exclusive'
+                ? 'Tax may be added.'
+                : ''}{' '}
+            Review the total and recurring charges in Stripe before subscribing.
+          </p>
+        </>
+      )}
+      <p>
+        Billing opens in a separate tab. When you return, check for changes
+        here.
+      </p>
+      <button
+        onClick={() => {
+          confirmCancel(false);
+          void run('syncPlan');
+        }}
+      >
+        Check for changes
+      </button>
+    </>
+  );
+}
+
 export function Account({ token, visit }: { token: string; visit: boolean }) {
   const [open, setOpen] = useState(visit);
   return (
@@ -224,7 +411,9 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
   const pending = useRef(false);
   const [waiting, wait] = useState(false);
   const [state, update] = useState<BackupState>();
-  const [tab, view] = useState<'Backups' | 'Sign in' | 'Usage'>('Backups');
+  const [tab, view] = useState<'Backups' | 'Sign in' | 'Usage' | 'Plans'>(
+    'Backups',
+  );
   const [destination, choose] = useState<Destination>('drive');
   const [restore, recover] = useState(false);
   const [sent, to] = useState('');
@@ -232,12 +421,23 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
   const [refresh, redisplay] = useState(0);
   async function run(op: string, data: Record<string, unknown> = {}) {
     if (pending.current) return;
+    // Open only in response to a click. A blocked popup never starts checkout.
+    const redirect = ['checkout', 'resumeCheckout', 'portal'].includes(op);
+    const popup = redirect ? window.open('about:blank', '_blank') : null;
+    if (redirect && !popup) {
+      report('Allow a new tab for billing and try again.');
+      return;
+    }
+    if (popup) popup.opener = null;
+    let opened = false;
     pending.current = true;
     wait(true);
     report('');
     // Keep the layout stable during a refresh. A failed account check
     // must never leave the previous subscription on screen.
     function clearFailedUsage() {
+      if (tab === 'Plans')
+        update((previous) => previous && { ...previous, plans: undefined });
       if (op === 'usage')
         update((previous) => previous && { ...previous, usage: undefined });
     }
@@ -260,7 +460,27 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
         );
         return;
       }
+      if (popup) {
+        const origin =
+          op === 'portal'
+            ? 'https://billing.stripe.com'
+            : 'https://checkout.stripe.com';
+        const destination = new URL(body.billingUrl);
+        if (
+          destination.origin !== origin ||
+          destination.username ||
+          destination.password ||
+          !panel.current?.open ||
+          popup.closed
+        )
+          throw new Error();
+        popup.location.replace(destination.href);
+        opened = true;
+      }
+      // The short-lived Stripe URL never enters application state or history here.
+      delete body.billingUrl;
       const next = body as BackupState;
+      if (next.plans || opened) view('Plans');
       update(next);
       if (op === 'code') to(String(data.email));
       if (op === 'login') {
@@ -284,6 +504,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
       report('Could not reach Home. Reopen Account to try again.');
     } finally {
       wait(false);
+      if (popup && !opened) popup.close();
       pending.current = false;
       redisplay((n) => n + 1);
     }
@@ -383,6 +604,12 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                     >
                       Usage
                     </button>
+                    <button
+                      aria-pressed={tab === 'Plans'}
+                      onClick={() => void run('plans')}
+                    >
+                      Plans
+                    </button>
                     <button onClick={() => void run('logout')}>Sign out</button>
                   </>
                 ) : (
@@ -435,6 +662,8 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                     </>
                   )}
                 </form>
+              ) : tab === 'Plans' ? (
+                <PlansPanel plans={state.plans} run={run} />
               ) : tab === 'Usage' ? (
                 <>
                   <Usage usage={state.usage} ai={state.ai} />

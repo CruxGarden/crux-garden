@@ -1046,6 +1046,12 @@ If Home can’t read some backup dates, it shows how many it skipped. Try an ava
 
 **Crux Garden AI** is optional. Sign in, check **Account → Usage** and select it in Gyro on a cloud-enabled personal desktop. Review what will be shared. This uses the account's included chat allowance. Drive backups need no subscription. Local models and AI-off remain available.
 
+### Review a subscription
+
+On your personal Home desktop, sign in under **Files → More actions → Account and backups** and select **Plans**. Home checks the account, current prices and whether the backup and AI services respond. Check any availability warning before picking a monthly or yearly price. The provider opens in a new tab for review and payment. If you close that tab, you can resume or cancel the unfinished checkout.
+
+Return to **Plans → Check for changes** to confirm activation. **Usage** shows the current limits. For an existing subscription, open **Manage billing** to review billing with the provider. A plan change doesn’t enable AI or start a backup. Keep your recovery phrase somewhere safe. Billing and recovery stay on the owner’s computer.
+
 For the [backup decision](../../docs/adr/0113-home-backups.md) and tests, build the Home service kit first. Run `tools/home-runtime/check-removable` with `HOME_RUNTIME` set to its absolute runtime directory on macOS. It mounts a disposable exFAT image, removes synthetic originals and reopens the recovered profile. The CMake `check-companions` target tests the chooser with simulated mounts.
 
 ## Undo changes in the local browser
