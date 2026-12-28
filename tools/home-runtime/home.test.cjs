@@ -6528,7 +6528,10 @@ test('Files preview serves current originals only within the owner or separate p
     ).status,
     403,
   );
-  const phoneFiles = await call('/api/shelf?view=files&id=' + item, token);
+  const shelfPath = '/api/shelf?view=files&id=' + item;
+  const webFiles = await (await read(shelfPath)).json();
+  assert.equal(Object.hasOwn(webFiles.items.find((r) => r.id === item), 'original'), false);
+  const phoneFiles = await call(shelfPath, token);
   assert.equal(phoneFiles.items.find((r) => r.id === item).original, true);
   assert.doesNotMatch(JSON.stringify(phoneFiles), /secret text/);
   await preview(false);

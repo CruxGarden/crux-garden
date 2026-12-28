@@ -7,7 +7,7 @@ const { join } = require('node:path');
 const { openFiles, serve } = require('./file-owner.cjs');
 const { visitHistory, maxVisitBytes } = require('./visit-history.cjs');
 
-function snapshot({ rows, revision, focus, shelf }) {
+function snapshot({ rows, revision, focus, shelf }, paired = false) {
   const items = [];
   for (const row of rows) {
     let ancestor = row;
@@ -21,7 +21,8 @@ function snapshot({ rows, revision, focus, shelf }) {
       garden: row.garden,
       modifiable: row.modifiable === true,
       canCreate: row.canCreate === true,
-      ...(row.file === 'original' && !row.garden && { original: true }),
+      // Only native phone readers need this hint to offer a preview.
+      ...(paired && row.file === 'original' && !row.garden && { original: true }),
       text: note ? row.description : undefined,
       tags: row.tags,
     });
@@ -31,7 +32,7 @@ function snapshot({ rows, revision, focus, shelf }) {
 
 // A phone draws six neighbors at a time. Keep branch ordering and references
 // authoritative even when links cross a folder boundary.
-function compactAtlas({ nodes, edges, window, detail, revision }) {
+function compactAtlas({ nodes, edges, window, detail, revision }, paired) {
   const focus = window.focus;
   const current = nodes.find((n) => n.id === focus);
   const links = edges
@@ -52,7 +53,7 @@ function compactAtlas({ nodes, edges, window, detail, revision }) {
         garden: row.garden,
         modifiable: false,
         canCreate: false,
-        ...(id === focus && detail.file === 'original' && !detail.version && { original: true }),
+        ...(paired && id === focus && detail.file === 'original' && !detail.version && { original: true }),
         linked: links.includes(id),
         tags: row.tags,
         openable: !row.version && (!row.role || row.role === 'library'),
@@ -119,7 +120,7 @@ async function browserCommand(owner, input, tag, shelf, ticket, device) {
       : await owner.request(msg);
     if (!reply || reply.progress) return [409];
     if (reply.error) return [422];
-    const data = snapshot(reply);
+    const data = snapshot(reply, !!device);
     if (ticket && reply.history) data.history = reply.history;
     return [200, data];
   }
@@ -149,7 +150,7 @@ async function browserCommand(owner, input, tag, shelf, ticket, device) {
           revision: owner.currentRevision(),
         });
   if (state.progress) return [200, { progress: state.progress }];
-  if (!input) return [200, snapshot(state)];
+  if (!input) return [200, snapshot(state, !!device)];
   if (['move', 'trash', 'restore', 'rename', 'syncTags'].includes(input.op)) {
     // Re-resolve both ends against this revision. Restore never takes a
     // destination, and cannot toggle a visible Crux back into Trash.
@@ -797,7 +798,7 @@ async function startHome(
         const compact = path === '/api/atlas' && params.get('compact') === '1';
         return send(
           200,
-          JSON.stringify(compact ? compactAtlas(result) : result),
+          JSON.stringify(compact ? compactAtlas(result, !!phone) : result),
           'application/json',
         );
       } catch {
