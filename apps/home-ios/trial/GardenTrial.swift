@@ -147,6 +147,7 @@ private struct Explorer: View {
                     if !nav.previewing {
                         Menu {
                             Button("Visit family",systemImage:"video"){visits.open()}
+                            Button("Use a visit file…", systemImage: "doc.badge.plus") { visits.selectProfile() }
                             Button("Connect to Home",systemImage:"house"){connected=true}
                             Button("Search Files", systemImage: "magnifyingglass") { searching = true }
                             if nav.current.modifiable {

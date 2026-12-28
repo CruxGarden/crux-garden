@@ -11,7 +11,7 @@ import java.security.cert.X509Certificate
 import javax.net.ssl.*
 
 /** The same numeric invitation and one-off TLS introduction used by the TV.
- * No addresses from DNS, contact lookups, third parties, or peer-supplied ICE. */
+ * Only a separately approved family visit can advertise mapped addresses. */
 internal object VisitWire {
     const val ALPN = "crux-tv-visit-1"
     const val MAX = 65536
@@ -77,32 +77,49 @@ internal object VisitWire {
         return prefix(local, 0, bits) == prefix(peer, 0, bits) && usableAddress(local, bits, peer)
     }
 
-    private val candidate = Regex("""a=candidate:[A-Za-z0-9+/]{1,32} [12] (?i:udp) [0-9]{1,10} ([a-zA-Z0-9.:-]+) ([0-9]{1,5}) typ host(?: (?:generation|network-cost|network-id|ufrag) [0-9A-Za-z+/._-]+)*""")
+    private val candidate = Regex("""a=candidate:[A-Za-z0-9+/]{1,32} [12] (?i:udp) [0-9]{1,10} ([a-zA-Z0-9.:-]+) ([0-9]{1,5}) typ (host|srflx)(?: raddr ([0-9a-fA-F:.]+) rport ([0-9]{1,5}))?(?: (?:generation|network-cost|network-id|ufrag) [0-9A-Za-z+/._-]+)*""")
     private val mdns = Regex("""(?i)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.local""")
 
-    fun filter(sdp: String, address: InetAddress): String {
+    fun filter(sdp: String, address: InetAddress) = filter(sdp, address, false)
+
+    /** Only an explicitly selected family setup can use other interfaces
+     * or a mapped UDP candidate, and only after opting in to its STUN host. */
+    fun familyCandidates(sdp: String, lookup: Boolean) = filter(sdp, null, lookup)
+
+    private fun numeric(host: String) = runCatching {
+        if (':' in host && host.matches(Regex("[a-fA-F0-9.:]+"))) InetAddress.getByName(host)
+        else ipv4(host)
+    }.getOrNull()
+
+    private fun filter(sdp: String, address: InetAddress?, lookup: Boolean): String {
         require(sdp.startsWith("v=0\r\n") && '\u0000' !in sdp)
         var found = false
         val lines = sdp.split("\r\n").mapNotNull { line ->
             require('\n' !in line && '\r' !in line)
             when {
                 line.startsWith("a=remote-candidates:", true) -> null
-                line.startsWith("c=IN IP") -> "c=IN IP4 0.0.0.0"
-                line.startsWith("a=rtcp:") -> "a=rtcp:9 IN IP4 0.0.0.0"
+                line.startsWith("c=IN IP", true) -> "c=IN IP4 0.0.0.0"
+                line.startsWith("a=rtcp:", true) -> "a=rtcp:9 IN IP4 0.0.0.0"
                 line.startsWith("a=candidate:", true) -> {
                     val match = candidate.matchEntire(line) ?: return@mapNotNull null
                     val host = match.groupValues[1]
                     if (match.groupValues[2].toInt() !in 1..65535) return@mapNotNull null
-                    if (!mdns.matches(host)) {
-                        // Only numeric strings reach InetAddress. Never resolve a hostname.
-                        val ip = runCatching {
-                            if (':' in host && host.matches(Regex("[a-fA-F0-9.:]+"))) InetAddress.getByName(host)
-                            else ipv4(host)
-                        }.getOrNull()
-                        if (ip != address) return@mapNotNull null
+                    val mapped = match.groupValues[3] == "srflx"
+                    if (mapped && !lookup || !mapped && match.groups[4] != null) return@mapNotNull null
+                    if (mapped || !mdns.matches(host)) {
+                        val ip = numeric(host) ?: return@mapNotNull null
+                        if (address != null) {
+                            if (address != ip) return@mapNotNull null
+                        } else if (!publicRoute(ip) && (mapped || !ip.isSiteLocalAddress)) return@mapNotNull null
                     }
                     found = true
-                    line.replaceRange(match.groups[1]!!.range, address.hostAddress!!)
+                    when {
+                        address != null -> line.replaceRange(match.groups[1]!!.range, address.hostAddress!!)
+                        // The related interface isn't needed to use this mapped address.
+                        mapped && match.groups[4] != null -> line.replaceRange(match.groups[4]!!.range.first,
+                            match.groups[5]!!.range.last + 1, "0.0.0.0 rport 0")
+                        else -> line
+                    }
                 }
                 else -> line
             }

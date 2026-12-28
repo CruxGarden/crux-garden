@@ -28,7 +28,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   clients:
-    runs-on: macos-15
+    # macOS 15 defaults to an SDK missing SecIdentityCreate. Use the newer
+    # SDK for ephemeral TLS identities without adding keys to the system.
+    runs-on: macos-26
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -46,6 +48,7 @@ jobs:
       - name: Prepare native toolchains
         run: |
           xcrun --sdk iphoneos --show-sdk-path
+          swiftc -typecheck apps/home-ios/trial/{VisitRoute,VisitTLS}.swift
           command -v kotlinc || brew install kotlin
           java -version
           python3.12 -m venv "$RUNNER_TEMP/sdk"
@@ -92,6 +95,7 @@ jobs:
           export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home)}"
           export OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
           export PATH="$QT_HOST/bin:$PATH"
+          npm run --silent parity -- check --feature assisted-visits --level pair --target 'ios->desktop' --strict
           # The Visit checks need two owners running the same bundled Home.
           apps/home-desktop/source-kit "$RUNNER_TEMP/visits"
           node tools/home-runtime/build.mjs "$RUNNER_TEMP/visits/src"

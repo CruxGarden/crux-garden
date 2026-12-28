@@ -42,7 +42,33 @@ private fun checkTls(keys: KeyStore, pass: CharArray, wrong: Boolean) {
     }
 }
 
+private fun checkApproval() {
+    val gate = VisitApproval()
+    val microphone = gate.askAndroid()
+    check(gate.pause())
+    check(gate.result(microphone, true))
+    check(!gate.take()) // No second prompt behind the Android permission dialog.
+    gate.resume()
+    check(gate.take() && !gate.take())
+    val camera = gate.askAndroid()
+    check(!gate.result(microphone, true))
+    check(gate.pause())
+    gate.cancel() // Remote hung up before the camera reply.
+    gate.resume()
+    check(!gate.result(camera, true) && !gate.take())
+    val another = VisitApproval()
+    val current = another.askAndroid()
+    check(!another.result(camera, true) && !another.take())
+    check(another.result(current, false) && !another.take())
+    another.alreadyGranted()
+    check(!another.pause())
+    another.cancel()
+    another.resume()
+    check(!another.take())
+}
+
 fun main(args: Array<String>) {
+    checkApproval()
     for (literal in listOf("2600::abcd", "192.31.196.10")) {
         val ip = InetAddress.getByName(literal)
         val invite = VisitWire.invite(ip, 54321)

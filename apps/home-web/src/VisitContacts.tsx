@@ -198,12 +198,13 @@ export class ContactSession {
 
 export type Arrival = { attempt: string; side: 0 | 1 };
 export type VisitTV = (current: () => boolean, ended: () => void) => WaitingTV;
-type Review = { review: string; expires: number };
+export type Review = { review: string; expires: number };
 type Choice = 'ask' | 'wait' | 'accept' | 'decline';
 
 // This is a private owner action. Wait for one particular contact, only
 // during the approved wait. Do not construct a peer or gather routes yet.
 export function VisitRequest({
+  initialReview,
   listening,
   listen,
   token,
@@ -216,6 +217,7 @@ export function VisitRequest({
 }: {
   token: string;
   contact: Contact;
+  initialReview?: Review;
   busy: (active: boolean) => void;
   listening?: boolean;
   listen?: (enabled: boolean) => void;
@@ -235,7 +237,7 @@ export function VisitRequest({
       }
     | undefined
   >(undefined);
-  const pending = useRef<Review | undefined>(undefined);
+  const pending = useRef<Review | undefined>(initialReview);
   const [asked, askOwner] = useState(false);
   const [notify, alerts] = useState(false);
   const [waitId, identify] = useState<string>();
@@ -373,7 +375,7 @@ export function VisitRequest({
     if (listening && listening === current.current)
       tell('Alerts unavailable. Keep this window in view.');
   }
-  const [review, show] = useState<Review>();
+  const [review, show] = useState<Review | undefined>(initialReview);
   // Minimize only an explicitly requested, time-limited private wait. Do
   // not put a linked TV, a pending answer or an active call in the background.
   const hasDisplay = !!link || native === 'selected' || native === 'tv';
@@ -1143,14 +1145,136 @@ export function ReviewVisit({
   );
 }
 
+// Let a personal browser listen for one request while the owner works.
+// Each person uses their own approved meeting. Never create a shared room.
+export function VisitInbox({
+  token,
+  contacts,
+  listen,
+  arrived,
+  cancel,
+}: {
+  token: string;
+  contacts: Contact[];
+  listen?: (enabled: boolean) => void;
+  arrived: (person: Contact, review: Review) => void;
+  cancel: () => void;
+}) {
+  const [chosen, choose] = useState<Contact[]>([]);
+  const [waiting, wait] = useState(false);
+  const [error, report] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => active.current?.abort(), [token]);
+  async function begin() {
+    if (active.current || chosen.length < 2 || chosen.length > 4) return;
+    const requestScope = new AbortController();
+    active.current = requestScope;
+    wait(true);
+    report(false);
+    try {
+      const result = await request<Review & { id: string }>(
+        token,
+        {
+          op: 'waitForContacts',
+          contacts: chosen.map(({ id, setup, meeting }) => ({
+            id,
+            setup,
+            meeting,
+          })),
+        },
+        requestScope.signal,
+      );
+      if (requestScope.signal.aborted) return;
+      const person = chosen.find((c) => c.id === result.id);
+      if (!person || !result.review || !(result.expires > Date.now()))
+        throw Error();
+      arrived(person, result);
+    } catch {
+      if (requestScope.signal.aborted) return;
+      active.current = null;
+      listen?.(false);
+      wait(false);
+      report(true);
+    }
+  }
+  return (
+    <>
+      <h3>Listen for a visit</h3>
+      {waiting ? (
+        <>
+          <p role="status">Listening for one request for up to five minutes.</p>
+          <ul>
+            {chosen.map(({ id, name }) => (
+              <li key={id}>
+                <bdi>{name}</bdi>
+              </li>
+            ))}
+          </ul>
+          {listen && (
+            <button onClick={() => listen(true)}>Keep listening in Home</button>
+          )}
+        </>
+      ) : (
+        <>
+          <p>
+            Choose two to four people. Their meeting services see your address
+            and timing. The first request stops all waits. Only you can accept a
+            visit.
+          </p>
+          {contacts.map((person) => (
+            <label key={person.id}>
+              <input
+                type="checkbox"
+                checked={chosen.includes(person)}
+                disabled={chosen.length >= 4 && !chosen.includes(person)}
+                onChange={(event) =>
+                  choose(
+                    event.target.checked
+                      ? [...chosen, person]
+                      : chosen.filter((c) => c !== person),
+                  )
+                }
+              />
+              <bdi>{person.name}</bdi> · <bdi>{person.meeting}</bdi>
+            </label>
+          ))}
+          <p>
+            Media goes directly between homes. No relay, microphone or camera is
+            enabled by listening.
+          </p>
+          <button disabled={chosen.length < 2} onClick={() => void begin()}>
+            Listen for five minutes
+          </button>
+          {error && (
+            <p role="alert">
+              Listening ended. Review your contacts before trying again.
+            </p>
+          )}
+        </>
+      )}
+      <button
+        onClick={() => {
+          active.current?.abort();
+          cancel();
+        }}
+      >
+        {waiting ? 'Stop listening' : 'Back to contacts'}
+      </button>
+    </>
+  );
+}
+
 export function VisitContacts({
+  inbox,
   token,
   select,
 }: {
   token: string;
   select: (c?: Contact) => void;
+  inbox?: (people: Contact[]) => void;
 }) {
   const [items, setItems] = useState<Contact[]>();
+  const available = items?.filter((person) => person.meeting);
   const [busy, wait] = useState(false);
   const [error, report] = useState(false);
   async function load(forget?: Contact) {
@@ -1188,6 +1312,11 @@ export function VisitContacts({
               ? 'Choose the person you want to visit. Ask them to choose you too.'
               : 'To add a contact, connect first and choose Save contact on both Homes.'}
           </p>
+          {inbox && available && available.length >= 2 && (
+            <button disabled={busy} onClick={() => inbox(available)}>
+              Listen for several people
+            </button>
+          )}
           {items.map((item) => (
             <div key={item.id}>
               <button disabled={busy} onClick={() => select(item)}>

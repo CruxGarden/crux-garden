@@ -70,6 +70,7 @@
     "tools/parity/visit_desktop.py",
     "tools/parity/visit_contacts.py",
     "tools/home-runtime/peer-mobile.test.cjs",
+    "tools/home-runtime/visit-fixtures.cjs",
     "tools/home-runtime/peer-tv-call.test.cjs",
     "tools/home-runtime/peer-contacts.test.cjs",
     "os/poc/visit/",
@@ -125,6 +126,20 @@
         "-B",
         "tools/parity/visit_contacts.py"
       ]
+    },
+    {
+      "feature": "assisted-visits",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Disposable API 35 AVD and Qt with muted Chromium pages, synthetic media and loopback signaling",
+      "command": ["python3", "-B", "tools/parity/visit_contacts.py"]
+    },
+    {
+      "feature": "assisted-visits",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "Swift and Qt on macOS with muted Chromium pages, synthetic media and loopback signaling",
+      "command": ["python3", "-B", "tools/parity/visit_contacts.py"]
     },
     {
       "feature": "garden-visits",

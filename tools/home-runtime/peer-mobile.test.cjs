@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { resolve } = require('node:path');
 const { build } = require('esbuild');
-const { visitBrowser, closeVisitBrowser } = require('./visit-fixtures.cjs');
+const { visitBrowser, closeVisitBrowser, bundleVisit } = require('./visit-fixtures.cjs');
 
 // Exercise the shared companion UI over two real local GardenPeer connections.
 // No owner API, native bridge, external service, device access or real files.
@@ -150,41 +150,8 @@ test(
   'mobile companions exchange messages during a saved direct visit without enabling owner or TV file access',
   { timeout: 45000 },
   async (t) => {
-    async function bundle(mobile) {
-      const { outputFiles } = await build({
-        define: { __MOBILE_VISIT__: String(mobile), __TV_PROBE__: 'true' },
-        entryPoints: [
-          resolve(__dirname, '../../apps/home-web/src/tv-call.tsx'),
-        ],
-        write: false,
-        bundle: true,
-        jsx: 'automatic',
-        target: 'es2022',
-        minify: true,
-        external: ['/*.ttf', '/mark.png'],
-        loader: { '.frag': 'text' },
-        outfile: 'visit.js',
-      });
-      const scripts = Object.fromEntries(
-        outputFiles.map((f) => [
-          f.path.endsWith('.css') ? 'css' : 'js',
-          f.text,
-        ]),
-      );
-      assert.doesNotMatch(
-        scripts.js,
-        /\/api\/|sessionStorage|localStorage|clipboard\.writeText/,
-      );
-      if (!mobile)
-        assert.doesNotMatch(
-          scripts.js,
-          /createObjectURL|saveVisitFile|mobile-share-v1|Messages and files/,
-        );
-      else assert.match(scripts.js, /mobile-share-v1:hello/);
-      return scripts;
-    }
-    await bundle(false);
-    const scripts = await bundle(true);
+    await bundleVisit(false);
+    const scripts = await bundleVisit(true);
     const browser = await visitBrowser(t);
     t.after(() => closeVisitBrowser(browser));
     const directory = [
@@ -316,5 +283,166 @@ test(
       );
     }
     assert.deepEqual(errors, []);
+  },
+);
+
+// Native signatures and service requests have separate protocol tests. Bridge
+// only the approved offers and answers here. WebRTC still carries the media.
+test(
+  'mobile assisted profiles keep the approved audience and wait for explicit consent',
+  { timeout: 60000 },
+  async (t) => {
+    const scripts = await bundleVisit(true);
+    const browser = await visitBrowser(t);
+    t.after(() => closeVisitBrowser(browser));
+    const family = 'meet.invalid:9443',
+      discovery = 'stun:meet.invalid:3478';
+    const pair = { family, paired: true, discovery };
+    const group = { family, groupOnly: true, temporary: true, groupSeat: 0 };
+    const failures = [];
+    const rooms = new Map();
+    const click = (page, name) =>
+      page.getByRole('button', { name, exact: true }).click();
+    async function open(options, seat = 0, signed = true) {
+      const page = await browser.newPage({
+        viewport: { width: 375, height: 720 },
+        reducedMotion: 'reduce',
+      });
+      page.setDefaultTimeout(9000);
+      page.on('pageerror', (e) => failures.push(e.name));
+      const actions = [];
+      await page.addInitScript(() => {
+        const media = navigator.mediaDevices;
+        const capture = media.getUserMedia.bind(media);
+        window.captures = 0;
+        media.getUserMedia = (arg) => {
+          window.captures++;
+          return capture(arg);
+        };
+      });
+      await page.route('**/*', async (route) => {
+        const req = route.request();
+        const { pathname, origin } = new URL(req.url());
+        if (origin === 'https://visit.invalid') {
+          if (pathname === '/')
+            return route.fulfill({
+              contentType: 'text/html',
+              body: '<!doctype html><div id="visit"></div>',
+            });
+          if (pathname === '/face.ttf') return route.fulfill({ status: 204 });
+          if (pathname === '/exchange' && req.method() === 'POST') {
+            const input = req.postDataJSON();
+            const { action, other, code } = input;
+            actions.push(action);
+            if (action === 'options') return route.fulfill({ json: options });
+            if (action === 'stop') return route.fulfill({ json: {} });
+            const mode = options.groupOnly ? 'group' : 'family';
+            if (
+              [mode + '-host', mode + '-join', mode + '-reply'].includes(action)
+            ) {
+              if (
+                input.discovery ||
+                input.relay ||
+                (!action.endsWith('reply') && input.family !== family)
+              )
+                failures.push('wrong endpoint');
+              const target = mode === 'group' ? other : 1 - seat;
+              const key = mode + [seat, target].sort().join('-');
+              if (!rooms.has(key))
+                rooms.set(key, {
+                  offer: Promise.withResolvers(),
+                  reply: Promise.withResolvers(),
+                });
+              const { offer, reply } = rooms.get(key);
+              if (action.endsWith('host')) offer.resolve(code);
+              if (action.endsWith('reply')) reply.resolve(code);
+              const result = action.endsWith('host')
+                ? await reply.promise
+                : action.endsWith('join')
+                  ? await offer.promise
+                  : undefined;
+              return route.fulfill({
+                json: { verifiedPair: signed, code: result },
+              });
+            }
+          }
+        }
+        failures.push(pathname);
+        return route.abort();
+      });
+      await page.goto('https://visit.invalid/');
+      await page.addStyleTag({ content: scripts.css });
+      await page.addScriptTag({ content: scripts.js });
+      await page.locator('dialog h2').waitFor();
+      assert.deepEqual(actions, ['options']);
+      assert.equal(
+        await page
+          .getByRole('button', {
+            name: /Ring|Direct visit|Host a visit|relay/i,
+          })
+          .count(),
+        0,
+      );
+      return page;
+    }
+    for (const invalid of [
+      { ...pair, answerDirect: true },
+      { ...pair, contact: 'host' },
+      { ...pair, discovery: 'stun:different.invalid:3478' },
+      { ...pair, relay: 'turn:meet.invalid:3478' },
+      { ...group, temporary: false },
+      { family },
+    ]) {
+      const page = await open(invalid);
+      assert.match(await page.getByRole('alert').innerText(), /Close visit/);
+      await page.getByRole('button', { name: 'Close visit' }).waitFor();
+      await page.close();
+    }
+    for (const signed of [false, true]) {
+      rooms.clear();
+      const a = await open(pair, 0, signed),
+        b = await open(pair, 1);
+      assert.equal(
+        await a
+          .getByRole('button', { name: 'Direct', exact: true })
+          .getAttribute('aria-pressed'),
+        'true',
+      );
+      await click(a, 'Invite');
+      await click(b, 'Wait for invitation');
+      if (!signed) {
+        await a.getByRole('alert').waitFor();
+        assert.equal(await a.getByText('Continue visit').count(), 0);
+      } else {
+        await click(a, 'Continue visit');
+        await click(b, 'Continue visit');
+        await a.getByLabel('Visit message', { exact: true }).fill('Hello');
+        await click(a, 'Send');
+        await b.getByText('Hello', { exact: true }).waitFor();
+      }
+      for (const page of [a, b]) {
+        assert.equal(await page.evaluate(() => window.captures), 0);
+        await page.close();
+      }
+    }
+    const pages = await Promise.all(
+      [0, 1, 2].map((groupSeat) => open({ ...group, groupSeat }, groupSeat)),
+    );
+    const all = (fn) => Promise.all(pages.map(fn));
+    await all((page) => click(page, 'Start together'));
+    await all((page) =>
+      page
+        .getByText('All three participants verified.', { exact: false })
+        .waitFor(),
+    );
+    await all(async (page) =>
+      assert.equal(await page.evaluate(() => window.captures), 0),
+    );
+    await all((page) => click(page, 'Audio only'));
+    await all((page) => page.locator('.tv-tiles figure').nth(1).waitFor());
+    await all(async (page) =>
+      assert.equal(await page.evaluate(() => window.captures), 1),
+    );
+    assert.deepEqual(failures, []);
   },
 );

@@ -292,6 +292,7 @@ class GardenTrial : Activity() {
         style.choices(anchor) {
             item("Connect to Home") { connect() }
             item("Visit family") { familyVisits.open() }
+            item("Assisted visit") { familyVisits.chooseMeeting() }
             item("Search Files") {
                 val query = EditText(this@GardenTrial).apply { hint = "Title, text or #tag"; setSingleLine() }
                 android.app.AlertDialog.Builder(this@GardenTrial).setTitle("Search Files").setView(query)
@@ -757,6 +758,7 @@ class GardenTrial : Activity() {
                             CalendarPanel(host, owner, colors, close, filesDue)
                         } }
                         item("Visit family") { familyVisits.open() }
+                        item("Assisted visit") { familyVisits.chooseMeeting() }
                         item("Smart Home") { openPanel(::SmartHomePanel) }
                         item("Lighting") {
                             style.choices(options) {

@@ -480,30 +480,35 @@ for (const scenario of [
         [expected, expected],
       );
       if (relayed) {
-        assert.ok(
-          await p.evaluate(async () =>
-            (
-              await Promise.all(
-                peers.map(async (pc) => {
-                  if (pc.getConfiguration().iceTransportPolicy !== 'relay')
-                    return false;
-                  const stats = await pc.getStats();
-                  const pair = [...stats.values()].find(
-                    (item) =>
-                      item.type === 'candidate-pair' &&
-                      item.nominated &&
-                      item.state === 'succeeded',
-                  );
-                  return (
-                    !!pair &&
-                    [pair.localCandidateId, pair.remoteCandidateId].every(
-                      (id) => stats.get(id)?.candidateType === 'relay',
-                    )
-                  );
-                }),
-              )
-            ).every(Boolean),
-          ),
+        // Both channels can open before Chromium publishes both ICE
+        // reports. Missing rows may settle, a non-relay path must fail now.
+        await p.waitForFunction(
+          async () => {
+            if (peers.length !== 2) throw Error('Expected two TV links');
+            const ready = await Promise.all(
+              peers.map(async (pc) => {
+                if (pc.getConfiguration().iceTransportPolicy !== 'relay')
+                  throw Error('Unexpected ICE policy');
+                const stats = await pc.getStats();
+                const pair = [...stats.values()].find(
+                  (s) =>
+                    s.type === 'candidate-pair' &&
+                    s.nominated &&
+                    s.state === 'succeeded',
+                );
+                if (!pair) return false;
+                const ends = [pair.localCandidateId, pair.remoteCandidateId].map(
+                  (id) => stats.get(id),
+                );
+                if (ends.some((row) => row && row.candidateType !== 'relay'))
+                  throw Error('Expected both TV candidates to be relayed');
+                return ends.every(Boolean);
+              }),
+            );
+            return ready.every(Boolean);
+          },
+          undefined,
+          { polling: 100, timeout: 3000 },
         );
       }
     });

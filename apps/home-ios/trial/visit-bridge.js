@@ -17,24 +17,62 @@ window.fetch = async function (resource, init) {
   if (!devices?.getUserMedia) return;
   const capture = devices.getUserMedia.bind(devices);
   const live = new Set();
-  function permitted() {
-    if (window.visitChoosingDocument || document.hidden) throw Error();
+  // A remote hangup or group handoff can happen between iOS's separate
+  // microphone and camera prompts. Cancel even if a new call starts before
+  // the OS responds, and release an already granted mic without waiting.
+  const pending = new Set();
+  let generation = 0;
+  function authorized() {
+    return document.title === 'TV call' || document.title === 'Call connected';
+  }
+  function revoke() {
+    generation++;
+    for (const track of pending) track.stop();
+    pending.clear();
+  }
+  new MutationObserver(() => {
+    if (!authorized()) revoke();
+  }).observe(document.querySelector('title'), {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) revoke();
+  });
+  window.addEventListener('pagehide', revoke);
+  function permitted(request) {
+    if (
+      generation !== request ||
+      !authorized() ||
+      window.visitChoosingDocument ||
+      document.hidden
+    )
+      throw Error();
   }
   devices.getUserMedia = async (constraints) => {
+    const request = generation;
     const tracks = [];
     try {
       for (const kind of ['audio', 'video']) {
         if (!constraints[kind]) continue;
-        permitted();
+        permitted(request);
         const stream = await capture({ [kind]: constraints[kind] });
-        tracks.push(...stream.getTracks());
-        permitted();
+        for (const track of stream.getTracks()) {
+          pending.add(track);
+          tracks.push(track);
+        }
+        permitted(request);
       }
       if (!tracks.length) throw Error();
-      tracks.forEach((track) => live.add(track));
-      return new MediaStream(tracks);
+      const stream = new MediaStream(tracks);
+      tracks.forEach((track) => {
+        pending.delete(track);
+        live.add(track);
+      });
+      return stream;
     } catch (error) {
-      tracks.forEach((track) => track.stop());
+      for (const track of tracks) if (pending.delete(track)) track.stop();
       throw error;
     }
   };
@@ -45,6 +83,7 @@ window.fetch = async function (resource, init) {
       if (!(picker instanceof HTMLInputElement) || picker.type !== 'file')
         return;
       window.visitChoosingDocument = true;
+      revoke();
       for (const track of live) {
         if (track.readyState === 'live') {
           track.stop();

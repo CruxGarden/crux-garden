@@ -104,6 +104,53 @@ function checkProof(item, message, proof) {
   );
 }
 
+// One owner request, one decision. Reuse the signed single-person protocol
+// independently for each contact. The meeting service never gets the list.
+async function waitForContacts(people, disconnected) {
+  if (disconnected.aborted) return [410];
+  const stop = new AbortController();
+  const signal = AbortSignal.any([disconnected, stop.signal]);
+  const attempts = people.map(async ({ server, item }) => {
+    const [status, result] = await server.ring(
+      item,
+      { op: 'ring', id: item.id, action: 'wait' },
+      signal,
+    );
+    return { server, item, status, result };
+  });
+  // A cancellation or rejected wait ends the entire authorization. Never
+  // silently keep listening for only a subset of the people on screen.
+  let first;
+  try {
+    first = await Promise.race(attempts);
+  } catch {
+    return [502];
+  } finally {
+    stop.abort();
+    // Two arrivals may finish before cancellation lands. Dismiss the exact
+    // unclaimed review locally, without sending an answer to another Home.
+    const settled = await Promise.allSettled(attempts);
+    for (const outcome of settled) {
+      if (outcome.status !== 'fulfilled') continue;
+      const entry = outcome.value;
+      if (entry.result?.review && (entry !== first || disconnected.aborted))
+        await entry.server.ring(
+          entry.item,
+          {
+            op: 'ring',
+            id: entry.item.id,
+            action: 'dismiss',
+            review: entry.result.review,
+          },
+          disconnected,
+        );
+    }
+  }
+  if (disconnected.aborted) return [410];
+  if (first.status !== 200) return [first.status];
+  return [200, { ...first.result, id: first.item.id }];
+}
+
 function visitContacts(directory, profile, meeting, displays) {
   const reviews = visitReviews({ idOk, validProof, signProof, checkProof });
   // Unanswered offers expire in memory. Restart discards them too.
@@ -223,6 +270,40 @@ function visitContacts(directory, profile, meeting, displays) {
           ...(displays?.native && { nativeDisplay: true }),
         },
       ];
+    if (op === 'waitForContacts' && disconnected) {
+      const { contacts } = input;
+      if (
+        fields !== 2 ||
+        !Array.isArray(contacts) ||
+        contacts.length < 2 ||
+        contacts.length > 4
+      )
+        return [400];
+      // Validate the entire selection before contacting even one server.
+      const people = [];
+      for (const entry of contacts) {
+        if (
+          !entry ||
+          !idOk(entry.id) ||
+          typeof entry.meeting !== 'string' ||
+          Object.keys(entry).length !== (meeting ? 2 : 3) ||
+          people.some(({ item }) => item.id === entry.id)
+        )
+          return [400];
+        const item = read(entry.id);
+        if (!item) return [404];
+        const local = connection(entry.id);
+        const server = meeting ?? local?.server;
+        if (
+          !server ||
+          local?.setup !== entry.setup ||
+          server.origin !== entry.meeting
+        )
+          return [409];
+        people.push({ item, server });
+      }
+      return waitForContacts(people, disconnected);
+    }
     if (op === 'offer' && fields === 2 && nameOk(input.name)) {
       if (pending.size >= 16) return [429];
       const name = input.name.trim().normalize('NFC');

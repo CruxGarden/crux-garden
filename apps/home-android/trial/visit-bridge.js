@@ -45,22 +45,44 @@
   // Never keep capturing while another app is choosing a document.
   const media = navigator.mediaDevices;
   const tracks = new Set();
+  let generation = 0;
+  let opening = false;
   if (media) {
     const request = media.getUserMedia.bind(media);
+    const authorized = () => !document.hidden && !window.visitChoosingDocument &&
+      (document.title === 'TV call' || document.title === 'Call connected');
+    // WebView may deliver tracks after native approval has been cancelled.
+    // Returning to a newly answered call must never revive that request.
+    const release = () => {
+      generation++;
+      for (const track of tracks) track.stop();
+      tracks.clear();
+    };
+    new MutationObserver(() => {
+      if (!authorized()) release();
+    }).observe(document.querySelector('title'), { childList: true, characterData: true, subtree: true });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+    window.addEventListener('pagehide', release);
     media.getUserMedia = async constraints => {
-      if (window.visitChoosingDocument) throw new Error();
-      const stream = await request(constraints);
-      if (window.visitChoosingDocument || document.hidden) {
-        stream.getTracks().forEach(t => t.stop());
-        throw new Error();
+      if (!authorized() || opening) throw new Error();
+      const current = generation;
+      opening = true;
+      try {
+        const stream = await request(constraints);
+        if (current !== generation || !authorized()) {
+          stream.getTracks().forEach(t => t.stop());
+          throw new Error();
+        }
+        for (const track of stream.getTracks()) tracks.add(track);
+        return stream;
+      } finally {
+        opening = false;
       }
-      for (const track of stream.getTracks()) tracks.add(track);
-      return stream;
     };
   }
   function allowPicker() {
     for (const track of tracks) if (track.readyState === 'ended') tracks.delete(track);
-    if (tracks.size) {
+    if (opening || tracks.size) {
       window.alert('Turn off your microphone and camera before choosing a file.');
       return false;
     }

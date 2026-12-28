@@ -3,19 +3,35 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 const source = readFileSync(new URL('../trial/visit-bridge.js', import.meta.url), 'utf8');
-let receive, click;
+let receive, click, pause, hide, title;
 let track = { readyState: 'live' };
 const window = {
-  addEventListener(type, handler) { assert.equal(type, 'message'); receive = handler; },
+  addEventListener(type, handler) {
+    if (type === 'pagehide') hide = handler;
+    else { assert.equal(type, 'message'); receive = handler; }
+  },
   removeEventListener() {},
   alert() {},
 };
 const document = {
   hidden: false,
-  addEventListener(type, handler) { assert.equal(type, 'click'); click = handler; },
+  title: 'Visit family',
+  querySelector(selector) { assert.equal(selector, 'title'); return this; },
+  addEventListener(type, handler) {
+    if (type === 'visibilitychange') pause = handler;
+    else { assert.equal(type, 'click'); click = handler; }
+  },
 };
-const navigator = { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) } };
-runInNewContext(source, { window, navigator, document, btoa, Response });
+class MutationObserver {
+  constructor(handler) { title = handler; }
+  observe(element) { assert.equal(element, document); }
+}
+let requested = 0;
+const navigator = { mediaDevices: { getUserMedia: async () => {
+  requested++;
+  return { getTracks: () => [track] };
+} } };
+runInNewContext(source, { window, navigator, document, MutationObserver, btoa, Response });
 
 let cancel = false;
 const calls = [];
@@ -44,7 +60,11 @@ cancel = true;
 assert.equal(await window.saveVisitFile('test', file), false);
 assert.equal(window.visitChoosingDocument, false);
 assert.equal(calls.at(-1).action, 'save-open');
-await navigator.mediaDevices.getUserMedia({ audio: true });
+const capture = () => navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+await assert.rejects(capture());
+assert.equal(requested, 0);
+document.title = 'TV call';
+await capture();
 const choose = () => {
   let denied = false;
   click({ target: { matches: () => true }, preventDefault() { denied = true; } });
@@ -55,4 +75,24 @@ assert.equal(await window.saveVisitFile('test', file), false);
 track.readyState = 'ended';
 assert.equal(choose(), true);
 await assert.rejects(navigator.mediaDevices.getUserMedia({ video: true }));
-console.log('Android scoped bridge, contact status, document streaming and capture guards passed');
+window.visitChoosingDocument = false;
+for (const interrupt of [
+  () => { document.title = 'Call paused'; title(); document.title = 'TV call'; title(); },
+  () => { document.hidden = true; pause(); document.hidden = false; pause(); },
+  () => hide(),
+]) {
+  // Simulate a permission prompt still pending as a second call starts.
+  track = { readyState: 'live', stop() { this.readyState = 'ended'; } };
+  const first = capture();
+  const second = capture();
+  assert.equal(choose(), false);
+  interrupt();
+  await Promise.all([assert.rejects(first), assert.rejects(second)]);
+  assert.equal(track.readyState, 'ended');
+  track.readyState = 'live';
+  await capture();
+  interrupt();
+  assert.equal(track.readyState, 'ended');
+}
+assert.equal(requested, 7);
+console.log('Android scoped bridge, contact status, document streaming and capture cancellation passed');

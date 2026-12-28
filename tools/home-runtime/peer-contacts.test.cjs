@@ -7155,3 +7155,285 @@ test(
     );
   },
 );
+
+test(
+  'several saved contacts can ring, but only the first verified request reaches the owner',
+  { timeout: 45000 },
+  async (t) => {
+    const { meetingFile, origin, server } = await family(t, 9000);
+    const start = setup(t);
+    const home = await start('owner', { meetingFile });
+    async function save(name) {
+      const peer = await start(name, { meetingFile });
+      const local = await home.api({ op: 'offer', name });
+      const other = await peer.api({ op: 'offer', name: 'Owner' });
+      await home.api({ op: 'save', id: local.id, card: other.card });
+      await peer.api({ op: 'save', id: other.id, card: local.card });
+      return {
+        url: peer.url,
+        ask: () => peer.request({ op: 'ring', action: 'ask', id: other.id }),
+        member: { id: local.id, meeting: origin },
+      };
+    }
+    const fern = await save('Fern');
+    const oak = await save('Oak');
+    const contacts = [fern.member, oak.member];
+    const listen = { op: 'waitForContacts', contacts };
+    const wire = [];
+    server.on('request', (req) =>
+      req.on('data', (chunk) => wire.push(chunk.toString())),
+    );
+    for (const bad of [
+      [],
+      [fern.member],
+      [fern.member, fern.member],
+      [fern.member, { ...oak.member, meeting: 'https://other.invalid' }],
+      [fern.member, { ...oak.member, setup: 'wrong' }],
+      [fern.member, { ...oak.member, id: '../bad' }],
+      [...contacts, ...contacts, fern.member],
+    ])
+      assert.ok(
+        (await home.request({ ...listen, contacts: bad })).status >= 400,
+      );
+    assert.equal(wire.length, 0);
+
+    const browser = await visitBrowser(t);
+    t.after(() => closeVisitBrowser(browser));
+    const page = await browser.newPage({
+      reducedMotion: 'reduce',
+      viewport: { width: 900, height: 600 },
+    });
+    page.setDefaultTimeout(7000);
+    await page.addInitScript(() => {
+      window.connections = 0;
+      window.captures = 0;
+      window.RTCPeerConnection = class extends RTCPeerConnection {
+        constructor(...args) {
+          super(...args);
+          window.connections++;
+        }
+      };
+      navigator.mediaDevices.getUserMedia = () => {
+        window.captures++;
+        throw Error('unexpected capture');
+      };
+    });
+    const errors = [];
+    await limitRequests(page, new URL(home.url).origin, false, errors);
+    await page.goto(home.url.replace('#', '#visit:'));
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    await button('Saved contacts').click();
+    await button('Listen for several people').click();
+    const begin = button('Listen for five minutes');
+    await page.getByRole('checkbox', { name: /Fern/ }).check();
+    assert.equal(await begin.isDisabled(), true);
+    assert.equal(wire.length, 0);
+    await page.getByRole('checkbox', { name: /Oak/ }).check();
+    await begin.click();
+    await button('Keep listening in Home').click();
+    await button('Visit · Listening').waitFor();
+    const incoming = oak.ask();
+    const decline = button('Decline visit');
+    await decline.waitFor();
+    assert.match(
+      await page.getByRole('alert').innerText(),
+      /Oak would like to visit/,
+    );
+    assert.ok(
+      await decline.evaluate((element) => element === document.activeElement),
+    );
+    assert.deepEqual(
+      await page.evaluate(() => [window.connections, window.captures]),
+      [0, 0],
+    );
+    await decline.click();
+    assert.deepEqual(await (await incoming).json(), { declined: true });
+    assert.deepEqual(errors, []);
+    // The other contact is no longer busy, so a fresh wait can admit them.
+    const next = home.api(listen);
+    const reply = fern.ask();
+    const { id, review } = await next;
+    assert.equal(id, fern.member.id);
+    assert.equal(
+      (
+        await home.request({
+          op: 'ring',
+          id: oak.member.id,
+          review,
+          action: 'accept',
+        })
+      ).status,
+      410,
+    );
+    const decision = { op: 'ring', id, review, action: 'accept' };
+    const approved = await home.api(decision);
+    const caller = await (await reply).json();
+    assert.equal(approved.attempt.length, 64);
+    assert.equal(approved.attempt, caller.attempt);
+    assert.equal((await home.request(decision)).status, 410);
+    for (const body of wire)
+      assert.deepEqual(Object.keys(JSON.parse(body)).sort(), [
+        'data',
+        'room',
+        'side',
+      ]);
+    // Reopen the signed chooser. Accepting must use the actual caller's
+    // identity, even if they were neither first nor the previous caller.
+    await button('Clear selection').click();
+    await button('Saved contacts').click();
+    await button('Listen for several people').click();
+    for (const name of [/Oak/, /Fern/])
+      await page.getByRole('checkbox', { name }).check();
+    await begin.click();
+    await button('Keep listening in Home').click();
+    const visitor = await browser.newPage({ reducedMotion: 'reduce' });
+    visitor.setDefaultTimeout(9000);
+    await limitRequests(visitor, new URL(fern.url).origin, false, errors);
+    await visitor.goto(fern.url.replace('#', '#visit:'));
+    const press = (name) =>
+      visitor.getByRole('button', { name, exact: true }).click();
+    await press('Saved contacts');
+    await press('Owner');
+    await press('Ask to visit');
+    await button('Accept visit').waitFor();
+    assert.match(
+      await page.getByRole('alert').innerText(),
+      /Fern would like to visit/,
+    );
+    await button('Accept visit').click();
+    const digits = await Promise.all(
+      [page, visitor].map((p) => p.locator('.visit-number').innerText()),
+    );
+    assert.match(digits[0], /^\d{4} \d{4}$/);
+    assert.equal(digits[0], digits[1]);
+    await button('Numbers match').click();
+    await press('Numbers match');
+    const message = page.getByRole('textbox', {
+      name: 'Visit message',
+      exact: true,
+    });
+    await message.fill('Welcome home');
+    await message.press('Enter');
+    await visitor.getByText('Welcome home', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.captures), 0);
+    await button('Leave visit').click();
+    assert.deepEqual(errors, []);
+    t.diagnostic(
+      'VISIT_INBOX ' +
+        JSON.stringify({
+          contacts: contacts.length,
+          declined: true,
+          distinct: id !== oak.member.id,
+          replayBlocked: true,
+        }),
+    );
+  },
+);
+
+test('competing inbox reviews dismiss only unclaimed decisions and stop on disconnect', async (t) => {
+  const {
+    visitContacts,
+  } = require('../../apps/home-desktop/garden-view/visit-contacts.cjs');
+  const root = fs.mkdtempSync(join(tmpdir(), 'contact-inbox-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const origin = 'https://meet.invalid';
+  const calls = [];
+  let blocked = false;
+  const meeting = {
+    origin,
+    async ring(item, input, signal) {
+      calls.push(input);
+      if (input.action === 'dismiss') return [200, {}];
+      if (blocked) {
+        await new Promise((resolve) =>
+          signal.addEventListener('abort', resolve, { once: true }),
+        );
+        return [502];
+      }
+      // Both contacts have already produced signed, short-lived reviews by
+      // the time the first wait resolves. Simulate that exact race.
+      return [200, { review: item.id, expires: Date.now() + 30000 }];
+    },
+  };
+  const command = visitContacts(root, '0'.repeat(64), meeting);
+  const contacts = ['Oak', 'Fern'].map((name) => {
+    const [, offer] = command({ op: 'offer', name });
+    const card = require('node:crypto')
+      .generateKeyPairSync('ed25519')
+      .publicKey.export({ format: 'jwk' }).x;
+    assert.equal(command({ op: 'save', id: offer.id, card })[0], 200);
+    return { id: offer.id, meeting: origin };
+  });
+  const input = { op: 'waitForContacts', contacts };
+  const controller = new AbortController();
+  const [status, winner] = await command(input, controller.signal);
+  assert.equal(status, 200);
+  const loser = contacts.find((c) => c.id !== winner.id);
+  assert.deepEqual(calls.slice(2), [
+    { op: 'ring', id: loser.id, action: 'dismiss', review: loser.id },
+  ]);
+  blocked = true;
+  const result = command(input, controller.signal);
+  controller.abort();
+  assert.equal((await result)[0], 410);
+  assert.deepEqual(
+    calls.slice(3).map((c) => c.action),
+    ['wait', 'wait'],
+  );
+  assert.equal((await command(input, controller.signal))[0], 410);
+  assert.equal(calls.length, 5);
+  // A failed transport must not strand a simultaneous verified review.
+  const dismissed = [];
+  meeting.ring = async (item, request) => {
+    if (request.action === 'dismiss') {
+      dismissed.push(request.review);
+      return [200, {}];
+    }
+    if (item.id === contacts[0].id) throw Error('Disconnected');
+    return [200, { review: item.id, expires: Date.now() + 30000 }];
+  };
+  assert.equal((await command(input, new AbortController().signal))[0], 502);
+  assert.deepEqual(dismissed, [contacts[1].id]);
+});
+
+test(
+  'four private meeting settings stay scoped and changing one stops the whole wait',
+  { timeout: 15000 },
+  async (t) => {
+    const home = await setup(t)('owner');
+    const contacts = [];
+    const requests = [];
+    const stopped = [];
+    let started = 0;
+    for (const name of ['Fern', 'Pine', 'Oak', 'Maple']) {
+      const { server, origin, token } = await family(t, 9000);
+      const { id } = await home.api({ op: 'offer', name });
+      const card = require('node:crypto')
+        .generateKeyPairSync('ed25519')
+        .publicKey.export({ format: 'jwk' }).x;
+      await home.api({ op: 'save', id, card });
+      const config = await home.api({ op: 'attachMeeting', id, origin, token });
+      contacts.push({ id, ...config });
+      requests.push(new Promise((resolve) => {
+        server.once('request', (_, res) => {
+          started++;
+          stopped.push(new Promise((done) => res.once('close', done)));
+          resolve();
+        });
+      }));
+    }
+    const listen = { op: 'waitForContacts', contacts };
+    const stale = structuredClone(listen);
+    stale.contacts[3].setup = contacts[0].setup;
+    assert.equal((await home.request(stale)).status, 409);
+    assert.equal((await home.request(listen, 'wrong')).status, 401);
+    assert.equal(started, 0);
+    const result = home.request(listen);
+    await Promise.all(requests);
+    const { id, setup: version } = contacts[3];
+    await home.api({ op: 'removeMeeting', id, setup: version });
+    assert.equal((await result).status, 502);
+    await Promise.all(stopped);
+    assert.equal((await home.request(listen)).status, 409);
+  },
+);

@@ -71,7 +71,7 @@ If the short code doesn't work across your network, try **Network details** and 
 
 1. On both TVs, choose **Visit family → Call directly → Open TV calls → Direct visit**.
 2. Choose **Host directly** on one TV. Privately read the code to the other person. It contains your network address. It expires within five minutes.
-3. On the second TV, choose **Enter direct code**. Only use a code from someone you trust. Start with **4** or **6**. If you press another digit first, try again without deleting it. Check the digits if **Delete** lights up. Press **OK** on **Connect** when ready.
+3. On the second TV, choose **Enter direct code**. Only use a code from someone you trust. Start with **4** or **6**. If you press another digit first, try again without deleting it. If you mistype a digit after the first one, choose **Fix a digit**, move to the mistake with the remote, press **OK** and choose its replacement. To change the first digit, clear the code. Press **OK** on **Connect** when ready.
 4. Compare the new eight digits together. If they differ, exit. If they match, confirm on both screens.
 5. Choose **Video call**. The other person chooses **Answer with video**. Each TV asks about the microphone first and the camera second. Press Right, then OK for each device you agree to share. Cancelling either prompt leaves both devices off. To talk without video, choose **Audio call** instead.
 
@@ -85,7 +85,7 @@ If the short code doesn't work across your network, try **Network details** and 
 
 **Prefer to wait just once?** Choose **Wait for saved TV** on the original host and **Connect to saved TV** on the other TV within five minutes.
 
-**Manage contacts.** Each Home profile remembers up to 16 direct TVs. Repeat the invitation and number check for each one. Use **Host directly** or **Enter direct code**, or choose **Add another TV** from the list. New contacts start silent. **Silence ringing** keeps the contact. **Forget saved TV → Forget TV** removes it here. If an address changes, forget the contact on both TVs and use a new invitation.
+**Manage contacts.** Each Home profile remembers up to 16 direct TVs. Repeat the invitation and number check for each one. Use **Host directly** or **Enter direct code**, or choose **Add another TV** from the list. With all 16 slots full, choose **Visit once** to connect without replacing a saved TV. Press Back to cancel a name change, forget request or ringing approval. New contacts start silent. **Silence ringing** keeps the contact. **Forget saved TV → Forget TV** removes it here. If an address changes, forget the contact on both TVs and use a new invitation.
 
 **When it rings.** Home must be running, in front, and available for a prompt. The idle scene can wake. Other calls, games, private prompts and some open panels can block a ring. Only the first verified request can appear. If it goes unanswered, try again. Direct visits need reachable network addresses. They never turn on a relay automatically.
 
@@ -638,6 +638,26 @@ If you already pasted an invitation, you can keep it and join by code or choose 
 The server can see connection codes, network addresses and when the same pair meets. **Remove Meet now** clears this contact’s server setting on this computer. Forgetting the contact clears it too. Neither action disconnects an established visit or revokes copies of the file. If a computer uses a server configured at launch, ask the operator to change it.
 
 If you don’t see **Meet now**, check that you selected a contact, the invitation field is empty and this Home has a meeting server configured. A meeting server introduces two Homes. You might still need a TURN relay for the connection. For a longer wait, use **Allow one request** below.
+
+### Listen for several people in the browser
+
+On the owner’s Home page choose **Visit → Saved contacts → Listen for several people**. This appears when at least two people have [Meet now](#meet-now) set up. Start with a blank invitation and leave the relay and address helper off.
+
+1. Choose two to four people and check the listed meeting addresses. Choose **Listen for five minutes**. You can **Keep listening in Home** while browsing. Keep that tab open.
+2. A caller selects your contact and chooses **Ask to visit**. The first verified request stops every wait. You can **Decline visit** or **Accept visit**. Nobody gets automatic access to the microphone, camera or files.
+3. If you accept, compare the eight digits together before confirming. If you decline, clear the selection and start a new wait to hear from someone else. **Stop listening** ends a wait early.
+
+This option uses each contact’s meeting service for the introduction. Each service can observe addresses and timing. The call itself needs a direct route. Use the [single-contact option](#ask-to-visit) to arrange a relay or a separate TV.
+
+### Join an assisted visit from a phone
+
+Direct visits still work without any setup file. If your family already operates a [meeting service](../../os/poc/visit/README.md#another-home), the person running it can make a [pair](../../os/poc/visit/README.md#pair-two-tvs) or [trio](../../os/poc/visit/README.md#prepare-three-tvs). Give each person a different participant file privately. Never share the server configuration.
+
+1. On iPhone choose **Use a visit file…**. On Android choose **Assisted visit → Choose file**. Select your participant’s `family.json`.
+2. Check the address with the person who set up the call before tapping **Continue**. Leave **Direct** selected unless everyone agrees to use the optional address lookup.
+3. For two people, choose **Invite** on one device and **Wait for invitation** on the other. For three, choose **Start together** on all three. Verify the participants before sharing audio or video.
+
+Keep the app in front. This approval lasts for this visit. The file itself is reusable and should stay private. Assisted phone visits currently have no automatic answering, background ringing or relay fallback.
 
 ### Ask to visit
 

@@ -8,7 +8,7 @@ import tempfile
 from probes import run
 
 
-def desktop():
+def qt_environment():
     # Compile the real exchange and the Home child-process controller. Neither
     # harness reads a real contact, opens a window or needs multimedia devices.
     qt = Path(os.environ['QT_HOST']).resolve()
@@ -26,17 +26,49 @@ def desktop():
         flags = shlex.split(run('pkg-config', '--cflags', '--libs', 'Qt6Core', 'Qt6Network', 'libcrypto'))
     else:
         raise ValueError('Use a macOS or Linux host for the TV checks')
+    return flags, env
+
+
+def compile_check(directory, source, flags):
+    binary = Path(directory) / Path(source).stem
+    run(os.environ.get('CXX', 'c++'), '-std=c++20', source, '-o', binary, *flags)
+    return binary
+
+
+def media(target):
+    commands = {
+        'ios->desktop': ['bash', 'apps/home-ios/tests/meeting-check.sh'],
+        'android->desktop': [sys.executable, '-B', 'apps/home-android/tests/check-meeting.py'],
+    }
+    flags, env = qt_environment()
     with tempfile.TemporaryDirectory() as scratch:
-        for source in ('apps/home-desktop/tests/TvClientsCheck.cpp', 'os/poc/visit/ExchangeCheck.cpp'):
-            binary = Path(scratch) / Path(source).stem
-            run(os.environ.get('CXX', 'c++'), '-std=c++20', source, '-o', binary, *flags)
-            result = run(binary, **env)
-    return result
+        binary = compile_check(scratch, 'os/poc/visit/ExchangeCheck.cpp', flags)
+        output = run(*commands[target], CG_TV_CALL_EXCHANGE=str(binary), **env)
+        marker = '# VISIT_PAIR_MEDIA '
+        row, = [line for line in output.splitlines() if line.startswith(marker)]
+        return json.loads(row[len(marker):])
+
+
+def desktop():
+    flags, env = qt_environment()
+    with tempfile.TemporaryDirectory() as scratch:
+        run(compile_check(scratch, 'apps/home-desktop/tests/TvClientsCheck.cpp', flags), **env)
+        binary = compile_check(scratch, 'os/poc/visit/ExchangeCheck.cpp', flags)
+        result = run(binary, **env)
+        signaling = run(
+            'node', '--test', '--test-reporter=tap',
+            '--test-name-pattern=paired TVs verify the ring|three TVs visit each approved peer',
+            'os/poc/visit/ExchangeMeeting.test.cjs',
+            CG_TV_CALL_EXCHANGE=str(binary), **env,
+        )
+        roles = [line.split()[-1] for line in signaling.splitlines()
+                 if line.startswith('# ASSISTED_ROLE ')]
+        return result, roles
 
 
 def contacts(target):
     if target == 'desktop':
-        output = desktop()
+        output, roles = desktop()
     elif target == 'android':
         output = run('bash', 'apps/home-android/tests/check-visits')
     elif target == 'ios':
@@ -44,15 +76,25 @@ def contacts(target):
     else:
         raise ValueError('Unsupported contacts target')
     row, = [s for s in output.splitlines() if s.startswith('DIRECT_CONTACTS ')]
-    return [int(number) for number in row.split()[1:]]
+    counts = [int(number) for number in row.split()[1:]]
+    if target != 'desktop':
+        output = run('bash', f'apps/home-{target}/tests/meeting-check.sh')
+        row, = [s for s in output.splitlines() if s.startswith('ASSISTED_VISITS ')]
+        roles = row.split()[1:]
+    return {'direct-contacts': counts, 'assisted-signaling': roles}
 
 
 if __name__ == '__main__':
     request = json.load(sys.stdin)
-    if request['feature'] != 'garden-visits':
+    if (request['feature'] == 'assisted-visits' and request['level'] == 'pair'
+            and request['tests'] == ['phone-tv-media']):
+        print(json.dumps({'phone-tv-media': media(request['target'])}))
+    elif request['feature'] != 'garden-visits':
         raise ValueError('Unexpected feature')
-    if request['level'] == 'logic' and request['tests'] == ['direct-contacts']:
-        print(json.dumps({'direct-contacts': contacts(request['target'])}))
+    elif request['level'] == 'logic':
+        if request['tests'] != ['direct-contacts', 'assisted-signaling']:
+            raise ValueError('Unexpected contact checks')
+        print(json.dumps(contacts(request['target'])))
     elif (request['level'] == 'pair' and request['tests'] == ['mobile-transport']
           and request['target'] == 'ios->android'):
         output = run(sys.executable, '-B', 'apps/home-ios/tests/visit-cross.py')

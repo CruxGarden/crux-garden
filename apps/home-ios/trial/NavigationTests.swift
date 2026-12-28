@@ -1,6 +1,26 @@
 import XCTest
 
 final class NavigationTests: XCTestCase {
+    @MainActor func testVisitLauncher() throws {
+        let app = XCUIApplication()
+        app.launch()
+        func tap(_ label: String) throws {
+            let match = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+            guard match.waitForExistence(timeout: 10) else { throw MissingControl(name: label) }
+            match.tap()
+        }
+        try tap("File actions")
+        try tap("Use a visit file…")
+        try tap("Cancel")
+        try tap("File actions")
+        try tap("Visit family")
+        XCTAssertTrue(app.webViews.buttons["Direct visit"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.webViews.buttons["Start together"].exists)
+        XCTAssertFalse(app.webViews.buttons["Wait for invitation"].exists)
+        try tap("Close")
+        XCTAssertTrue(app.buttons["File actions"].waitForExistence(timeout: 5))
+    }
+
     @MainActor func testNavigation() throws {
         let app = XCUIApplication()
         app.launch()

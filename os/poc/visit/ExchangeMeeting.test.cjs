@@ -630,6 +630,8 @@ test(
       });
       assert.deepEqual(await pending, { code: answer, verifiedPair: true });
     }
+    t.diagnostic('ASSISTED_ROLE pair-host');
+    t.diagnostic('ASSISTED_ROLE pair-guest');
     assert.equal(pair.packets.length, 20);
     for (const body of pair.packets) {
       assert.ok(
@@ -920,6 +922,7 @@ test(
           (key) => !server.packets.some((body) => body.includes(key)),
         ),
       );
+    t.diagnostic('ASSISTED_ROLE group');
     await a('stop');
     await a('options', {}, 409);
     await a('family-join', { family }, 403);

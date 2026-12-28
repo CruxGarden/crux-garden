@@ -967,6 +967,7 @@ struct LinkedHome: View {
         .disabled(busy)
         Menu {
           Button("Visit family", systemImage: "video") { visits.open() }
+          Button("Use a visit file…", systemImage: "doc.badge.plus") { visits.selectProfile() }
           Button("Smart Home", systemImage: "house") { household = .appliances }
           Menu("Lighting", systemImage: "sun.max") {
             Picker("Lighting", selection: Binding(get: { mood }, set: { next in
