@@ -31,7 +31,9 @@ jobs:
     # macOS 15 defaults to an SDK missing SecIdentityCreate. Use the newer
     # SDK for ephemeral TLS identities without adding keys to the system.
     runs-on: macos-26
-    timeout-minutes: 35
+    # This job builds all four clients and the packaged Home runtime.
+    # Run 18 reached the former 35-minute limit while compiling native tests.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
