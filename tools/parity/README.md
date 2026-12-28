@@ -473,10 +473,29 @@ from the Files logic results.
    in a hidden page. Measure the device's frame times and energy use before
    choosing the effects budget. Emulator captures establish appearance only.
 
+For a dropped first Calendar read on Android, run
+`python3 -B apps/home-android/tests/CalendarFocusCheck.py` in the same SDK environment.
+The disposable APK has no network permission. It drops one list response, then
+checks a persistent outage, access refusal and certificate failure. A first
+read may retry once after a transport interruption. No save is repeated.
+The separate deadline tests cover reminders becoming due while the panel is open.
+
 The two connected test scripts save the Note, tag graph, Library and Dawn
 screens. The default Android runner uses software rendering. Where supported,
 set `GARDEN_AVD_HOST_GPU=1` to use the host GPU. A separate disposable AVD
-can select another unused even port with `GARDEN_AVD_PORT`.
+can select another unused even port with `GARDEN_AVD_PORT`. On a Mac where
+software rendering stalls, run the affected pair on the host GPU. Keep
+both reports under the tested revision and identify the rerun in the review.
+
+```sh
+GARDEN_AVD_HOST_GPU=1 npm run --silent parity -- check --level pair \
+  --target 'android->desktop' --feature lighting --json > /tmp/home-android-lighting.json
+```
+
+When a paired check stops, the public report can include a source line and
+a fixed error category. Local diagnostic output stays private. A slow save
+may delay the next screen, so wait for its title and content in one fresh
+accessibility tree. Never repeat the tap to make the assertion pass.
 
 ### Keep the Home palette in sync
 

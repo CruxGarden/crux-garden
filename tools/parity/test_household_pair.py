@@ -347,3 +347,19 @@ class HouseholdPairTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'at android-trial.py line 349') as error:
             observe(work, 'android')
         self.assertNotIn('private draft', str(error.exception))
+
+    @patch('household_pair.run')
+    def test_android_failure_types_are_useful_without_disclosing_contents(self, run):
+        for failure, category in [
+                ('TimeoutError: Android tour deadline reached', 'tour timed out'),
+                ('ValueError: Expected title in personal draft', 'unexpected screen'),
+                ('ValueError: Calendar count did not update in personal draft', 'calendar count did not settle'),
+                ('RuntimeError: personal draft', '')]:
+            run.side_effect = RuntimeError(
+                '  File "/private/android-trial.py", line 815, in connected\n' + failure)
+            with self.assertRaises(RuntimeError) as caught:
+                observe(Path('/fresh'), 'android->desktop', kit=Path('/kit'))
+            suffix = f' ({category})' if category else ''
+            self.assertEqual(str(caught.exception),
+                             'android paired trial failed at android-trial.py line 815'
+                             + suffix + '. Run the native trial locally for diagnostics.')

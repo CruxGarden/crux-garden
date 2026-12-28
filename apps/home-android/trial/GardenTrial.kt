@@ -632,12 +632,17 @@ class GardenTrial : Activity() {
         val previous=location()
         val path=if(mode=="Files" || query.isNotEmpty())"/api/shelf?view=files" else "/api/atlas?compact=1"
         val url=path+"&id="+android.net.Uri.encode(id)+"&start="+start+"&query="+android.net.Uri.encode(query)
-        var data=link!!.call(url)
+        val owner = checkNotNull(link)
+        fun page() = readDirectoryPage(url) { path ->
+            check(!isDestroyed && link === owner)
+            owner.call(path)
+        }
+        var data = page()
         var polls=0
         while(data.has("progress")){
             check(++polls<1800 && !isDestroyed)
             Thread.sleep(150)
-            data=link!!.call(url)
+            data = page()
         }
         data.getJSONArray("items")
         link!!.history.current(data.opt("revision"))

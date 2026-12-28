@@ -27,6 +27,19 @@ def tap(label):
     time.sleep(.35)
 
 
+def check_open(mode, attempts, expected):
+    call("shell", "am", "force-stop", app)
+    call("shell", "am", "start", "-W", "-n", app + "/garden.crux.home.GardenTrial", "--es", "opening", mode)
+    time.sleep(2)
+    labels = [n["text"] for n in tree()]
+    assert any(expected in label for label in labels)
+    assert ("Private timer" in labels) == (mode == "reconnect")
+    log = call("logcat", "-d", "-s", "OpeningProbe:I")
+    reads = [s.split("OpeningProbe: ")[-1] for s in log.splitlines() if f"OpeningProbe: {mode} " in s]
+    assert reads == [f"{mode} {n} list" for n in range(1, attempts + 1)], reads
+    print("Calendar opening passed", mode, flush=True)
+
+
 def check_deadline(mode):
     call("shell", "am", "force-stop", app)
     call("shell", "am", "start", "-W", "-n", app + "/garden.crux.home.GardenTrial", "--es", "recovery", mode)
@@ -108,6 +121,10 @@ def check_temperature():
 def check(out):
     if "Success" not in call("install", str(out / "build/GardenTrial.apk")):
         raise RuntimeError("Could not install test APK")
+    check_open("reconnect", 2, "Private timer")
+    check_open("offline", 2, "Home unavailable")
+    check_open("denied", 1, "Allow Calendar")
+    check_open("identity", 1, "Home unavailable")
     check_temperature()
     for mode in ("refresh", "review"):
         check_smart(mode)
@@ -170,6 +187,9 @@ if __name__ == "__main__":
         work = Path(temp)
         project = work / "apps/home-android"
         shutil.copytree(ROOT / "apps/home-android", project)
+        # The production APK build also bundles the isolated visit page.
+        for name in ("apps/home-web", "packages", "node_modules"):
+            (work / name).symlink_to(ROOT / name, target_is_directory=True)
         for name in ("home-desktop/garden-view/sample.json", "home-scene/plasma.frag",
                      "home-scene/lighting.json", "home-scene/solar.json"):
             dest = work / "apps" / name

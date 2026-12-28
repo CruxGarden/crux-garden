@@ -83,14 +83,24 @@ def capture_frame(*, png=False):
     raise RuntimeError('Could not capture a complete Android display frame')
 
 
+def wait_for_screen(name, heading, context):
+    # The editor can remain visible while Home commits a change. Require both
+    # observations together in the new view. Never tap Save a second time.
+    deadline = time.monotonic() + 15
+    while True:
+        time.sleep(.45)
+        nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+        texts = {n['text'] for n in nodes}
+        if heading in texts and context in texts:
+            return nodes
+        if time.monotonic() >= deadline:
+            # Even failed runs must keep drafts and pairing data out of logs.
+            raise ValueError(f'Expected screen did not settle: {name}')
+
+
 def check(out):
     def screen(name, heading, context):
-        time.sleep(.45)
-        root = hierarchy()
-        nodes = [n.attrib for n in root.iter('node') if n.get('package') == PACKAGE]
-        texts = [n['text'] for n in nodes if n['text']]
-        if heading not in texts or context not in texts:
-            raise ValueError(f'Expected {heading} in {context}, observed {texts}')
+        nodes = wait_for_screen(name, heading, context)
         png = capture_frame(png=True)
         (out / f'{name}.png').write_bytes(png)
         return nodes
@@ -730,12 +740,12 @@ def connected(runtime, screen):
             conditions = ('Clear', 'Rain', 'Storm', 'Snow')
             weather = 'Clear'
             for key in ('night', 'dawn', 'twilight', 'midnight', 'day'):
-                action('Home options')
+                action('Home options', wait_for_text('Library'))
                 action('Lighting')
                 action(palettes[key]['name'])
                 for choice in conditions:
                     if weather != choice:
-                        action('Home options')
+                        action('Home options', wait_for_text('Library'))
                         action('Weather · ' + weather)
                         action(choice)
                         weather = choice

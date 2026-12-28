@@ -246,7 +246,8 @@ internal class CalendarPanel(
         background: Boolean = false,
         scheduled: CalendarPoll? = null,
         afterRejection: Boolean = false,
-        resumeMonth: Boolean = false
+        resumeMonth: Boolean = false,
+        retriedOpen: Boolean = false
     ) {
         if (!active || writing) return
         cancelPoll()
@@ -390,7 +391,17 @@ internal class CalendarPanel(
                         }
                     }
                     fun mayRetry() = scheduled?.mayRetry(op, error, System.currentTimeMillis(), pendingDeadlines()) == true
-                    if (scheduled != null && mayRetry()) {
+                    // A lost first read can leave an empty panel with no poll
+                    // scheduled. Only reissue a fresh list for this visible
+                    // panel. Closing, losing access or refreshing cancels it.
+                    if (op == "list" && agenda == null && scheduled == null && !background &&
+                        !afterRejection && !retriedOpen && error.isReadInterruption()) {
+                        poll = Runnable {
+                            if (!current()) return@Runnable
+                            poll = null
+                            request(retriedOpen = true)
+                        }.also { postDelayed(it, 750) }
+                    } else if (scheduled != null && mayRetry()) {
                         // Keep the deadline if Gyro or Refresh interrupts this
                         // retry, without granting the replacement another retry.
                         val retryPoll = scheduled.retry()
