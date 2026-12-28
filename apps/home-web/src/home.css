@@ -245,6 +245,11 @@ label {
     margin-bottom: 1rem;
     padding: 1rem;
   }
+  /* History can wrap the Files toolbar onto a second line. When search
+     results include paths, leave room for two matches and both tool rows. */
+  section:has(> .row.match) {
+    max-height: max(27rem, 40dvh);
+  }
   section > .actions {
     gap: 0.375rem;
     margin-bottom: 0.75rem;
