@@ -401,3 +401,89 @@ test('usage rejects malformed or unbounded amounts and never forwards private re
     await assert.rejects(account.usage(), AccountError);
   }
 });
+
+test('allowances exclude private site and backup details and reject impossible totals', async () => {
+  const meter = {
+    planName: 'Gardener',
+    planId: 'gardener',
+    storageBytes: 5,
+    usedBytes: 10,
+    limitBytes: 8,
+    hardLimitBytes: 16,
+    publishedBytes: 3,
+    transferBytes: 12,
+    transferLimitBytes: 64,
+    publishedTransferBytes: 6,
+  };
+  const { account, login, calls } = fixture(
+    reply(credentials),
+    reply({ ...meter, snapshots: ['private'], customer: 'private' }),
+    reply({ ...meter, storageBytes: 20 }),
+    reply({ ...meter, transferBytes: -1 }),
+    reply({ ...meter, publishedTransferBytes: 20 }),
+    reply({ ...meter, hardLimitBytes: 4 }),
+  );
+  await login();
+  const { planName: name, planId: plan, ...amounts } = meter;
+  assert.deepEqual(await account.allowance(), { plan, name, ...amounts });
+  assert.equal(calls[1].path, '/home-backups/usage');
+  assert.equal(calls[1].headers.authorization, 'Bearer fixture-access');
+  for (let i = 0; i < 4; i++)
+    await assert.rejects(account.allowance(), AccountError);
+});
+
+test('AI projects the estimated next reply and the release time without request history', async () => {
+  const { account, login } = fixture(
+    reply(credentials),
+    reply({
+      ...usage,
+      windows: [{ ...usage.windows[0], nextReleaseAt: '2026-12-30T11:00:00Z' }],
+      nextRequest: { fits: false, contextTokens: 1000 },
+    }),
+  );
+  await login();
+  assert.deepEqual(await account.usage(), {
+    plan: 'gardener',
+    available: true,
+    eligible: true,
+    fits: false,
+    windows: [
+      {
+        hours: 5,
+        limit: 10,
+        remaining: 3,
+        nextRelease: '2026-12-30T11:00:00.000Z',
+      },
+    ],
+  });
+});
+
+test('billing reports only the effective plan and event, with no automatic checkout or renewal promise', async () => {
+  const at = '2027-03-02T11:00:00.000Z';
+  const plan = 'gardener_plus';
+  const period = {
+    plan: { id: plan },
+    status: 'active',
+    renewsAt: at,
+    customer: 'private',
+  };
+  const { login, account, calls } = fixture(
+    reply(credentials),
+    reply({ ...period, attention: { message: 'private' }, graceEndsAt: at }),
+    reply({ ...period, cancelAtPeriodEnd: true, endsAt: at }),
+    reply({ ...period, status: 'trialing', trialEndsAt: at }),
+    reply({ ...period, pendingCheckout: true }),
+    reply({ plan: { id: 'free' }, status: 'none' }),
+  );
+  await login();
+  for (const kind of ['attention', 'ending', 'trial'])
+    assert.deepEqual(await account.subscription(), { plan, kind, at });
+  assert.deepEqual(await account.subscription(), { plan, kind: 'pending' });
+  assert.deepEqual(await account.subscription(), {
+    plan: 'free',
+    kind: 'free',
+  });
+  assert.ok(
+    calls.slice(1).every((r) => r.path === '/billing/me' && r.method === 'GET'),
+  );
+});

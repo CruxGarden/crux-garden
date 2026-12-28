@@ -107,14 +107,19 @@ jobs:
           export HOME_RUNTIME="$HOME_VISIT_KIT/runtime"
           # Paired UI trials need the local iPhone runtime and an accelerated
           # Android emulator. Keep untested directions visible on the dashboard.
+          # Parity exits 1 for the outstanding physical TV visit. Keep its raw
+          # result and require the audit below to check every row on this SHA.
           npm run --silent parity -- check --target desktop --target web --target ios --target android \
-            --json > "$RUNNER_TEMP/parity.json"
+            --json > "$RUNNER_TEMP/parity.json" || test "$?" -eq 1
+      - name: Require current evidence for all automated client checks
+        if: always() && !cancelled()
+        run: npm run parity:baseline -- --automated "$RUNNER_TEMP/parity.json"
       - name: Show evidence by client and level
         if: always()
         run: |
           if test -s "$RUNNER_TEMP/parity.json"; then
             python3 tools/parity/summary.py "$RUNNER_TEMP/parity.json" >> "$GITHUB_STEP_SUMMARY"
-            echo 'Paired phone trials run separately on the Mac test host. See tools/parity/README.md.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Full sign-off requires a controller-only call between two TVs on independent networks. Paired phone trials run separately on the Mac test host. See tools/parity/README.md.' >> "$GITHUB_STEP_SUMMARY"
             npm run --silent parity -- dashboard --report "$RUNNER_TEMP/parity.json" --name "Crux Garden" --out "$RUNNER_TEMP/parity.html"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

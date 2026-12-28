@@ -28,12 +28,41 @@ type BackupState = {
   unreadableSnapshots?: number;
   nextCursor?: string;
   usage?: {
-    cloud?: { storageBytes: number; usedBytes: number; limitBytes: number };
+    subscription?: {
+      plan: string;
+      kind:
+        | 'attention'
+        | 'pending'
+        | 'ending'
+        | 'trial'
+        | 'active'
+        | 'free'
+        | 'unknown';
+      at?: string;
+    };
+    cloud?: {
+      plan: string;
+      name: string;
+      storageBytes: number;
+      usedBytes: number;
+      limitBytes: number;
+      hardLimitBytes: number;
+      publishedBytes: number;
+      transferBytes: number;
+      transferLimitBytes: number;
+      publishedTransferBytes: number;
+    };
     ai?: {
       available: boolean;
       eligible: boolean;
       plan: string;
-      windows: { hours: number; limit: number; remaining: number }[];
+      fits?: boolean;
+      windows: {
+        hours: number;
+        limit: number;
+        remaining: number;
+        nextRelease?: string;
+      }[];
     };
   };
 };
@@ -52,22 +81,67 @@ const label = (dest: Destination) =>
 function Usage({ usage, ai }: Pick<BackupState, 'usage' | 'ai'>) {
   const account = usage?.ai;
   const cloud = usage?.cloud;
+  const subscription = usage?.subscription;
+  const plans = [cloud?.plan, account?.plan, subscription?.plan].filter(
+    Boolean,
+  );
+  if (new Set(plans).size > 1)
+    return (
+      <p role="status">
+        Your plan changed. Refresh usage to see the new allowances.
+      </p>
+    );
+  const event = subscription?.at && new Date(subscription.at);
+  const when = event
+    ? event.toLocaleDateString(undefined, { dateStyle: 'medium' })
+    : '';
+  const message = {
+    attention: when
+      ? 'Payment needs attention. Grace period ends ' + when
+      : 'Payment needs attention.',
+    pending: 'Checkout is pending. Refresh after completing it.',
+    ending: when ? 'Plan ends ' + when : 'Cancellation scheduled',
+    trial: when ? 'Trial ends ' + when : 'Trial active',
+    active: when ? 'Renews ' + when : 'Subscription active',
+    free: 'Free plan',
+    unknown: 'Subscription status unavailable.',
+  };
   return (
     <>
       <section>
-        <h3>Storage</h3>
+        <h3>{cloud ? cloud.name + ' storage' : 'Storage'}</h3>
+        <p>{message[subscription?.kind ?? 'unknown']}</p>
         {cloud ? (
           <>
             <p>{size(cloud.storageBytes)} in Home backups</p>
+            <p>{size(cloud.publishedBytes)} in published sites</p>
             <p>
               All storage · {size(cloud.usedBytes)} of {size(cloud.limitBytes)}
             </p>
             {cloud.limitBytes > 0 && (
               <progress
                 aria-label="All storage"
-                value={cloud.usedBytes}
+                value={Math.min(cloud.usedBytes, cloud.limitBytes)}
                 max={cloud.limitBytes}
               />
+            )}
+            {cloud.hardLimitBytes > 0 &&
+            cloud.usedBytes >= cloud.hardLimitBytes ? (
+              <p role="status">
+                Storage is full. New uploads are paused. You can still restore a
+                saved copy.
+              </p>
+            ) : cloud.usedBytes > cloud.limitBytes ? (
+              <p role="status">
+                Over the included storage by{' '}
+                {size(cloud.usedBytes - cloud.limitBytes)}. Existing backups are
+                still available.
+              </p>
+            ) : (
+              <p>
+                {size(cloud.limitBytes - cloud.usedBytes)} of included storage
+                left
+              </p>
             )}
           </>
         ) : (
@@ -81,14 +155,19 @@ function Usage({ usage, ai }: Pick<BackupState, 'usage' | 'ai'>) {
         ) : (
           <>
             <p>
-              {account.plan} ·{' '}
+              {!cloud &&
+                account.plan &&
+                account.plan.replaceAll('_', ' ') + ' · '}
               {!account.eligible
                 ? 'Not included'
                 : !account.available
                   ? 'Service unavailable'
                   : !ai
                     ? 'Disabled on this Home'
-                    : 'Available in Gyro'}
+                    : account.fits === false ||
+                        account.windows.some((w) => w.remaining === 0)
+                      ? 'The current allowance may be too low for another reply.'
+                      : 'Available in Gyro'}
             </p>
             {account.windows.map((w) => (
               <p key={w.hours}>
@@ -99,11 +178,28 @@ function Usage({ usage, ai }: Pick<BackupState, 'usage' | 'ai'>) {
                   value={w.remaining}
                   max={w.limit || 1}
                 />
+                {w.nextRelease && (
+                  <small>
+                    More available{' '}
+                    <time dateTime={w.nextRelease}>
+                      {new Date(w.nextRelease).toLocaleString()}
+                    </time>
+                  </small>
+                )}
               </p>
             ))}
           </>
         )}
       </section>
+      {cloud && (
+        <section>
+          <h3>Transfer this billing period</h3>
+          <p>
+            {size(cloud.transferBytes)} of {size(cloud.transferLimitBytes)} used
+          </p>
+          <p>{size(cloud.publishedTransferBytes)} from published sites</p>
+        </section>
+      )}
     </>
   );
 }
@@ -139,6 +235,12 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
     pending.current = true;
     wait(true);
     report('');
+    // Keep the layout stable during a refresh. A failed account check
+    // must never leave the previous subscription on screen.
+    function clearFailedUsage() {
+      if (op === 'usage')
+        update((previous) => previous && { ...previous, usage: undefined });
+    }
     try {
       const response = await fetch('/api/account', {
         method: 'POST',
@@ -150,6 +252,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.revision) {
+        clearFailedUsage();
         report(
           response.status === 403
             ? 'Open Account on your personal Home desktop.'
@@ -177,6 +280,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
       if (op === 'list') recover(true);
       if (op === 'backup' || op === 'restore') recover(false);
     } catch {
+      clearFailedUsage();
       report('Could not reach Home. Reopen Account to try again.');
     } finally {
       wait(false);

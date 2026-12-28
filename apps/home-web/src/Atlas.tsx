@@ -182,6 +182,7 @@ type Props = {
   graph: Projection;
   project: (change: Partial<Projection>, follow?: boolean) => void;
   back?: () => void;
+  forward?: () => void;
   token: string;
   selected: string;
   results?: {
@@ -199,6 +200,7 @@ export function Atlas({
   graph,
   project,
   back,
+  forward,
   token,
   selected,
   revision,
@@ -283,6 +285,7 @@ export function Atlas({
     <div className="atlas" role="region" aria-label="Atlas">
       <div className="actions">
         {back && <button onClick={back}>Back</button>}
+        {forward && <button onClick={forward}>Forward</button>}
         <div className="switch" role="group" aria-label="Atlas view">
           <button aria-pressed={!meta} onClick={() => inspect(false)}>
             Graph

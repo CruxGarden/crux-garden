@@ -616,19 +616,30 @@ def connected(runtime, screen):
             def photo_visible(nodes):
                 return any(n['class'] == 'android.widget.ImageView' and n['content-desc'] == 'Leaf.png' for n in nodes)
 
-            until = time.monotonic() + 25
-            while not photo_visible(wait_for_text('Leaf.png')):
-                if time.monotonic() >= until:
-                    raise ValueError('Missing the authorized photo')
-                time.sleep(.3)
+            def check_photo():
+                until = time.monotonic() + 25
+                while not photo_visible(wait_for_text('Leaf.png')):
+                    if time.monotonic() >= until:
+                        raise ValueError('Missing the authorized photo')
+                    time.sleep(.3)
+            check_photo()
+            action('Close', wait_for_text('Leaf.png'))
+            action('Meta', wait_for_text('Meta'))
+            meta = wait_for_text('Open in Files')
+            if photo_visible(meta):
+                raise ValueError('Photo was carried into Meta')
+            owner.step('at-meta')
+            action('Preview', wait_for_text('Preview'))
+            check_photo()
             owner.step('stop-previews')
             cleared = wait_for_text(denied)
             if photo_visible(cleared):
                 raise ValueError('Photo remained after revoking access')
             action('Close', cleared)
+            action('Files', wait_for_text('Files'))
             action('Up', wait_for_text('Preview'))
             wait_for_text('Dewdrop')
-            print('FILE_PREVIEW_UI [true,true,true]')
+            print('FILE_PREVIEW_UI [true,true,true,true]')
             return
         if REPEATED_HOUR:
             call('shell', 'settings', 'put', 'global', 'auto_time_zone', '0')

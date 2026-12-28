@@ -62,12 +62,20 @@ final class NavigationTests: XCTestCase {
       let photo = app.images["Photo preview"]
       let image = photo.waitForExistence(timeout: 8)
       XCTAssertTrue(image)
+      try tap("Meta")
+      XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 8))
+      XCTAssertFalse(photo.exists)
+      _ = try await step("at-meta")
+      try tap("Preview")
+      let metaImage = photo.waitForExistence(timeout: 8)
+      XCTAssertTrue(metaImage)
       _ = try await step("stop-previews")
       let withdrawn = denial.waitForExistence(timeout: 16) && !photo.exists
       XCTAssertTrue(withdrawn)
+      try tap("Files")
       try tap("linkedBack")
       XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
-      let evidence = XCTAttachment(string: "[\(text),\(image),\(withdrawn)]")
+      let evidence = XCTAttachment(string: "[\(text),\(image),\(withdrawn),\(metaImage)]")
       evidence.name = "file-preview"
       evidence.lifetime = .keepAlways
       add(evidence)

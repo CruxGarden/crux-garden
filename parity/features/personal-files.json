@@ -3,6 +3,14 @@
   "goal": "Keep the same Crux and its contents while changing its placement. Use each platform’s own controls.",
   "criteria": [
     {
+      "id": "AC-personal-files-11",
+      "level": "ui",
+      "require": ["web"],
+      "test": "local-trail",
+      "expect": "Use Back and Forward in Files and Atlas, revisit the right same-name match, clear Forward on a new branch and recover Meta and the original search.",
+      "expected": [true, 0, "true", "Estuary"]
+    },
+    {
       "id": "AC-personal-files-10",
       "level": "ui",
       "require": ["web"],

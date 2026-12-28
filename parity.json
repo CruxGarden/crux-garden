@@ -95,6 +95,13 @@
   ],
   "runners": [
     {
+      "feature": "home-account",
+      "level": "ui",
+      "target": "web",
+      "environment": "Private Home browser with disposable backup folders and simulated account responses",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
       "feature": "garden-visits",
       "level": "logic",
       "target": "desktop",

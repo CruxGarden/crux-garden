@@ -898,3 +898,25 @@ node --test tools/home-runtime/peer-tv.test.cjs
 ```
 
 Two browser profiles connect two independent temporary owners. One starts from the desktop Visit fragment. Compare both numbers. Hold one receipt, confirm text stays pending, then release it. Check delivery in both directions, a lost receipt at disconnect and a clean start on the next visit. Verify synthetic playback, inbound audio and video codecs, downloaded bytes and local history across a restart. Cancel a file save, then approve and export the copy. Compare the bytes and require zero copies on the sending Home and one on the receiver. On the receiver, search Files. Cancel the offer before any original is read, then choose the saved copy and send it back. Verify 17,825,799 identical bytes directly and 1,048,583 over the relay without another import. Separately, save another completed file after losing the connection. The separate Go fixture uses [Pion TURN](https://github.com/pion/turn) on loopback with a temporary password. Withhold direct routes and require a relay result. The TV bundle has no owner API or history. Start on Audio call, decline incoming video with OK and verify neither side captured anything. Use the D-pad to answer a video request with audio only and check neither camera opened even briefly. Accept video on a new call. Check the remote lands on Mute and both videos decode. Pause, mute one side and switch to audio from the other. Both cameras must stop, sound must continue with the same mute settings and Back must release every track. The browser interaction fixtures reduce software drawing resolution while keeping the CSS viewport and media dimensions unchanged. The [device test](../../parity/features/garden-visits.json) still requires real TVs, separate networks and independent consent. The messaging contract covers durable conversations and remains separate.
+
+## Maintain the Home baseline
+
+[Required checks by client](BASELINE.md) are generated from the published Parity CLI.
+The desktop and web clients can operate Home as its owner. Phones use revocable
+grants. Keep private owner actions such as backup recovery and billing off paired
+phones. Test the same outcomes using each platform's controls.
+
+1. Change the appropriate feature contract and its probes together. Cover both phone platforms for shared behavior. Explain intentional differences in the feature contract.
+2. Run `npm run parity:baseline`. Review the diff for removed coverage, new proposals and changes in scope. After review, use `npm run parity:baseline -- --write` and include the resulting table in the change. This records assignments only.
+3. Run `npm run verify`. The same baseline check runs on pull requests. On the configured Mac host, use a clean commit and keep these reports outside the checkout.
+
+```sh
+npm run --silent parity -- check --target desktop --target web --target ios --target android --json > /tmp/home-clients.json
+npm run parity:baseline -- --clients /tmp/home-clients.json
+npm run --silent parity -- check --level pair --json > /tmp/home-pairs.json
+npm run parity:baseline -- --pairs /tmp/home-pairs.json
+```
+
+CI uses `--automated` with the same complete client report. The hosted Mac cannot operate two physical TVs. The only missing result allowed in that audit is AC-garden-visits-2. Its row must still be present. A failed TV trial or any other missing required check fails CI. The dashboard and `--clients` keep reporting the outstanding trial until there is evidence.
+
+The audits reject missing results, duplicate rows, changed requirements, dirty checkouts and evidence from another revision. Optional rows may remain planned. The independent-network TV check remains required. Never convert a missing device result into a pass. The paired suite requires both mobile toolchains and emulators.

@@ -1004,6 +1004,26 @@ class GardenTrial : Activity() {
                     if(total>6)page.addView(graphPager(total,shelf.getInt("limit")),full,wrap)
                 }
             }else{
+                if (filter.isEmpty() && openable && !item.garden && item.text == null &&
+                    (0 until rows.length()).any { index ->
+                        val candidate = rows.getJSONObject(index)
+                        candidate.getString("id") == item.id && candidate.opt("original") == true
+                    }) {
+                    val previewMode = liveMode
+                    control("Preview") {
+                        val home = link
+                        if (home != null && !pending && resumed) {
+                            closePreview()
+                            val preview = PhonePreview(this, style, home, item, revision) {
+                                connected && resumed && !isFinishing && !isDestroyed && !pending &&
+                                    home === link && liveId == item.id && liveMode == previewMode && data === snapshot
+                            }
+                            filePreview = preview
+                            preview.open()
+                        }
+                    }
+                    gap()
+                }
                 detail?.let{meta->
                     val atlas=AtlasDetail(meta::opt)
                     page.addView(label(atlas.kind(item.garden),18))
@@ -1036,25 +1056,6 @@ class GardenTrial : Activity() {
                             addView(label(value,16).apply{gravity=Gravity.END},LinearLayout.LayoutParams(0,wrap,3f))
                         },full,wrap)
                     }
-                }
-                if (filter.isEmpty() && liveMode == "Files" && !item.garden && item.text == null &&
-                    (0 until rows.length()).any { index ->
-                        val candidate = rows.getJSONObject(index)
-                        candidate.getString("id") == item.id && candidate.opt("original") == true
-                    }) {
-                    control("Preview") {
-                        val home = link
-                        if (home != null && !pending && resumed) {
-                            closePreview()
-                            val preview = PhonePreview(this, style, home, item, revision) {
-                                connected && resumed && !isFinishing && !isDestroyed && !pending &&
-                                    home === link && liveId == item.id && liveMode == "Files" && data === snapshot
-                            }
-                            filePreview = preview
-                            preview.open()
-                        }
-                    }
-                    gap()
                 }
                 if (filter.isEmpty() && item.text != null) {
                     if (liveMode == "Files") {

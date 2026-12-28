@@ -14,9 +14,9 @@ class HouseholdPairTests(unittest.TestCase):
             def check(output):
                 run.return_value = output
                 return observe(Path('/fresh'), target, kit=Path('/kit'), preview=True)
-            ui = 'FILE_PREVIEW_UI [true,true,true]\n'
-            owner = 'FILE_PREVIEW_OWNER [true,true,true]\n'
-            self.assertEqual(check(ui + owner), {'preview-grant': [True] * 6})
+            ui = 'FILE_PREVIEW_UI [true,true,true,true]\n'
+            owner = 'FILE_PREVIEW_OWNER [true,true,true,true]\n'
+            self.assertEqual(check(ui + owner), {'preview-grant': [True] * 6, 'meta-preview': [True] * 4})
             self.assertEqual(run.call_args.kwargs['GARDEN_FILES_PREVIEW_ONLY'], '1')
             for invalid in [ui, owner, ui + ui + owner, ui + owner.replace('true', '1')]:
                 with self.assertRaises(ValueError):
@@ -225,7 +225,7 @@ class HouseholdPairTests(unittest.TestCase):
         directions = {'ios->desktop', 'android->desktop'}
         for name, tests in [
             ('personal-files', {'paired-history'}),
-            ('files-preview', {'preview-grant'}),
+            ('files-preview', {'preview-grant', 'meta-preview'}),
             ('files-access', {'withdrawal'}),
             ('lighting', {'paired-surfaces', 'paired-calendar-colors', 'paired-smart-colors'}),
             ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped', 'paired-due', 'paired-count', 'paired-repeated-hour'}),

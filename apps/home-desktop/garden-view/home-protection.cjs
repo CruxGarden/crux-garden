@@ -290,14 +290,24 @@ function protection({
           if (schedule?.destination === 'cloud') stopDaily();
         }
       } else if (op === 'usage') {
-        const [storage, aiUsage] = await Promise.allSettled([
-          account.remoteStore().list(),
+        const identity = account.identity();
+        rejectUnless(identity, 'Sign in to see usage.');
+        const [storage, aiUsage, subscription] = await Promise.allSettled([
+          account.allowance(),
           account.usage(),
+          account.subscription(),
         ]);
-        rejectUnless(input.revision === revision);
+        rejectUnless(
+          identity === account.identity() && input.revision === revision,
+          'Account changed. Reopen Account to see usage.',
+        );
         return {
           ...status(),
-          usage: { cloud: storage.value, ai: aiUsage.value },
+          usage: {
+            cloud: storage.value,
+            ai: aiUsage.value,
+            subscription: subscription.value,
+          },
         };
       } else if (op === 'list') {
         rejectUnless(!running);

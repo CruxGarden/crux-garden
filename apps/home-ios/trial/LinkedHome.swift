@@ -739,12 +739,12 @@ struct LinkedHome: View {
         return latest.utf8.elementsEqual(text.utf8)
       }.id(data.revision)
     }
+    if query.isEmpty, item.original == true, item.openable != false, let link {
+      FilePreview(style: style) { recheck in
+        try await link.preview(id: item.id, revision: data.revision, recheck: recheck)
+      }.id("\(mode):\(item.id):\(data.revision)")
+    }
     if mode == 0 {
-      if query.isEmpty, item.original == true, let link {
-        FilePreview(style: style) { recheck in
-          try await link.preview(id: item.id, revision: data.revision, recheck: recheck)
-        }.id(data.revision)
-      }
       if link?.edit == true && query.isEmpty { organize(item, data) }
       if searching || !query.isEmpty {
         HStack {

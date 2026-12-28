@@ -1,0 +1,14 @@
+{
+  "title": "Check the subscription on a personal Home",
+  "goal": "Only the private owner browser opened from Home shows plan usage. Keep account and recovery controls off paired phones and shared displays.",
+  "criteria": [
+    {
+      "id": "AC-home-account-1",
+      "level": "ui",
+      "require": ["web"],
+      "test": "allowances",
+      "expect": "Show Home and published storage, both AI allowance windows and shared transfer. Refresh after limits are reached. Keep recovery available and AI independent of a storage outage.",
+      "expected": [1, 2, 1, true, true, true]
+    }
+  ]
+}

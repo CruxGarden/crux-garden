@@ -21,7 +21,8 @@ def observe(work, feature, target="web"):
     else:
         run("node", "tools/home-runtime/build.mjs", kit / "src")
     pattern = {
-        "personal-files": "^Files (preview|history|saves a verified note)",
+        "home-account": "^Home vault browser",
+        "personal-files": "^Files (preview|history|saves a verified note|and Atlas follow the right parent)",
         "calendar": "^(Month view|Home uses Qt surfaces)",
         "calendar-alerts": "^Calendar sound",
         "calendar-owner": "^Calendar and Smart Home|^Calendar timer sound",
@@ -31,6 +32,7 @@ def observe(work, feature, target="web"):
         "weather": "^Weather follows",
     }[feature]
     prefix = {
+        "home-account": "# ACCOUNT_UI ",
         "weather": "# WEATHER_UI ",
         "personal-files": "# FILES_UI ",
     }.get(feature, "# HOUSEHOLD_UI ")

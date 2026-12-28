@@ -18,7 +18,8 @@
     "parity": "parity",
     "crux-build": "crux-build",
     "build:gyro": "npm run build --workspace @cruxgarden/gyro",
-    "verify:parity": "node --test tools/parity/home.test.mjs tools/parity/garden.test.mjs && parity check --feature lighting --target web --level logic --strict",
+    "parity:baseline": "python3 -B tools/parity/baseline.py",
+    "verify:parity": "npm run parity:baseline && node --test tools/parity/home.test.mjs tools/parity/garden.test.mjs && parity check --feature lighting --target web --level logic --strict",
     "verify:home": "parity check --target desktop",
     "build:garden": "parity check --feature garden-view --target desktop --strict",
     "test:garden": "node --test tools/parity/garden.test.mjs"

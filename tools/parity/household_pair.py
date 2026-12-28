@@ -99,9 +99,9 @@ def observe(work, target, *, kit=None, repeated_hour=False, review_only=False,
     if preview:
         ui = single(output, 'FILE_PREVIEW_UI ')
         owner = single(output, 'FILE_PREVIEW_OWNER ')
-        if len(ui) != 3 or len(owner) != 3 or any(type(v) is not bool for v in ui + owner):
+        if len(ui) != 4 or len(owner) != 4 or any(type(v) is not bool for v in ui + owner):
             raise ValueError('Invalid paired preview observation')
-        return {'preview-grant': ui + owner}
+        return {'preview-grant': ui[:3] + owner[:3], 'meta-preview': [ui[3], owner[3], ui[2], owner[2]]}
     if access:
         ui = single(output, 'FILE_ACCESS_UI ')
         owner = single(output, 'FILE_ACCESS_OWNER ')

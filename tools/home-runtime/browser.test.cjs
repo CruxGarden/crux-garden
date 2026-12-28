@@ -903,12 +903,21 @@ test('Files and Atlas follow the right parent of same-name matches and restore t
   await page.getByRole('heading', { name: 'Field recordings' }).waitFor();
   assert.equal(await page.evaluate(() => history.state.item), parents[1]);
   assert.equal(await search.inputValue(), '');
+  const travel = (region, name) => region.getByRole('button', { name, exact: true }).click();
+  await travel(files, 'Back');
+  await match('West').waitFor();
+  await travel(files, 'Forward');
+  await page.getByRole('heading', { name: 'Field recordings' }).waitFor();
+  const returned = await page.evaluate(() => history.state.item);
+  assert.equal(returned, parents[1]);
   await page.goBack();
   await match('East')
     .getByRole('button', { name: /Estuary/ })
     .click();
   await page.getByText('East bank', { exact: true }).waitFor();
   const button = (name) => page.getByRole('button', { name, exact: true });
+  const branches = await files.getByRole('button', { name: 'Forward', exact: true }).count();
+  assert.equal(branches, 0);
   await button('Atlas').click();
   await button('Meta').click();
   const atlas = page.getByRole('region', { name: 'Atlas' });
@@ -917,8 +926,14 @@ test('Files and Atlas follow the right parent of same-name matches and restore t
   await atlas.getByRole('button', { name: 'Back' }).click();
   await atlas.getByRole('heading', { name: 'Estuary' }).waitFor();
   assert.equal(await button('Meta').getAttribute('aria-pressed'), 'true');
+  await travel(atlas, 'Forward');
+  await atlas.getByRole('heading', { name: 'East', exact: true }).waitFor();
+  await travel(atlas, 'Back');
+  await atlas.getByRole('heading', { name: 'Estuary' }).waitFor();
+  const meta = await button('Meta').getAttribute('aria-pressed');
   await page.goBack();
   await match('West').waitFor();
+  t.diagnostic('FILES_UI ' + JSON.stringify({ 'local-trail': [returned === parents[1], branches, meta, await search.inputValue()] }));
   assert.equal(await search.inputValue(), 'Estuary');
   assert.ok(
     !JSON.stringify(await page.evaluate(() => history.state)).includes(
@@ -3907,7 +3922,10 @@ test('Home vault browser backs up and restores to a separate drive, then shows u
       return path;
     },
   );
+  let full = false, unavailable = false, switched = false;
   const account = homeAccount(async ({ path }) => {
+    if (unavailable && path === '/home-backups/usage')
+      return Object.assign(Readable.from([]), { statusCode: 503 });
     const data = {
       '/auth/code': {},
       '/auth/login': {
@@ -3923,7 +3941,8 @@ test('Home vault browser backs up and restores to a separate drive, then shows u
           {
             durationHours: 5,
             limitMicrodollars: 100,
-            remainingMicrodollars: 82,
+            remainingMicrodollars: full ? 0 : 82,
+            nextReleaseAt: '2026-12-29T15:00:00Z',
           },
           {
             durationHours: 720,
@@ -3932,11 +3951,24 @@ test('Home vault browser backs up and restores to a separate drive, then shows u
           },
         ],
       },
-      '/home-backups/snapshots': {
-        snapshots: [],
+      '/billing/me': {
+        plan: { id: switched ? 'free' : 'gardener' },
+        status: 'active',
+        cancelAtPeriodEnd: full,
+        endsAt: full ? '2027-02-10T12:00:00Z' : null,
+        renewsAt: '2027-02-10T12:00:00Z',
+      },
+      '/home-backups/usage': {
+        planId: 'gardener',
+        planName: 'Gardener',
         storageBytes: 2048,
         limitBytes: 8192,
-        usedBytes: 4096,
+        usedBytes: full ? 16385 : 4096,
+        hardLimitBytes: 16384,
+        publishedBytes: 1024,
+        publishedTransferBytes: 512,
+        transferBytes: 8192,
+        transferLimitBytes: 65536,
       },
     }[path];
     assert.ok(data);
@@ -4035,6 +4067,37 @@ test('Home vault browser backs up and restores to a separate drive, then shows u
   await dialog.getByText(/2 KiB in Home/).waitFor();
   await dialog.getByText(/82% left/).waitFor();
   await dialog.getByText(/30% left/).waitFor();
+  await dialog.getByText('Gardener storage').waitFor();
+  await dialog.getByText(/^Renews /).waitFor();
+  await dialog.getByText('1 KiB in published sites').waitFor();
+  await dialog.getByText('8 KiB of 64 KiB used').waitFor();
+  await dialog.getByText(/More available/).waitFor();
+  const homeCount = await dialog.getByText(/2 KiB in Home/).count();
+  const windows = await dialog.getByText(/% left/).count();
+  const published = await dialog.getByText('1 KiB in published sites').count();
+  full = true;
+  await click('Refresh usage');
+  await dialog.getByText(/still restore a saved copy/).waitFor();
+  await dialog.getByText(/too low for another reply/).waitFor();
+  await dialog.getByText(/^Plan ends /).waitFor();
+  assert.equal(await dialog.getByText(/^Renews /).count(), 0);
+  const recovery = await dialog.getByText(/still restore a saved copy/).isVisible();
+  const depleted = await dialog.getByText(/too low for another reply/).isVisible();
+  full = false;
+  unavailable = true;
+  await click('Refresh usage');
+  await dialog.getByText('Storage usage unavailable.').waitFor();
+  const independent = await dialog.getByText(/82% left/).isVisible();
+  assert.equal(await dialog.getByText(/2 KiB in Home/).count(), 0);
+  switched = true;
+  unavailable = false;
+  await click('Refresh usage');
+  await dialog.getByText(/Your plan changed/).waitFor();
+  assert.equal(await dialog.getByText(/82% left/).count(), 0);
+  assert.equal(await dialog.getByText(/2 KiB in Home/).count(), 0);
+  t.diagnostic('ACCOUNT_UI ' + JSON.stringify({
+    allowances: [homeCount, windows, published, recovery, depleted, independent],
+  }));
   assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1));
   assert.doesNotMatch(
     await page.evaluate(() =>

@@ -3,6 +3,14 @@
   "goal": "Give a paired phone access to small previews separately from Files and clear an open preview when permission ends.",
   "criteria": [
     {
+      "id": "AC-files-preview-2",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "meta-preview",
+      "expect": "Entering Atlas Meta leaves a photo closed. Preview requests it once from Home. Withdrawing the grant clears Meta and Home refuses the recheck.",
+      "expected": [true, true, true, true]
+    },
+    {
       "id": "AC-files-preview-1",
       "level": "pair",
       "require": ["ios->desktop", "android->desktop"],

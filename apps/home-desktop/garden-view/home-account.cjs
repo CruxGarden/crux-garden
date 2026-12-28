@@ -169,8 +169,69 @@ function homeAccount(send = transport, now = Date.now) {
     if (renewal) await renewal;
     return post(path, body, { ...options, session: checked(identity) });
   }
+  // Keep snapshot IDs, private site names and payment details out of Usage.
+  async function subscription(identity) {
+    const data = await call(identity, '/billing/me');
+    checked(identity);
+    requireValue(
+      typeof data?.plan?.id === 'string' && /^[a-z_]{1,48}$/.test(data.plan.id),
+    );
+    const plan = data.plan.id;
+    // Give cancellation and payment issues precedence over a period boundary.
+    // Never send customer, checkout or payment details to the browser.
+    function event(kind, at) {
+      return {
+        plan,
+        kind,
+        ...(typeof at === 'string' &&
+          Number.isFinite(Date.parse(at)) && {
+            at: new Date(at).toISOString(),
+          }),
+      };
+    }
+    if (
+      data.attention ||
+      ['past_due', 'unpaid', 'incomplete'].includes(data.status)
+    )
+      return event('attention', data.graceEndsAt);
+    if (data.pendingCheckout === true) return event('pending');
+    if (data.cancelAtPeriodEnd === true) return event('ending', data.endsAt);
+    if (data.status === 'trialing') return event('trial', data.trialEndsAt);
+    if (data.status === 'active') return event('active', data.renewsAt);
+    return event(plan === 'free' ? 'free' : 'unknown');
+  }
+  async function allowance(identity) {
+    const data = await call(identity, '/home-backups/usage');
+    checked(identity);
+    requireValue(
+      typeof data?.planName === 'string' &&
+        data.planName.length > 0 &&
+        data.planName.length <= 64 &&
+        typeof data.planId === 'string' &&
+        /^[a-z_]{1,48}$/.test(data.planId),
+    );
+    const result = { plan: data.planId, name: data.planName };
+    for (const field of [
+      'storageBytes',
+      'usedBytes',
+      'limitBytes',
+      'hardLimitBytes',
+      'publishedBytes',
+      'transferBytes',
+      'transferLimitBytes',
+      'publishedTransferBytes',
+    ])
+      result[field] = count(data[field]);
+    requireValue(
+      result.limitBytes <= result.hardLimitBytes &&
+        result.storageBytes + result.publishedBytes <= result.usedBytes &&
+        result.publishedTransferBytes <= result.transferBytes,
+    );
+    return result;
+  }
   async function usage(identity) {
     const data = await call(identity, '/inference/usage');
+    checked(identity);
     requireValue(
       Array.isArray(data?.windows) &&
         data.windows.every((w) => w && typeof w === 'object'),
@@ -179,13 +240,18 @@ function homeAccount(send = transport, now = Date.now) {
       available: data.available === true,
       eligible: data.eligible === true,
       plan: typeof data.planId === 'string' ? data.planId.slice(0, 48) : '',
-      windows: data.windows
-        .slice(0, 2)
-        .map((w) => ({
-          hours: count(w.durationHours),
-          limit: count(w.limitMicrodollars),
-          remaining: count(w.remainingMicrodollars),
-        })),
+      ...(typeof data.nextRequest?.fits === 'boolean' && {
+        fits: data.nextRequest.fits,
+      }),
+      windows: data.windows.slice(0, 2).map((w) => ({
+        hours: count(w.durationHours),
+        limit: count(w.limitMicrodollars),
+        remaining: count(w.remainingMicrodollars),
+        ...(typeof w.nextReleaseAt === 'string' &&
+          Number.isFinite(Date.parse(w.nextReleaseAt)) && {
+            nextRelease: new Date(w.nextReleaseAt).toISOString(),
+          }),
+      })),
     };
   }
   function remoteStore(signal) {
@@ -266,6 +332,8 @@ function homeAccount(send = transport, now = Date.now) {
     email: () => current?.email,
     signOut,
     remoteStore,
+    subscription: () => subscription(current?.identity),
+    allowance: () => allowance(current?.identity),
     usage: () => usage(current?.identity),
     async authenticate({ op, email, code }) {
       requireValue(!current && !signingIn, 'Another sign-in is active.');
