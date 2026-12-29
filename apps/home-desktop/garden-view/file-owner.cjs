@@ -9,6 +9,7 @@ const { createInterface } = require('node:readline');
 const { installHome, mapHome, collectionFor } = require('./home-graph.cjs');
 const { advanced, contentSearch } = require('./library-search.cjs');
 const { editContext } = require('./edit-context.cjs');
+const { builderProjects, projectKind } = require('./builder-projects.cjs');
 const { filesPage, shelfSize } = require('./files-page.cjs');
 const { atlasCollections } = require('./atlas-collections.cjs');
 const { textName, excerpt } = require('./atlas-text.cjs');
@@ -613,6 +614,7 @@ async function openFiles(
           type: info.type,
           art: info.art,
           file: info.file,
+          ...(info.builder ? { builder: info.builder } : {}),
           ...(info.mimeType ? { mimeType: info.mimeType } : {}),
           collection:
             info.file === 'original' ? collectionFor(r.title) : undefined,
@@ -901,6 +903,7 @@ async function openFiles(
             type: r.type,
             art: r.art,
             file: r.file,
+            ...(r.builder ? { builder: r.builder } : {}),
             ...(r.mimeType ? { mimeType: r.mimeType } : {}),
             size: r.size,
             initialLayout: r.layout,
@@ -1010,6 +1013,7 @@ async function openFiles(
         const info = garden
           ? {}
           : { art: 12, type: 'Note', file: 'note.txt', size: bytes.length };
+        if (!garden && value[projectKind]) info.builder = value[projectKind];
         await db.createCrux(
           {
             ...scope,
@@ -2564,6 +2568,19 @@ async function openFiles(
             (x) => x.parentId === ids.apps && x.id !== ids.files,
           ),
         };
+      if (op === 'builder') {
+        if (browserPreview || packet.browser || !profile) return unavailable();
+        if (pending || staged || visibleUntil !== undefined)
+          return reply({ revision, error: 'Finish importing before using Builder.' });
+        try {
+          const data = await builderProjects(packet, {
+            db, scope, root, library: ids.library, projection, request, revision, nameOf,
+          });
+          return reply({ revision, ...data });
+        } catch {
+          return reply({ revision, error: 'Could not open or save this project. Check Library.' });
+        }
+      }
       if (op === 'map' && packet.countOnly === true) {
         if (
           packet.revision !== revision ||
@@ -2959,6 +2976,7 @@ async function openFiles(
       return reply({
         ...page,
         revision,
+        ...(item.file === 'note.txt' && !destination ? { builder: true } : {}),
         teaser: (item.description || '').slice(0, 240),
         type: item.type,
       });

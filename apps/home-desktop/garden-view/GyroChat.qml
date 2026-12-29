@@ -324,6 +324,7 @@ Item {
     onTopicKeyChanged:clearOutputs()
     onActiveChanged:if (!active) { clearOutputs(); clearTrash() }
     function clearOutputs() {
+        draftTarget=null
         clearExport()
         createNext=false
         generatedFiles=[]
@@ -360,9 +361,13 @@ Item {
         }
         request(packet)
     }
-    function draftReply() {
-        if (busy || !canSaveAnswer) return
-        request({op:"draftReply",topicId:host.topic.id,revision:host.topic.revision,confirm:true})
+    // Both destinations need the owner's fresh revision and draft permission.
+    // Keep the user's choice local and discard it if they leave this answer.
+    property var draftTarget:null
+    function draftReply(builder=false) {
+        if (busy || !inGyro || !sheet.opened || !canSaveAnswer) return
+        if (request({op:"draftReply",topicId:host.topic.id,revision:host.topic.revision,confirm:true}))
+            draftTarget={topic:topicKey,builder}
     }
     function reviewFiles() {
         if (!apiSession || !completed || busy || !generatedFiles.length) return
@@ -609,6 +614,8 @@ Item {
         }
         if (previous==="draftReply" || previous==="saveFile") {
             const token=savingToken
+            const target=draftTarget
+            draftTarget=null
             savingToken=""
             if (!active || !host.engaged) return
             if (packet.error) warning=packet.error
@@ -616,9 +623,13 @@ Item {
                 generatedFiles=generatedFiles.filter(file=>file.token!==token)
                 savedFile=packet.savedFile
                 picker.contentY=0
-            } else if (previous==="draftReply" && sheet.visible && !sheet.exit.running &&
+            } else if (previous==="draftReply" && sheet.opened && target?.topic===topicKey && canSaveAnswer &&
                        typeof packet.draftIntent==="string" && packet.draftIntent) {
                 sheet.close()
+                if (target.builder) {
+                    host.buildAnswer(host.topic.name,lastAnswer)
+                    return
+                }
                 openingNote=deviceSession
                 try {
                     host.leave()
@@ -2175,6 +2186,7 @@ Item {
             chat.sharing=null
             chat.clearTrash()
             chat.reviewingFiles=false
+            chat.draftTarget=null
             chat.clearExport()
             if (chat.operation==="draftReply" || chat.operation==="saveFile") chat.cancel()
             if (chat.settingUp || chat.settingUpLocal) chat.releaseModel()
@@ -2659,6 +2671,14 @@ Item {
                     width:parent.width; enabled:!chat.busy
                     text:"Review files from this answer"
                     onClicked:chat.reviewFiles()
+                }
+                Choice {
+                    objectName:"gyroBuildAnswer"
+                    visible:body.manage && chat.canSaveAnswer && typeof chat.host.buildAnswer==="function"
+                    width:parent.width; enabled:!chat.busy
+                    text:"Open answer in Builder"
+                    Accessible.description:"Start an editable draft with the last answer. Choose when to save it."
+                    onClicked:chat.draftReply(true)
                 }
                 Row {
                     visible:body.manage && chat.completed

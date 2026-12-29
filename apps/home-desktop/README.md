@@ -1008,6 +1008,22 @@ In Nerd Mode the location shows the URL instead. Select or scroll the field to r
 
 The [address rules](../../docs/adr/0115-atlas-locations.md) apply inside this Home. A link grants no access. Invalid links, removed items and unavailable relationships produce **Link unavailable**. Pasted addresses stay out of search history. Private browsing hides the address field and disables copying.
 
+### Atlas views
+
+Start at Home. Open Library and try **Graph → 3D**. The nearby shapes are the same items you see in Contents. Zoom closer with the zoom control or pinch around a point. Select **Browse** to gather them into a grid, then **List** for rows. Choose **Grid** to go back. On a roomy display, **Orbit** lets you turn through groups of up to five items with a drag, wheel or arrow keys. Bring an item to the front and activate it to select it. **Meta** shows details.
+
+Switching views keeps your place and Back history. The 3D graph gives nearby Cruxes distinct shapes and leaves more distant items as small points. A shape is a visual cue. Select an item to see its name and use Open to enter it. Reduced motion skips the layout animation.
+
+### Builder
+
+1. In **Apps → Builder**, choose **Write**, **Website**, **Quiz**, **Pixel art** or **Music**. You can also choose **Open answer in Builder** on a Gyro reply to start a draft.
+2. Make something and try **Preview** or **Play**. Choose **Save to Library** when ready. A saved project has a normal Library address. **Show in Atlas** takes you to it. Open it again in Builder and use **Save changes** to keep that address.
+3. Text and website projects can also be exported on desktop. Website preview uses built-in formatting. Export creates a local HTML file. Publishing is a separate step outside this tool.
+
+In a supported two-person Connect browser call choose **Build together**. Your friend can join or decline. Take turns editing text, websites, pixel art and quizzes. Music lets both people play their own part at once. To bring in a desktop music project, start sharing in Builder, open personal Connect, choose **Build together → Music → Use desktop project** and approve the invitation.
+
+A personal Home participant can confirm saving a copy to their own Library. This keeps the chosen snapshot, or their own part for music. It excludes chat, video and later changes. A shared session gives the other participant no general access to Library. End the activity to continue the call.
+
 ### Two Atlas panes
 
 Use **+** beside Graph and Meta to open the selected Crux in a second pane. Each pane has its own selection, search, camera, preview and Back and Forward history. Both use the same Home and see the same edits. Try following a link on one side while keeping the original photo in Meta on the other.

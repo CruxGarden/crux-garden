@@ -1154,6 +1154,12 @@ GardenView {
                 onClicked:atlas.browsePreview()
             }
             Action {
+                objectName:"atlasBuilder"; text:"Builder"
+                visible:!atlas.privateView && !!atlas.selected.note && (!atlas.showPreview || atlas.previewId===atlas.currentId)
+                enabled:atlas.available && !atlas.navigation?.busy
+                onClicked:atlas.homeScene.visitView("builder",atlas.currentId)
+            }
+            Action {
                 id:markAction; visible:!atlas.privateView && !!atlas.selected.note && (!atlas.showPreview || atlas.previewId===atlas.currentId)
                 KeyNavigation.up:list; KeyNavigation.left:openAction
                 text:"Mark version"; enabled:atlas.available

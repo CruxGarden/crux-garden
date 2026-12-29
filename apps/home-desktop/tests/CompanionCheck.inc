@@ -145,7 +145,7 @@ if (!call("showSection",{2}) || !settled(2)) return 71;
     auto expected=files.localUrl();
     if (expected.host()!="127.0.0.1" || expected.hasQuery() || expected.fragment().size()!=64) return 130;
     expected.setFragment("visit:"+expected.fragment());
-    if (browser.count!=1 || browser.url!=expected || view.property("appIndex").toInt()!=count-1 ||
+    if (!wait([&]{return browser.count==1;},"Connect via Apps") || browser.url!=expected || view.property("appIndex").toInt()!=count-1 ||
         view.property("preview").toInt()!=-1) return 130;
     qInfo()<<"Visit family keyboard navigation and local browser handoff passed";
 #ifdef HOME_VISIT_PAIR_CHECK

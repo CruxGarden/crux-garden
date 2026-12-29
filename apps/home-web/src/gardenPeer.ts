@@ -39,6 +39,8 @@ function description(
   description: RTCSessionDescriptionInit;
   voiceOnly: boolean;
   receipts: boolean;
+  jam: boolean;
+  project: boolean;
   contact?: 'available' | 'return';
 } {
   if (!code.startsWith(prefix) || code.length > codeLimit) throw Error();
@@ -63,6 +65,8 @@ function description(
     description: { type, sdp: data.sdp },
     voiceOnly: data.voiceOnly === true,
     receipts: data.receipts === true,
+    jam: data.jam === 1,
+    project: data.project === 1,
     contact:
       data.contact === 'available' || data.contact === 'return'
         ? data.contact
@@ -170,6 +174,13 @@ export class GardenPeer {
   private text: RTCDataChannel;
   readonly calls: RTCDataChannel;
   readonly files: RTCDataChannel;
+  jam?: RTCDataChannel;
+  private projectLane?: RTCDataChannel;
+  get project() {
+    return this.projectLane;
+  }
+  private projects: boolean;
+  private music: boolean;
   private local = false;
   private remote = false;
   private closed = false;
@@ -204,8 +215,11 @@ export class GardenPeer {
     private directOnly = false,
     private discovery = '',
     private relayOnly = false,
+    collaboration = false,
   ) {
     this.emit = emit;
+    this.music = collaboration && typeof AudioContext !== 'undefined';
+    this.projects = collaboration;
     if ((directOnly && relay) || (!directOnly && discovery)) throw Error();
     if (relayOnly && !relay) throw Error();
     this.requestedRelay = !!relay;
@@ -389,6 +403,8 @@ export class GardenPeer {
     this.contactEnabled = !!this.contacts && !!remote.contact;
     this.voiceOnly = remote.voiceOnly;
     this.receipts = remote.receipts;
+    this.music &&= remote.jam;
+    this.projects &&= remote.project;
     await this.pc.setRemoteDescription(remote.description);
   }
   get audio() {
@@ -466,6 +482,8 @@ export class GardenPeer {
           until: this.expires,
           meeting: this.contacts?.meeting,
           voiceOnly: true,
+          ...(this.music ? { jam: 1 } : {}),
+          ...(this.projects ? { project: 1 } : {}),
           contact:
             this.contacts && (invitation === undefined || this.contactEnabled)
               ? this.contacts.selected
@@ -560,6 +578,28 @@ export class GardenPeer {
   private connected() {
     if (Date.now() >= this.expires) return this.expire();
     clearTimeout(this.deadline);
+    // Optional, ordered lane. Never extend the text protocol or involve
+    // a microphone, and never require music support to complete a visit.
+    if (this.music) {
+      try {
+        this.jam = this.pc.createDataChannel('jam-v1', {
+          negotiated: true,
+          id: 3,
+        });
+      } catch {
+        this.jam = undefined;
+      }
+    }
+    if (this.projects) {
+      try {
+        this.projectLane = this.pc.createDataChannel('project-v1', {
+          negotiated: true,
+          id: 4,
+        });
+      } catch {
+        this.projectLane = undefined;
+      }
+    }
     this.emit({ state: 'connected' });
   }
   // One reliable, ordered channel for one visit. Count each direction
@@ -635,6 +675,8 @@ export class GardenPeer {
   }
   close() {
     this.closed = true;
+    this.jam?.close();
+    this.projectLane?.close();
     this.contacts?.close();
     window.clearTimeout(this.connectingTimer);
     clearTimeout(this.deadline);

@@ -46,6 +46,7 @@
 #ifdef HOME_GARDEN_VIEW
 #include "garden-view/View.h"
 #include "garden-view/PearlField.h"
+#include "garden-view/AtlasSculpture.h"
 #include "garden-view/GraphWarmup.h"
 #endif
 #ifdef HOME_NAVIGATION
@@ -240,6 +241,7 @@ int main(int argc, char **argv) {
 #ifdef HOME_GARDEN_VIEW
     qmlRegisterType<GraphWarmup>("Crux.Map",1,0,"GraphWarmup");
     qmlRegisterType<PearlField>("Crux.Map",1,0,"PearlField");
+    qmlRegisterType<AtlasSculpture>("Crux.Map",1,0,"AtlasSculpture");
 #endif
     setHomeName(app);
 #if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(Q_OS_LINUX)

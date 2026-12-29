@@ -83,7 +83,7 @@
       "require": ["desktop"],
       "test": "map-focus",
       "expect": "Light the selected Crux and its direct children in Home, Apps and Library. Hover previews one distant pearl without moving the selection.",
-      "expected": [5, 9, 0]
+      "expected": [5, 10, 0]
     },
     {
       "id": "AC-home-navigation-9",
@@ -164,6 +164,14 @@
       "test": "home-actions",
       "expect": "Choose Mood from Home. Switch between Browse, Graph and Meta in Library and come back to the same Crux.",
       "expected": ["Home", "Library", "Apps", "Gyro", "Mood", "Settings", "Browse privately"]
+    },
+    {
+      "id": "AC-home-navigation-19",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "builder",
+      "expect": "Create five kinds of work in Builder. Reopen each by identity, edit without duplicating the original and return to a playable quiz from Atlas.",
+      "expected": ["file", "website", "art", "music", "quiz"]
     }
   ]
 }

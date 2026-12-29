@@ -33,6 +33,7 @@ import { VisitGroups } from './VisitGroups';
 import { useFamilyRelay } from './FamilyRelay';
 import { FamilyConnection, loadPass, type RelayPass } from './FamilyConnection';
 import type { WaitingTV } from './waitingTV';
+import { SessionBuilder } from './SessionBuilder';
 import { PeerCall } from './PeerCall';
 
 // The isolated TV probe has no owner session or filesystem actions.
@@ -350,6 +351,8 @@ export function Visit({
           : undefined,
         directOnly,
         directOnly ? helper.trim() : '',
+        false,
+        (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__),
       );
       peer.current = active;
       if (meeting) void active.meet();
@@ -906,6 +909,9 @@ export function Visit({
           audio={active.audio}
           video={active.video}
         />
+      )}
+      {ready && !interruption && (
+        <SessionBuilder music={active.jam} project={active.project} token={token} />
       )}
       {(ready || (endedOnOwner && lines.length > 0)) && (
         <div role="log" aria-label="Visit messages" ref={bottom}>

@@ -541,7 +541,10 @@ async function atlasPages(
       `WITH RECURSIVE chain(id) AS (
         SELECT value FROM json_each(?) UNION SELECT a.parent FROM chain c
         JOIN atlas_nodes a ON a.id=c.id WHERE a.parent IS NOT NULL
-      ) SELECT a.id,a.title,a.tags,a.parent parentId,a.garden,a.note,a.version,coalesce(s.descendants,0) descendants
+      ) SELECT a.id,a.title,a.tags,a.parent parentId,a.garden,a.note,a.version,
+        CASE WHEN a.note=1 AND a.version=0 THEN
+          (SELECT json_extract(meta,'$.files.builder') FROM cruxes WHERE id=a.id AND deleted IS NULL)
+        END builder,coalesce(s.descendants,0) descendants
       FROM chain c JOIN atlas_nodes a ON a.id=c.id LEFT JOIN atlas_summary s ON s.id=c.id ORDER BY a.seq`,
       [[...selected]],
     );
@@ -553,6 +556,7 @@ async function atlasPages(
         parentId: r.parentId,
         garden: !!r.garden,
         note: !!r.note,
+        ...(r.builder ? { builder: r.builder } : {}),
         ...shell.capabilities(r.id, !!r.garden),
         ...(r.version
           ? { version: true, modifiable: false, canCreate: false }

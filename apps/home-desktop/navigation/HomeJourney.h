@@ -105,6 +105,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         });
     };
     if (!settled(0)) return 51;
+    if (QCoreApplication::arguments().contains("--check-builder")) {
+#include "../tests/BuilderCheck.inc"
+    }
     if (QCoreApplication::arguments().contains("--check-companions")) {
 #include "../tests/CompanionCheck.inc"
     }
@@ -524,6 +527,15 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                     !saved.read(5).startsWith(suffix=="pdf" ? "%PDF-" : "PK")) return 229;
                 qInfo() << "Exported Library original" << name << saved.size();
             }
+            const auto answer=local.property("lastAnswer").toString();
+            auto *studio=window->findChild<QObject *>("homeBuilder");
+            if (!studio || answer.isEmpty() || !press("gyroModel") ||
+                !wait([&]{return picker->property("opened").toBool();}) || !press("gyroBuildAnswer") ||
+                !wait([&]{
+                    auto *body=studio->findChild<QObject *>("builderBody");
+                    return studio->property("opened").toBool() && studio->property("dirty").toBool() &&
+                        body && body->property("text").toString()==answer;
+                },"Gyro to unsaved Builder draft")) return 230;
             return 0;
         }
         input->setProperty("text",synthetic ? "Which flower?" :
@@ -1133,7 +1145,14 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             return rootMap->property("address").toString()==rootPath && backButton->isVisible() &&
                 backButton->isEnabled() && backButton->parentItem()->width()>=backButton->width()*2;
 
-        },"Library up to Home") || !click(backButton) ||
+        },"Library up to Home")) return 51;
+        if (!rootMap->property("showBrowse").toBool() && !click(rootMap->findChild<QQuickItem *>("atlasBrowse"))) return 154;
+        auto *orbitToggle=rootMap->findChild<QQuickItem *>("atlasOrbitToggle");
+        auto *orbit=rootMap->findChild<QQuickItem *>("atlasOrbit");
+        if (!orbitToggle || !orbit || !wait([&]{ return orbitToggle->isVisible(); },"Home presentation") ||
+            !click(orbitToggle) || !wait([&]{return orbit->isVisible() && orbit->property("count").toInt()==5;},"Home Orbit") ||
+            !click(orbitToggle) || !wait([&]{return !orbit->isVisible();},"Home grid")) return 154;
+        if (rootMap->property("address").toString()!=rootPath || !click(backButton) ||
             !wait(ready,"Back to Library") || !QMetaObject::invokeMethod(rootMap,"dismissed") ||
             !wait([&]{return !view.property("mapOpen").toBool() && !view.property("filesOpen").toBool();}) ||
             !settled(0)) return 51;
@@ -1607,6 +1626,16 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     const auto section=nav.page()["role"].toString();
     if (!at("Home","Apps")) return 143;
     capture("TrailApps.png");
+    // The globe changes the presentation at Apps. Opening the same Apps
+    // node again must not add another Back stop or reset its camera.
+    const auto appAddress=nav.route();
+    if (!call("openMap") || !wait([&]{
+        return view.property("mapOpen").toBool() && revealed(atlas)==1 &&
+            map.property("currentId").toString()==ids["apps"].toString() &&
+            view.property("atlasAddress").toString()==appAddress;
+    },"Apps globe") || atlas->property("panX")!=beforePan) return 140;
+    map.property("openSelection").callWithInstance(map);
+    if (!settled(2) || !wait([&]{return revealed(atlas)==0;}) || nav.route()!=appAddress) return 140;
     if (!call("backHome") || !wait([&] {
         return view.property("mapOpen").toBool() && revealed(atlas)==1 &&
                map.property("currentId").toString()==ids["apps"].toString() && nav.canForward();
@@ -1616,6 +1645,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (!choose(libraryId)) return 157;
     auto *organizer=window->findChild<QObject *>("homeFiles");
     if (!organizer) return 158;
+    map.property("openSelection").callWithInstance(map);
+    if (!wait([&]{return view.property("mapOpen").toBool() && map.property("showBrowse").toBool() &&
+            map.property("currentId").toString()==libraryId;},"Library opens in Browse")) return 158;
     map.property("openSelection").callWithInstance(map);
     if (!wait([&]{return view.property("filesOpen").toBool() && !view.property("mapOpen").toBool()
             && organizer->property("currentId").toString()==libraryId && revealed(organizer)==1;},

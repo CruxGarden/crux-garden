@@ -13,6 +13,8 @@
 #include <QTimer>
 #ifdef HOME_SERVICE
 #include "../garden-view/FileSession.h"
+#include "BuilderOutput.h"
+#include <QUuid>
 #endif
 
 // This model owns visits, not placement. The running scene accepts a staged
@@ -29,6 +31,7 @@ class GardenNavigation final : public QAbstractListModel {
     Q_PROPERTY(bool canForward READ canForward NOTIFY changed)
     Q_PROPERTY(int count READ count NOTIFY changed)
     Q_PROPERTY(QString route READ route NOTIFY changed)
+    Q_PROPERTY(QJsonObject atlasView READ atlasView NOTIFY changed)
     Q_PROPERTY(QVariantList backKeys READ backKeys CONSTANT)
     Q_PROPERTY(QVariantList forwardKeys READ forwardKeys CONSTANT)
     static QVariantList historyKeys(QKeySequence::StandardKey action, Qt::Key hardware, Qt::Key arrow) {
@@ -52,7 +55,7 @@ class GardenNavigation final : public QAbstractListModel {
         QString filesIntent;
         // Bounded, in-memory return position. Never add this to a URL or
         // send it to the owner along with the route.
-        QJsonObject atlas;
+        QJsonObject atlas, view;
     };
     enum Mode { Push, Replace, Back, Forward };
     QList<Visit> past, future;
@@ -71,16 +74,19 @@ class GardenNavigation final : public QAbstractListModel {
     };
     std::array<AtlasRequests,2> atlas{};
     bool privateBrowsing = false;
-    int filePreview = 0;
+    int filePreview = 0, builder = 0;
     void checkTimeout() {
 #ifdef HOME_SERVICE
         if (awaitingHello) return;
 #endif
-        if (!pending && !edit && !filePreview && atlas[0].idle() && atlas[1].idle()) timeout.stop();
+        if (!pending && !edit && !filePreview && !builder && atlas[0].idle() && atlas[1].idle()) timeout.stop();
     }
     QString message, film, films;
 #ifdef HOME_SERVICE
     FileSession &session;
+    BuilderOutput output;
+    QString bridgeId;
+    int duet=0;
     bool awaitingHello = false;
 #else
     QString profile;
@@ -94,7 +100,7 @@ class GardenNavigation final : public QAbstractListModel {
     static constexpr int maxBytes = 256 * 1024;
 
     void fail(QString text = QStringLiteral("Garden unavailable")) {
-        pending = edit = 0;
+        pending = edit = builder = 0;
         atlas = {};
         filePreview = 0;
         staged = {};
@@ -203,6 +209,19 @@ class GardenNavigation final : public QAbstractListModel {
         }
         const int id = packet["id"].toInt();
         auto result = packet["result"].toObject();
+#ifdef HOME_SERVICE
+        if (duet && id==duet) {
+            duet=0;
+            emit duetResult(result);
+            return;
+        }
+#endif
+        if (builder && id==builder) {
+            builder=0;
+            checkTimeout();
+            emit builderResult(result);
+            return;
+        }
         if (filePreview && id == filePreview) {
             filePreview = 0;
             result.insert("requestId",id);
@@ -524,6 +543,33 @@ public:
     }
     // The Files inspector shares the authorized preview endpoint but never
     // replaces an outstanding request in either Atlas pane.
+#ifdef HOME_SERVICE
+    Q_INVOKABLE bool builderCommand(const QVariantMap &value,const QString &revision) {
+        if (!connected || privateBrowsing || builder || !message.isEmpty()) return false;
+        builder=send({{"op","builder"},{"value",QJsonObject::fromVariantMap(value)},{"revision",revision}});
+        return builder!=0;
+    }
+    Q_INVOKABLE bool livePattern(QString action,QString body,int voice) {
+        if (!connected || privateBrowsing || !message.isEmpty()) return false;
+        if (action=="join") bridgeId=QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if (bridgeId.isEmpty() || (duet && action=="poll")) return false;
+        const bool leave=action=="leave";
+        QJsonObject value{{"action",action},{"bridgeId",bridgeId}};
+        if (!leave) { value["body"]=body; value["voice"]=voice; }
+        // A music update is disposable and must never restart the timeout on a navigation.
+        const int id=++serial;
+        if (!session.navigate({{"v",1},{"id",id},{"op","jam"},{"value",value}})) return false;
+        duet=leave ? 0 : id;
+        if (leave) bridgeId.clear();
+        return true;
+    }
+    Q_INVOKABLE bool playStep(int row, int voice) { return output.play(row,voice,-1,0); }
+    Q_INVOKABLE bool playDuet(int row,int voice,int other,int second) { return output.play(row,voice,other,second); }
+    Q_INVOKABLE void stopSteps() { output.stop(); }
+    Q_INVOKABLE bool exportProject(QUrl url,QString kind,QString contents) {
+        return !privateBrowsing && BuilderOutput::save(url,kind,contents);
+    }
+#endif
     Q_INVOKABLE int inspectFile(QString id, QString revision) {
         if (!connected) return 0;
         return filePreview = send({{"op","atlasPreview"},{"cruxId",id},{"revision",revision}});
@@ -562,11 +608,16 @@ public:
     QString error() const { return message; }
     bool canBack() const { return !past.empty(); }
     bool canForward() const { return !future.empty(); }
+    QJsonObject atlasView() const { return privateBrowsing ? QJsonObject{} : current.view; }
     QString route() const {
         const auto chain = shown["chain"].toArray();
         const auto parent = !shown["cruxId"].toString().isEmpty() ? shown["garden"].toObject() :
             chain.size()>1 ? chain.at(chain.size()-2).toObject() : QJsonObject{};
-        return addressFor(shown["item"].toObject()["id"].toString(), parent["id"].toString(), {});
+        const auto id=shown["item"].toObject()["id"].toString();
+        const auto place=current.view["place"].toObject();
+        const auto context=place["id"]==id && place["contextRevision"]==shown["revision"]
+            ? place["context"].toObject().toVariantMap() : QVariantMap{};
+        return addressFor(id,parent["id"].toString(),context);
     }
     Q_INVOKABLE int accept() {
         if (staged.isEmpty())
@@ -574,11 +625,15 @@ public:
         const bool same = current.route == requested.route && current.after == requested.after &&
                           current.contents == requested.contents &&
                           current.chooseParent == requested.chooseParent;
+        const auto place=pendingOrigin.value("place").toObject();
+        const bool sameView=mode==Push && !pendingOrigin.isEmpty() &&
+            place["id"]==staged["item"].toObject()["id"] && !pendingOrigin.value("shelf").isObject();
+        if (sameView) requested.view=pendingOrigin;
         if (mode == Back) {
             future.append(current);
             past.removeLast();
         }
-        if (mode == Forward || (mode == Push && (!same || !pendingOrigin.isEmpty()))) {
+        if (mode == Forward || (mode == Push && (!same || (!pendingOrigin.isEmpty() && !sameView)))) {
             // Attach the origin only after the new destination was accepted.
             // Cancellation and superseded requests must leave history alone.
             current.atlas = pendingOrigin;
@@ -739,6 +794,8 @@ signals:
     void changed();
     void resumeAtlas(QJsonObject origin);
     void mapResult(QJsonObject result);
+    void duetResult(QJsonObject result);
+    void builderResult(QJsonObject result);
     void previewResult(QJsonObject result);
     void savedResult(QJsonObject result);
     void deviceResult(QJsonObject result);

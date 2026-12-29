@@ -1,0 +1,299 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { buildSync } = require('esbuild');
+const { join } = require('node:path');
+const { chromium } = require(
+  require.resolve('playwright', {
+    paths: [join(__dirname, '../../../tools/home-runtime')],
+  }),
+);
+const script = buildSync({
+  stdin: {
+    contents: `
+    import {createRoot} from 'react-dom/client';
+    import {Visit} from './GardenVisit';
+    createRoot(document.querySelector('main')).render(<Visit token='builder-session-fixture' leave={()=>{}}/>);
+  `,
+    loader: 'tsx',
+    resolveDir: join(__dirname, '../src'),
+  },
+  write: false,
+  bundle: true,
+  jsx: 'automatic',
+  define: { __TV_PROBE__: 'false' },
+}).outputFiles[0].text;
+
+test(
+  'Confirmed peers opt into Builder, play independent notes and chat after stopping',
+  { timeout: 45000 },
+  async (t) => {
+    const browser = await chromium.launch({
+      args: [
+        '--disable-features=WebRtcHideLocalIpsWithMdns',
+        '--use-fake-device-for-media-stream',
+        '--mute-audio',
+        '--use-fake-ui-for-media-stream',
+      ],
+    });
+    t.after(() => browser.close());
+    const errors = [];
+    const saves = [];
+    async function player() {
+      const page = await browser.newPage({
+        permissions: ['local-network-access', 'microphone', 'camera'],
+      });
+      page.setDefaultTimeout(7000);
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.route('**/*', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<main></main>' }),
+      );
+      await page.route('**/api/builder-project', async (route) => {
+        const req = route.request();
+        assert.equal(
+          req.headers().authorization,
+          'Bearer builder-session-fixture',
+        );
+        saves.push(req.postDataJSON());
+        return route.fulfill({ json: { id: 'copy', parentId: 'library' } });
+      });
+      await page.route('**/api/jam', (route) => {
+        const req = route.request();
+        const input = req.postDataJSON();
+        assert.equal(
+          req.headers().authorization,
+          'Bearer builder-session-fixture',
+        );
+        assert.match(input.bridgeId, /^[a-f0-9-]{36}$/);
+        if (input.action !== 'leave') {
+          assert.equal(input.voice, 'bell');
+          assert.equal(input.body.split('\n')[2][1], '1');
+          assert.ok(Math.abs(Date.now() - input.beatEpoch) < 20000);
+        }
+        return route.fulfill({
+          json: { active: true, peerBody: input.body, peerVoice: 'pluck' },
+        });
+      });
+      await page.goto('http://localhost/');
+      await page.evaluate((mood) => {
+        for (const [key, value] of Object.entries(mood)) {
+          if (typeof value === 'string' && value.length === 6)
+            document
+              .querySelector('main')
+              .style.setProperty(
+                '--' + (key === 'activeInk' ? 'active-ink' : key),
+                '#' + value,
+              );
+        }
+      }, require('../../home-scene/lighting.json').midnight);
+      await page.addStyleTag({ path: join(__dirname, '../src/home.css') });
+      await page.addStyleTag({
+        path: join(__dirname, '../src/builderTogether.css'),
+      });
+      await page.evaluate(() => {
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          createDataChannel(name, options) {
+            const wire = super.createDataChannel(name, options);
+            if (name === 'jam-v1') {
+              window.wire = wire;
+              const send = wire.send.bind(wire);
+              wire.send = (data) => {
+                if (data.startsWith('[') && JSON.parse(data)[0] === 'invite')
+                  window.round = JSON.parse(data)[1];
+                send(data);
+              };
+            }
+            return wire;
+          }
+        };
+        window.tones = 0;
+        window.active = 0;
+        window.AudioContext = class extends AudioContext {
+          constructor() {
+            super();
+            window.active++;
+          }
+          close() {
+            window.active--;
+            return super.close();
+          }
+          createOscillator() {
+            window.tones++;
+            return super.createOscillator();
+          }
+        };
+      });
+      await page.addScriptTag({ content: script });
+      return page;
+    }
+    const [a, b] = await Promise.all([player(), player()]);
+    const button = (p, name) => p.getByRole('button', { name, exact: true });
+    const click = (p, name) => button(p, name).click();
+    await click(a, 'Create invitation');
+    await b
+      .getByPlaceholder('Paste invitation')
+      .fill(await a.getByLabel('Your invitation').inputValue());
+    await click(b, 'Join visit');
+    await a
+      .getByPlaceholder('Paste reply')
+      .fill(await b.getByLabel('Your reply').inputValue());
+    await click(a, 'Connect');
+    await click(a, 'Numbers match');
+    assert.equal(await button(a, 'Music').count(), 0);
+    await click(b, 'Numbers match');
+    await click(a, 'Build together');
+    await click(a, 'Music');
+    await button(b, 'Join music').waitFor();
+    assert.equal(await b.evaluate(() => window.active), 0);
+    await click(b, 'Join music');
+    await click(a, 'Row 1, step 2');
+    await button(b, 'Row 1, step 2, friend playing').waitFor();
+    await click(b, 'Row 3, step 2');
+    await click(b, 'Bell');
+    await a.getByText('Friend · bell', { exact: true }).waitFor();
+    await button(a, 'Row 3, step 2, friend playing').waitFor();
+    for (const page of [a, b])
+      await page.waitForFunction(() => window.tones >= 3);
+    await a.evaluate(() => {
+      window.wire.send(
+        JSON.stringify(['lane', window.round, '0'.repeat(16), 'bell']),
+      );
+      window.wire.send(
+        JSON.stringify([
+          'lane',
+          window.round,
+          Array(8).fill('1'.repeat(16)).join('\n'),
+          'bell',
+        ]),
+      );
+      window.wire.send(
+        JSON.stringify([
+          'lane',
+          window.round,
+          Array(8).fill('0'.repeat(16)).join('\n'),
+          'bad',
+        ]),
+      );
+    });
+    // A subsequent valid change must arrive. None of the three invalid
+    // replacements can erase the original note or change the selected voice.
+    await click(a, 'Pluck');
+    await b.getByText('Friend · pluck', { exact: true }).waitFor();
+    await button(b, 'Row 1, step 2, friend playing').waitFor();
+    await click(a, 'Soft');
+    await b.getByText('Friend · soft', { exact: true }).waitFor();
+    assert.equal(saves.length, 0);
+    await click(a, 'Save my part');
+    await click(a, 'Save copy');
+    await a.getByText(/Saved .* to your Library/).waitFor();
+    assert.equal(saves[0].voice, 'soft');
+    assert.equal(saves[0].kind, 'music');
+    assert.equal(saves[0].body.split('\n')[0][1], '1');
+    assert.equal(saves[0].body.split('\n')[2][1], '0');
+    await click(a, 'Use desktop project');
+    await b.getByText('Friend · pluck', { exact: true }).waitFor();
+    await click(a, 'Disconnect project');
+    await b.getByText('Friend · soft', { exact: true }).waitFor();
+    await click(a, 'Video call');
+    await click(b, 'Answer with video');
+    for (const page of [a, b]) {
+      await page.waitForFunction(
+        () =>
+          document.querySelector('.peer-call video[aria-label="Other Garden"]')
+            ?.videoWidth > 0,
+      );
+      assert.equal(await button(page, 'End music').isVisible(), true);
+    }
+    assert.ok(
+      (await a.locator('.builder-session-keys').boundingBox()).width > 800,
+    );
+    await click(a, 'Show chat');
+    await a.getByRole('log').waitFor();
+    await click(a, 'Expand');
+    await click(a, 'End music');
+    await b.getByText('Music session ended.', { exact: true }).waitFor();
+    for (const page of [a, b]) {
+      assert.equal(await page.evaluate(() => window.active), 0);
+      assert.equal(await page.locator('[role=log] small').count(), 0);
+    }
+    await a.getByLabel('Visit message', { exact: true }).fill('Still here');
+    await click(a, 'Send');
+    await b.getByText('Still here', { exact: true }).waitFor();
+    await a.getByText('You · Delivered', { exact: true }).waitFor();
+    // The same visit can move from conversation to any Builder tool.
+    // Peer video stays up while the authors take turns with the source.
+    await click(a, 'Write');
+    await click(b, 'Decline');
+    await click(a, 'Write');
+    await click(b, 'Join Builder');
+    const text = (p) => p.getByLabel('Project content', { exact: true });
+    await a.getByLabel('Project title').fill('Family journal');
+    await text(a).fill('One');
+    await click(a, 'Pass editing');
+    await button(b, 'Pass editing').waitFor();
+    assert.equal(await text(b).inputValue(), 'One');
+    assert.equal(await text(a).isEditable(), false);
+    await text(b).fill('One and two');
+    await a.waitForFunction(
+      () =>
+        document.querySelector('[aria-label="Project content"]')?.value ===
+        'One and two',
+    );
+    await click(a, 'Keep in Library');
+    await text(b).fill('Later draft');
+    await click(a, 'Save copy');
+    await a.getByText(/Saved .* to your Library/).waitFor();
+    assert.deepEqual(saves[1], {
+      action: 'save',
+      kind: 'file',
+      title: 'Family journal',
+      body: 'One and two',
+      confirm: true,
+    });
+    await click(b, 'End session');
+    await click(a, 'Pixel art');
+    await click(b, 'Join Builder');
+    await click(a, 'Pixel row 1, column 1');
+    await b.waitForFunction(
+      () =>
+        document.querySelector('[aria-label="Pixel row 1, column 1"]')?.dataset
+          .color === '1',
+    );
+    await click(a, 'End session');
+    for (const [tool, source, preview] of [
+      ['Quiz', 'Day after Friday? | Saturday | Sunday', 'Play quiz'],
+      ['Website', '# Welcome\n<script>throw 1</script>', 'Preview'],
+    ]) {
+      await click(a, tool);
+      await click(b, 'Join Builder');
+      await text(a).fill(source);
+      await b.waitForFunction(
+        (value) =>
+          document.querySelector('[aria-label="Project content"]')?.value ===
+          value,
+        source,
+      );
+      await click(b, preview);
+      if (tool === 'Quiz') {
+        await click(b, 'Saturday');
+        await click(b, 'See score');
+        await b.getByText('1 of 1 correct').waitFor();
+      } else await b.getByText('<script>throw 1</script>').waitFor();
+      await click(a, 'End session');
+    }
+    assert.equal(saves.length, 2);
+    await click(a, 'End call');
+    await button(b, 'Video call').waitFor();
+    await click(b, 'Build together');
+    await click(b, 'Music');
+    await click(a, 'Join music');
+    await button(b, 'End music').waitFor();
+    await b.evaluate(() => {
+      for (let i = 0; i < 55; i++) window.wire.send('malformed');
+    });
+    await button(a, 'Music').waitFor();
+    await button(b, 'Music').waitFor();
+    for (const page of [a, b])
+      assert.equal(await page.evaluate(() => window.active), 0);
+    assert.deepEqual(errors, []);
+  },
+);

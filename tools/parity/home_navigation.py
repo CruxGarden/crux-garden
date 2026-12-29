@@ -19,7 +19,10 @@ def observe(work):
     output = run(binary, '--check-home-navigation', QT_QPA_PLATFORM='offscreen',
                  QT_QUICK_BACKEND='software', DYLD_FRAMEWORK_PATH=str(qt / 'lib'))
     report, = [json.loads(line) for line in output.splitlines() if line.startswith('{')]
-    return report
+    projects = run(binary, '--check-home-navigation', '--check-builder', '--ai-off', '--silent',
+                   QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', DYLD_FRAMEWORK_PATH=str(qt / 'lib'))
+    created, = [json.loads(line) for line in projects.splitlines() if line.startswith('{')]
+    return {**report, **created}
 
 
 if __name__ == '__main__':

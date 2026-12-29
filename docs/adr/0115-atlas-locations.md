@@ -23,6 +23,12 @@ Easy Mode shows the container and item names. Nerd Mode shows the URL alone in t
 
 Atlas reuses the authorized, paged neighborhood for Browse. Graph offers two or three dimensions. Meta reads one authorized detail. The existing file organizer handles edits and returns to the same Atlas visit. Application commands still use installation-owned identities. A user-created item named Settings cannot launch Settings. Browser, mobile, inter-Home links and OS-level URL dispatch are separate work.
 
+## One location across views
+
+Home is the initial Crux. Graph, Meta, Browse and its grid, list and orbit layouts are presentations of the current authorized neighborhood. Moving the camera, changing density and turning the orbit are local presentation changes. Only a visit changes location history. Draw detailed forms for a bounded set near the focus. Retain a label and ordinary selection controls so understanding a shape is optional.
+
+Builder saves a typed Library item. Its kind selects a built-in editor and preview. Returning through Atlas or editing that item preserves its identity. Keeping a copy from Connect creates a new item in the accepting owner's Library. A visitor cannot specify a destination ID or overwrite the original.
+
 ## Alternatives
 
 A name-based path would change after a rename and require disambiguation. Putting every ancestor in the URL would change every descendant link when an ancestor moves. A second graph in the file organizer would require a second camera and history. Separate views on one location avoid those problems.

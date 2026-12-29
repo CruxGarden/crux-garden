@@ -1,4 +1,5 @@
 import QtQuick
+import Crux.Map 1.0
 import QtQuick.Controls as C
 
 // Use the same authorized neighborhood, ordering and paging as the rail.
@@ -11,17 +12,89 @@ Rectangle {
     y: 66
     width: parent.width-x-14
     height: Math.max(0,(host.narrow ? host.sidePanel.y-10 : parent.height-14)-y)
-    color: host.mood.panel; radius: host.mood.radius; border.color: host.mood.rule
+    property bool orbitView:false
+    property bool listView:false
+    readonly property real unfold:motion.progress
+    // Keep GridView's logical cells and scrolling exact while the visible
+    // controls settle into their new shape on a single transition clock.
+    property real compact:listView ? 1 : 0
+    Behavior on compact {
+        enabled: pane.visible && !pane.host.immediate
+        NumberAnimation { duration:motion.enterSeconds*1000; easing.type:motion.enterCurve }
+    }
+    // Keep the silhouettes visible while cells cross. Bring back the
+    // labels and surfaces after the shapes have separated.
+    readonly property real captionReveal: Math.max(0,unfold*2-1)*Math.pow(2*compact-1,2)
+    function layoutAsList(value) {
+        if (spatial) orbitView=false
+        const first=grid.indexAt(2,grid.contentY+2)
+        listView=value
+        grid.forceLayout()
+        if (first>=0) grid.positionViewAtIndex(first,GridView.Beginning)
+    }
+    property int offset:0
+    readonly property bool spatial:orbitView && width>=350 && height>=230 && entries.length>0
+    readonly property var entries:visible ? host.results.filter(item=>host.finding || item.group==="Contents") : []
+    onEntriesChanged:offset=0
+    color:spatial ? "transparent" : Qt.alpha(host.mood.panel,unfold*.76); radius: host.mood.radius; border.color: host.mood.rule; border.width:spatial?0:1
     visible: opacity>0; enabled: host.showBrowse && host.available
     opacity: motion.progress
     transform: Translate { y:motion.offset+pane.host.routeOffset }
     RouteMotion { id:motion; kind:RouteMotion.Pane; presented:pane.host.showBrowse; instant:pane.host.immediate }
+    component Toggle:C.Button {
+        height:38; horizontalPadding:14
+        background:ControlFrost {
+            bright:false; resting:true; mood:pane.host.finishColors
+            keyboard:parent.visualFocus; hovered:parent.hovered; pressed:parent.down
+        }
+        contentItem:Text {
+            font.family:pane.host.mood.family; font.pixelSize:15
+            text:parent.text; color:parent.background.ink; verticalAlignment:Text.AlignVCenter
+        }
+    }
+    Row {
+        id:mode
+        x:10; y:8; spacing:6
+        visible:pane.width>=160 && pane.height>=140 && pane.entries.length>0
+        Toggle {
+            objectName:"atlasOrbitToggle"
+            visible:pane.width>=350 && pane.height>=230
+            text:pane.spatial?(pane.listView?"List":"Grid"):"Orbit"
+            onClicked:{ pane.orbitView=!pane.orbitView; if(pane.spatial) ring.focusTool() }
+            Keys.onDownPressed:if(pane.spatial) ring.focusTool(); else grid.forceActiveFocus()
+        }
+        Toggle {
+            objectName:"atlasListToggle"
+            visible:!pane.spatial
+            text:pane.listView?"Grid":"List"
+            onClicked:pane.layoutAsList(!pane.listView)
+            Keys.onDownPressed:grid.forceActiveFocus(Qt.TabFocusReason)
+        }
+        Toggle { text:"Previous"; visible:pane.spatial && pane.offset>0; onClicked:pane.offset-=5 }
+        Toggle { text:"Next"; visible:pane.spatial && pane.offset+5<pane.entries.length; onClicked:pane.offset+=5 }
+    }
+    AtlasOrbit {
+        id:ring; objectName:"atlasOrbit"
+        anchors.fill:parent; anchors.topMargin:46
+        visible:pane.spatial
+        finish:pane.host.finishColors
+        seconds:pane.host.homeScene?.fieldTime ?? pane.host.seconds
+        choices:!visible ? [] : pane.entries.slice(pane.offset,pane.offset+5).map((entry,index)=>{
+            const row=pane.host.rows[entry.index]
+            return {label:entry.title,key:index,kind:row?.role || row?.builder || (row?.garden?"folder":"file"),entry}
+        })
+        onUp:mode.children[0].forceActiveFocus(Qt.TabFocusReason)
+        onOpened:index=>pane.host.selectResult(choices[index].entry)
+    }
     GridView {
         id: grid
-        anchors.fill:parent; anchors.margins:12
-        clip:true
-        cellWidth:width/Math.max(1,Math.floor(width/154)); cellHeight:112
-        model:pane.visible ? pane.host.results.filter(item=>pane.host.finding || item.group==="Contents") : []
+        visible:!pane.spatial
+        anchors.fill:parent; anchors.margins:12; anchors.topMargin:mode.visible?50:12
+        clip:pane.unfold===1
+        readonly property real columnWidth:width/Math.max(1,Math.floor(width/154))
+        cellWidth:pane.listView ? width : columnWidth
+        cellHeight:pane.listView?58:112
+        model:pane.spatial?[]:pane.entries
         onModelChanged:positionViewAtBeginning()
         C.ScrollBar.vertical: C.ScrollBar {}
         Keys.onReturnPressed: if(currentItem) currentItem.click()
@@ -31,37 +104,61 @@ Rectangle {
             required property var modelData
             readonly property var node:pane.host.rows[modelData.index]
             text:modelData.title
-            width:grid.cellWidth-6; height:grid.cellHeight-6
+            width:grid.columnWidth+(grid.width-grid.columnWidth)*pane.compact-6
+            height:106-54*pane.compact
             onClicked:pane.host.selectResult(modelData)
             background:ControlFrost {
+                opacity:pane.captionReveal
                 bright:false; mood:pane.host.finishColors; resting:true
                 keyboard:tile.visualFocus || (grid.activeFocus && tile.GridView.isCurrentItem)
                 hovered:tile.hovered; pressed:tile.down
             }
-            contentItem:Column {
-                spacing:6
-                Image {
-                    anchors.horizontalCenter:parent.horizontalCenter
-                    width:38; height:38; sourceSize:Qt.size(96,96); mipmap:true
-                    readonly property string glyph:tile.node?.garden ?
-                        "M3 7Q3 5 5 5H10L12 7H19Q21 7 21 9V17Q21 19 19 19H5Q3 19 3 17Z M3 10H21" :
-                        tile.node?.role ? "M4 4H10V10H4Z M14 4H20V10H14Z M4 14H10V20H4Z M14 14H20V20H14Z" :
-                        "M5 3H14L19 8V21H5Z M14 3V8H19 M9 12H15 M9 16H14"
-                    source:"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-                        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="'+glyph+
-                        '" fill="none" stroke="'+tile.background.ink+'" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round"/></svg>')
+            // A visible delegate travels from its actual graph point.
+            // Nodes outside the loaded projection simply fade into place.
+            readonly property var point:pane.unfold<1 && modelData.index>=0 &&
+                (!modelData.id || modelData.id===node?.id) ? pane.host.screenPoints[modelData.index] : null
+            property bool laidOut:false
+            Component.onCompleted:Qt.callLater(()=>{laidOut=true})
+            property real toX:x
+            property real toY:y
+            Behavior on toX { enabled:tile.laidOut && !pane.host.immediate; NumberAnimation { duration:motion.enterSeconds*1000; easing.type:Easing.OutCubic } }
+            Behavior on toY { enabled:tile.laidOut && !pane.host.immediate; NumberAnimation { duration:motion.enterSeconds*1000; easing.type:Easing.OutCubic } }
+            transform:Translate {
+                x:tile.toX-tile.x+(tile.point?(1-pane.unfold)*(tile.point.x-pane.x-grid.x-tile.toX-tile.leftPadding-glyph.x-glyph.width/2):0)
+                y:tile.toY-tile.y+(tile.point?(1-pane.unfold)*(tile.point.y-pane.y-grid.y-tile.toY+grid.contentY-tile.topPadding-glyph.y-glyph.height/2):0)
+            }
+            contentItem:Item {
+                AtlasSculpture {
+                    id:glyph
+                    width:64-24*pane.compact; height:width
+                    x:10*pane.compact+(parent.width-width)/2*(1-pane.compact)
+                    y:(parent.height-height)/2*pane.compact
+                    readonly property string kind:tile.node?.role || tile.node?.builder || (tile.node?.garden?"folder":"file")
+                    function refresh() {
+                        const inks=pane.host.tones
+                        pose(kind,-12,.5,[inks[1],inks[0],inks[2],inks[3],inks[4]])
+                    }
+                    Component.onCompleted:refresh()
+                    onKindChanged:refresh()
+                    Connections { target:pane.host; function onTonesChanged() { glyph.refresh() } }
                 }
                 Text {
-                    text:tile.text; width:parent.width; horizontalAlignment:Text.AlignHCenter
+                    opacity:pane.captionReveal
+                    text:tile.text
+                    x:64*pane.compact+(parent.width-width)/2*(1-pane.compact)
+                    y:glyph.height*(1-pane.compact)
+                    width:Math.max(0,Math.min(implicitWidth,parent.width-64*pane.compact))
+                    height:parent.height-y
+                    verticalAlignment:Text.AlignVCenter
                     color:tile.background.ink; font.family:pane.host.mood.family; font.pixelSize:16
-                    textFormat:Text.PlainText; elide:Text.ElideRight; wrapMode:Text.Wrap; maximumLineCount:2
+                    textFormat:Text.PlainText; elide:Text.ElideRight
                 }
             }
         }
     }
     Text {
         anchors.centerIn:parent
-        visible:grid.count===0 && pane.enabled
+        visible:!pane.spatial && grid.count===0 && pane.enabled
         text:pane.host.finding ? "No matches" : "No items yet"
         color:pane.host.mood.secondary; font.family:pane.host.mood.family; font.pixelSize:16
     }

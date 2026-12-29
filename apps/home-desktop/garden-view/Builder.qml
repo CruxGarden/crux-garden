@@ -1,0 +1,455 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls as C
+import QtQuick.Dialogs as Native
+
+C.Popup {
+    id: studio
+    objectName:"homeBuilder"
+    required property var host
+    required property Item panorama
+    required property var navigation
+    parent:C.Overlay.overlay
+    modal:true
+    focus:true
+    padding:Math.min(26,width/28)
+    width:parent.width
+    height:parent.height
+    x:(parent.width-width)/2
+    y:(parent.height-height)/2
+    C.Overlay.modal:Item {}
+    enter:RouteTransition { entering:true }
+    exit:RouteTransition { entering:false }
+    closePolicy:C.Popup.NoAutoClose
+    // Reuse Home's actual live texture. Grade only the forest, keeping
+    // drawings, type and controls clear even in heavy weather.
+    background:Rectangle {
+        color:studio.host.finishColors.inset
+        clip:true
+        ShaderEffect {
+            objectName:"builderAtmosphere"
+            anchors.centerIn:parent
+            width:Math.max(parent.width,parent.height*16/9)
+            height:width*9/16
+            property variant panorama:studio.panorama
+            property vector4d weatherLight:studio.host.finishColors.light
+            fragmentShader:"qrc:/atmosphere.frag.qsb"
+        }
+        Rectangle {
+            anchors.fill:parent
+            color:studio.host.finishColors.inset
+            opacity:studio.kind ? studio.host.sky.conversationFrost : studio.host.sky.readingShade
+        }
+    }
+
+    readonly property var tools:[
+        {kind:"file",label:"Write"}, {kind:"website",label:"Website"}, {kind:"quiz",label:"Quiz"},
+        {kind:"art",label:"Pixel art"}, {kind:"music",label:"Music"}
+    ]
+    property string kind:""
+    property var original:null
+    property var projects:[]
+    property string revision:""
+    property int offset:0
+    property int next:-1
+    property string pending:""
+    property string message:""
+    property bool confirming:false
+    property bool editing:false
+    property var seed:null
+    property bool fromGyro:false
+    readonly property bool grid:kind==="art" || kind==="music"
+    readonly property bool dirty:!!kind && (original ? original.body!==source.text || (kind==="music" && original.voice!==canvas.voice) :
+        !!name.text.trim() || (grid ? source.text!==blank(kind) : !!source.text))
+    readonly property string address:!navigation ? "" : original ? navigation.addressFor(original.id,original.parentId,{}) :
+        navigation?.destinations.ids?.builder ? navigation.addressFor(navigation.destinations.ids.builder,navigation.destinations.ids.apps,{}) : ""
+    readonly property string problem:!name.text.trim() ? "Give your creation a name." :
+        grid ? canvas.problem : preview.problem
+    function blank(type) {
+        return Array(type==="music"?8:16).fill("0000000000000000").join("\n")
+    }
+    // Only the current pattern and instrument cross the local Connect
+    // bridge. No title, project address, files or draft text are shared.
+    property bool sharing:false
+    property bool linked:false
+    property double lastReply:0
+    function endDuet() {
+        if (sharing) navigation.livePattern("leave","",0)
+        sharing=false
+        linked=false
+        canvas.beatEpoch=0
+        canvas.peerBody=""
+    }
+    function startDuet() {
+        if (kind!=="music" || canvas.problem || !host.canVisit || host.television) return
+        lastReply=Date.now()
+        sharing=navigation.livePattern("join",source.text,canvas.voice)
+        message=sharing ? "In Connect, choose Build together, Music, then Use desktop project." : "Connect is unavailable."
+    }
+    Timer {
+        interval:200; repeat:true; running:studio.sharing
+        onTriggered:{
+            if (Date.now()-studio.lastReply>5000 || studio.kind!=="music" || !studio.visible) {
+                studio.endDuet()
+                studio.message="Session disconnected."
+            } else studio.navigation.livePattern("poll",source.text,canvas.voice)
+        }
+    }
+    function reset() {
+        endDuet()
+        canvas.playing=false
+        message=""; confirming=false; editing=false; fromGyro=false
+        kind=""; original=null; name.clear(); source.clear()
+    }
+    function request(value) {
+        if (pending) return
+        message=""
+        if (!navigation.builderCommand(value,revision)) {
+            message="Builder is unavailable. Try again in a moment."
+            return
+        }
+        pending=value.action
+    }
+    function list(start=0) {
+        reset()
+        offset=start
+        projects=[]; next=-1
+        request({action:"list",offset:start})
+    }
+    function present(id="",draft=null) {
+        if (visible || pending || !navigation || navigation.privateAtlas) return
+        reset()
+        revision=""
+        seed=draft
+        open()
+        if (id) request({action:"read",id})
+        else list()
+    }
+    function create(type,draft=null) {
+        reset()
+        kind=type
+        name.text=draft?.title || ""
+        fromGyro=!!draft
+        source.text=draft?.body || (grid ? blank(type) : type==="quiz" ?
+            "Which planet has the most visible rings? | Saturn | Mars | Venus" : "")
+        editing=true
+        name.forceActiveFocus(Qt.TabFocusReason)
+        name.selectAll()
+    }
+    function save() {
+        if (pending || problem || !dirty || !revision) return
+        const value={action:"save",kind,title:name.text.trim(),body:source.text}
+        if (kind==="music") value.voice=canvas.voice
+        if (original) value.id=original.id
+        request(value)
+    }
+    function showPreview() {
+        editing=false
+        preview.restart()
+        if (grid) canvas.takeFocus()
+        else preview.takeFocus()
+    }
+    function back() {
+        if (pending) return
+        if (confirming) { confirming=false; return }
+        if (dirty) { confirming=true; keep.forceActiveFocus(Qt.TabFocusReason); return }
+        if (kind) list()
+        else close()
+    }
+    function locate() {
+        if (!original || dirty || pending || navigation.busy) return
+        const id=original.id
+        close()
+        host.openMap(false,id)
+        if (host.mapOpen) host.inspectAtlas()
+    }
+    onClosed:{
+        reset()
+        projects=[]; seed=null; revision=""
+        navigation?.stopSteps()
+    }
+    Connections {
+        target:studio.navigation
+        function onDuetResult(result) {
+            if (!studio.sharing) return
+            studio.lastReply=Date.now()
+            if (result.ended || typeof result.active!=="boolean") {
+                studio.endDuet()
+                studio.message="Session ended. Your part is still here."
+            } else if (result.active) {
+                canvas.peerBody=result.peerBody
+                canvas.peerVoice=result.peerVoice
+                if (!studio.linked) {
+                    studio.message="Playing together. Only your part is saved."
+                    studio.linked=true
+                }
+                if (Math.abs(canvas.beatEpoch-result.beatEpoch)>20) canvas.beatEpoch=result.beatEpoch
+            }
+        }
+        function onResettingSession() { studio.pending=""; studio.close() }
+        function onChanged() {
+            if (studio.visible && studio.navigation.error) {
+                studio.endDuet()
+                studio.pending=""
+                studio.message="Home disconnected. Keep a copy of your draft before closing."
+            }
+        }
+        function onBuilderResult(reply) {
+            if (!studio.visible || !studio.pending) return
+            const op=studio.pending
+            studio.pending=""
+            if (reply.error || !reply.revision || !(reply.projects || reply.project)) {
+                studio.message=reply.error || "Builder is busy. Try again."
+                return
+            }
+            studio.revision=reply.revision
+            if (op==="list") {
+                studio.projects=reply.projects
+                studio.next=reply.next ?? -1
+                if (studio.seed) {
+                    studio.create("file",studio.seed)
+                    studio.seed=null
+                } else start.focusTool()
+                return
+            }
+            studio.original=reply.project
+            studio.kind=reply.project.kind
+            if (studio.kind==="music") canvas.voice=reply.project.voice ?? 0
+            name.text=reply.project.title
+            source.text=reply.project.body
+            if (op==="save") studio.message="Saved in Library"
+            studio.showPreview()
+        }
+    }
+    Native.FileDialog {
+        id:exporter
+        fileMode:Native.FileDialog.SaveFile
+        defaultSuffix:studio.kind==="website" ? "html" : "txt"
+        nameFilters:studio.kind==="website" ? ["Website (*.html)"] : ["Text file (*.txt)"]
+        onAccepted:studio.message=studio.navigation.exportProject(selectedFile,studio.kind,
+            studio.kind==="website" ? preview.html : source.text) ? "Exported" : "Couldn’t export. Check the file type and folder."
+    }
+    component Caption:Text {
+        font.family:outfitFamily
+        font.pixelSize:studio.host.sky.railLabelSize
+        color:studio.host.ink
+        textFormat:Text.PlainText
+        elide:Text.ElideRight
+    }
+    component Action:C.Button {
+        id:button
+        property bool chosen:false
+        implicitHeight:42
+        horizontalPadding:16
+        Keys.onReturnPressed:event=>{ if (!event.isAutoRepeat) click() }
+        Keys.onEnterPressed:event=>{ if (!event.isAutoRepeat) click() }
+        background:ControlFrost {
+            id:surface
+            bright:false; mood:studio.host.finishColors; resting:true
+            chosen:button.chosen; keyboard:button.visualFocus; hovered:button.hovered; pressed:button.down
+        }
+        contentItem:Caption { text:button.text; color:button.enabled ? surface.ink : studio.host.quietInk
+            horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter }
+    }
+    RouteMotion { id:arrival; kind:RouteMotion.Page }
+    onKindChanged:arrival.replay()
+    contentItem:Item {
+        Item {
+        width:Math.min(parent.width,1180)
+        anchors.horizontalCenter:parent.horizontalCenter
+        height:parent.height
+        opacity:arrival.progress
+        y:arrival.offset
+        id:panel
+        readonly property bool split:width>=720 && studio.editing && !studio.grid
+        Keys.onEscapePressed:studio.back()
+        Keys.onBackPressed:studio.back()
+        Row {
+            id:top; width:parent.width; spacing:10
+            Action {
+                id:backButton; Keys.onDownPressed:if (!studio.kind) start.focusTool()
+                objectName:"builderBack"; enabled:!studio.pending
+                text:studio.kind ? "Projects" : "Close"
+                onClicked:studio.back()
+            }
+            Item {
+                width:top.width-backButton.width-top.spacing; height:42
+                Caption {
+                    anchors.fill:parent; verticalAlignment:Text.AlignVCenter
+                    visible:!studio.host.nerdMode && !!studio.kind
+                    font.pixelSize:studio.host.sky.topicTitle
+                    text:name.text.trim() || studio.tools.find(t=>t.kind===studio.kind)?.label || "Builder"
+                }
+                LocationUrl {
+                    anchors.fill:parent; finish:studio.host.finishColors
+                    visible:studio.host.nerdMode
+                    text:visible ? studio.address : ""
+                }
+            }
+        }
+        AtlasOrbit {
+            id:start
+            objectName:"builderOrbit"
+            prefix:"builderNew_"; initial:1
+            heading:studio.host.nerdMode?"":"Builder"
+            visible:!studio.kind
+            enabled:!!studio.revision && !studio.pending
+            choices:studio.tools; finish:studio.host.finishColors
+            seconds:studio.host.fieldTime
+            compact:studio.projects.length>0
+            width:parent.width
+            height:Math.max(180,parent.height*(compact?.63:.95))
+            onOpened:index=>studio.create(studio.tools[index].kind)
+            onUp:backButton.forceActiveFocus(Qt.TabFocusReason)
+            onDown:if (recent.count) recent.forceActiveFocus(Qt.TabFocusReason)
+        }
+        ListView {
+            id:recent
+            anchors.top:start.bottom; anchors.bottom:status.top; anchors.margins:10
+            width:Math.min(640,panel.width); anchors.horizontalCenter:parent.horizontalCenter
+            visible:!studio.kind && count>0; clip:true; spacing:6
+            model:studio.projects
+            C.ScrollBar.vertical:C.ScrollBar {}
+            keyNavigationWraps:false
+            Keys.onUpPressed:if (currentIndex>0) decrementCurrentIndex(); else start.focusTool()
+            Keys.onReturnPressed:currentItem?.click()
+            Keys.onEnterPressed:currentItem?.click()
+            delegate:Action {
+                required property var modelData
+                required property int index
+                objectName:"builderRecent"+index
+                width:recent.width-10
+                text:modelData.title
+                chosen:recent.activeFocus && recent.currentIndex===index
+                enabled:!studio.pending
+                onClicked:studio.request({action:"read",id:modelData.id})
+                contentItem:Row {
+                    spacing:8
+                    Caption { width:parent.width-category.width-8; text:modelData.title }
+                    Caption { id:category; text:studio.tools.find(t=>t.kind===modelData.kind)?.label || "" }
+                }
+            }
+        }
+        Column {
+            id:fields; enabled:!studio.pending && !studio.confirming; visible:!!studio.kind && studio.editing
+            Row {
+                visible:studio.fromGyro && !studio.original
+                spacing:6
+                Repeater {
+                    model:studio.tools.slice(0,3)
+                    Action {
+                        required property var modelData
+                        text:modelData.label; chosen:studio.kind===modelData.kind
+                        onClicked:studio.kind=modelData.kind
+                    }
+                }
+            }
+            anchors.top:top.bottom; anchors.topMargin:12; width:parent.width; spacing:8
+            C.TextField {
+                id:name; objectName:"builderName"
+                visible:!studio.original
+                width:parent.width; height:44; leftPadding:16; rightPadding:16
+                placeholderText:"Name"; Accessible.name:"Name"
+                maximumLength:120; color:studio.host.ink; placeholderTextColor:studio.host.quietInk
+                font.family:outfitFamily; font.pixelSize:studio.host.sky.chatText
+                background:Rectangle { radius:height/2; color:studio.host.finishColors.inset }
+                onAccepted:if (studio.grid) canvas.takeFocus(); else source.forceActiveFocus()
+            }
+            Caption {
+                visible:!!text; width:parent.width; wrapMode:Text.Wrap
+                text:studio.kind==="quiz" ? "One per line. Question | Correct answer | Other answers separated by pipes" :
+                      studio.kind==="website" ? "Start a heading with # and a space. Leave a blank line between paragraphs." : ""
+                color:studio.host.quietInk
+            }
+        }
+        Item {
+            id:work
+            width:parent.width; visible:!!studio.kind
+            enabled:!studio.pending && !studio.confirming
+            anchors.top:fields.visible ? fields.bottom : top.bottom
+            anchors.bottom:status.top; anchors.margins:12
+            C.ScrollView {
+                height:parent.height
+                width:panel.split ? Math.floor((parent.width-24)/2) : parent.width
+                visible:studio.editing && !studio.grid
+                clip:true
+                C.TextArea {
+                    id:source; objectName:"builderBody"
+                    Accessible.name:"Content"
+                    padding:16
+                    color:studio.host.ink; placeholderTextColor:studio.host.quietInk
+                    placeholderText:"Start writing…"
+                    textFormat:TextEdit.PlainText; wrapMode:TextEdit.Wrap
+                    font.family:outfitFamily; font.pixelSize:studio.host.sky.chatText
+                    background:Rectangle { radius:studio.host.sky.sheetRadius/2; color:studio.host.finishColors.inset }
+                    onTextChanged:if (activeFocus) studio.message=""
+                }
+            }
+            BuilderPreview {
+                id:preview
+                anchors.right:parent.right; height:parent.height
+                width:panel.split ? Math.floor((parent.width-24)/2) : parent.width
+                host:studio.host; visible:!studio.grid && (panel.split || !studio.editing)
+                kind:studio.kind; title:name.text; body:studio.grid?"":source.text
+            }
+            BuilderCanvas {
+                id:canvas; anchors.fill:parent; visible:studio.grid
+                host:studio.host; navigation:studio.navigation
+                kind:studio.kind; editing:studio.editing; body:source.text
+                onNotice:value=>studio.message=value
+                onModified:value=>{ source.text=value; studio.message="" }
+            }
+        }
+        Caption {
+            id:status; width:parent.width; horizontalAlignment:Text.AlignHCenter; anchors.bottom:actions.top; anchors.bottomMargin:8
+            color:studio.host.quietInk
+            text:studio.confirming ? "Discard unsaved changes?" : studio.pending ? (studio.pending==="save"?"Saving…":"Opening…") :
+                 studio.message || (studio.kind ? studio.problem : "")
+        }
+        Flow {
+            id:actions; readonly property real preferred:children.reduce((total,control)=>control.visible ? total+control.width+spacing : total,0)
+            width:Math.min(parent.width,Math.max(0,preferred-spacing)); anchors.horizontalCenter:parent.horizontalCenter; anchors.bottom:parent.bottom; spacing:6
+            enabled:!studio.pending
+            Action {
+                objectName:"builderDuet"
+                visible:studio.kind==="music" && !studio.host.television && studio.host.canVisit && !studio.confirming
+                text:studio.sharing?"Stop sharing":"Build together"
+                onClicked:if (studio.sharing) { studio.endDuet(); studio.message="Stopped sharing" } else studio.startDuet()
+            }
+            Action {
+                visible:studio.sharing && !studio.linked && !studio.confirming
+                text:"Open Connect"; onClicked:studio.host.openFamily()
+            }
+            Action { text:"Previous"; visible:!studio.kind && studio.offset>0; onClicked:studio.list(Math.max(0,studio.offset-16)) }
+            Action { text:"Next"; visible:!studio.kind && studio.next>=0; onClicked:studio.list(studio.next) }
+            Action { text:"Retry"; visible:!studio.kind && !!studio.message; onClicked:studio.list() }
+            Action { id:keep; text:"Keep editing"; visible:studio.confirming; onClicked:studio.confirming=false }
+            Action { id:discard; text:"Discard"; visible:studio.confirming; onClicked:studio.list() }
+            Action {
+                objectName:"builderMode"; visible:!!studio.kind && !studio.confirming
+                text:studio.editing ? (studio.kind==="quiz"?"Play":"Preview") : "Edit"
+                enabled:!studio.editing || !studio.problem
+                onClicked:if (studio.editing) studio.showPreview(); else { studio.editing=true; studio.message=""; if (studio.grid) canvas.takeFocus(); else source.forceActiveFocus() }
+            }
+            Action {
+                objectName:"builderSave"; visible:studio.dirty && !studio.confirming
+                enabled:!studio.problem
+                chosen:true; text:studio.original?"Save changes":"Save to Library"
+                onClicked:studio.save()
+            }
+            Action {
+                objectName:"builderAtlas"; visible:!!studio.original && !studio.dirty
+                text:"Show in Atlas"; enabled:!studio.navigation?.busy
+                onClicked:studio.locate()
+            }
+            Action {
+                objectName:"builderExport"; visible:!studio.confirming && !studio.host.television &&
+                    (studio.kind==="website" || studio.kind==="file")
+                text:studio.kind==="website"?"Export HTML":"Export text"
+                enabled:!studio.problem
+                onClicked:exporter.open()
+            }
+        }
+    }
+    }
+}

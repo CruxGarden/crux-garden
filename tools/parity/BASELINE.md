@@ -4,13 +4,13 @@ This table records **required checks**. See the [run guide](README.md) for evide
 A dash means there is no assignment here. A phone-to-Home test runs separately from a phone-only check.
 Unassigned proposals are listed for review. They contribute no passes.
 
-## 216 required checks
+## 217 required checks
 
 | Client or connection | Required |
 | --- | ---: |
 | Android | 20 |
 | Android → Desktop | 22 |
-| Desktop | 70 |
+| Desktop | 71 |
 | iOS | 20 |
 | iOS → Android | 1 |
 | iOS → Desktop | 22 |
@@ -138,6 +138,7 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-home-navigation-16 · checked-copy | ui | yes | – | – | – | – |
 | AC-home-navigation-17 · source-review | ui | yes | – | – | – | – |
 | AC-home-navigation-18 · home-actions | ui | yes | – | – | – | – |
+| AC-home-navigation-19 · builder | ui | yes | – | – | – | – |
 | AC-home-navigation-2 · return | ui | yes | – | – | – | – |
 | AC-home-navigation-3 · collection | ui | yes | – | – | – | – |
 | AC-home-navigation-4 · growth | ui | yes | – | – | – | – |

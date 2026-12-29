@@ -1,0 +1,90 @@
+// This grammar has no executable constructs. Both the native reader and
+// exported page use the same paragraph and heading boundaries.
+function sections(body) {
+    const result = []
+    let paragraph = []
+    function finish() {
+        if (paragraph.length) result.push({text:paragraph.join("\n"), heading:false})
+        paragraph = []
+    }
+    for (const line of body.split(/\r\n?|\n/)) {
+        const heading = /^#+\s+(.+)$/.exec(line.trim())
+        if (heading || !line.trim()) finish()
+        if (heading) result.push({text:heading[1], heading:true})
+        else if (line.trim()) paragraph.push(line)
+    }
+    finish()
+    return result
+}
+
+function parse(kind, title, body) {
+    title = title.trim()
+    if (!title || title.length > 120 || /[\x00-\x1f]/.test(title))
+        return {problem:"Give your creation a title of up to 120 characters."}
+    if (!body.trim() || body.length > 12000)
+        return {problem:"Add content of up to 12,000 characters."}
+    try {
+        // QML does not provide String.isWellFormed. Reject broken UTF-16.
+        encodeURIComponent(title + "\n" + body)
+    } catch (_) {
+        return {problem:"Remove incomplete characters before saving."}
+    }
+    if (body.includes("\0")) return {problem:"Remove null characters before saving."}
+    if (kind === "website") return {sections:sections(body)}
+    if (kind === "file") return {sections:[{text:body, heading:false}]}
+    if (kind !== "quiz") return {problem:"Choose a type of creation."}
+    const questions = []
+    const lines = body.split(/\r\n?|\n/)
+    for (let i=0; i<lines.length; ++i) {
+        if (!lines[i].trim()) continue
+        if (questions.length === 50) return {problem:"Use up to 50 questions."}
+        const answers = lines[i].split("|").map(field => field.trim())
+        const prompt = answers.shift()
+        if (!prompt || answers.length < 2 || answers.length > 6 || answers.some(a => !a))
+            return {problem:"Line "+(i+1)+" needs a question and 2 to 6 answers separated by |. Put the correct answer first."}
+        const lower = answers.map(a => a.toLowerCase())
+        if (lower.some((a,j) => lower.indexOf(a)!==j))
+            return {problem:"Give each answer on line "+(i+1)+" different wording."}
+        questions.push({prompt, answers})
+    }
+    return {questions}
+}
+
+function shuffled(answers) {
+    const result = answers.slice()
+    for (let i=result.length-1; i>0; --i) {
+        const j = Math.floor(Math.random()*(i+1))
+        const value = result[j]
+        result[j] = result[i]
+        result[i] = value
+    }
+    return result
+}
+
+function escapeText(text) {
+    return text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+}
+
+function page(title, blocks) {
+    const name = escapeText(title.trim())
+    return [
+        '<!doctype html>',
+        '<html lang="en"><head><meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">',
+        '<title>'+name+'</title>',
+        '<style>',
+        'html{color-scheme:light dark;font:112.5%/1.65 system-ui,sans-serif}',
+        'body{margin:0 auto;max-width:62ch;padding:clamp(1rem,6vw,5rem);overflow-wrap:anywhere}',
+        'h1,h2{line-height:1.18;letter-spacing:-.025em;text-wrap:balance}',
+        'h1{font-size:clamp(2rem,6vw,3.5rem)}h2{margin-top:2em}p{white-space:pre-wrap}',
+        '</style></head><body><main>',
+        '<h1 dir="auto">'+name+'</h1>',
+        ...blocks.map(block => {
+            const tag = block.heading ? "h2" : "p"
+            return "<"+tag+' dir="auto">'+escapeText(block.text)+"</"+tag+">"
+        }),
+        '</main></body></html>',
+        ''
+    ].join("\n")
+}

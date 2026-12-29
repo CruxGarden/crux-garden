@@ -150,7 +150,7 @@ if(HOME_GARDEN_VIEW)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${filesPatch}")
   execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --whitespace=error "${filesPatch}"
     WORKING_DIRECTORY "${scene}" COMMAND_ERROR_IS_FATAL ANY)
-  target_sources(crux-home PRIVATE garden-view/FileSession.h garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h garden-view/VisitPlayback.h garden-view/VisitMicrophone.h garden-view/VisitCamera.h garden-view/PearlField.h garden-view/GraphWarmup.h)
+  target_sources(crux-home PRIVATE garden-view/FileSession.h garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h garden-view/VisitPlayback.h garden-view/VisitMicrophone.h garden-view/VisitCamera.h garden-view/PearlField.h garden-view/AtlasSculpture.h garden-view/GraphWarmup.h)
   set(HOME_FILES_API "" CACHE PATH "Development Files local runtime")
   if(HOME_FILES_API)
     find_program(FILES_NODE node REQUIRED)
@@ -159,6 +159,7 @@ if(HOME_GARDEN_VIEW)
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
     FILES "${view}/MediaLibrary.qml" "${view}/JellyfinExport.qml" "${view}/LocalCode.qml" "${view}/ServiceLabel.qml" "${view}/ServiceMarks.js"
+          "${view}/AtlasOrbit.qml" "${view}/Builder.qml" "${view}/BuilderPreview.qml" "${view}/BuilderFormat.js" "${view}/BuilderCanvas.qml"
           "${view}/GyroChat.qml" "${view}/HomeText.qml" "${view}/HomeMedia.qml" "${view}/HomeDocument.qml" "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasBrowse.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/MoodPanel.qml" "${view}/LocationUrl.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GyroRequests.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
   qt_add_shaders(crux-home garden_light PREFIX "/" BASE "${view}"
     FILES "${view}/bloom.frag" "${view}/thread.frag" "${view}/atmosphere.frag")

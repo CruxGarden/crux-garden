@@ -1,0 +1,114 @@
+.visit .together {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.visit .together :is(input, textarea) {
+  display: block;
+  margin-block: 0.8rem;
+  padding: 1rem;
+  line-height: 1.5;
+  font: inherit;
+}
+.visit .together input {
+  font-size: 1.25em;
+}
+.visit .together textarea,
+.visit .together .together-page {
+  min-height: 12rem;
+  height: 34dvh;
+  line-height: 1.6;
+}
+.visit .together[data-wide] :is(textarea, .together-page) {
+  height: clamp(12rem, calc(92dvh - 19rem), 64rem);
+}
+.together-page {
+  margin: 1rem auto;
+  overflow: auto;
+  background: var(--field);
+  border-radius: var(--corner);
+  padding: clamp(1rem, 3vw, 3rem);
+  white-space: pre-wrap;
+}
+.visit .together-page h2 {
+  font-size: clamp(1.5em, 4vw, 3em);
+  margin-bottom: 0.75em;
+}
+.together-page h3 {
+  margin: 1em 0 0.5em;
+}
+.together-page button {
+  white-space: normal;
+  max-width: 100%;
+}
+.together-drawing {
+  width: min(100%, max(16rem, 96dvh - 21rem));
+  margin: 0.5rem auto;
+}
+/* Artwork uses the same numbered pigments in Home and Connect. */
+.together-drawing [data-color='0'] {
+  --pigment: var(--field);
+}
+.together-drawing [data-color='1'] {
+  --pigment: #f8f2de;
+}
+.together-drawing [data-color='2'] {
+  --pigment: #f5b451;
+}
+.together-drawing [data-color='3'] {
+  --pigment: #f37d91;
+}
+.together-drawing [data-color='4'] {
+  --pigment: #ad8bf5;
+}
+.together-drawing [data-color='5'] {
+  --pigment: #6ab3fc;
+}
+.together-drawing [data-color='6'] {
+  --pigment: #55d5c1;
+}
+.together-drawing [data-color='7'] {
+  --pigment: #a6d974;
+}
+.together-pixels,
+.together-palette {
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  gap: 1px;
+  user-select: none;
+  touch-action: none;
+}
+.together-palette {
+  margin-top: 0.6rem;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  justify-items: center;
+}
+.visit .together-drawing button[data-color],
+.visit
+  .together-drawing
+  button[data-color]:is(:hover, :focus-visible, :active) {
+  background: var(--pigment);
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 0;
+  padding: 0;
+  aspect-ratio: 1;
+  width: 100%;
+  transition: none;
+}
+.visit .together-palette button[data-color] {
+  max-width: 2.6rem;
+  border-radius: 50%;
+}
+.visit .together-palette button[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--ink);
+}
+.visit .together-drawing button[data-color]:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--field);
+  z-index: 1;
+}

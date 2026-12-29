@@ -371,6 +371,7 @@ async function startHome(
   // Backups work independently of the AI policy. Only an explicitly
   // cloud-enabled personal desktop can hand the session to Gyro.
   const personal = !demo && !device && owner.profile;
+  const jam = personal && !tv ? require('./builder-jam.cjs').createJam() : null;
   const forwarder = personal && !tv
     ? require('../../../tools/home-runtime/visit-forwarder.cjs').createForwarder(forwarderBinary)
     : undefined;
@@ -615,6 +616,8 @@ async function startHome(
         '/api/lights',
         '/api/devices',
         '/api/account',
+        '/api/jam',
+        '/api/builder-project',
         '/api/visits',
         '/api/visit-contacts',
         '/api/visit-forwarder',
@@ -805,12 +808,15 @@ async function startHome(
         return send(500);
       }
     }
+    const jamming = path === '/api/jam';
+    const keepProject = path === '/api/builder-project';
+    if ((jamming || keepProject) && (!personal || tv || req.headers.origin !== origin)) return send(403);
     const visits = path === '/api/visits';
     const visitFile = path === '/api/visit-file';
     const visitContact = path === '/api/visit-contacts';
     const visitForwarder = path === '/api/visit-forwarder';
     const visitService = path === '/api/visit-service';
-    if (visits || visitFile || visitContact || visitForwarder || visitService) {
+    if (keepProject || jamming || visits || visitFile || visitContact || visitForwarder || visitService) {
       if (phone || !personal || tv) return send(403);
       if (req.method !== 'POST') return send(405);
       if (req.url !== path) return send(400);
@@ -822,7 +828,7 @@ async function startHome(
       let size = 0;
       try {
         for await (const chunk of req) {
-          if ((size += chunk.length) > (visits ? maxVisitBytes : 81920)) return send(413);
+          if ((size += chunk.length) > (jamming ? 1024 : visits ? maxVisitBytes : 81920)) return send(413);
           chunks.push(chunk);
         }
         input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -832,6 +838,23 @@ async function startHome(
       }
     } else if (req.method !== 'GET') return send(405);
     try {
+      if (keepProject) {
+        const value = require('./builder-projects.cjs').confirmedProject(input);
+        if (!value) return send(400);
+        if (uploading || queue) return send(409);
+        const reply = await run(() => owner.navigate({
+          v: 1, id: 0, op: 'builder', value, revision: owner.currentRevision(),
+        }));
+        const project = reply.result?.project;
+        if (!project) return send(409);
+        changed();
+        const { id, parentId } = project;
+        return send(200, JSON.stringify({ id, parentId }), 'application/json');
+      }
+      if (jamming) {
+        const response = jam.web(input);
+        return response ? send(200, JSON.stringify(response), 'application/json') : send(400);
+      }
       if (path === '/api/agenda' || path === '/api/lights') {
         if (!lights || (phone && !allowed())) return send(403);
         if (controls && !phone.appliances.permits(input)) return send(403);
@@ -1095,6 +1118,11 @@ async function startHome(
             reply.result = { path, revision };
           return reply;
         });
+      if (packet.op === 'jam') {
+        const result = jam && packet.v === 1 && !packet.browser && Number.isSafeInteger(packet.id)
+          ? jam.native(packet.value) : null;
+        return Promise.resolve({ v: 1, id: packet.id, result: result || { active: false, ended: true } });
+      }
       if (packet.op === 'hello')
         return betweenItems(async () => {
           const reply = await owner.navigate(packet);
@@ -1141,6 +1169,12 @@ async function startHome(
           id: packet.id,
           result: { status: 'unavailable' },
         });
+      if (packet.op === 'builder')
+        return run(async () => {
+          const reply = await owner.navigate(packet);
+          if (packet.value?.action === 'save' && reply.result?.project) changed();
+          return reply;
+        });
       return run(() => owner.navigate(packet));
     },
     async chat(packet, emit) {
@@ -1167,6 +1201,7 @@ async function startHome(
       }),
     async close(quitAlerts = false, requestedAt) {
       closedIndex = true;
+      jam?.close();
       gardens?.close();
       remote?.close();
       displays?.close?.();

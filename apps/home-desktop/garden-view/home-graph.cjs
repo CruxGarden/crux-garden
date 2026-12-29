@@ -16,6 +16,7 @@ const catalog = [
   ['books', 'Books', 'apps'],
   ['smartHome', 'Smart Home', 'apps'],
   ['migrate', 'Migrate', 'apps'],
+  ['builder', 'Builder', 'apps'],
   ['visit', 'Connect', 'apps'],
 ];
 
@@ -50,7 +51,7 @@ async function installHome(db, scope, home, settings, existingRoot) {
     throw Error('Unexpected Home root');
   // Persist new role identities together before creating their Cruxes.
   // Existing identities, user-created names and membership stay untouched.
-  const additions = ['migrate', 'mood', 'visit'].filter(
+  const additions = ['migrate', 'mood', 'visit', 'builder'].filter(
     (role) => !Object.hasOwn(ids, role),
   );
   if (additions.length) {
@@ -137,6 +138,7 @@ async function mapHome(db, scope, shell, rows, hidden, indexed = false) {
         ...(r.tags?.length ? { tags: r.tags } : {}),
         garden: r.garden,
         note: r.file === 'note.txt',
+        ...(r.file === 'note.txt' && r.builder ? { builder: r.builder } : {}),
         parentId: rows[r.parent].id,
       });
   });
