@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 29 UTC · Saved versions in Atlas.** Web Atlas groups a personal note’s saved versions in Meta and labels them in Graph’s sidebar. View current returns to the note. Back restores the exact page of versions. Only metadata is visible on web. Reading, comparing and restoring saved text remain on desktop and OS. Workspace verification, all three strict web atlas-apps checks and twelve focused Home and browser tests passed. The new seven-version journey brings the Parity baseline to 223 required checks. The full matrix was not rerun. Local work only.
+
 **December 29 UTC · Atlas hierarchy and web views.** The [location guide](docs/adr/0115-atlas-locations.md#what-atlas-can-reach) identifies the 16 built-in locations and separates personal placements, Apps shortcuts and private records. A new Home runtime check compares built-in identities and memberships with SQLite and resolves each API address after restart. Web Atlas adds Orbit and Browse alongside Graph and Meta. Follow a branch to see the same location in the sidebar and breadcrumb. Back restores the front item by ID. The [Parity baseline](tools/parity/BASELINE.md) now requires 222 checks including the new browser journey.
 
 **Checks.** Workspace verification and both strict web atlas-apps checks passed, including a seven-app Library across two groups. Eleven focused Home runtime checks passed. The browser fixture uses real local Homes and Chromium with synthetic data. The narrow viewport is a browser exercise. No native phone or desktop changes, full Parity rerun or release in this step.

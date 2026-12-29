@@ -25,6 +25,14 @@
       "test": "atlas-views",
       "expect": "Navigate Home and Library in Orbit, switch to Browse and Meta, open a Crux and return to it by ID across paged views.",
       "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-4",
+      "level": "ui",
+      "require": ["web"],
+      "test": "saved-versions",
+      "expect": "Find a named version on the second page of a note, check its address, then return to the same page or the current note.",
+      "expected": true
     }
   ]
 }

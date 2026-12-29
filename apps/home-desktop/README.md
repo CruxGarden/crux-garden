@@ -1096,17 +1096,19 @@ The selected pearl has the strongest glow. Its direct children and their connect
 Try **Expand**, **Split**, **Map only** and **Swap sides** in Files. Switch direction during a move to reverse it. On a narrow window, **Map** and **Browse** switch between full-width views. See [route motion](../../docs/projects/home/design/motion.md#route-motion) for the shared timing and verification steps.
 
 - **Up** leads to the containing location. **Contents** lists what is inside. The API keeps the Gate and Garden relationship types.
-- **Growth** shows marked versions of a personal note. To try it locally on desktop or Crux Garden OS, follow the steps below.
-- **Grafts** connect related Cruxes across branches. Files links to Library.
+- **Versions** shows marked versions of a personal note. To try it locally on desktop or Crux Garden OS, follow the steps below.
+- **Related** shows connections to Cruxes in other branches.
 
 Home is the installation's root Garden. The API supplies identities for Library, Apps, Gyro, Settings and the app tiles. Built-ins are protected. Library accepts new work. A personal Crux named Files never acquires the built-in Files action. The map and Library follow the same placements as Files. Press **Cmd+F** or **Ctrl+F** on a shelf to find a destination by title. In Files the same shortcut searches visible titles and note text. Use **More actions → Show in Garden** to return to the selected Crux by ID. Photos, Music, Films and Books open Files collections filtered by filename extension. [Calendar](#calendar) opens the shared schedule. Use **Open** on a supported original for the [local reader](#opening-media). Open [Games](#games-and-local-libraries) for GOG and installed launchers. Use [Smart Home](#smart-home) to connect to Home Assistant. Gyro starts with examples until you [connect a local model](#local-gyro-chat). The local browser includes personal Files, Calendar and Smart Home.
 
 Try a note without an account or another device.
 
 1. Open **Library → + → New note**. Give it a name, write a note and choose **Create**. To organize several Cruxes, use **+ → New folder**.
-2. Open the note’s **… → Growth → Mark version**. Give the version a name and save it. Close the map, then use the note’s **… → Edit note** to make a change.
-3. Return to **Growth**, select the named version and choose **Read version**. Switch between **View current** and **View saved**. Choose **Restore → Restore note** to replace the text in the same Crux. If someone edits the note in the meantime, reopen the version and review the changes first.
+2. Open the note’s **… → Versions → Mark version**. Give the version a name and save it. Close the map, then use the note’s **… → Edit note** to make a change.
+3. Return to **Versions**, select the named version and choose **Read version**. Switch between **View current** and **View saved**. Choose **Restore → Restore note** to replace the text in the same Crux. If someone edits the note in the meantime, reopen the version and review the changes first.
 4. In Files, **More actions → Undo** reverses the restore during this session. The note and its marked versions survive restarts. Keep a separate backup of important work.
+
+In web Atlas, select a note and open **Meta → Versions**. Choose a saved version to see its name, location and save time. **Back** returns to the same page of versions. **View current** takes you to the current note. Use desktop or Crux Garden OS to read, compare or restore the saved text.
 
 Use **More actions (…) → Open in browser** to work in the same Garden from this computer. The desktop shortcut is **Cmd+Shift+B** on Mac or **Ctrl+Shift+B** elsewhere. Keep Home running. Reopen the browser from Home after a restart.
 

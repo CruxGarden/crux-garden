@@ -54,6 +54,8 @@ The shelf requests titles and IDs for a bounded set, with overflow in Atlas. A l
 
 The [web navigator](../../apps/home-web/src/Atlas.tsx) offers Graph, Orbit, Browse and Meta in a Garden. Orbit turns with the arrow keys, swipe or buttons. Browse offers Grid and List. Opening an individual item from either view shows Meta. Up follows the actual parent even after entering through Apps. Back restores the previous group and looks up the front item by ID. When exploring an Atlas branch, the breadcrumb and sidebar read the same authorized response. A search remains a temporary view. The browser keeps view choices in memory.
 
+A note’s **Meta** view groups marked Growth Cruxes under **Versions**. Each saved version opens its metadata at the original note’s address with the selected Growth ID. **View current** returns to that note without the Growth ID. **Back** retraces the visit, preserving the group of versions. The Atlas response contains no saved note text.
+
 ### Locations on paired clients
 
 An authenticated client can request `place=1` with its normal Atlas neighborhood read. The owner resolves the current identity, parent, version and any Apps shortcut against the visible projection. A stale Apps link loses its shortcut context and offers no playback. Switching between Graph and Meta preserves the location. Address display and copying are explicit actions.

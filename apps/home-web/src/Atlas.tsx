@@ -286,7 +286,14 @@ export function Atlas({
     if (id === item.id) return;
     const graft = place?.shortcuts.includes(id) ? place.apps : undefined;
     const destination = nodes.find((n) => n.id === id);
-    const next = collection ? (destination?.garden ? view : 'Meta') : 'Graph';
+    const versionVisit =
+      destination?.version || (item.version && id === item.parentId);
+    const next =
+      versionVisit || (collection && !destination?.garden)
+        ? 'Meta'
+        : collection
+          ? view
+          : 'Graph';
     project(
       { focus: id, graft, group: 0, front: undefined, view: next },
       true,
@@ -324,8 +331,15 @@ export function Atlas({
   const location = detail.location;
   // The owner response drives both panes and the trail. Never leave the
   // previous folder's edit controls visible while exploring another Crux.
-  const choices = near.filter((n) => n.id !== parent?.id);
+  const showVersions =
+    meta && item.note && !item.version && detail.children > 0;
+  const choices = near.filter(
+    (n) =>
+      n.id !== parent?.id &&
+      !(showVersions && n.version && n.parentId === item.id),
+  );
   const entries = group.flatMap((id) => nodes.filter((n) => n.id === id));
+  const versions = entries.filter((n) => n.version && n.parentId === item.id);
   const front = entries.find((n) => n.id === graph.front) ?? entries[0];
   return (
     <div className="atlas" role="region" aria-label="Atlas">
@@ -414,6 +428,7 @@ export function Atlas({
                 onClick={() => go(n.id)}
               >
                 {n.title}
+                {n.version && <small>Version</small>}
               </button>
             ))}
           </>,
@@ -421,6 +436,9 @@ export function Atlas({
         )}
       <div className="atlas-title">
         <h1>{item.title}</h1>
+        {item.version && parent && (
+          <button onClick={() => go(parent.id)}>View current</button>
+        )}
         {place?.app && (
           <button className="primary" onClick={() => play(!playing)}>
             {playing ? 'Close app' : 'Run app'}
@@ -448,7 +466,7 @@ export function Atlas({
             {matches
               ? 'Search results'
               : item.version
-                ? 'Version'
+                ? 'Saved version'
                 : item.garden
                   ? 'Folder'
                   : place?.app
@@ -540,6 +558,33 @@ export function Atlas({
               start={start}
               total={range.total}
               limit={matches?.shelf?.limit ?? 24}
+              page={page}
+            />
+          )}
+        </>
+      )}
+      {showVersions && (
+        <>
+          <div role="group" aria-label="Versions">
+            <h2>Versions</h2>
+            {versions.map((version) => (
+              <button
+                className="row"
+                key={version.id}
+                onClick={() => go(version.id)}
+              >
+                {version.title}
+              </button>
+            ))}
+            {versions.length === 0 && (
+              <button onClick={() => page(0)}>Show versions</button>
+            )}
+          </div>
+          {versions.length > 0 && detail.children > 6 && (
+            <GroupPager
+              start={start}
+              total={detail.children}
+              limit={24}
               page={page}
             />
           )}

@@ -13,12 +13,13 @@ def observe(work, target):
     runtime = str(build_kit(work) / 'src/runtime')
     if target == 'web':
         report = run('node', '--test', '--test-reporter=tap',
-                     '--test-name-pattern=^(Atlas app drafts|Web Atlas opens|Web Atlas keeps)',
+                     '--test-name-pattern=^(Atlas app drafts|Web Atlas opens|Web Atlas keeps|Web Atlas separates)',
                      'tools/home-runtime/atlas-builder.test.cjs', HOME_RUNTIME=runtime)
         passed = [line for line in report.splitlines() if line.startswith('ok ') and '# SKIP' not in line]
         return {'app-graft': all(any(name in line for line in passed) for name in
                                  ('Atlas app drafts', 'Web Atlas opens')),
-                'atlas-views': any('Web Atlas keeps' in line for line in passed)}
+                'atlas-views': any('Web Atlas keeps' in line for line in passed),
+                'saved-versions': any('Web Atlas separates' in line for line in passed)}
     client = {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]
     folder = work / 'trial'
     # Neither the pairing screen nor any one-time code belongs in the report.

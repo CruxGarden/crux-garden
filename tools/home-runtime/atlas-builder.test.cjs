@@ -494,3 +494,69 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test(
+  'Web Atlas separates saved versions from the current note and returns to its exact page',
+  { timeout: 45000 },
+  async (t) => {
+    const { home } = await profile(t);
+    const { rows, revision } = await home.request({ op: 'read' });
+    const library = rows[0].id;
+    const note = await home.request({
+      op: 'create',
+      id: library,
+      revision,
+      value: { title: 'Field notes', description: 'The first observation.' },
+    });
+    const ids = [];
+    for (let k = 1; k <= 7; k++) {
+      const { result } = await home.navigate({
+        v: 1,
+        id: k + 1,
+        op: 'mark',
+        cruxId: note.focus,
+        title: 'Draft ' + k,
+        revision: (await home.request({ op: 'read' })).revision,
+      });
+      assert.ok(result.snapshotId);
+      ids.push(result.snapshotId);
+    }
+    const browser = await visitBrowser(t);
+    t.after(() => closeVisitBrowser(browser));
+    const page = await browser.newPage({
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 0.5,
+    });
+    page.setDefaultTimeout(6000);
+    await page.goto(home.url);
+    await button(page, 'Atlas').waitFor({ timeout: 30000 });
+    await click(page, 'Atlas');
+    const atlas = page.getByRole('region', { name: 'Atlas', exact: true });
+    await click(atlas, 'Browse');
+    await click(atlas, 'Field notes');
+    const versions = atlas.getByRole('group', {
+      name: 'Versions',
+      exact: true,
+    });
+    await versions.waitFor();
+    assert.equal(await versions.getByRole('button').count(), 6);
+    await click(atlas, 'Next');
+    await click(versions, 'Draft 7');
+    await atlas.getByText('Saved version', { exact: true }).waitFor();
+    await click(atlas, 'Address');
+    const address = '/garden/' + library + '/crux/' + note.focus;
+    assert.equal(
+      await atlas.locator('.atlas-address').textContent(),
+      address + '?growth=' + ids[6],
+    );
+    assert.equal(await button(atlas, 'Open in Files').count(), 0);
+    await click(atlas, 'Back');
+    await button(versions, 'Draft 7').waitFor();
+    await click(atlas, 'Forward');
+    await click(atlas, 'View current');
+    await atlas.getByRole('heading', { name: 'Field notes' }).waitFor();
+    await click(atlas, 'Address');
+    assert.equal(await atlas.locator('.atlas-address').textContent(), address);
+    assert.equal(new URL(page.url()).search, '');
+  },
+);
