@@ -428,6 +428,111 @@ async function atlasPages(
     }
     return id;
   }
+  // Notes carry local references, never access grants or copied display names.
+  // Only the current owner's Atlas projection supplies names and icons.
+  const uuid = '[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}';
+  const pathPattern = new RegExp(
+    '^/garden/(' + uuid + ')(?:/crux/(' + uuid + ')(?:\\?((?:(?:gate|graft|growth)=' +
+      uuid + ')(?:&(?:gate|graft|growth)=' + uuid + '){0,2}))?)?$',
+  );
+  async function target(id) {
+    const row = await db.get(
+      `SELECT a.title,a.garden,a.note,a.version,a.parent,p.parent grandparent,
+              p.title location, CASE WHEN a.note=1 AND a.version=0 THEN
+                (SELECT json_extract(meta,'$.files.builder') FROM cruxes WHERE id=a.id AND deleted IS NULL)
+              END builder
+       FROM atlas_nodes a LEFT JOIN atlas_nodes p ON p.id=a.parent WHERE a.id=?`,
+      [id],
+    );
+    if (!row) return;
+    const { title, garden, note, version, parent, grandparent, location } = row;
+    const role = shell.builtins.get(id)?.role;
+    const kind = version ? 'version' : id === home ? 'home' : role === 'settings'
+      ? 'settings' : (role && role !== 'library') || row.builder === 'app' ? 'app' : garden ? 'folder' : note ? 'note' : 'file';
+    const path = id === home ? '/garden/' + id : version
+      ? '/garden/' + grandparent + '/crux/' + parent + '?growth=' + id
+      : '/garden/' + parent + '/crux/' + id;
+    return { id, title, location, kind, path, parent };
+  }
+  async function resolveLink(path, followMove = false) {
+    const match = pathPattern.exec(path);
+    if (!match) return;
+    const [, gardenId, cruxId, options] = match;
+    if (!cruxId && gardenId !== home) return;
+    const address = cruxId ? { gardenId, cruxId } : { gardenId };
+    const context = {};
+    for (const field of options?.split('&') ?? []) {
+      const [key, value] = field.split('=');
+      if (address[key + 'Id']) return;
+      address[key + 'Id'] = value;
+      if (key !== 'growth') context[key + 'Id'] = value;
+    }
+    // An inserted reference follows the same local Crux through a move.
+    // A pasted route must match exactly. Never drop a Gate or Graft.
+    if (followMove && cruxId && !address.gateId && !address.graftId) {
+      const current = await target(cruxId);
+      if (!current || current.kind === 'version') return;
+      address.gardenId = current.parent;
+    }
+    const id = await resolveAddress(address);
+    if (!id) return;
+    const item = await target(id);
+    if (item) return { ...item, ...(options && { context }) };
+  }
+  async function noteTargets(query, start) {
+    if (query.startsWith('/')) {
+      const match = await resolveLink(query);
+      return { items: match ? [{ ...match, path: query }] : [] };
+    }
+    const page = await searchWindow(query, start, false, [], undefined, false, false, 6);
+    if (page.progress) return { items: [], indexing: true };
+    const items = [];
+    for (const hit of page.items.slice(0, 6)) {
+      const entry = await target(hit.id);
+      if (entry) items.push(entry);
+    }
+    return { items, more: page.start + items.length < page.total };
+  }
+  async function noteAttachments(text) {
+    let body = text;
+    const attachments = [];
+    while (attachments.length < 64) {
+      const tail = /\n\[\[(\/garden\/[^\s\]]{1,320})\]\]$/.exec(body);
+      if (!tail || !pathPattern.test(tail[1])) break;
+      const item = await resolveLink(tail[1], true);
+      attachments.unshift({ ...(item || { unavailable: true }), raw: tail[0].slice(1) });
+      body = body.slice(0, tail.index);
+    }
+    return { original: text, body, attachments };
+  }
+  async function noteLinks(text) {
+    if (typeof text !== 'string' || !text.includes('/garden/')) return {};
+    const parts = [];
+    const links = new Map();
+    // Explicit insertions can sit next to prose. Bare pasted addresses must
+    // stand alone, so URLs inside external links are never made interactive.
+    const tokens = /\[\[(\/garden\/[^\s\]]{1,320})\]\]|(?<!\S)(\/garden\/\S{1,320})(?!\S)/g;
+    let offset = 0;
+    for (const match of text.matchAll(tokens)) {
+      const [raw, wrapped, plain] = match;
+      const path = wrapped ?? plain;
+      if (!pathPattern.test(path)) continue;
+      if (!links.has(raw)) {
+        if (links.size >= 64) break;
+        const item = await resolveLink(path, !!wrapped);
+        links.set(raw, item ? { ...item, raw } : { raw, unavailable: true });
+      }
+      const item = links.get(raw);
+      // A link on its own line is already labeled by its button. Keep
+      // the label in running prose so the sentence still makes sense.
+      const line = (match.index === 0 || text[match.index - 1] === '\n') &&
+        (match.index + raw.length === text.length || text[match.index + raw.length] === '\n');
+      parts.push(text.slice(offset, line && match.index > 0 ? match.index - 1 : match.index),
+        line ? '' : item.title ?? 'Unavailable link');
+      offset = match.index + raw.length;
+    }
+    return links.size ? { links: [...links.values()], displayText: parts.join('') + text.slice(offset) } : {};
+  }
   // Saved references are private to this Home profile. Resolve the names,
   // parent labels and even the count against the current reachable set.
   // Walk the references and probe atlas_identity, never scan the library.
@@ -1448,6 +1553,9 @@ async function atlasPages(
     forgetSearches,
     tagIndex,
     savedPage,
+    noteTargets,
+    noteLinks,
+    noteAttachments,
     resolveAddress,
     visible,
     visibleOriginal,

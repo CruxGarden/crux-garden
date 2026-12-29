@@ -239,6 +239,30 @@ private struct AppPlayer: View {
   }
 }
 
+private struct NoteDestination: Decodable {
+  struct Origin: Decodable { let graftId: String? }
+  let id, title, kind, path, location, raw: String?
+  let context: Origin?
+  var label: String { title ?? "Unavailable link" }
+  var icon: String {
+    switch kind {
+    case "home": return "house"
+    case "note": return "note.text"
+    case "folder": return "folder"
+    case "version": return "clock.arrow.circlepath"
+    case "app": return "square.grid.2x2"
+    case "settings": return "gearshape"
+    case "file": return "doc"
+    default: return "link.badge.plus"
+    }
+  }
+  var token: String { raw ?? "[[" + (path ?? "") + "]]" }
+}
+private struct NoteChoices: Decodable {
+  let items: [NoteDestination]
+  let more, indexing: Bool?
+}
+
 private struct Shelf: Decodable {
   struct Page: Decodable {
     let start, total, limit: Int
@@ -247,7 +271,8 @@ private struct Shelf: Decodable {
   }
   struct Row: Decodable, Identifiable {
     let id, title: String
-    let parent, text: String?
+    let parent, text, displayText: String?
+    let links: [NoteDestination]?
     let garden, canCreate, modifiable: Bool
     let tags: [String]?
     let openable, linked, original: Bool?
@@ -495,6 +520,11 @@ struct LinkedHome: View {
   @State private var op = ""
   @State private var title = ""
   @State private var draft = ""
+  @State private var attachments: [NoteDestination] = []
+  @State private var pickingLink = false
+  @State private var lookup = ""
+  @State private var choices: NoteChoices?
+  @State private var choiceStart = 0
   @State private var busy = false
   @State private var notice = ""
   private enum Connection { case offline, revoked }
@@ -502,6 +532,7 @@ struct LinkedHome: View {
   @State private var playing = false
   @State private var retryVisit: HomeVisit?
   @State private var graphStart = 0
+  @State private var front: String?
   @State private var term = ""
   @State private var query = ""
   @State private var destination: Folders.Directory?
@@ -519,7 +550,7 @@ struct LinkedHome: View {
     guard let data else { return nil }
     return HomeVisit(
       id: data.focus, query: query, lastFile: lastFile, page: data.shelf?.start ?? 0, mode: mode,
-      group: graphStart, graft: data.place?.graft)
+      group: graphStart, graft: data.place?.graft, front: front)
   }
   private func revisit(forward: Bool) {
     guard let target = forward ? history.forward : history.back, let previous = location, let link else { return }
@@ -571,12 +602,12 @@ struct LinkedHome: View {
   }
   private func read(
     _ home: Link, _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0,
-    _ group: Int = 0, restoring: HomeVisit? = nil
+    _ group: Int = 0, restoring: HomeVisit? = nil, linkedGraft: String? = nil
   ) async throws {
     let q = filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
     let origin = data?.place
     let via = origin?.shortcuts.contains(id) == true ? origin?.apps : (data?.focus == id ? origin?.graft : nil)
-    let graft = restoring == nil ? via : restoring?.graft
+    let graft = restoring == nil ? (linkedGraft ?? via) : restoring?.graft
     let context = graft?.addingPercentEncoding(withAllowedCharacters: .alphanumerics).map { "&graft=" + $0 } ?? ""
     let endpoint = view == 0 || !filter.isEmpty ? "/api/shelf?view=files" : "/api/atlas?compact=1&place=1" + context
     let path = endpoint + "&id=" + id + "&start=" + String(start) + "&query=" + q
@@ -585,23 +616,28 @@ struct LinkedHome: View {
     interruption = nil
     retryVisit = nil
     playing = false
+    let samePlace = data?.focus == next.focus
     data = next
     graphStart =
       next.focus == id && (next.shelf?.start ?? 0) == start && group < next.results.count
       ? group : 0
     term = filter
     query = filter
-    mode = view
+    // Restore the selected pearl by identity. A stale visit can resolve to a different place.
+    let groupRows = next.results.dropFirst(graphStart).prefix(6)
+    let preferred = restoring?.front ?? (samePlace ? front : nil)
+    front = groupRows.first { $0.id == preferred }?.id ?? groupRows.first?.id
+    mode = view >= 3 && next.current?.garden != true ? 2 : view
     if view == 0 { lastFile = next.focus }
   }
   private func browse(
     _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0, follow: Bool = false,
-    group: Int = 0
+    group: Int = 0, linkedGraft: String? = nil
   ) {
     guard let link else { return }
     let previous = location
     perform {
-      try await read(link, id, start, filter, view, group)
+      try await read(link, id, start, filter, view, group, linkedGraft: linkedGraft)
       if follow { history.follow(from: previous, to: location) }
     }
   }
@@ -655,7 +691,7 @@ struct LinkedHome: View {
     guard let link else { return }
     let body: [String: Any] = [
       "op": action == "folder" ? "create" : action, "revision": revision, "id": id,
-      "title": title, "garden": action == "folder", "text": draft, "parent": parent ?? "",
+      "title": title, "garden": action == "folder", "text": ["create", "edit"].contains(action) ? linkedText : draft, "parent": parent ?? "",
       "to": destination?.id ?? "",
     ]
     perform {
@@ -674,6 +710,69 @@ struct LinkedHome: View {
       if created { history.follow(from: previous, to: location) }
     }
   }
+  private var linkedText: String {
+    draft + attachments.map { "\n" + $0.token }.joined()
+  }
+  private func beginNote(_ item: Shelf.Row?) {
+    op = item == nil ? "create" : "edit"
+    draft = item?.text ?? ""
+    attachments = []
+    pickingLink = false
+    choices = nil
+    while attachments.count < 64,
+      let entry = item?.links?.first(where: { $0.token.hasPrefix("[[") && draft.hasSuffix("\n" + $0.token) }) {
+      attachments.insert(entry, at: 0)
+      draft.removeLast(1 + entry.token.count)
+    }
+  }
+  private func findLink(_ start: Int) {
+    guard let link, let term = lookup.trimmingCharacters(in: .whitespacesAndNewlines)
+      .addingPercentEncoding(withAllowedCharacters: .alphanumerics), !term.isEmpty else { return }
+    perform {
+      let page: NoteChoices = try await link.call("/api/note-targets?query=\(term)&start=\(start)")
+      choices = page
+      choiceStart = start
+      if page.items.isEmpty {
+        notice = page.indexing == true ? "Atlas is indexing. Try again shortly." : "No matching items."
+      }
+    }
+  }
+  @ViewBuilder private func notePicker() -> some View {
+    ForEach(attachments.indices, id: \.self) { i in
+      let entry = attachments[i]
+      Button { attachments.remove(at: i) } label: {
+        HStack { Label(entry.label, systemImage: entry.icon); Spacer(); Image(systemName: "xmark") }
+      }.accessibilityLabel("Remove link to " + entry.label).buttonStyle(PlasmaButton(style: style))
+    }
+    Button(pickingLink ? "Cancel link" : "Add link", systemImage: "link") {
+      pickingLink.toggle()
+      lookup = ""
+      choices = nil
+      notice = ""
+    }.buttonStyle(PlasmaButton(style: style))
+    if pickingLink {
+      PlasmaInput("Find in Atlas or paste an address", text: $lookup, style: style)
+        .onChange(of: lookup) { choices = nil }
+      Button("Find") { findLink(0) }.buttonStyle(PlasmaButton(style: style))
+        .disabled(lookup.isEmpty || lookup.utf16.count > 256)
+      if let choices {
+        ForEach(choices.items, id: \.id) { entry in
+          Button {
+            attachments.append(entry)
+            pickingLink = false
+          } label: {
+            Label(entry.label + (entry.location.map { " · " + $0 } ?? ""), systemImage: entry.icon)
+          }.buttonStyle(PlasmaButton(style: style))
+            .disabled(entry.id == nil || attachments.contains { $0.token == entry.token } ||
+              attachments.count >= 64 || linkedText.utf16.count + entry.token.utf16.count + 1 > 12000)
+        }
+        HStack {
+          if choiceStart > 0 { Button("Previous") { findLink(choiceStart - 6) } }
+          if choices.more == true { Button("Next") { findLink(choiceStart + 6) } }
+        }
+      }
+    }
+  }
   @ViewBuilder private func editor(_ item: Shelf.Row, _ revision: String) -> some View {
     if ["create", "folder", "rename"].contains(op) {
       PlasmaInput("Name", text: $title, style: style)
@@ -683,6 +782,7 @@ struct LinkedHome: View {
                   text: $draft, style: style, axis: .vertical)
         .accessibilityIdentifier("liveDraft").lineLimit(3...12)
     }
+    if op == "create" || op == "edit" { notePicker() }
     HStack {
       Button("Cancel") {
         op = ""
@@ -697,13 +797,12 @@ struct LinkedHome: View {
   @ViewBuilder private func organize(_ item: Shelf.Row, _ data: Shelf) -> some View {
     HStack {
       if item.canCreate {
-        Button("New note") { op = "create" }
+        Button("New note") { beginNote(nil) }
         Button("New folder") { op = "folder" }
       }
       if item.modifiable && item.text != nil {
         Button("Edit note") {
-          op = "edit"
-          draft = item.text ?? ""
+          beginNote(item)
         }
       }
       if item.modifiable {
@@ -791,7 +890,11 @@ struct LinkedHome: View {
 
   @ViewBuilder private func content(_ data: Shelf, _ item: Shelf.Row) -> some View {
     if let meta = data.detail {
-      Text(data.place?.app == nil ? meta.kind(folder: item.garden) : "App").font(.headline)
+      Text(meta.version ? "Saved version" : data.place?.app == nil ? meta.kind(folder: item.garden) : "App").font(.headline)
+      if meta.version, let parent = item.parent {
+        Button("View current") { browse(parent, 0, "", 2, follow: true) }
+          .buttonStyle(PlasmaButton(style: style))
+      }
       if let ancestors = meta.ancestors, !ancestors.isEmpty {
         VStack(alignment: .leading, spacing: 0) {
           Text("Location").font(.subheadline).foregroundStyle(quiet)
@@ -814,11 +917,30 @@ struct LinkedHome: View {
         }
       }
     }
+    if let meta = data.detail, meta.note, !meta.version, let count = meta.children, count > 0,
+       let page = data.shelf {
+      let versions = data.results.dropFirst(graphStart).prefix(6).filter { $0.parent == item.id }
+      if versions.isEmpty {
+        Button("Show versions") { jump(0, in: page) }.buttonStyle(PlasmaButton(style: style))
+      }
+      ForEach(versions) { version in
+        Button(version.title) { browse(version.id, 0, "", 2, follow: true) }
+          .buttonStyle(PlasmaButton(style: style))
+      }
+      if count > 6 && !versions.isEmpty { graphPager(page, total: count) }
+    }
     ForEach(query.isEmpty ? (item.tags ?? []) : [], id: \.self) { tag in
       Button("#" + tag) { browse(lastFile, 0, "#" + tag, follow: true) }
     }
     if query.isEmpty, let text = item.text, let link {
-      NoteReading(title: item.title, text: text, style: style) {
+      ForEach(item.links ?? [], id: \.raw) { entry in
+        Button {
+          if let id = entry.id { browse(id, 0, "", 2, follow: true, linkedGraft: entry.context?.graftId) }
+        } label: {
+          Label(entry.label, systemImage: entry.icon)
+        }.accessibilityLabel(entry.label).disabled(entry.id == nil).buttonStyle(PlasmaButton(style: style))
+      }
+      NoteReading(title: item.title, text: text, displayText: item.displayText, style: style) {
         guard let id = item.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
           let current: Shelf = try? await link.call("/api/shelf?view=files&id=" + id + "&start=0&query="),
           current.revision == data.revision, current.focus == item.id, let row = current.current,
@@ -887,15 +1009,17 @@ struct LinkedHome: View {
     let start = offset - offset % page.limit
     if start == page.start {
       graphStart = offset - start
+      front = data?.results.dropFirst(graphStart).first?.id
     } else if let data {
-      browse(data.focus, start, query, 1, group: offset - start)
+      browse(data.focus, start, query, mode, group: offset - start)
     }
   }
 
-  @ViewBuilder private func graphPager(_ page: Shelf.Page) -> some View {
+  @ViewBuilder private func graphPager(_ page: Shelf.Page, total count: Int? = nil) -> some View {
+    let total = count ?? page.total
     let first = page.start + graphStart
-    let last = (page.total - 1) / 6 * 6
-    let range = "\(first + 1)–\(min(first + 6, page.total)) of \(page.total)"
+    let last = (total - 1) / 6 * 6
+    let range = "\(first + 1)–\(min(first + 6, total)) of \(total)"
     HStack {
       Button { jump(first - 6, in: page) } label: { Image(systemName: "chevron.left") }
         .accessibilityLabel("Previous group").disabled(first == 0)
@@ -920,6 +1044,48 @@ struct LinkedHome: View {
       Button { jump(first + 6, in: page) } label: { Image(systemName: "chevron.right") }
         .accessibilityLabel("Next group").disabled(first >= last)
     }.disabled(busy)
+  }
+
+  @ViewBuilder private func collection(_ data: Shelf) -> some View {
+    let rows = Array(data.results.dropFirst(graphStart).prefix(6))
+    if rows.isEmpty {
+      Text("Nothing here yet").foregroundStyle(quiet)
+    } else {
+      if mode == 3 {
+        // Paging belongs to the collection. Opening the front pearl alone pushes a visit.
+        TabView(selection: Binding(get: { front ?? rows[0].id }, set: { front = $0 })) {
+          ForEach(rows) { child in
+            Button {
+              front = child.id
+              browse(child.id, 0, "", child.garden ? 3 : 2, follow: true)
+            } label: {
+              VStack(spacing: 22) {
+                Pearl(item: child.pearl, diameter: 84)
+                Text(child.title).font(.headline).lineLimit(2)
+              }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Open " + child.title).tag(child.id)
+          }
+        }.tabViewStyle(.page(indexDisplayMode: rows.count > 1 ? .always : .never)).frame(height: 246)
+      } else {
+        ForEach(rows) { child in
+          Button {
+            front = child.id
+            browse(child.id, 0, "", child.garden ? 4 : 2, follow: true)
+          } label: {
+            HStack {
+              Pearl(item: child.pearl, diameter: 18)
+              Text(child.title).lineLimit(2)
+              Spacer()
+              Image(systemName: "chevron.forward")
+            }.frame(minHeight: 44)
+          }.buttonStyle(.plain).accessibilityLabel(child.title)
+        }
+      }
+      Button(mode == 3 ? "Browse" : "Orbit") { mode = mode == 3 ? 4 : 3 }
+        .accessibilityIdentifier("collection-toggle")
+        .buttonStyle(PlasmaButton(style: style, compact: true))
+      if let page = data.shelf, page.total > 6 { graphPager(page) }
+    }
   }
 
   @ViewBuilder private func files(_ data: Shelf, _ item: Shelf.Row) -> some View {
@@ -951,7 +1117,7 @@ struct LinkedHome: View {
         }
       }
       HStack(spacing: 0) {
-        ForEach(0..<3, id: \.self) { view in
+        ForEach(item.garden && query.isEmpty ? [0, 1, mode == 4 ? 4 : 3, 2] : [0, 1, 2], id: \.self) { view in
           Button {
             if view == 0 {
               browse(
@@ -965,7 +1131,7 @@ struct LinkedHome: View {
               browse(item.id, 0, "", view)
             }
           } label: {
-            Text(["Files", "Graph", "Meta"][view]).frame(maxWidth: .infinity, minHeight: 44)
+            Text(["Files", "Graph", "Meta", "Orbit", "Browse"][view]).lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: .infinity, minHeight: 44)
           }.buttonStyle(PlasmaButton(style: style, compact: true, chosen: mode == view, flat: true))
             .accessibilityAddTraits(mode == view ? .isSelected : [])
         }
@@ -1001,7 +1167,9 @@ struct LinkedHome: View {
           VStack(alignment: .leading) { replayButtons(changes, data.revision) }
         }
       }
-      if mode == 1 {
+      if mode == 3 || mode == 4 {
+        collection(data)
+      } else if mode == 1 {
         let parent = data.detail == nil ? nil : data.items.first { $0.id == item.parent }
         let visible = Array(data.results.dropFirst(graphStart).prefix(6))
         let near = [parent].compactMap { $0 }.filter { row in !visible.contains { $0.id == row.id } } + visible
@@ -1064,6 +1232,8 @@ struct LinkedHome: View {
     bin = nil
     confirming = false
     op = ""
+    attachments = []
+    choices = nil
     draft = ""
     title = ""
   }
@@ -1174,7 +1344,7 @@ struct LinkedHome: View {
   }
   var body: some View {
     GeometryReader { box in
-      let hero = box.size.height > 540 && browsing && mode != 1 && !searching
+      let hero = box.size.height > 540 && browsing && (mode == 0 || mode == 2) && !searching
       VStack(spacing: 8) {
         top
         ScrollView {

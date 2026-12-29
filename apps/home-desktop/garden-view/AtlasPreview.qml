@@ -277,7 +277,7 @@ Rectangle {
             }
             Rectangle {
                 width:parent.width; height:previewBody.height+32
-                visible:!!excerpt.text
+                visible:!!excerpt.text || !!pane.item.links?.length
                 radius:host.mood.radius; color:host.mood.well
                 Column {
                     id:previewBody
@@ -291,8 +291,16 @@ Rectangle {
                         id:excerpt; objectName:"atlasExcerpt"
                         width:parent.width; lineHeight:1.3
                         text:pane.item.unreadable ? "Content unavailable" :
+                            pane.item.displayText!==undefined ? pane.item.displayText :
                             pane.item.text!==undefined ? (pane.item.text || "Empty") :
                             pane.appSummary[pane.item.role] || pane.item.description || ""
+                    }
+                    NoteLinks {
+                        width:parent.width
+                        colors:pane.host.finishColors
+                        family:pane.host.mood.family
+                        links:pane.item.links || []
+                        onChosen:(link,slot)=>pane.host.jump(link.id,null,link.context || null,true)
                     }
                 }
             }

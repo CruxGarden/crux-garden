@@ -1364,6 +1364,20 @@ async function openFiles(
     }
 
     async function request(msg, signal, rechecking) {
+      if (msg.op === 'noteTargets') {
+        if (typeof msg.body === 'string' && msg.body.length <= 12000 && shell &&
+            msg.revision === revision && visibleUntil === undefined && !msg.browser) {
+          const atlas = await projection();
+          return { revision, ...(await atlas.noteAttachments(msg.body)) };
+        }
+        const { query, start = 0 } = msg;
+        if (!shell || msg.revision !== revision || visibleUntil !== undefined ||
+            typeof query !== 'string' || !query.trim() || query.length > 320 ||
+            !Number.isSafeInteger(start) || start < 0 || start > 10000000)
+          return { revision, error: 'Reopen the note to link an item.' };
+        const atlas = await projection();
+        return { revision, targets: await atlas.noteTargets(query.trim(), start) };
+      }
       if (msg.op === 'mediaLibrary') {
         try {
           const library = libraries.get(msg.value?.app);
@@ -1768,11 +1782,13 @@ async function openFiles(
               (await visible(msg.id)) &&
               msg.revision === revision,
           );
+          const text = previewText(Buffer.from(saved.bytes));
           return {
             revision,
             focus: msg.id,
             contentOnly: true,
-            text: previewText(Buffer.from(saved.bytes)),
+            text,
+            ...(info.file === 'note.txt' && !msg.browser && await atlas.noteLinks(text)),
           };
         } catch {
           return {
@@ -2035,9 +2051,11 @@ async function openFiles(
           requireOk(r?.file && !hidden(i));
           const text =
             r.size <= maxPreviewBytes ? previewText(await content(r.id)) : null;
+          const references = shell && !msg.browser && r.file === 'note.txt'
+            ? await (await projection()).noteLinks(text) : {};
           if (msg.contentOnly)
-            return { revision, focus: r.id, contentOnly: true, text };
-          return { ...answer(r.id), text };
+            return { revision, focus: r.id, contentOnly: true, text, ...references };
+          return { ...answer(r.id), text, ...references };
         }
         if (msg.op === 'unwatch') {
           requireOk(!msg.browser && msg.id === root && !pending && !staged);
@@ -2765,6 +2783,7 @@ async function openFiles(
               Object.assign(detail, image);
             } else {
               Object.assign(detail, excerpt(bytes));
+              if (note) Object.assign(detail, await atlas.noteLinks(detail.text));
             }
           } catch {
             detail.unreadable = true;
@@ -3421,6 +3440,10 @@ async function openFiles(
       pairingScope: Object.freeze({ ...scope }),
       openDuringBuild,
       currentRevision: () => revision,
+      async noteLinks(text) {
+        if (!shell || !text?.includes('/garden/')) return {};
+        return (await projection()).noteLinks(text);
+      },
       indexSlice: async () => !!indexed && indexed.indexSlice(),
       // The loopback client may inspect one reachable branch. Never accept
       // an arbitrary navigation packet, destination role or a filesystem path.

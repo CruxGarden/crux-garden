@@ -163,6 +163,7 @@ struct NoteCopy: FileDocument {
 struct NoteReading: View {
   let title: String
   let text: String
+  let displayText: String?
   let style: LightingStyle
   let validate: () async -> Bool
   @Environment(\.scenePhase) private var phase
@@ -173,7 +174,7 @@ struct NoteReading: View {
   @State private var failed = false
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(verbatim: text).font(.title3).lineSpacing(5).lineLimit(6).textSelection(.enabled)
+      Text(verbatim: displayText ?? text).font(.title3).lineSpacing(5).lineLimit(6).textSelection(.enabled)
       Button("Read note", systemImage: "doc.text") { reading = true }
         .buttonStyle(PlasmaButton(style: style))
     }
@@ -181,7 +182,7 @@ struct NoteReading: View {
     .sheet(isPresented: $reading) {
       NavigationStack {
         ScrollView {
-          Text(verbatim: text).font(.title3).lineSpacing(5).textSelection(.enabled)
+          Text(verbatim: displayText ?? text).font(.title3).lineSpacing(5).textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading).padding()
         }
         .background(style.color(\.panel)).foregroundStyle(style.color(\.ink))

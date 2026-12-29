@@ -1356,6 +1356,14 @@ Rectangle {
                 titleSize:win.mood.type.titleSize
                 family:win.mood.family; ink:win.mood.ink; textSize:18
                 text:files.previewText??""
+                footer: Component {
+                    NoteLinks {
+                        colors:win.finishColors
+                        family:win.mood.family
+                        links:files.previewLinks
+                        onChosen:(link,slot)=>files.followNoteLink(link)
+                    }
+                }
                 onBackRequested:win.showCrux(false)
             }
             Column {

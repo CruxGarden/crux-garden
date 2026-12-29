@@ -622,7 +622,16 @@ def connected(runtime, screen):
         pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
         if APPS_ONLY:
-            for name in ('Graph', 'Go to', 'Apps', 'Go to', 'Night sky', 'Meta', 'Run app'):
+            action('Orbit', wait_for_text('Orbit'))
+            action('Browse', wait_for_text('Browse'))
+            action('Dewdrop', wait_for_text('Dewdrop'))
+            action('Early light', wait_for_text('Early light'))
+            saved = screen('atlas-version', 'Early light', 'Saved version')
+            if any(n['text'] == 'Open in Files' for n in saved):
+                raise ValueError('Version has a Files action')
+            action('View current', saved)
+            wait_for_text('Early light')
+            for name in ('Open in Files', 'Settings', 'Graph', 'Go to', 'Apps', 'Go to', 'Night sky', 'Meta', 'Run app'):
                 action(name,wait_for_text(name))
                 time.sleep(.5)
             action('Increase Stars',wait_for_text('Stars'))

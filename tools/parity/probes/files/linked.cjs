@@ -111,13 +111,14 @@ async function main() {
     }
     const initial = await api('shelf');
     const id = initial.items[0].id;
+    const settings = appsOnly ? (await api('note-targets?query=Settings')).items[0] : null;
     const note = await api('shelf', {
       op: 'create',
       id,
       garden: false,
       revision: initial.revision,
       title: 'Dewdrop',
-      text: 'Silver',
+      text: appsOnly ? 'Silver\n[[' + settings.path + ']]' : 'Silver',
     });
     const folder = await api('shelf', {
       op: 'create',
@@ -164,6 +165,11 @@ async function main() {
     };
     if (appsOnly) {
       await home.navigate({ v:1, op:'hello', id:0 });
+      const {result: saved} = await home.navigate({
+        v: 1, id: 2, op: 'mark', cruxId: note.focus, title: 'Early light', revision,
+      });
+      assert.ok(saved.snapshotId);
+      revision = (await api('shelf')).revision;
       original = await builder({ action:'save', kind:'app', title:'Night sky',
         body:'# Game\n= Stars\n[ ] Ready\n> Rules\n# Rules\nCount the stars.\n> Game' });
       original = await builder({ action:'addToApps', id:original.id });

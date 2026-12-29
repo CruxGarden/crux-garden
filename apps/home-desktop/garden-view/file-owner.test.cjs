@@ -7085,3 +7085,71 @@ test('Atlas verifies bounded excerpts of older copies only after a full check', 
   assert.deepEqual(await store.previewPrefix(entry), bytes.subarray(0, 16384));
   await assert.rejects(store.verify(entry), /integrity/);
 });
+
+test('Note links resolve by identity, follow moves and hide unavailable names', async (t) => {
+  const owner = await openFiles(api, temp(t), undefined, undefined, false);
+  t.after(() => owner.close());
+  let state = await owner.request({ op: 'read', windowed: true });
+  const root = state.rows[0].id;
+  const call = async (op, args = {}) => {
+    const result = await owner.request({ op, windowed: true, revision: state.revision, ...args });
+    assert.ifError(result.error);
+    state = result;
+    return result;
+  };
+  const create = async (title, description = '', garden = false) =>
+    (await call('create', { id: root, value: { title, garden, description } })).focus;
+  const folder = await create('Research', '', true);
+  const id = await create('Stargazing', 'July');
+  const find = async (query) => (await call('noteTargets', { query })).targets.items;
+  const [star] = await find('Stargazing');
+  assert.equal(star.id, id);
+  assert.equal(star.kind, 'note');
+  assert.equal((await find(star.path))[0].id, id);
+  assert.equal((await find('Settings'))[0].kind, 'settings');
+  assert.equal((await find(star.path + '?gate=' + root))[0].context.gateId, root);
+  assert.deepEqual(await find(star.path + '?gate=' + folder), []);
+  assert.deepEqual(await find(star.path + '?gate=' + root + '&gate=' + root), []);
+  assert.deepEqual(await find(star.path + '?graft=' + folder), []);
+  await owner.navigate({ v: 1, op: 'hello', id: 0 });
+  const { snapshotId } = (await owner.navigate({
+    v: 1, op: 'mark', id: 2, revision: state.revision, cruxId: id, title: 'Night',
+  })).result;
+  assert.ok(snapshotId);
+  state = await owner.request({ op: 'read', windowed: true });
+  const saved = star.path + '?growth=' + snapshotId;
+  const [version] = await find(saved);
+  assert.equal(version.kind, 'version');
+  assert.equal(version.id, snapshotId);
+  assert.equal(version.title, 'Night');
+  assert.deepEqual(await find(star.path + '?growth=' + folder), []);
+  assert.equal((await owner.noteLinks('Text\n[[' + saved + ']]\n[[' + star.path + ']]')).displayText, 'Text');
+  const body = 'See [[' + star.path + ']] or ' + star.path;
+  const note = await create('Index', body);
+  const read = () => call('preview', { id: note, contentOnly: true });
+  const before = await read();
+  const original = 'A note\n[[' + star.path + ']]';
+  const editor = await call('noteTargets', { body: original });
+  assert.equal(editor.body, 'A note');
+  assert.equal(editor.attachments[0].title, 'Stargazing');
+  assert.equal(editor.body + '\n' + editor.attachments[0].raw, original);
+  assert.equal(before.text, body);
+  assert.equal(before.displayText, 'See Stargazing or Stargazing');
+  const inspect = (await owner.navigate({ v: 1, id: 1, op: 'atlasPreview', cruxId: note, revision: state.revision })).result.detail;
+  assert.equal(inspect.links[0].id, id);
+  await call('rename', { id, value: { title: 'First light' }, expectedParent: root });
+  assert.equal((await read()).links[0].title, 'First light');
+  await call('move', { id, value: folder, expectedParent: root });
+  const moved = await read();
+  assert.equal(moved.links[0].id, id);
+  assert.equal(moved.links[0].path, '/garden/' + folder + '/crux/' + id);
+  assert.equal(moved.links[1].unavailable, true);
+  await call('trash', { id: folder, expectedParent: root });
+  const hidden = await read();
+  assert.ok(hidden.links.every((link) => !link.title && !link.id && link.unavailable));
+  assert.deepEqual(await find(star.path), []);
+  await call('trash', { id: folder, expectedParent: root });
+  assert.equal((await read()).links[0].id, id);
+  await call('edit', { id: note, expectedParent: root, value: 'https://example.org' + star.path + ' ' + star.path + '?gate=bogus' });
+  assert.equal((await read()).links, undefined);
+});

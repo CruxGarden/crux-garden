@@ -441,7 +441,7 @@ Item {
             draftToken=reply.token
             titleInput.text=reply.title
             if (!reply.garden && reply.description) {
-                noteInput.text=reply.description
+                loadNote(reply.description)
                 noteInput.cursorPosition=0
             }
         }
@@ -457,20 +457,20 @@ Item {
     function keepInterruptedNote() {
         if (!host.embedded || !draftTarget || (!submittingNote && (!sheet.visible || sheet.exit.running))) return false
         const edit=dialog==="Edit note"
-        if (edit ? noteInput.text===draftTarget.original :
-            dialog!=="New note" || (!titleInput.text && !noteInput.text)) return false
+        if (edit ? noteValue()===draftTarget.original :
+            dialog!=="New note" || (!titleInput.text && !noteValue())) return false
         return fileSession.keepDraft(recoverySlot,draftTarget.id,edit,
-                                     edit?draftTarget.title:titleInput.text,noteInput.text)
+                                     edit?draftTarget.title:titleInput.text,noteValue())
     }
     // A recovery preview borrows the editor until the library changes.
     // Preserve edits under the original identity and clear even hidden fields.
     function closeRecovery(keep) {
         if (recoverySlot<0) return
-        if (keep) fileSession.keepDraft(recoverySlot,draftTarget.id,false,titleInput.text,noteInput.text)
+        if (keep) fileSession.keepDraft(recoverySlot,draftTarget.id,false,titleInput.text,noteValue())
         recoverySlot=-1
         draftTarget=null
         titleInput.text=""
-        noteInput.text=""
+        loadNote("")
         confirmDiscard=false
     }
     function sourceField(name,row) {
@@ -775,6 +775,7 @@ Item {
     property var previewText:null
     property var previewMedia:null
     function clearReader() {
+        previewLinks=[]
         previewMedia=null
         previewText=null
         if (!fixedClock && fileMode) fileSession.releaseMedia()
@@ -1048,7 +1049,7 @@ Item {
                 ui.menu("New note",ui.folder)
                 ui.recoverySlot=reply.recovery.slot
                 titleInput.text=reply.recovery.title
-                noteInput.text=reply.recovery.text
+                ui.loadNote(reply.recovery.text)
                 ui.notice="Check for an earlier save first. A copy will go in “"+ui.rows[ui.folder].title+"”."
                 return
             }
@@ -1077,6 +1078,24 @@ Item {
             }
             ui.busy=false
             if (!ui.importing) ui.pausing=false
+            if (ui.command==="noteTargets" || ui.command==="loadLinks") {
+                if (!sheet.visible || !noteArea.visible) return
+                if (reply.revision!==ui.revision || reply.error || ui.externalChange) {
+                    ui.notice="Library changed. Reopen the note to add links."
+                    return
+                }
+                if (ui.command==="loadLinks") {
+                    if (reply.attachments && noteInput.text===reply.original) {
+                        ui.attachments=reply.attachments
+                        noteInput.text=reply.body
+                    }
+                } else if (ui.linking) {
+                    ui.targets=reply.targets?.items || []
+                    ui.moreLinks=!!reply.targets?.more
+                    if (!ui.targets.length) ui.notice=reply.targets?.indexing ? "Atlas is indexing. Try again shortly." : "No matching items."
+                }
+                return
+            }
             if (ui.command==="mediaLibrary") { liveLibrary.received(reply); return }
             if (ui.command==="jellyfinExport") { mediaCopy.received(reply); return }
             if (ui.command==="layout") {
@@ -1192,7 +1211,8 @@ Item {
                     return
                 }
                 if (reply.focus===host.currentId) {
-                    ui.previewText=reply.text ?? null
+                    ui.previewText=reply.displayText ?? reply.text ?? null
+                    ui.previewLinks=reply.links || []
                     ui.previewMedia=reply.media ?? null
                 } else ui.clearReader()
                 return
@@ -1260,15 +1280,17 @@ Item {
                 if (reply.error) ui.toast(reply.error)
                 else if ((reply.commandFocus ?? reply.focus)===ui.rows[ui.subject].id) {
                     ui.menu("Edit note",ui.subject)
-                    noteInput.text=reply.text
+                    ui.loadNote(reply.text)
                     ui.notice="Review changes to “"+ui.rows[ui.subject].title+"” before saving."
                 }
                 return
             }
             if (ui.command==="preview") {
                 if (reply.error) ui.toast(reply.error)
-                else if (reply.focus===ui.rows[ui.chosen].id && host.expanded)
-                    ui.previewText=reply.text ?? null
+                else if (reply.focus===ui.rows[ui.chosen].id && host.expanded) {
+                    ui.previewText=reply.displayText ?? reply.text ?? null
+                    ui.previewLinks=reply.links || []
+                }
                 return
             }
             // A concurrent removal must not leave a hidden note in the reader.
@@ -1410,6 +1432,60 @@ Item {
             ui.visit(Math.max(0,at))
         }
     }
+    // Link rows travel in the note bytes so ordinary save, version, recovery
+    // and Undo preserve them. Keep their addresses out of the writing area.
+    property var attachments:[]
+    property var targets:[]
+    property bool linking:false
+    property int linkPage:0
+    property bool moreLinks:false
+    property var previewLinks:[]
+    function noteValue() {
+        return noteInput.text+attachments.map(link=>"\n"+link.raw).join("")
+    }
+    function loadNote(text) {
+        linking=false
+        targets=[]
+        linkQuery.text=""
+        attachments=[]
+        noteInput.text=text
+        if (!host.embedded || !text || !text.includes("[[/garden/") || importing || busy || offline) return
+        command="loadLinks"
+        busy=fileSession.send({op:"noteTargets",revision,body:text})
+    }
+    function findLinks(start) {
+        if (!linking || busy || importing || offline || !linkQuery.text.trim()) return
+        targets=[]
+        linkPage=start
+        moreLinks=false
+        notice=""
+        command="noteTargets"
+        busy=fileSession.send({op:command,revision,query:linkQuery.text.trim(),start})
+        if (!busy) notice="Atlas is busy. Try again."
+    }
+    function addLink(link) {
+        const raw="[["+link.path+"]]"
+        if (attachments.some(row=>row.id===link.id && row.raw===raw)) {
+            notice="Already linked."
+            return
+        }
+        if (noteValue().length+1+raw.length>12000 || attachments.length>=64) {
+            notice="This note has no room for another link."
+            return
+        }
+        attachments=attachments.concat([Object.assign({},link,{raw})])
+        linking=false
+        linkQuery.text=""
+        targets=[]
+        notice=""
+        noteInput.forceActiveFocus()
+    }
+    function followNoteLink(link) {
+        if (!host.embedded || !link?.id || !host.homeScene.linked || externalChange || busy || offline) return
+        const entry=shelfPosition(items.indexOf(chosen))
+        host.homeScene.revealPlace(link.id,()=>host.showCrux(false),GardenView.Meta,link.context || null)
+        if (host.homeScene.mapOpen) atlasReturn=entry
+    }
     function menu(name,i) {
         if (busy || offline) return
         if (importing) {
@@ -1428,7 +1504,7 @@ Item {
         directory=null
         if (name==="Move" && livePicker) loadFolders(rows[selecting?folder:0].id)
         titleInput.text=name==="Tags"?(rows[i].tags||[]).join(", "):name==="Rename"?rows[i].title:""
-        noteInput.text=name==="Edit note"?rows[i].description:""
+        loadNote(name==="Edit note"?rows[i].description:"")
         sheet.open()
         if (name==="Edit note") Qt.callLater(()=>noteInput.forceActiveFocus())
         else if(form.visible) Qt.callLater(()=>titleInput.forceActiveFocus())
@@ -1450,11 +1526,11 @@ Item {
             return
         }
         if (dialog==="Edit note" || dialog==="New note") {
-            if (noteInput.text.length>12000 || (dialog==="New note" && !title)) return
+            if (ui.noteValue().length>12000 || (dialog==="New note" && !title)) return
             submittingNote=!fixedClock
             if (dialog==="Edit note") {
                 sheet.close()
-                apply("edit",target,noteInput.text,target)
+                apply("edit",target,noteValue(),target)
                 return
             }
         }
@@ -1463,12 +1539,12 @@ Item {
         draftToken=""
         sheet.close()
         if (token) {
-            apply("confirmGyro",0,{token:token,title:title,garden:dialog==="New folder",description:noteInput.text},-1)
+            apply("confirmGyro",0,{token:token,title:title,garden:dialog==="New folder",description:noteValue()},-1)
             return
         }
         if (dialog==="Rename") apply("rename",target,{title:title},chosen)
         else apply("create",target,{title:title,garden:dialog==="New folder",
-                          type:dialog==="New folder"?"":"Note",description:noteInput.text,art:12},-1)
+                          type:dialog==="New folder"?"":"Note",description:noteValue(),art:12},-1)
     }
     function paste() {
         if (!clipboard || busy || offline || importing) return
@@ -3258,13 +3334,73 @@ Item {
                         onAccepted:ui.save()
                     }
                     C.ScrollView {
-                        visible:ui.dialog==="New note" || ui.dialog==="Edit note";width:parent.width;height:125
+                        id:noteArea; visible:ui.dialog==="New note" || ui.dialog==="Edit note";width:parent.width;height:125
                         C.TextArea {
                             id:noteInput; objectName:"cruxNote"; textFormat:TextEdit.PlainText; wrapMode:TextEdit.Wrap; padding:12
                             font.family:ui.theme.family;font.pixelSize:16
                             placeholderText:"Write a note";color:ui.theme.ink;placeholderTextColor:ui.theme.secondary
                             background:Rectangle {radius:15;color:ui.theme.well}
                         }
+                    }
+                    NoteLinks {
+                        width:parent.width
+                        colors:ui.host.finishColors
+                        family:ui.theme.family
+                        removing:true
+                        links:noteArea.visible ? ui.attachments : []
+                        onChosen:(link,slot)=>ui.attachments=ui.attachments.filter((_,i)=>i!==slot)
+                    }
+                    Btn {
+                        objectName:"addNoteLink"
+                        visible:noteArea.visible && ui.host.embedded && !ui.importing
+                        enabled:!ui.busy && !ui.offline
+                        width:parent.width
+                        text:ui.linking ? "Cancel link" : "Add link"
+                        onClicked:{
+                            ui.linking=!ui.linking
+                            ui.notice=""
+                            ui.targets=[]
+                            ui.moreLinks=false
+                            ui.linkPage=0
+                            linkQuery.text=""
+                            if (ui.linking) linkQuery.forceActiveFocus()
+                            else noteInput.forceActiveFocus()
+                        }
+                    }
+                    Row {
+                        visible:noteArea.visible && ui.linking
+                        width:parent.width; spacing:8
+                        C.TextField {
+                            id:linkQuery; objectName:"noteLinkSearch"
+                            width:parent.width-findLink.width-parent.spacing; height:44
+                            enabled:!ui.busy; maximumLength:320
+                            placeholderText:"Find in Atlas or paste an address"
+                            Accessible.name:placeholderText
+                            color:ui.theme.ink; placeholderTextColor:ui.theme.secondary
+                            font.family:ui.theme.family; font.pixelSize:16
+                            leftPadding:14; background:Rectangle {radius:17;color:ui.theme.well}
+                            onAccepted:ui.findLinks(0)
+                            onTextChanged:{ui.targets=[];ui.linkPage=0;ui.moreLinks=false}
+                        }
+                        Btn {
+                            id:findLink; text:"Find"; objectName:"findNoteLink"
+                            enabled:!ui.busy && !!linkQuery.text.trim()
+                            onClicked:ui.findLinks(0)
+                        }
+                    }
+                    NoteLinks {
+                        width:parent.width
+                        colors:ui.host.finishColors
+                        family:ui.theme.family
+                        links:noteArea.visible && ui.linking ? ui.targets : []
+                        locations:true
+                        onChosen:(link,slot)=>ui.addLink(link)
+                    }
+                    Row {
+                        visible:noteArea.visible && ui.linking && (ui.moreLinks || ui.linkPage>0)
+                        spacing:8
+                        Btn { text:"Previous"; enabled:!ui.busy && ui.linkPage>0; onClicked:ui.findLinks(ui.linkPage-6) }
+                        Btn { text:"Next"; enabled:!ui.busy && ui.moreLinks; onClicked:ui.findLinks(ui.linkPage+6) }
                     }
                     Ink {
                         visible:ui.dialog==="Tags"; width:parent.width; wrapMode:Text.Wrap
@@ -3284,7 +3420,7 @@ Item {
                         }
                     }
                     Ink { visible:!!ui.notice; text:ui.notice; width:parent.width; wrapMode:Text.Wrap }
-                    Ink { visible:noteInput.text.length>12000; text:"Limit notes to 12,000 characters" }
+                    Ink { visible:ui.noteValue().length>12000; text:"Limit notes to 12,000 characters" }
                     Btn {
                         objectName:"saveFileForm"
                         text:ui.recoverySlot>=0?"Save a copy":["Rename","Tags","Edit note"].includes(ui.dialog)?"Save":"Create"

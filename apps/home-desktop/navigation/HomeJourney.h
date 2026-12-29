@@ -1845,6 +1845,32 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (!nameInput || !noteInput || ui.property("dialog").toString()!="New note") return 92;
     nameInput->setProperty("text","Watching the sky");
     noteInput->setProperty("text","Bring the telescope up before sunrise.");
+    // Route lookup goes through the actual owner. The editor shows a labelled
+    // control, saves the address, and removes it without changing the prose.
+    auto *linkField=manager->findChild<QObject *>("noteLinkSearch");
+    auto *addLink=manager->findChild<QObject *>("addNoteLink");
+    auto *findLink=manager->findChild<QObject *>("findNoteLink");
+    if (!linkField || !addLink || !findLink || !wait([&]{return manager->property("dialogReady").toBool();}) ||
+        !QMetaObject::invokeMethod(addLink,"click")) return 92;
+    linkField->setProperty("text","Settings");
+    if (!QMetaObject::invokeMethod(findLink,"click") || !wait([&]{return idle() &&
+        ui.property("targets").property("length").toInt()>0;},"find a note link")) return 92;
+    auto buttonIn=[&](auto &self,QQuickItem *node)->QQuickItem *{
+        if (node->isVisible() && node->objectName()=="noteLink0") return node;
+        for (auto *child:node->childItems()) if (auto *match=self(self,child)) return match;
+        return nullptr;
+    };
+    auto linkButton=[&]{return buttonIn(buttonIn,window->contentItem());};
+    if (!linkButton() || linkButton()->property("text")!="Settings" ||
+        !QMetaObject::invokeMethod(linkButton(),"click")) return 92;
+    const auto linkedText=ui.property("noteValue").callWithInstance(ui).toString();
+    if (!linkedText.contains("[[/garden/") || !linkedText.contains(ids["settings"].toString())) return 92;
+    ui.property("loadNote").callWithInstance(ui,{linkedText});
+    if (!wait([&]{return idle() && linkButton() && linkButton()->property("text")=="Settings";},"reopen note link")) return 92;
+    capture("NoteLink.png");
+    if (!QMetaObject::invokeMethod(linkButton(),"click") ||
+        ui.property("noteValue").callWithInstance(ui).toString()!="Bring the telescope up before sunrise.") return 92;
+    qInfo()<<"Note link lookup, insertion, reopening and removal passed";
     capture("NewCrux.png");
     ui.property("save").callWithInstance(ui);
     if (!wait([&]{

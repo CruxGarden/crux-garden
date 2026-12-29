@@ -12,6 +12,7 @@ C.ScrollView {
     required property int textSize
     property string title:""
     property int titleSize:textSize
+    property Component footer
     signal backRequested()
     padding:22; clip:true; contentWidth:availableWidth
     focus:visible
@@ -65,5 +66,6 @@ C.ScrollView {
             background:null; padding:0
             Keys.onPressed:event=>viewer.navigate(event)
         }
+        Loader { width:parent.width; active:viewer.visible && !!viewer.footer; sourceComponent:viewer.footer }
     }
 }

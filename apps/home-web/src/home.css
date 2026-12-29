@@ -1408,3 +1408,14 @@ nav button[aria-current='page']:disabled {
     }
   }
 }
+
+.note-link {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 0.5em;
+  overflow-wrap: anywhere;
+}
+.note-link svg {
+  flex-shrink: 0;
+}

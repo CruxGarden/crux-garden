@@ -47,6 +47,19 @@ final class NavigationTests: XCTestCase {
     }
     try await pair("invite")
     if "FIXTURE_APPS" == "1" {
+      try tap("Orbit")
+      let list = app.buttons["collection-toggle"]
+      XCTAssertTrue(list.waitForExistence(timeout: 8))
+      try tap("collection-toggle")
+      try tap("Dewdrop")
+      try tap("Early light")
+      XCTAssertTrue(app.staticTexts["Saved version"].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.buttons["Open in Files"].exists)
+      try tap("View current")
+      XCTAssertTrue(app.buttons["Early light"].waitForExistence(timeout: 8))
+      try tap("Open in Files")
+      try tap("Settings")
+      XCTAssertTrue(app.staticTexts["Settings"].firstMatch.waitForExistence(timeout: 8))
       try tap("Graph")
       try tap("Go to")
       try tap("Apps")

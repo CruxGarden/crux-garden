@@ -593,3 +593,40 @@ test(
     assert.equal(new URL(page.url()).search, '');
   },
 );
+
+test('Web note links show the current icon and name, open Atlas and return to the note', { timeout: 60000 }, async (t) => {
+  const { home } = await profile(t);
+  const { rows, revision } = await home.request({ op: 'read' });
+  const library = rows[0].id;
+  const note = await home.request({
+    op: 'create', id: library, revision,
+    value: { title: 'Research log', description: 'Look here.' },
+  });
+  assert.ifError(note.error);
+  const browser = await visitBrowser(t);
+  t.after(() => closeVisitBrowser(browser));
+  const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 0.5 });
+  page.setDefaultTimeout(8000);
+  await page.goto(home.url);
+  await button(page, 'Atlas').waitFor({ timeout: 30000 });
+  await click(page, 'Research log');
+  await click(page, 'Edit note');
+  await click(page, 'Add link');
+  await page.getByLabel('Find in Atlas or paste an address').fill('Settings');
+  await click(page.getByRole('region',{ name:'Choose a link' }), 'Find');
+  await page.getByRole('button', { name: /^Settings ·/ }).click();
+  await click(page, 'Save');
+  const links = page.getByRole('group', { name:'Note links' });
+  await button(links, 'Settings').locator('svg').waitFor();
+  assert.equal(await page.locator('p.note').innerText(), 'Look here.');
+  await click(links, 'Settings');
+  const atlas = page.getByRole('region', { name:'Atlas', exact:true });
+  await atlas.getByRole('heading', { name:'Settings', exact:true }).waitFor();
+  await click(atlas, 'Back');
+  await click(page, 'Edit note');
+  assert.equal(await page.locator('textarea').inputValue(), 'Look here.');
+  await click(page, 'Remove link to Settings');
+  await click(page, 'Save');
+  await button(page, 'Edit note').waitFor();
+  assert.equal(await links.count(), 0);
+});

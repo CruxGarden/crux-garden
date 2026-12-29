@@ -115,13 +115,22 @@ function compactAtlas({ nodes, edges, window, detail, revision, place }, paired)
 async function browserCommand(owner, input, tag, shelf, ticket, device) {
   if (!input && tag === '"' + owner.currentRevision() + '"') return [304];
   const windowed = !!shelf;
+  async function selectedNote(reply) {
+    const data = snapshot(reply, !!device);
+    // A shelf read may focus the containing folder while the client reads
+    // one of its notes. A write returns the edited item as the new focus.
+    const selected = data.items.find((row) => row.id === ((!input && shelf?.id) || data.focus));
+    if (windowed && selected?.text?.includes('/garden/'))
+      Object.assign(selected, await owner.noteLinks(selected.text));
+    return data;
+  }
   async function write(msg) {
     const reply = ticket
       ? await owner.browserWrite(msg, ticket, input.op, device)
       : await owner.request(msg);
     if (!reply || reply.progress) return [409];
     if (reply.error) return [422];
-    const data = snapshot(reply, !!device);
+    const data = await selectedNote(reply);
     if (ticket && reply.history) data.history = reply.history;
     return [200, data];
   }
@@ -151,7 +160,7 @@ async function browserCommand(owner, input, tag, shelf, ticket, device) {
           revision: owner.currentRevision(),
         });
   if (state.progress) return [200, { progress: state.progress }];
-  if (!input) return [200, snapshot(state, !!device)];
+  if (!input) return [200, await selectedNote(state)];
   if (['move', 'trash', 'restore', 'rename', 'syncTags'].includes(input.op)) {
     // Re-resolve both ends against this revision. Restore never takes a
     // destination, and cannot toggle a visible Crux back into Trash.
@@ -605,7 +614,7 @@ async function startHome(
     if (phone) {
       const read =
         req.method === 'GET' &&
-        (path === '/api/atlas' ||
+        (path === '/api/atlas' || path === '/api/note-targets' ||
           (phone.manage && ['/api/trash', '/api/destinations'].includes(path)));
       const previewRead = preview && (req.method === 'GET' || req.method === 'HEAD');
       const householdPost = (calendar || controls) && req.method === 'POST';
@@ -631,6 +640,7 @@ async function startHome(
         '/api/preview',
         '/api/shelf',
         '/api/atlas',
+        '/api/note-targets',
         '/api/destinations',
         '/api/trash',
       ].includes(path)
@@ -725,6 +735,21 @@ async function startHome(
       start < 0
     )
       return send(400);
+    if (path === '/api/note-targets') {
+      if (req.method !== 'GET') return send(405);
+      if (!query.trim() || start > 10000000) return send(400);
+      try {
+        const result = await betweenItems(() =>
+          phone && !phone.allowed() ? null : owner.request({
+            op: 'noteTargets', query, start, revision: owner.currentRevision(), browser: true,
+          }));
+        if (!result || (phone && !phone.allowed())) return send(403);
+        if (!result.targets) return send(409);
+        return send(200, JSON.stringify(result.targets), 'application/json');
+      } catch {
+        return send(500);
+      }
+    }
     if (path === '/api/preview') {
       if (phone && params.has('document')) return send(403);
       if (req.method !== 'GET' && !(phone && req.method === 'HEAD')) return send(405);
@@ -993,6 +1018,7 @@ async function startHome(
       const [status, data] = await submit(
         phone && input ? () => grants.run(apply) : apply,
       );
+      if (phone && !phone.allowed()) return send(403);
       send(status, JSON.stringify(data), 'application/json');
     } catch {
       send(500);

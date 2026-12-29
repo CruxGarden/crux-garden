@@ -1,3 +1,4 @@
+import { NoteEditor, LinkName, type Link } from './NoteLinks';
 import { GardenVisit } from './GardenVisit';
 import { OriginalPreview } from './OriginalPreview';
 import { useWeather } from './Weather';
@@ -19,6 +20,8 @@ type Item = {
   title: string;
   garden: boolean;
   text?: string;
+  displayText?: string;
+  links?: Link[];
   tags?: string[];
   modifiable: boolean;
   canCreate: boolean;
@@ -240,6 +243,7 @@ function App() {
     select,
     search,
     setAtlas,
+    followLink,
     page,
     graph,
     project,
@@ -924,17 +928,10 @@ function App() {
                       )}
                       {(draft.op === 'edit' ||
                         (draft.op === 'create' && !draft.garden)) && (
-                        <label>
-                          Note
-                          <textarea
-                            autoFocus={draft.op === 'edit'}
-                            maxLength={12000}
-                            value={draft.text}
-                            onChange={(e) =>
-                              edit({ ...draft, text: e.target.value })
-                            }
-                          />
-                        </label>
+                        <NoteEditor text={draft.text} focus={draft.op === 'edit'}
+                          links={draft.op === 'edit' ? (current.links ?? []) : []}
+                          token={key!} revision={garden.revision}
+                          edit={text=>edit({...draft,text})}/>
                       )}
                       <div className="actions">
                         <button
@@ -1005,7 +1002,13 @@ function App() {
                       ))}
                       {current.text !== undefined ? (
                         <>
-                          <p className="note">{current.text || 'Empty note'}</p>
+                          <p className="note">{current.displayText ?? (current.text || 'Empty note')}</p>
+                          {current.links && <div className="actions" role="group" aria-label="Note links">
+                            {current.links.map(link=><button key={link.raw} disabled={link.unavailable}
+                              onClick={()=>{ if(!link.unavailable) followLink(link.id,link.context?.graftId); }}>
+                              <LinkName item={link}/>
+                            </button>)}
+                          </div>}
                           <div className="actions">
                             <button
                               className="primary"

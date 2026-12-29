@@ -84,6 +84,9 @@ export function useHomeNavigation() {
   return {
     ...current,
     select,
+    followLink: (focus: string, graft?: string) =>
+      navigate({ ...current, query: '', start: 0, atlas: true,
+        graph: { ...graph, focus, graft, view: 'Meta' } }, true),
     setAtlas: (atlas: boolean) => navigate({ ...current, atlas }),
     page: (start: number, group = 0) =>
       navigate({ ...current, start, graph: { ...graph, group } }),
