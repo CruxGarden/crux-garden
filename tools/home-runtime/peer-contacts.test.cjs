@@ -511,6 +511,9 @@ test(
     // page below creates an empty context for every restarted Home. Trying to
     // launch a second container on the same side collides with the first.
     const native = new Map();
+    // Reuse the existing response observer. Keep just the worst gap between
+    // playback acknowledgements during the synthetic microphone handoff.
+    let micTiming;
     // Only the comparison digits cross the simulated human handoff. Inspect
     // the actual stages returned by the shared service, never a UI self-report.
     const linkedStages=[];
@@ -552,7 +555,13 @@ test(
       const trace = [];
       p.on('response', (response) => {
         if (new URL(response.url()).pathname !== '/api/visit-contacts') return;
-        const { op, phase } = response.request().postDataJSON();
+        const { op, phase, action: media } = response.request().postDataJSON();
+        if (micTiming?.page === p && op === 'tvPlayback' && media === 'audio') {
+          const now = performance.now();
+          if (micTiming.last !== undefined)
+            micTiming.gap = Math.max(micTiming.gap, now - micTiming.last);
+          micTiming.last = now;
+        }
         const action = op === 'exchange' ? phase : op;
         if (
           [
@@ -2084,20 +2093,78 @@ test(
                 const prior=await energy();
                 assert.equal(typeof prior,'number');
                 const sample=Buffer.alloc(2400,32).toString('base64');
-                for(let n=0;n<7;n++){
-                  linked.input('voice',sample);
-                  await new Promise(resolve=>setTimeout(resolve,50));
+                // Keep sending synthetic mic frames while checking playback and
+                // focus. A short burst can trip the real 1.5 s silence watchdog
+                // while the remote browser is still collecting audio stats.
+                micTiming={page:a,gap:0};
+                const micFeed=setInterval(()=>linked.input('voice',sample),50);
+                try {
+                  // Check the live indicator as the mic starts, then again
+                  // after the receiver reports audio. Distinguish a dropped
+                  // link from a missing indicator without logging call data.
+                  const panel=a.locator('.peer-call');
+                  const live=panel.getByText('TV microphone live.',{exact:true});
+                  const lost=panel.getByText('Home controls disconnected. Your call continues here.',{exact:true});
+                  async function requireLiveMic() {
+                    const status=await live.or(lost).filter({visible:true}).innerText();
+                    if (status.trim()!=='TV microphone live.') {
+                      checkpoint('tv-mic-disconnected');
+                      assert.fail('TV mic link dropped during playback');
+                    }
+                  }
+                  await requireLiveMic();
+                  checkpoint('tv-mic-started');
+                  await a.waitForFunction(()=>window.voiceHeard);
+                  for(let n=0;n<12 && (await energy())<=prior;n++)
+                    await new Promise(resolve=>setTimeout(resolve,50));
+                  assert.ok((await energy())>prior,'Missing TV sound at the second Garden');
+                  await requireLiveMic();
+                  checkpoint('tv-mic');
+                  observations.tvMicrophone=true;
+                  const stopMic=a.locator('.peer-call[data-focused]')
+                    .getByRole('button',{name:'Stop TV mic',exact:true});
+                  await panel.getByRole('button',{name:'Focus call',exact:true}).click();
+                  try {
+                    // Inspect one focused layout. Serial whole-page queries on
+                    // a live video call can stall the renderer feeding the mic.
+                    // Never click a replacement computer microphone control.
+                    const focusedStop=stopMic.and(a.locator(':focus'));
+                    const layout=await focusedStop.evaluate((target)=>{
+                      const root=target.closest('.peer-call');
+                      const visible=(selector,text)=>[...root.querySelectorAll(selector)].some(el=>
+                        el.textContent.trim()===text && el.checkVisibility({visibilityProperty:true}) &&
+                        el.getBoundingClientRect().height>0);
+                      return {
+                        show:visible('button','Show visit'),
+                        playing:visible('.call-state span','Playing on TV'),
+                        live:visible('[role="status"]','TV microphone live.'),
+                        picture:root.querySelector('.call-picture').getBoundingClientRect().height,
+                      };
+                    });
+                    assert.ok(layout.show && layout.playing && layout.live,'Missing focused TV controls or live status');
+                    assert.ok(layout.picture > a.viewportSize().height / 2,
+                      'The live mic notice must leave room for the video');
+                    checkpoint('tv-mic-focused');
+                    await focusedStop.click();
+                  } catch (error) {
+                    // The disconnect notice lives under hidden details in
+                    // focus mode. Check the sender without logging its ID.
+                    if ((await input())[0]===original) checkpoint('tv-mic-disconnected');
+                    else if (await stopMic.isVisible()) checkpoint('tv-mic-control');
+                    throw error;
+                  }
+                } catch (error) {
+                  // Never forward Playwright logs, which can contain page text.
+                  const stage=/intercepts pointer events/.test(error.message) ? 'covered'
+                    : /element is not stable/.test(error.message) ? 'moving'
+                    : /performing click action/.test(error.message) ? 'click'
+                    : 'waiting';
+                  t.diagnostic('TV_AUDIO ' + stage + ' ' + Math.round(micTiming.gap));
+                  throw error;
+                } finally {
+                  micTiming=undefined;
+                  clearInterval(micFeed);
                 }
-                await a.waitForFunction(()=>window.voiceHeard);
-                for(let n=0;n<12 && (await energy())<=prior;n++)
-                  await new Promise(resolve=>setTimeout(resolve,50));
-                assert.ok((await energy())>prior,'Missing TV sound at the second Garden');
-                await a.getByText('TV microphone live.',{exact:false}).waitFor();
-                checkpoint('tv-mic');
-                observations.tvMicrophone=true;
-                await button(a,'Focus call').click();
-                await a.getByText('Playing on TV',{exact:true}).waitFor();
-                await button(a,'Stop TV mic').click();
                 await tv.closed();
                 await a.getByText('Playing on TV',{exact:true}).waitFor({state:'detached'});
                 await button(a,'Show visit').click();
@@ -5328,16 +5395,24 @@ test(
       const prior = await energy();
       assert.ok(prior.every(Number.isFinite));
       const sample = Buffer.alloc(2400, 32).toString('base64');
-      for (let i = 0; i < 10; i++) {
-        input('voice', sample);
-        await new Promise(resolve => setTimeout(resolve, 50));
+      // A TV sends a frame every 50 ms until the handoff ends. Keep it
+      // running while both receivers are queried, including when the test
+      // observer is late. Never extend the mic's production silence limit.
+      const feed = setInterval(() => input('voice', sample), 50);
+      try {
+        await live.waitFor({ timeout: 2500 });
+        await new Promise(resolve => setTimeout(resolve, 500));
+        for (let i = 0; i < 12; i++) {
+          if ((await energy()).every((n, j) => n > prior[j])) {
+            assert.ok(await live.isVisible(), 'Group TV mic dropped while receivers were active');
+            return;
+          }
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        assert.fail('TV audio did not reach both other Homes');
+      } finally {
+        clearInterval(feed);
       }
-      await live.waitFor({ timeout: 2500 });
-      for (let i = 0; i < 12; i++) {
-        if ((await energy()).every((n, j) => n > prior[j])) return;
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
-      assert.fail('TV audio did not reach both other Homes');
     }
     async function restoredMic(senders = 2) {
       await remoteSound(false);
@@ -7156,10 +7231,17 @@ test(
   },
 );
 
+// Three Homes share one scenario. Give the final parallel ICE and contact
+// comparison its own budget in addition to the two earlier rings, chooser
+// interactions, signed reply checks and message delivery.
+const inboxComparisonMs = 32_000;
 test(
   'several saved contacts can ring, but only the first verified request reaches the owner',
-  { timeout: 45000 },
+  { timeout: 45_000 + inboxComparisonMs },
   async (t) => {
+    const startedAt = performance.now();
+    const stage = (name) =>
+      t.diagnostic('INBOX_STEP ' + name + ' ' + Math.round(performance.now() - startedAt));
     const { meetingFile, origin, server } = await family(t, 9000);
     const start = setup(t);
     const home = await start('owner', { meetingFile });
@@ -7232,6 +7314,7 @@ test(
     await begin.click();
     await button('Keep listening in Home').click();
     await button('Visit · Listening').waitFor();
+    stage('listening');
     const incoming = oak.ask();
     const decline = button('Decline visit');
     await decline.waitFor();
@@ -7250,6 +7333,7 @@ test(
     assert.deepEqual(await (await incoming).json(), { declined: true });
     assert.deepEqual(errors, []);
     // The other contact is no longer busy, so a fresh wait can admit them.
+    stage('declined');
     const next = home.api(listen);
     const reply = fern.ask();
     const { id, review } = await next;
@@ -7279,6 +7363,7 @@ test(
       ]);
     // Reopen the signed chooser. Accepting must use the actual caller's
     // identity, even if they were neither first nor the previous caller.
+    stage('replay-blocked');
     await button('Clear selection').click();
     await button('Saved contacts').click();
     await button('Listen for several people').click();
@@ -7286,6 +7371,7 @@ test(
       await page.getByRole('checkbox', { name }).check();
     await begin.click();
     await button('Keep listening in Home').click();
+    await button('Visit · Listening').waitFor();
     const visitor = await browser.newPage({ reducedMotion: 'reduce' });
     visitor.setDefaultTimeout(9000);
     await limitRequests(visitor, new URL(fern.url).origin, false, errors);
@@ -7294,6 +7380,7 @@ test(
       visitor.getByRole('button', { name, exact: true }).click();
     await press('Saved contacts');
     await press('Owner');
+    stage('calling');
     await press('Ask to visit');
     await button('Accept visit').waitFor();
     assert.match(
@@ -7301,11 +7388,26 @@ test(
       /Fern would like to visit/,
     );
     await button('Accept visit').click();
+    // Both peers gather ICE candidates and verify the saved contact before
+    // showing digits. Wait for the same comparison step as the TV visit,
+    // without changing the shorter timeout for ordinary UI interactions.
+    stage('comparing');
     const digits = await Promise.all(
-      [page, visitor].map((p) => p.locator('.visit-number').innerText()),
+      [page, visitor].map(async (p, index) => {
+        await p
+          .getByRole('button', { name: 'Numbers match', exact: true })
+          .waitFor({ timeout: inboxComparisonMs });
+        const expected = index === 0 ? 'Fern' : 'Owner';
+        await p
+          .getByText('Saved contact verified · ' + expected, { exact: true })
+          .waitFor();
+        return p.locator('.visit-number').innerText();
+      }),
     );
-    assert.match(digits[0], /^\d{4} \d{4}$/);
-    assert.equal(digits[0], digits[1]);
+    // Keep verification digits out of assertion diagnostics.
+    assert.ok(/^\d{4} \d{4}$/.test(digits[0]));
+    assert.ok(digits[0] === digits[1], 'Saved visit comparison mismatch');
+    stage('matched');
     await button('Numbers match').click();
     await press('Numbers match');
     const message = page.getByRole('textbox', {
@@ -7316,6 +7418,7 @@ test(
     await message.press('Enter');
     await visitor.getByText('Welcome home', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.captures), 0);
+    stage('delivered');
     await button('Leave visit').click();
     assert.deepEqual(errors, []);
     t.diagnostic(

@@ -25,6 +25,8 @@ class GardenTrial : Activity() {
 
 class HomeLink(private val host: GardenTrial) {
     class Failure(val status: Int) : Exception()
+    internal fun preview(id: String, revision: String, recheck: Boolean): JSONObject =
+        error("Unexpected file preview in the isolated Calendar fixture")
     private val recovery = host.intent.getStringExtra("recovery")
     private val heldRead = if (recovery?.startsWith("review-retry") == true) 3 else 2
     private val seconds = if (recovery == null) 3600 else 3
@@ -94,6 +96,16 @@ class HomeLink(private val host: GardenTrial) {
         else android.util.Log.i("CalendarProbe", "$op allowed=$allowed")
         check(path == "/api/agenda")
         if (!allowed) throw Failure(403)
+        host.intent.getStringExtra("opening")?.let { mode ->
+            android.util.Log.i("OpeningProbe", "$mode $read $op")
+            check(op == "list" && upload == null)
+            when (mode) {
+                "reconnect" -> if (read == 1) throw java.io.EOFException()
+                "offline" -> throw java.net.SocketException()
+                "denied" -> throw Failure(403)
+                "identity" -> throw java.security.cert.CertificateException()
+            }
+        }
         if (op == "reviewTimer" && recovery?.startsWith("review") == true) {
             check(read == heldRead + 1 && System.currentTimeMillis() > deadline + 1000)
             checkNotNull(upload).send(byteArrayOf(1)) { java.io.ByteArrayOutputStream() }

@@ -245,6 +245,11 @@ label {
     margin-bottom: 1rem;
     padding: 1rem;
   }
+  /* History can wrap the Files toolbar onto a second line. When search
+     results include paths, leave room for two matches and both tool rows. */
+  section:has(> .row.match) {
+    max-height: max(27rem, 40dvh);
+  }
   section > .actions {
     gap: 0.375rem;
     margin-bottom: 0.75rem;
@@ -1014,6 +1019,11 @@ dialog.visit:has(> .peer-call[data-focused]) {
   align-items: center;
   justify-content: center;
   gap: 0.7em;
+}
+/* The call stacks vertically in focus mode. A full-row flex basis on
+   the live TV notice would otherwise shrink the video to its minimum. */
+.visit .peer-call[data-focused] > p[role='status'] {
+  flex: none;
 }
 .visit .peer-call[data-focused] .call-state p {
   flex: none;

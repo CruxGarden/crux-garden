@@ -720,6 +720,8 @@ async function main() {
       steps.splice(1, steps.length - 1, ...reviews);
     }
     const previewReads = [];
+    const successfulReads = () =>
+      previewReads.filter(([method, status]) => method === 'GET' && status === 200).length;
     function observePreview({request, response}) {
       if (request.socket.encrypted && request.url.startsWith('/api/preview?'))
         previewReads.push([request.method, response.statusCode]);
@@ -732,7 +734,13 @@ async function main() {
         await api('devices', { op: 'previews', id: phone.id, enabled });
       }
       steps.splice(1, steps.length - 1, ['allow-previews', () => authorize(true)],
-        ['stop-previews', () => authorize(false)]);
+        ['at-meta', () => {
+          assert.equal(successfulReads(), 2);
+        }],
+        ['stop-previews', () => {
+          assert.equal(successfulReads(), 3);
+          return authorize(false);
+        }]);
     }
     let pending = false;
     control.on('request', async (req, res) => {
@@ -780,10 +788,10 @@ async function main() {
           finished.unsubscribe(observePreview);
           assert.equal(!!devices[0].previews, false);
           const restricted = previewReads.some(([method, status]) => method === 'GET' && status === 403);
-          const seen = previewReads.filter(([method, status]) => method === 'GET' && status === 200).length >= 2;
+          const seen = successfulReads() >= 2;
           const revoked = previewReads.some(([method, status]) => method === 'HEAD' && status === 403);
           assert.ok(restricted && seen && revoked, JSON.stringify(previewReads));
-          console.log('FILE_PREVIEW_OWNER ' + JSON.stringify([restricted, seen, revoked]));
+          console.log('FILE_PREVIEW_OWNER ' + JSON.stringify([restricted, seen, revoked, successfulReads() === 3]));
           return;
         }
         if (accessOnly) {

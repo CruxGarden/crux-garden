@@ -17,7 +17,8 @@ def days(work, target):
     if target == 'android':
         app = 'apps/home-android'
         compiler = ['bash', os.environ['KOTLINC']] if 'KOTLINC' in os.environ else ['kotlinc']
-        run(*compiler, f'{app}/trial/AgendaMonth.kt', f'{app}/tests/AgendaMonthCheck.kt',
+        run(*compiler, f'{app}/trial/AgendaMonth.kt', f'{app}/trial/ReadRecovery.kt',
+            f'{app}/tests/AgendaMonthCheck.kt',
             '-include-runtime', '-d', work / 'days.jar')
         return run('java', '-jar', work / 'days.jar')
     if target == 'web':

@@ -14,6 +14,7 @@ type Visit = {
   atlas: boolean;
   graph: Projection;
   previous?: string;
+  next?: string;
 };
 
 function initial(): Visit {
@@ -48,10 +49,12 @@ export function useHomeNavigation() {
   function navigate(next: Visit, follow = false) {
     let visit = history.state?.visit ?? crypto.randomUUID();
     if (follow) {
-      remember(visit, current);
+      // A fresh branch replaces Forward. Only link entries created by this tab.
+      const destination = crypto.randomUUID();
+      remember(visit, { ...current, next: destination });
       history.replaceState({ item: current.selected, visit }, '', '/');
-      next = { ...next, previous: visit };
-      visit = crypto.randomUUID();
+      next = { ...next, previous: visit, next: undefined };
+      visit = destination;
       history.pushState({ item: next.selected, visit }, '', '/');
     } else if (!history.state?.visit || history.state.item !== next.selected) {
       history.replaceState({ item: next.selected, visit }, '', '/');
@@ -80,8 +83,12 @@ export function useHomeNavigation() {
     project: (change: Partial<Projection>, follow = false) =>
       navigate({ ...current, graph: { ...current.graph, ...change } }, follow),
     back:
-      current.previous && cache.current.get(current.previous)?.atlas
+      current.previous && cache.current.has(current.previous)
         ? () => history.back()
+        : undefined,
+    forward:
+      current.next && cache.current.has(current.next)
+        ? () => history.forward()
         : undefined,
   };
 }

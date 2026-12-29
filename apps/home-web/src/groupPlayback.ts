@@ -13,7 +13,7 @@ export function sendGroupPlayback(
     [...remote.values()],
     send,
     fail,
-    ({ signal, read, show, failed }) => {
+    ({ signal, read, show, takePicture, failed }) => {
       const blocked = new Set(cameraOff);
       const pictures = new Map<
         number,
@@ -81,7 +81,7 @@ export function sendGroupPlayback(
           const now = performance.now();
           for (const [seat, { at }] of pictures)
             if (now - at > 500) erase(seat);
-          if (!dirty || !pictures.size) return;
+          if (!dirty || !pictures.size || !takePicture()) return;
           dirty = false;
           const seats = [...pictures.keys()].sort((a, b) => a - b);
           const cols = Math.ceil(Math.sqrt(seats.length));

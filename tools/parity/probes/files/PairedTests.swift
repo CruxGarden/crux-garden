@@ -62,12 +62,20 @@ final class NavigationTests: XCTestCase {
       let photo = app.images["Photo preview"]
       let image = photo.waitForExistence(timeout: 8)
       XCTAssertTrue(image)
+      try tap("Meta")
+      XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 8))
+      XCTAssertFalse(photo.exists)
+      _ = try await step("at-meta")
+      try tap("Preview")
+      let metaImage = photo.waitForExistence(timeout: 8)
+      XCTAssertTrue(metaImage)
       _ = try await step("stop-previews")
       let withdrawn = denial.waitForExistence(timeout: 16) && !photo.exists
       XCTAssertTrue(withdrawn)
+      try tap("Files")
       try tap("linkedBack")
       XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
-      let evidence = XCTAttachment(string: "[\(text),\(image),\(withdrawn)]")
+      let evidence = XCTAttachment(string: "[\(text),\(image),\(withdrawn),\(metaImage)]")
       evidence.name = "file-preview"
       evidence.lifetime = .keepAlways
       add(evidence)
@@ -106,10 +114,21 @@ final class NavigationTests: XCTestCase {
       try tap("Edit note")
       let edit = app.descendants(matching: .any)["liveDraft"].firstMatch
       XCTAssertTrue(edit.waitForExistence(timeout: 5))
+      // Require the typed value before backgrounding, then resolve the
+      // field again after activation. Never retype a missing draft.
+      func requireDraft(_ value: String, stage: String) throws {
+        let field = app.descendants(matching: .any).matching(
+          NSPredicate(format: "identifier == %@ AND value == %@", "liveDraft", value)).firstMatch
+        guard field.waitForExistence(timeout: 5) else {
+          throw NSError(domain: stage, code: 1)
+        }
+      }
       edit.tap()
       edit.typeText("Fog")
+      try requireDraft("FogSilver", stage: "Entered draft")
       XCUIDevice.shared.press(.home)
       app.activate()
+      try requireDraft("FogSilver", stage: "Resumed draft")
       XCTAssertEqual(edit.value as? String, "FogSilver")
       try tap("Save")
       let warning = app.staticTexts.matching(
@@ -124,6 +143,7 @@ final class NavigationTests: XCTestCase {
       XCTAssertTrue(edit.waitForExistence(timeout: 5))
       edit.tap()
       edit.typeText("Forest")
+      try requireDraft("ForestGolden", stage: "Updated draft")
       try tap("Save")
       XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))
       let undoEdit = app.buttons["Undo note edit"]

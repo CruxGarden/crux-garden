@@ -632,12 +632,17 @@ class GardenTrial : Activity() {
         val previous=location()
         val path=if(mode=="Files" || query.isNotEmpty())"/api/shelf?view=files" else "/api/atlas?compact=1"
         val url=path+"&id="+android.net.Uri.encode(id)+"&start="+start+"&query="+android.net.Uri.encode(query)
-        var data=link!!.call(url)
+        val owner = checkNotNull(link)
+        fun page() = readDirectoryPage(url) { path ->
+            check(!isDestroyed && link === owner)
+            owner.call(path)
+        }
+        var data = page()
         var polls=0
         while(data.has("progress")){
             check(++polls<1800 && !isDestroyed)
             Thread.sleep(150)
-            data=link!!.call(url)
+            data = page()
         }
         data.getJSONArray("items")
         link!!.history.current(data.opt("revision"))
@@ -1004,6 +1009,26 @@ class GardenTrial : Activity() {
                     if(total>6)page.addView(graphPager(total,shelf.getInt("limit")),full,wrap)
                 }
             }else{
+                if (filter.isEmpty() && openable && !item.garden && item.text == null &&
+                    (0 until rows.length()).any { index ->
+                        val candidate = rows.getJSONObject(index)
+                        candidate.getString("id") == item.id && candidate.opt("original") == true
+                    }) {
+                    val previewMode = liveMode
+                    control("Preview") {
+                        val home = link
+                        if (home != null && !pending && resumed) {
+                            closePreview()
+                            val preview = PhonePreview(this, style, home, item, revision) {
+                                connected && resumed && !isFinishing && !isDestroyed && !pending &&
+                                    home === link && liveId == item.id && liveMode == previewMode && data === snapshot
+                            }
+                            filePreview = preview
+                            preview.open()
+                        }
+                    }
+                    gap()
+                }
                 detail?.let{meta->
                     val atlas=AtlasDetail(meta::opt)
                     page.addView(label(atlas.kind(item.garden),18))
@@ -1036,25 +1061,6 @@ class GardenTrial : Activity() {
                             addView(label(value,16).apply{gravity=Gravity.END},LinearLayout.LayoutParams(0,wrap,3f))
                         },full,wrap)
                     }
-                }
-                if (filter.isEmpty() && liveMode == "Files" && !item.garden && item.text == null &&
-                    (0 until rows.length()).any { index ->
-                        val candidate = rows.getJSONObject(index)
-                        candidate.getString("id") == item.id && candidate.opt("original") == true
-                    }) {
-                    control("Preview") {
-                        val home = link
-                        if (home != null && !pending && resumed) {
-                            closePreview()
-                            val preview = PhonePreview(this, style, home, item, revision) {
-                                connected && resumed && !isFinishing && !isDestroyed && !pending &&
-                                    home === link && liveId == item.id && liveMode == "Files" && data === snapshot
-                            }
-                            filePreview = preview
-                            preview.open()
-                        }
-                    }
-                    gap()
                 }
                 if (filter.isEmpty() && item.text != null) {
                     if (liveMode == "Files") {

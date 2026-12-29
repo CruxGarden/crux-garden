@@ -83,14 +83,24 @@ def capture_frame(*, png=False):
     raise RuntimeError('Could not capture a complete Android display frame')
 
 
+def wait_for_screen(name, heading, context, *, timeout=15):
+    # The editor can remain visible while Home commits a change. Require both
+    # observations together in the new view. Never tap Save a second time.
+    deadline = time.monotonic() + timeout
+    while True:
+        time.sleep(.45)
+        nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+        texts = {n['text'] for n in nodes}
+        if heading in texts and context in texts:
+            return nodes
+        if time.monotonic() >= deadline:
+            # Even failed runs must keep drafts and pairing data out of logs.
+            raise ValueError(f'Expected screen did not settle: {name}')
+
+
 def check(out):
     def screen(name, heading, context):
-        time.sleep(.45)
-        root = hierarchy()
-        nodes = [n.attrib for n in root.iter('node') if n.get('package') == PACKAGE]
-        texts = [n['text'] for n in nodes if n['text']]
-        if heading not in texts or context not in texts:
-            raise ValueError(f'Expected {heading} in {context}, observed {texts}')
+        nodes = wait_for_screen(name, heading, context)
         png = capture_frame(png=True)
         (out / f'{name}.png').write_bytes(png)
         return nodes
@@ -478,14 +488,22 @@ def connected(runtime, screen):
         wait_for_text('Dewdrop')
         return initial, after
 
+    def prefix_note(original, prefix):
+        action('Edit note')
+        # Opening a dialog does not guarantee that its field has input focus.
+        # Deliberately place the cursor and verify input before leaving or saving.
+        nodes = wait_for_screen('note-editor', original, 'SAVE')
+        action(original, [n for n in nodes if n['class'] == 'android.widget.EditText'])
+        call('shell', 'input', 'keyevent', 'MOVE_HOME')
+        call('shell', 'input', 'text', prefix)
+        wait_for_screen('note-input', prefix + original, 'SAVE')
+
     def replay_note():
         action('Dewdrop')
         branch = screen('history-branch','Dewdrop','Edit note')
         if any(n['content-desc']=='Forward' for n in branch):
             raise ValueError('New branch kept obsolete Forward history')
-        action('Edit note')
-        call('shell','input','keyevent','MOVE_END')
-        call('shell','input','text','fog')
+        prefix_note('Silver', 'fog')
         call('shell','input','keyevent','HOME')
         time.sleep(1)
         call('shell','am','start','-W','-n',PACKAGE+'/garden.crux.home.GardenTrial')
@@ -496,9 +514,7 @@ def connected(runtime, screen):
         action('Home options')
         action('Refresh')
         screen('current','Dewdrop','Golden')
-        action('Edit note')
-        call('shell','input','keyevent','MOVE_END')
-        call('shell','input','text','forest')
+        prefix_note('Golden', 'forest')
         action('Save')
         time.sleep(1)
         screen('edit','Dewdrop','forestGolden')
@@ -550,9 +566,7 @@ def connected(runtime, screen):
         action('Connect to Home')
         fresh_pair('second', 'second')
         action('Dewdrop')
-        action('Edit note')
-        call('shell', 'input', 'keyevent', 'MOVE_END')
-        call('shell', 'input', 'text', 'mist')
+        prefix_note('forestGolden', 'mist')
         owner.step('revoke')
         action('Save')
         warning = 'Save unconfirmed. Copy your draft and check Home before trying again.'
@@ -616,19 +630,30 @@ def connected(runtime, screen):
             def photo_visible(nodes):
                 return any(n['class'] == 'android.widget.ImageView' and n['content-desc'] == 'Leaf.png' for n in nodes)
 
-            until = time.monotonic() + 25
-            while not photo_visible(wait_for_text('Leaf.png')):
-                if time.monotonic() >= until:
-                    raise ValueError('Missing the authorized photo')
-                time.sleep(.3)
+            def check_photo():
+                until = time.monotonic() + 25
+                while not photo_visible(wait_for_text('Leaf.png')):
+                    if time.monotonic() >= until:
+                        raise ValueError('Missing the authorized photo')
+                    time.sleep(.3)
+            check_photo()
+            action('Close', wait_for_text('Leaf.png'))
+            action('Meta', wait_for_text('Meta'))
+            meta = wait_for_text('Open in Files')
+            if photo_visible(meta):
+                raise ValueError('Photo was carried into Meta')
+            owner.step('at-meta')
+            action('Preview', wait_for_text('Preview'))
+            check_photo()
             owner.step('stop-previews')
             cleared = wait_for_text(denied)
             if photo_visible(cleared):
                 raise ValueError('Photo remained after revoking access')
             action('Close', cleared)
+            action('Files', wait_for_text('Files'))
             action('Up', wait_for_text('Preview'))
             wait_for_text('Dewdrop')
-            print('FILE_PREVIEW_UI [true,true,true]')
+            print('FILE_PREVIEW_UI [true,true,true,true]')
             return
         if REPEATED_HOUR:
             call('shell', 'settings', 'put', 'global', 'auto_time_zone', '0')
@@ -719,12 +744,12 @@ def connected(runtime, screen):
             conditions = ('Clear', 'Rain', 'Storm', 'Snow')
             weather = 'Clear'
             for key in ('night', 'dawn', 'twilight', 'midnight', 'day'):
-                action('Home options')
+                action('Home options', wait_for_text('Library'))
                 action('Lighting')
                 action(palettes[key]['name'])
                 for choice in conditions:
                     if weather != choice:
-                        action('Home options')
+                        action('Home options', wait_for_text('Library'))
                         action('Weather · ' + weather)
                         action(choice)
                         weather = choice
@@ -733,13 +758,18 @@ def connected(runtime, screen):
                     check_colors(key, choice)
                     checked.add((key, choice))
                     action('Home options', library)
-                    action('Calendar')
-                    agenda = wait_for_text('No upcoming items.')
+                    # Use the menu's own coordinates once it has replaced the
+                    # weather picker. Never replay a tap on a loading Calendar.
+                    menu = wait_for_screen('calendar-menu', 'Lighting', 'Calendar')
+                    action('Calendar', menu)
+                    agenda = wait_for_screen('empty-calendar', 'Calendar', 'No upcoming items.',
+                                             timeout=35)
                     calendar_colors(agenda, key, choice, empty=True)
                     calendars.add((key, choice))
                     action('Close', agenda)
                     action('Home options', wait_for_text('Library'))
-                    action('Smart Home')
+                    menu = wait_for_screen('smart-menu', 'Lighting', 'Smart Home')
+                    action('Smart Home', menu)
                     panel = wait_for_text('Study')
                     smart_colors(panel, key, choice)
                     smart_panels.add((key, choice))
@@ -841,11 +871,11 @@ def connected(runtime, screen):
             call('shell', 'input', 'keyevent', 'MOVE_END')
             call('shell', 'input', 'text', '%stoday')
             action('Save')
-            wait_for_text('Water seedlings today')
-            wait_for_text('Task · Snoozed')
+            wait_for_screen('series-edited', 'Water seedlings today', 'Task · Snoozed', timeout=35)
             owner.step('series-edited')
             action('Water seedlings today')
-            action('Complete')
+            task = wait_for_screen('series-actions', 'Water seedlings today', 'Complete')
+            action('Complete', task)
             next_task = wait_for_text('Task · Daily')
             if any(n['text'].startswith(prefix) for n in next_task):
                 raise ValueError('Snooze carried into the next occurrence')

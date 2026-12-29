@@ -6903,6 +6903,14 @@ test('Home vault restores a cloud copy over the account transport and handles qu
         eligible: true,
         windows: [],
       });
+    if (path === '/billing/me')
+      return reply({ plan: { id: 'gardener' }, status: 'active' });
+    if (path === '/home-backups/usage')
+      return reply({
+        planId: 'gardener', planName: 'Gardener', storageBytes: 250, usedBytes: 500,
+        limitBytes: 1000, hardLimitBytes: 2000, publishedBytes: 100,
+        transferBytes: 200, transferLimitBytes: 3000, publishedTransferBytes: 80,
+      });
     if (path === '/home-backups/snapshots') {
       if (method === 'GET')
         return reply({
@@ -6967,6 +6975,7 @@ test('Home vault restores a cloud copy over the account transport and handles qu
   });
   const usage = await call('usage', { revision });
   assert.equal(usage.usage.cloud.storageBytes, 250);
+  assert.deepEqual(usage.usage.subscription, { plan: 'gardener', kind: 'active' });
   assert.equal(usage.usage.ai.plan, 'gardener');
   const args = {
     revision,

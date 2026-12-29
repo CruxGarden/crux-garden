@@ -89,6 +89,23 @@ def observe(work, target, *, kit=None, repeated_hour=False, review_only=False,
                                   str(error))
             if match:
                 where = f' at android-trial.py line {match[1]}'
+            # Report only fixed categories. Exceptions can contain the entire
+            # accessibility tree, a local path or the text of an unsaved note.
+            if isinstance(error, subprocess.TimeoutExpired):
+                where += ' (runner timed out)'
+            else:
+                for marker, category in (
+                    ('TimeoutError: Android tour deadline reached', 'tour timed out'),
+                    ('RuntimeError: Android accessibility tree unavailable', 'accessibility unavailable'),
+                    ('RuntimeError: Could not capture a complete Android display frame', 'capture failed'),
+                    ('ValueError: Calendar count did not update in ', 'calendar count did not settle'),
+                    ('ValueError: Expected ', 'unexpected screen'),
+                    ('ValueError: Missing ', 'missing control or color'),
+                    ('subprocess.TimeoutExpired:', 'device command timed out'),
+                ):
+                    if '\n' + marker in str(error):
+                        where += f' ({category})'
+                        break
         raise RuntimeError(f'{client} paired trial failed{where}. Run the native trial locally for diagnostics.') from None
     if repeated_hour:
         timestamps = single(output, 'CALENDAR_HOUR ')
@@ -99,9 +116,9 @@ def observe(work, target, *, kit=None, repeated_hour=False, review_only=False,
     if preview:
         ui = single(output, 'FILE_PREVIEW_UI ')
         owner = single(output, 'FILE_PREVIEW_OWNER ')
-        if len(ui) != 3 or len(owner) != 3 or any(type(v) is not bool for v in ui + owner):
+        if len(ui) != 4 or len(owner) != 4 or any(type(v) is not bool for v in ui + owner):
             raise ValueError('Invalid paired preview observation')
-        return {'preview-grant': ui + owner}
+        return {'preview-grant': ui[:3] + owner[:3], 'meta-preview': [ui[3], owner[3], ui[2], owner[2]]}
     if access:
         ui = single(output, 'FILE_ACCESS_UI ')
         owner = single(output, 'FILE_ACCESS_OWNER ')

@@ -168,6 +168,8 @@ test(
     async function open(incoming) {
       const page = await browser.newPage({
         viewport: { width: 390, height: 830 },
+        // Match the browser interaction suite's software rendering budget.
+        deviceScaleFactor: 0.35,
         reducedMotion: 'reduce',
       });
       page.setDefaultTimeout(7500);
@@ -242,13 +244,13 @@ test(
       return page;
     }
     const receiver = await open(true);
-    const caller = await open(false);
     const click = (side, name) =>
       side.getByRole('button', { name, exact: true }).click();
     await receiver
       .getByRole('button', { name: 'Decline', exact: true })
       .waitFor();
     assert.equal(offer, undefined);
+    const caller = await open(false);
     await click(caller, 'Direct visit');
     await click(caller, 'Fern · Silent');
     await click(caller, 'Rename TV');
@@ -293,6 +295,7 @@ test(
 // Native signatures and service requests have separate protocol tests. Bridge
 // only the approved offers and answers here. WebRTC still carries the media.
 for (const scenario of [
+  'invalid setup',
   'approval',
   'ring',
   ...(process.env.CG_TV_RELAY_BIN ? ['relay'] : []),
@@ -317,7 +320,7 @@ for (const scenario of [
       async function open(options, seat = 0, signed = true, grant) {
         const page = await browser.newPage({
           viewport: { width: 375, height: 720 },
-          deviceScaleFactor: 0.5,
+          deviceScaleFactor: 0.35,
           reducedMotion: 'reduce',
         });
         page.setDefaultTimeout(9000);
@@ -448,7 +451,7 @@ for (const scenario of [
         );
         return page;
       }
-      if (scenario === 'approval') {
+      if (scenario === 'invalid setup') {
         for (const invalid of [
           { ...pair, answerDirect: true },
           { ...pair, contact: 'host' },
@@ -475,6 +478,7 @@ for (const scenario of [
           await page.getByRole('button', { name: 'Close visit' }).waitFor();
           await page.close();
         }
+      } else if (scenario === 'approval') {
         for (const signed of [false, true]) {
           rooms.clear();
           const a = await open(pair, 0, signed),
@@ -564,11 +568,11 @@ for (const scenario of [
           await trio.close();
         }
       } else {
-        const pages = await Promise.all(
-          [0, 1, 2].map((groupSeat) =>
-            open({ ...group, groupSeat }, groupSeat),
-          ),
-        );
+        // Start each software-rendered scene before loading the next. These
+        // represent separate phones. Consent and the call still run together.
+        const pages = [];
+        for (const groupSeat of [0, 1, 2])
+          pages.push(await open({ ...group, groupSeat }, groupSeat));
         const all = (fn) => Promise.all(pages.map(fn));
         await all((page) => click(page, 'Start together'));
         await all((page) =>

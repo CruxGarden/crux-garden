@@ -1,8 +1,5 @@
 package garden.crux.home
 
-import java.io.EOFException
-import java.net.SocketException
-import java.net.SocketTimeoutException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -180,7 +177,7 @@ internal data class CalendarPoll(val delay: Long, val deadline: Long? = null, pr
     // immediately. Never retry a write or a poll before the deadline.
     fun mayRetry(op: String, error: Throwable, now: Long, pending: Iterable<Long> = listOfNotNull(deadline)): Boolean {
         if (isRetry || op != "list" || deadline == null) return false
-        if (error !is SocketTimeoutException && error !is SocketException && error !is EOFException) return false
+        if (!error.isReadInterruption()) return false
         // A slow deadline check can outlast its own retry window while a
         // later reminder falls due. One fresh list checks both deliveries.
         return pending.any { it >= deadline && it in (now - 15_000)..now }

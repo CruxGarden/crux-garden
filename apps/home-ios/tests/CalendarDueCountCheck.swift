@@ -188,13 +188,20 @@ struct CalendarDueCountCheck {
       slow.enabled = false
     }
 
-    let expiring = CalendarDueCount(lifetime: .milliseconds(20))
+    let lifetime = Duration.milliseconds(100)
+    let expiring = CalendarDueCount(lifetime: lifetime)
     expiring.enabled = true
     expiring.refresh { Reply(count: 2) }
     await expiring.pending?.value
     precondition(expiring.count == 2)
     expiring.refresh {
-      try await Task.sleep(for: .milliseconds(80))
+      // Hold the response past its own deadline. A busy main actor may
+      // resume this task before it runs the previous badge's expiry task.
+      let limit = ContinuousClock.now.advanced(by: .seconds(2))
+      try await Task.sleep(for: lifetime)
+      while expiring.count != nil && ContinuousClock.now < limit {
+        await Task.yield()
+      }
       precondition(expiring.count == nil)
       return Reply(count: 1)
     }

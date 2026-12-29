@@ -14,9 +14,9 @@ class HouseholdPairTests(unittest.TestCase):
             def check(output):
                 run.return_value = output
                 return observe(Path('/fresh'), target, kit=Path('/kit'), preview=True)
-            ui = 'FILE_PREVIEW_UI [true,true,true]\n'
-            owner = 'FILE_PREVIEW_OWNER [true,true,true]\n'
-            self.assertEqual(check(ui + owner), {'preview-grant': [True] * 6})
+            ui = 'FILE_PREVIEW_UI [true,true,true,true]\n'
+            owner = 'FILE_PREVIEW_OWNER [true,true,true,true]\n'
+            self.assertEqual(check(ui + owner), {'preview-grant': [True] * 6, 'meta-preview': [True] * 4})
             self.assertEqual(run.call_args.kwargs['GARDEN_FILES_PREVIEW_ONLY'], '1')
             for invalid in [ui, owner, ui + ui + owner, ui + owner.replace('true', '1')]:
                 with self.assertRaises(ValueError):
@@ -225,7 +225,7 @@ class HouseholdPairTests(unittest.TestCase):
         directions = {'ios->desktop', 'android->desktop'}
         for name, tests in [
             ('personal-files', {'paired-history'}),
-            ('files-preview', {'preview-grant'}),
+            ('files-preview', {'preview-grant', 'meta-preview'}),
             ('files-access', {'withdrawal'}),
             ('lighting', {'paired-surfaces', 'paired-calendar-colors', 'paired-smart-colors'}),
             ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped', 'paired-due', 'paired-count', 'paired-repeated-hour'}),
@@ -347,3 +347,19 @@ class HouseholdPairTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'at android-trial.py line 349') as error:
             observe(work, 'android')
         self.assertNotIn('private draft', str(error.exception))
+
+    @patch('household_pair.run')
+    def test_android_failure_types_are_useful_without_disclosing_contents(self, run):
+        for failure, category in [
+                ('TimeoutError: Android tour deadline reached', 'tour timed out'),
+                ('ValueError: Expected title in personal draft', 'unexpected screen'),
+                ('ValueError: Calendar count did not update in personal draft', 'calendar count did not settle'),
+                ('RuntimeError: personal draft', '')]:
+            run.side_effect = RuntimeError(
+                '  File "/private/android-trial.py", line 815, in connected\n' + failure)
+            with self.assertRaises(RuntimeError) as caught:
+                observe(Path('/fresh'), 'android->desktop', kit=Path('/kit'))
+            suffix = f' ({category})' if category else ''
+            self.assertEqual(str(caught.exception),
+                             'android paired trial failed at android-trial.py line 815'
+                             + suffix + '. Run the native trial locally for diagnostics.')

@@ -235,6 +235,7 @@ function App() {
     graph,
     project,
     back,
+    forward,
   } = useHomeNavigation();
   const [restore, setRestore] = useState<Draft>();
   const [draft, edit] = useState<Draft>();
@@ -665,6 +666,8 @@ function App() {
           <div className="panes" inert={saving && !editing}>
             <section aria-label="Files" hidden={!!draft}>
               <div className="actions">
+                {!atlas && back && <button onClick={back}>Back</button>}
+                {!atlas && forward && <button onClick={forward}>Forward</button>}
                 <button className="primary" onClick={() => create(false)}>
                   New Crux
                 </button>
@@ -791,6 +794,7 @@ function App() {
                   graph={graph}
                   project={project}
                   back={back}
+                  forward={forward}
                   open={(id) => select(id, false)}
                   search={(tag) => search(tag, true)}
                 />
