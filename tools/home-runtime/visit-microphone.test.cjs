@@ -25,7 +25,8 @@ function microphone(t) {
       return { stream: { getAudioTracks: () => [track] } };
     }
     createBuffer() {
-      return { getChannelData: () => new Float32Array(1200) };
+      const pcm = new Float32Array(1200);
+      return { getChannelData: () => pcm };
     }
     createBufferSource() {
       return {
@@ -63,7 +64,11 @@ function microphone(t) {
     },
     send(at, data = frame) {
       clock = at;
-      input.feed(data);
+      input.feed([data]);
+    },
+    batch(at, frames) {
+      clock = at;
+      input.feed(frames);
     },
   };
 }
@@ -106,6 +111,50 @@ test('a late reply followed by a three-packet TV mic batch stays live', (t) => {
   }
   assert.equal(mic.track.readyState, 'live');
 });
+
+test('back-to-back TV replies keep the freshest speech within the queue limit', (t) => {
+  const mic = microphone(t);
+  // Audio clock from two delayed acknowledgements in a three-Home call.
+  mic.send(1.429);
+  mic.batch(1.611, [frame, frame, frame]);
+  const newest = Buffer.alloc(2400, 64).toString('base64');
+  mic.batch(1.616, [frame, frame, newest]);
+  assert.equal(mic.failures, 0);
+  assert.equal(mic.track.readyState, 'live');
+  const queued = [...mic.connected];
+  assert.equal(queued.length, 4);
+  assert.equal(queued.at(-1).buffer.getChannelData(0)[0], 0x4040 / 32768);
+  assert.ok(queued.at(-1).startAt + 0.05 - 1.616 <= 0.2);
+  mic.send(1.622);
+  assert.equal(mic.failures, 0);
+  assert.ok([...mic.connected].at(-1).startAt + 0.05 - 1.622 <= 0.25);
+});
+
+test('a second burst can catch up without overlapping audio', (t) => {
+  const mic = microphone(t);
+  mic.send(1.355);
+  mic.batch(1.573, [frame, frame]);
+  mic.batch(1.579, [frame, frame, frame]);
+  mic.batch(1.643, [frame, frame]);
+  assert.equal(mic.failures, 0);
+  let end = 0;
+  for (const source of mic.connected) {
+    assert.ok(source.startAt >= end);
+    end = source.startAt + 0.05;
+  }
+  assert.ok(end - 1.643 <= 0.2);
+});
+
+for (const frames of [[], [frame, frame, frame, frame], ['invalid', frame, frame]]) {
+  test('reject the entire TV reply before trimming ' + frames.length + ' frames', (t) => {
+    const mic = microphone(t);
+    mic.batch(0, [frame, frame, frame]);
+    mic.batch(0.01, frames);
+    assert.equal(mic.failures, 1);
+    assert.equal(mic.track.readyState, 'ended');
+    assert.equal(mic.connected.size, 0);
+  });
+}
 
 test('a brief mic underrun retains the normal jitter buffer', (t) => {
   const mic = microphone(t);

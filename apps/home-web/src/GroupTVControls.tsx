@@ -340,7 +340,7 @@ export function GroupTVControls({
                 if (created >= approvedAt) {
                   clearTimeout(micTimer);
                   micTimer = window.setTimeout(stop, 1500);
-                  for (const packet of reply.voice) voice.feed(packet);
+                  voice.feed(reply.voice);
                   if (!signal.aborted) setInput('live');
                 }
               }

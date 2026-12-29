@@ -198,9 +198,11 @@ export function HomeCallControls({
               playing = true;
               setOnTV(true);
               expectAudio();
-              if (reply.voice) {
+              if (reply.voice !== undefined) {
                 if (
                   !voice ||
+                  !Array.isArray(reply.voice) ||
+                  !reply.voice.length ||
                   reply.voice.length > 3 ||
                   performance.now() - created > 250
                 )
@@ -211,7 +213,7 @@ export function HomeCallControls({
                 }
                 window.clearTimeout(timeout);
                 timeout = window.setTimeout(lost, 1500);
-                for (const frame of reply.voice) voice.feed(frame);
+                voice.feed(reply.voice);
               }
               if (!signal.aborted && reply.cameraFrame !== undefined) {
                 if (
