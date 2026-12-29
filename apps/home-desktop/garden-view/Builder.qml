@@ -78,6 +78,7 @@ C.Popup {
     readonly property var place:original ? {id:original.id,title:original.title,parentId:original.parentId,
         parentTitle:parentTitle,address:viaApps && original.pinned ?
             navigation.addressFor(original.id,original.parentId,{graftId:navigation.destinations.ids.apps}) :
+            kind==="app" && !original.pinned ? navigation.addressFor(original.id,original.parentId,{}) :
             host.addressOf(original.id,original.parentId)} : host.placeFor("builder")
     readonly property string address:place?.address || ""
     readonly property string problem:!name.text.trim() ? "Give your creation a name." :
@@ -182,9 +183,14 @@ C.Popup {
     }
     readonly property int shortcut:original?.pinned ?
         host.apps.findIndex(item=>item.role==="builderApp" && item.id===original.id) : -1
+    function reveal(id,mode) {
+        const via=viaApps && original?.pinned && original.id===id
+        const context=via ? {graftId:navigation.destinations.ids.apps} : null
+        host.revealPlace(id,()=>{ createdId=""; studio.close() },mode,context)
+    }
     function locate() {
         if (!original || dirty || pending || navigation.busy) return
-        host.revealPlace(original.id,()=>{ createdId=""; studio.close() },0)
+        reveal(original.id,0)
     }
     onClosed:{
         // Re-enabling the shelf can synthesize a hover under a stationary
@@ -340,7 +346,7 @@ C.Popup {
                     anchors.fill:parent
                     visible:!studio.classic && !!place && !studio.creationPane && (!studio.kind || !!studio.original)
                     enabled:!studio.pending && !studio.dirty && !studio.sharing && !studio.confirming
-                    onNavigate:id=>host.revealPlace(id,()=>studio.close())
+                    onNavigate:id=>studio.reveal(id,3)
                 }
                 Caption {
                     anchors.fill:parent; verticalAlignment:Text.AlignVCenter
@@ -551,7 +557,7 @@ C.Popup {
             }
             Action {
                 objectName:"builderApps"
-                visible:studio.kind==="app" && !!studio.original && !studio.dirty && !studio.confirming &&
+                visible:studio.kind==="app" && !!studio.original && !studio.original.fromConnect && !studio.dirty && !studio.confirming &&
                     (studio.original.pinned || !studio.problem)
                 text:studio.original?.pinned ? "Remove from Apps" : "Add to Apps"
                 chosen:!studio.original?.pinned

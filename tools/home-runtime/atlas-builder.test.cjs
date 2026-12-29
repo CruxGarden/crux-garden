@@ -46,6 +46,7 @@ async function profile(t) {
   const write = async (value) => command(value, (await list()).revision);
   return {
     home,
+    pin: (id) => write({ action: 'addToApps', id }),
     read: async (id) => (await command({ action: 'read', id })).project,
     save: async (draft) => (await write({ ...draft, action: 'save' })).project,
     invite: async (id) => (await write({ action: 'invite', id })).inviteId,
@@ -99,7 +100,9 @@ async function pair(t, seed) {
         inviteId ? '#visit:' + inviteId + ':' : '#visit:',
       ),
     );
-    await page.getByRole('dialog', { name: 'Visit another Garden' }).waitFor();
+    await page
+      .getByRole('dialog', { name: 'Visit another Garden' })
+      .waitFor({ timeout: 30000 });
     assert.equal(new URL(page.url()).hash, '');
     assert.equal(
       await page.evaluate(
@@ -293,5 +296,95 @@ test(
     });
     await click(a, 'End music');
     await check();
+  },
+);
+
+test(
+  'Atlas app drafts are shared by consent, play privately and save to the same Crux',
+  { timeout: 60000 },
+  async (t) => {
+    const seed = {
+      kind: 'app',
+      title: 'Family game',
+      body: '# Table\n= Stars',
+    };
+    const { a, b, owner, guest, original, check } = await pair(t, seed);
+    await waitText(b, seed.body);
+    const body =
+      seed.body +
+      '\n[ ] Ready\n> Rules\n# Rules\n<img src=x onerror=alert(1)>\n> Table';
+    await content(b).fill(body);
+    await waitText(a, body);
+    for (const page of [a, b]) await click(page, 'Preview');
+    await click(a, 'Increase Stars');
+    assert.equal(await b.locator('.app-page output').textContent(), '0');
+    await click(a, 'Rules →');
+    assert.equal(await a.locator('.app-page img').count(), 0);
+    await click(a, 'Previous page');
+    assert.equal(await a.locator('.app-page output').textContent(), '1');
+    assert.deepEqual(await owner.read(original.id), original);
+    await click(a, 'Edit');
+    await click(a, 'Review changes');
+    await click(a, 'Save changes');
+    await a.getByText(/Saved changes to/).waitFor();
+    assert.deepEqual(await owner.read(original.id), { ...original, body });
+    await click(b, 'Edit');
+    await click(b, 'Keep in Library');
+    await click(b, 'Save copy');
+    await b.getByText(/Saved .* to your Library/).waitFor();
+    const [copy] = await guest.projects();
+    const local = await guest.read(copy.id);
+    assert.equal(local.fromConnect, true);
+    assert.equal(local.pinned, false);
+    await assert.rejects(guest.pin(copy.id), { name: 'AssertionError' });
+    assert.equal((await guest.read(copy.id)).pinned, false);
+    await check();
+  },
+);
+
+test(
+  'Web Atlas opens the same app from Apps and Library and restores its route',
+  { timeout: 45000 },
+  async (t) => {
+    const owner = await profile(t);
+    const original = await owner.save({
+      kind: 'app',
+      title: 'Night sky',
+      body: '# Game\n= Stars\n[ ] Ready',
+    });
+    await owner.pin(original.id);
+    const browser = await visitBrowser(t);
+    t.after(() => closeVisitBrowser(browser));
+    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    page.setDefaultTimeout(6500);
+    await page.goto(owner.home.url);
+    // Initial Plasma compilation can outlast an ordinary interaction on
+    // software rendering hosts. Wait for startup without repeating input.
+    await button(page, 'Atlas').waitFor({ timeout: 30000 });
+    await click(page, 'Atlas');
+    const places = page.getByRole('group', { name: 'Places', exact: true });
+    await click(places, 'Apps');
+    await click(
+      page.getByRole('group', { name: 'Added to Apps' }),
+      original.title,
+    );
+    await click(places, 'Address');
+    const address = '/garden/' + original.parentId + '/crux/' + original.id;
+    const route = await page.locator('.atlas-address').textContent();
+    assert.ok(route.startsWith(address + '?graft='));
+    await click(page, 'Run app');
+    await click(page, 'Increase Stars');
+    await click(page, 'Meta');
+    assert.equal(await page.locator('.app-page output').textContent(), '1');
+    await click(places, 'Library');
+    await click(page.getByRole('region', { name: 'Atlas' }), 'Back');
+    await click(places, 'Address');
+    assert.equal(await page.locator('.atlas-address').textContent(), route);
+    assert.equal(await page.locator('.app-page').count(), 0);
+    assert.equal(new URL(page.url()).search, '');
+    assert.deepEqual(
+      (await owner.projects()).map((x) => x.id),
+      [original.id],
+    );
   },
 );

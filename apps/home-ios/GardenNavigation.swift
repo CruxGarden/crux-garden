@@ -249,6 +249,7 @@ struct GardenNavigation {
 struct HomeVisit: Equatable {
     let id, query, lastFile: String
     let page, mode, group: Int
+    var graft: String? = nil
 }
 
 struct HomeHistory {

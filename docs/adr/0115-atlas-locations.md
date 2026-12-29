@@ -29,6 +29,12 @@ A Builder App has one Library membership. **Add to Apps** asks the local owner t
 
 The shelf requests titles and IDs for a bounded set, with overflow in Atlas. A launch checks the active link and live project in the current profile. A name, a different Graft or a Connect message cannot install a shortcut. App pages describe local controls. Playing never mutates the design or gives it access to Home services.
 
+### Locations on paired clients
+
+An authenticated client can request `place=1` with its normal Atlas neighborhood read. The owner resolves the current identity, parent, version and any Apps shortcut against the visible projection. A stale Apps link loses its shortcut context and offers no playback. Switching between Graph and Meta preserves the location. Address display and copying are explicit actions.
+
+For a local App visible in Library the owner projects the current page labels and closed set of controls. The compact response and web client share that model. A client never receives a command channel or a filesystem path through this projection. Desktop Home owns shortcut writes. See [collaboration](0117-atlas-collaboration.md) for visitor permissions.
+
 ## One location across views
 
 Home is the initial Crux. Graph and Meta are available at any real location. A Garden also offers Browse (grid or list) and Orbit (a carousel of up to five items from the current page). The static Classic mood keeps Browse and omits Orbit. All views use the same authorized neighborhood. Moving the camera, changing density and turning the orbit are local presentation changes. Only a visit changes location history. Opening a leaf from Orbit or Browse brings its Meta view forward. Back re-reads the authorized page and restores the view. Orbit finds the front item by Crux ID, falling back to the first available item if it disappeared. Never store a carousel index as a route. Draw detailed forms for a bounded set near the focus. Retain a label and ordinary selection controls so understanding a shape is optional.

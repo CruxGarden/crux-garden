@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 export type Projection = {
   focus?: string;
+  graft?: string;
   group: number;
   meta: boolean;
   spatial: boolean;

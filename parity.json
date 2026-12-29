@@ -529,6 +529,27 @@
       ]
     },
     {
+      "feature": "atlas-apps",
+      "level": "ui",
+      "target": "web",
+      "environment": "Two personal Homes and Chromium",
+      "command": ["python3", "-B", "tools/parity/atlas_apps.py"]
+    },
+    {
+      "feature": "atlas-apps",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "SwiftUI paired with a disposable Home",
+      "command": ["python3", "-B", "tools/parity/atlas_apps.py"]
+    },
+    {
+      "feature": "atlas-apps",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Kotlin paired with a disposable Home",
+      "command": ["python3", "-B", "tools/parity/atlas_apps.py"]
+    },
+    {
       "feature": "home-navigation",
       "level": "ui",
       "target": "desktop",

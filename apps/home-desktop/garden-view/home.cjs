@@ -32,7 +32,7 @@ function snapshot({ rows, revision, focus, shelf }, paired = false) {
 
 // A phone draws six neighbors at a time. Keep branch ordering and references
 // authoritative even when links cross a folder boundary.
-function compactAtlas({ nodes, edges, window, detail, revision }, paired) {
+function compactAtlas({ nodes, edges, window, detail, revision, place }, paired) {
   const focus = window.focus;
   const current = nodes.find((n) => n.id === focus);
   const links = edges
@@ -80,6 +80,7 @@ function compactAtlas({ nodes, edges, window, detail, revision }, paired) {
   } = detail;
   return {
     revision,
+    ...(place && { place }),
     focus,
     items,
     detail: {
@@ -789,7 +790,8 @@ async function startHome(
           phone && !phone.allowed()
             ? null
             : path === '/api/atlas'
-              ? owner.atlasPage(id, start)
+              ? owner.atlasPage(id, start, params.get('place') === '1'
+                  ? { graft: params.get('graft') } : undefined)
               : owner.request({
                   op: 'folders',
                   id,

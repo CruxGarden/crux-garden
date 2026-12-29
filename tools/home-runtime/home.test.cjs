@@ -8037,6 +8037,24 @@ test('Builder app Grafts launch one live Library Crux and survive a restart', as
   assert.equal(retry.revision, added.revision);
   assert.equal(retry.linksChanged, undefined);
   assert.deepEqual(await shelf(), [{ id, role: 'builderApp', title: input.title }]);
+  const view = async (focus, options = '') => {
+    const url = new URL('/api/atlas?place=1&id=' + focus + options, profile.url);
+    const res = await fetch(url, { headers: profile.headers });
+    assert.equal(res.status, 200);
+    return (await res.json()).place;
+  };
+  const path = '/garden/' + parentId + '/crux/' + id;
+  assert.equal((await view(ids.home)).address, '/garden/' + ids.home);
+  assert.deepEqual((await view(ids.apps)).shortcuts, [id]);
+  const direct = await view(id);
+  assert.equal(direct.address, path);
+  assert.equal(direct.app.pages[0].blocks[0].type, 'counter');
+  assert.equal((await view(id, '&graft=' + ids.home)).address, path);
+  const shortcut = await view(id, '&compact=1&graft=' + ids.apps);
+  assert.deepEqual(shortcut.app, direct.app);
+  assert.equal(shortcut.address, path + '?graft=' + ids.apps);
+  assert.equal(shortcut.graft, ids.apps);
+  assert.equal(shortcut.app.body, undefined);
   const address = { gardenId: parentId, cruxId: id, graftId: ids.apps };
   const resolve = async (revision) => (await send('map', { revision, address })).result.resolved;
   assert.equal(await resolve(added.revision), id);
@@ -8054,6 +8072,10 @@ test('Builder app Grafts launch one live Library Crux and survive a restart', as
   assert.equal(removed.project.pinned, false);
   assert.deepEqual(await shelf(), []);
   assert.notEqual(await resolve(removed.revision), id);
+  const stale = await view(id, '&compact=1&graft=' + ids.apps);
+  assert.equal(stale.address, path);
+  assert.equal(stale.app, undefined);
+  assert.equal((await view(id)).app.pages[0].title, 'New round');
   assert.ok((await launch()).error);
   assert.deepEqual((await command({ action: 'read', id })).project, removed.project);
   assert.equal((await command({ action: 'list' })).projects.length, 1);

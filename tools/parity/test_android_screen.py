@@ -18,6 +18,17 @@ def frame(*texts, package=trial.PACKAGE):
 
 
 class AndroidScreen(unittest.TestCase):
+    @patch.object(trial.time, 'sleep')
+    @patch.object(trial.subprocess, 'run')
+    def test_slow_frame_retries_only_the_screenshot(self, read, sleep):
+        frame = b'\x89PNG\r\n\x1a\nIEND\xaeB\x60\x82'
+        read.side_effect = [trial.subprocess.TimeoutExpired("screencap", 20),
+                            trial.subprocess.CompletedProcess([], 0, frame)]
+        self.assertEqual(trial.capture_frame(png=True), frame)
+        self.assertEqual(read.call_count, 2)
+        for call in read.call_args_list:
+            self.assertEqual(call.args[0][-3:], ['exec-out', 'screencap', '-p'])
+
     @patch.object(trial, 'call', side_effect=AssertionError('unexpected input'))
     @patch.object(trial.time, 'sleep')
     @patch.object(trial, 'hierarchy')

@@ -215,7 +215,7 @@ class GardenNavigation(entries: List<GardenItem>) {
 
 /** A paired route contains no file content, credentials or write revision. */
 data class HomeVisit(val id: String, val page: Int, val query: String, val mode: String,
-                     val group: Int, val file: String)
+                     val group: Int, val file: String, val graft: String? = null)
 
 class HomeHistory {
     private val past = ArrayDeque<HomeVisit>()

@@ -44,11 +44,11 @@ Item {
         activate(0)
         extra.active=false
     }
-    function begin(id,search) {
+    function begin(id,search,context=null) {
         activeIndex=0
         pendingPair=null
         extra.active=false
-        first.map.begin(id,search)
+        first.map.begin(id,search,context)
     }
     function tick(dt) {
         if (first.visible || !paired) first.map.tick(dt)

@@ -4,23 +4,30 @@ This table records **required checks**. See the [run guide](README.md) for evide
 A dash means there is no assignment here. A phone-to-Home test runs separately from a phone-only check.
 Unassigned proposals are listed for review. They contribute no passes.
 
-## 217 required checks
+## 221 required checks
 
 | Client or connection | Required |
 | --- | ---: |
 | Android | 20 |
-| Android → Desktop | 22 |
-| Desktop | 71 |
+| Android → Desktop | 23 |
+| Desktop | 72 |
 | iOS | 20 |
 | iOS → Android | 1 |
-| iOS → Desktop | 22 |
-| Web | 61 |
+| iOS → Desktop | 23 |
+| Web | 62 |
 
 ## [Join a TV visit from a phone](../../parity/features/assisted-visits.json)
 
 | Check | Level | Desktop | Web | iOS | Android | Paired checks |
 | --- | --- | --- | --- | --- | --- | --- |
 | AC-assisted-visits-1 · phone-tv-media | pair | – | – | – | – | android->desktop, ios->desktop |
+
+## [Open Builder apps from another client](../../parity/features/atlas-apps.json)
+
+| Check | Level | Desktop | Web | iOS | Android | Paired checks |
+| --- | --- | --- | --- | --- | --- | --- |
+| AC-atlas-apps-1 · app-graft | ui | – | yes | – | – | – |
+| AC-atlas-apps-2 · app-player | pair | – | – | – | – | android->desktop, ios->desktop |
 
 ## [Browse the Calendar and find due items](../../parity/features/calendar.json)
 
@@ -140,6 +147,7 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-home-navigation-18 · home-actions | ui | yes | – | – | – | – |
 | AC-home-navigation-19 · builder | ui | yes | – | – | – | – |
 | AC-home-navigation-2 · return | ui | yes | – | – | – | – |
+| AC-home-navigation-20 · app-graft | ui | yes | – | – | – | – |
 | AC-home-navigation-3 · collection | ui | yes | – | – | – | – |
 | AC-home-navigation-4 · growth | ui | yes | – | – | – | – |
 | AC-home-navigation-5 · map-controls | ui | yes | – | – | – | – |

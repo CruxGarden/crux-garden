@@ -25,10 +25,11 @@ CALENDAR_ONLY = os.environ.get('GARDEN_CALENDAR_TRIAL') == '1'
 REVIEW_ONLY = os.environ.get('GARDEN_REVIEW_TRIAL') == '1'
 REPLAY_ONLY = os.environ.get('GARDEN_FILES_REPLAY_ONLY') == '1'
 ACCESS_ONLY = os.environ.get('GARDEN_FILES_ACCESS_ONLY') == '1'
+APPS_ONLY = os.environ.get('GARDEN_APPS_TRIAL') == '1'
 PREVIEW_ONLY = os.environ.get('GARDEN_FILES_PREVIEW_ONLY') == '1'
 # Stop inside the trial so the owner and AVD finally blocks can still run.
 FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not any(
-    (CALENDAR_ONLY, REPEATED_HOUR, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY, ACCESS_ONLY, HOUSEHOLD_ONLY, PREVIEW_ONLY))
+    (CALENDAR_ONLY, REPEATED_HOUR, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY, ACCESS_ONLY, HOUSEHOLD_ONLY, PREVIEW_ONLY, APPS_ONLY))
 DEADLINE = time.monotonic() + (1500 if FULL_TOUR else 780)
 
 
@@ -50,7 +51,7 @@ def hierarchy():
             xml = call('exec-out', 'uiautomator', 'dump', '/dev/tty')
             if '<?xml' in xml and '</hierarchy>' in xml:
                 return ET.fromstring(xml[xml.index('<?xml'):xml.index('</hierarchy>') + 12])
-        except (subprocess.CalledProcessError, ET.ParseError):
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
             pass
         time.sleep(.4)
     raise RuntimeError('Android accessibility tree unavailable')
@@ -65,7 +66,12 @@ def capture_frame(*, png=False):
     for attempt in range(3):
         if attempt:
             time.sleep(.35)
-        result = subprocess.run(command, stdout=subprocess.PIPE, timeout=20)
+        try:
+            result = subprocess.run(command, stdout=subprocess.PIPE, timeout=20)
+        except subprocess.TimeoutExpired:
+            # A busy emulator can stall partway through a frame. Retry only
+            # the screenshot within the existing three-attempt limit.
+            continue
         raw = result.stdout
         if result.returncode:
             continue
@@ -610,11 +616,23 @@ def connected(runtime, screen):
 
     with paired_owner(runtime, repeated_hour=REPEATED_HOUR, calendar_only=CALENDAR_ONLY, review_only=REVIEW_ONLY,
                       lighting_only=LIGHTING_ONLY, replay_only=REPLAY_ONLY, access_only=ACCESS_ONLY,
-                      household_only=HOUSEHOLD_ONLY, preview_only=PREVIEW_ONLY) as owner:
+                      household_only=HOUSEHOLD_ONLY, preview_only=PREVIEW_ONLY, apps_only=APPS_ONLY) as owner:
         action("File actions")
         action("Connect to Home")
         pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
+        if APPS_ONLY:
+            for name in ('Graph', 'Go to', 'Apps', 'Go to', 'Night sky', 'Meta', 'Run app'):
+                action(name,wait_for_text(name))
+                time.sleep(.5)
+            action('Increase Stars',wait_for_text('Stars'))
+            action('Rules  →',wait_for_text('1'))
+            action('Previous page',wait_for_text('Count the stars.'))
+            nodes = screen('app-player', 'Stars', '1')
+            action('Done',nodes)
+            action('Run app',wait_for_text('Via Apps'))
+            wait_for_text('0')
+            return
         if PREVIEW_ONLY:
             denied = 'On Home, open Devices → Share previews → Allow previews.'
             action('Cloud.txt', wait_for_text('Cloud.txt'))

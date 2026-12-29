@@ -619,18 +619,98 @@ class GardenTrial : Activity() {
     private var directory:JSONObject?=null
     private var bin:JSONObject?=null
     private val visits = HomeHistory()
-    private fun location() = snapshot?.let { HomeVisit(liveId,at,filter,liveMode,group,lastFile) }
+    // Only Home's closed, literal control vocabulary is rendered. The dialog
+    // owns every value, so playing never mutates a Library Crux.
+    private fun playApp(title:String, app:JSONObject) {
+        val pages=app.optJSONArray("pages") ?: return
+        if(pages.length() !in 1..24) return
+        val sheet=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(18),dp(12),dp(18),dp(18))
+            setBackgroundColor(style.field)
+        }
+        val scroll=ScrollView(this).apply { addView(sheet) }
+        val dialog=android.app.AlertDialog.Builder(this).setTitle(title).setView(scroll)
+            .setPositiveButton("Done",null).create()
+        val values=mutableMapOf<Int,Int>()
+        val history=mutableListOf<Int>()
+        fun turn(index:Int) {
+            val current=pages.optJSONObject(index) ?: return
+            val blocks=current.optJSONArray("blocks") ?: return
+            sheet.removeAllViews()
+            fun button(text:String,action:()->Unit) {
+                sheet.addView(pill(text,run=action),full,dp(52))
+            }
+            if(history.isNotEmpty())button("Previous page"){ turn(history.removeAt(history.lastIndex)) }
+            sheet.addView(label(current.optString("title"),22))
+            for(i in 0 until minOf(100,blocks.length())) {
+                val block=blocks.optJSONObject(i) ?: continue
+                val key=index*100+i
+                val text=block.optString("text")
+                when(block.optString("type")) {
+                    "link" -> {
+                        val target=block.optInt("target",-1)
+                        if(target in 0 until pages.length())button("$text  →"){
+                            if(history.lastOrNull()==target)history.removeAt(history.lastIndex)
+                            else { if(history.size==32)history.removeAt(0); history.add(index) }
+                            turn(target)
+                        }
+                    }
+                    "counter" -> {
+                        val counter=row()
+                        val value=label((values[key] ?: 0).toString(),20).apply {
+                            gravity=Gravity.CENTER
+                            accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+                        }
+                        fun adjust(delta:Int) {
+                            val next=((values[key] ?: 0)+delta).coerceIn(0,9999)
+                            values[key]=next
+                            value.text=next.toString()
+                        }
+                        sheet.addView(label(text,18))
+                        counter.addView(pill("−"){adjust(-1)}.apply{contentDescription="Decrease $text"},dp(64),dp(52))
+                        counter.addView(value,LinearLayout.LayoutParams(0,dp(52),1f))
+                        counter.addView(pill("+"){adjust(1)}.apply{contentDescription="Increase $text"},dp(64),dp(52))
+                        sheet.addView(counter)
+                    }
+                    "task" -> sheet.addView(CheckBox(this).apply {
+                        this.text=text
+                        setTextColor(style.ink)
+                        minimumHeight=dp(48)
+                        isChecked=values[key]==1
+                        setOnCheckedChangeListener{_,on->values[key]=if(on)1 else 0}
+                    })
+                    else -> sheet.addView(label(text,17))
+                }
+            }
+            scroll.scrollTo(0,0)
+        }
+        turn(0)
+        dialog.show()
+    }
+
+    private fun location() = snapshot?.let { HomeVisit(liveId,at,filter,liveMode,group,lastFile,
+            it.optJSONObject("place")?.optString("graft")?.ifEmpty { null }) }
     private fun revisit(forward:Boolean) = exchange {
         val target=(if(forward) visits.forward else visits.back) ?: return@exchange
         val previous=location() ?: return@exchange
-        readLive(target.id,target.page,target.query,target.mode,restoreGroup=target.group)
+        readLive(target.id,target.page,target.query,target.mode,restoreGroup=target.group,restoring=target)
         if(target.mode!="Files")lastFile=target.file
         location()?.let { visits.arrived(previous,it,forward) }
     }
     private fun readLive(id:String="",start:Int=0,query:String="",mode:String="Files",
-                         follow:Boolean=false,restoreGroup:Int=0) {
+                         follow:Boolean=false,restoreGroup:Int=0,restoring:HomeVisit?=null) {
         val previous=location()
-        val path=if(mode=="Files" || query.isNotEmpty())"/api/shelf?view=files" else "/api/atlas?compact=1"
+        val place=snapshot?.optJSONObject("place")
+        val pins=place?.optJSONArray("shortcuts")
+        val via=when {
+            restoring!=null -> restoring.graft
+            pins!=null && (0 until pins.length()).any{pins.optString(it)==id} -> place.optString("apps")
+            id==previous?.id -> previous.graft
+            else -> null
+        }
+        val path=if(mode=="Files" || query.isNotEmpty())"/api/shelf?view=files"
+            else "/api/atlas?compact=1&place=1"+(via?.let{"&graft="+android.net.Uri.encode(it)} ?: "")
         val url=path+"&id="+android.net.Uri.encode(id)+"&start="+start+"&query="+android.net.Uri.encode(query)
         val owner = checkNotNull(link)
         fun page() = readDirectoryPage(url) { path ->
@@ -995,6 +1075,36 @@ class GardenTrial : Activity() {
             }
             page.addView(head)
             gap()
+            val place=data.optJSONObject("place")
+            if(place!=null && liveMode!="Files") {
+                val actions=row()
+                val go=pill(if(place.has("graft")) "Via Apps" else "Go to"){}
+                go.action(go.text.toString()) {
+                    val menu=PopupMenu(this,go)
+                    fun destination(title:String,id:String) {
+                        menu.menu.add(title).setOnMenuItemClickListener {
+                            if(!pending) exchange{readLive(id,mode=liveMode,follow=true)}
+                            true
+                        }
+                    }
+                    for(name in listOf("Home","Library","Apps"))destination(name,place.getString(name.lowercase()))
+                    place.optJSONArray("shortcuts")?.let { pins ->
+                        for(i in 0 until pins.length())byId[pins.getString(i)]?.let { destination(it.title,it.id) }
+                    }
+                    menu.menu.add("Copy address").setOnMenuItemClickListener {
+                        getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Atlas",place.getString("address")))
+                        true
+                    }
+                    menu.show()
+                }
+                actions.addView(go,LinearLayout.LayoutParams(0,dp(48),1f))
+                place.optJSONObject("app")?.let { app ->
+                    actions.addView(pill("Run app"){if(!pending)playApp(item.title,app)},LinearLayout.LayoutParams(0,dp(48),1f))
+                }
+                page.addView(actions)
+                gap()
+            }
             if(liveMode=="Graph"){
                 val center=if(filter.isEmpty())item else GardenItem("search",filter,null,true,emptyList())
                 val visible=children.drop(group).take(6)
@@ -1031,7 +1141,7 @@ class GardenTrial : Activity() {
                 }
                 detail?.let{meta->
                     val atlas=AtlasDetail(meta::opt)
-                    page.addView(label(atlas.kind(item.garden),18))
+                    page.addView(label(if(place?.has("app")==true)"App" else atlas.kind(item.garden),18))
                     val ancestors=meta.optJSONArray("ancestors")
                     if(ancestors!=null && ancestors.length()>0) {
                         gap()

@@ -3424,11 +3424,49 @@ async function openFiles(
       indexSlice: async () => !!indexed && indexed.indexSlice(),
       // The loopback client may inspect one reachable branch. Never accept
       // an arbitrary navigation packet, destination role or a filesystem path.
-      async atlasPage(id, start) {
+      async atlasPage(id, start, context) {
         const atlas = await projection();
         const branch = await atlas.branch(id || root, start);
-        const detail = await atlas.detail(branch.window.focus);
-        return { ...branch, detail, revision };
+        const focus = branch.window.focus;
+        const detail = await atlas.detail(focus);
+        const result = { ...branch, detail, revision };
+        if (!context || !shell || !detail) return result;
+        const { home, library, apps } = shell.ids;
+        const node = branch.nodes.find((item) => item.id === focus);
+        const subject = node.version ? node.parentId : focus;
+        const parent = node.version ? detail.ancestors.at(-2)?.id : node.parentId;
+        const address = focus === home ? { gardenId: home } : {
+          gardenId: parent, cruxId: subject, ...(node.version && { growthId: focus }),
+        };
+        // Use the same membership and version checks as the desktop address bar.
+        // A stale shortcut can never turn into permission to launch another item.
+        if (!address.gardenId || await atlas.resolveAddress(address) !== focus) return result;
+        const path = focus === home ? '/garden/' + home : '/garden/' + parent + '/crux/' + subject;
+        const place = {
+          home, library, apps,
+          address: path + (node.version ? '?growth=' + focus : ''),
+          shortcuts: focus === apps ? branch.nodes.filter(n => n.pinned).map(n => n.id) : [],
+        };
+        if (node.builder === 'app' && !node.version && focus === id &&
+            !pending && !staged && visibleUntil === undefined) {
+          const via = context.graft === apps;
+          const { project } = await builderProjects({
+            value: { action: via ? 'launch' : 'read', id: focus },
+          }, { db, scope, root, library, apps, projection, request, revision, nameOf });
+          if (project?.kind === 'app' && !project.fromConnect && !project.repair &&
+              await atlas.visibleWithin(focus, library) &&
+              (!via || await atlas.resolveAddress({ ...address, graftId: apps }) === focus)) {
+            const { pages } = require('./BuilderFormat.js').appPages(project.body);
+            if (pages) {
+              place.app = { pages, pinned: project.pinned };
+              if (via) {
+                place.graft = apps;
+                place.address += '?graft=' + apps;
+              }
+            }
+          }
+        }
+        return { ...result, place };
       },
       // One reviewed original, never a note, an old version or a folder.
       async visitOriginal(cruxId, reviewed, name, size, stream = false) {

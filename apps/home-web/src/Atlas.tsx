@@ -1,3 +1,5 @@
+import { AppPlayer } from './AppPlayer';
+import type { AppPage } from '../../home-desktop/garden-view/BuilderFormat.js';
 import { OriginalPreview } from './OriginalPreview';
 import type { Projection } from './navigation';
 import { Neighborhood } from './Neighborhood';
@@ -14,6 +16,15 @@ type Node = {
   note?: boolean;
 };
 type Branch = {
+  place?: {
+    address: string;
+    home: string;
+    library: string;
+    apps: string;
+    shortcuts: string[];
+    graft?: string;
+    app?: { pages: AppPage[]; pinned: boolean };
+  };
   nodes: Node[];
   edges: { src: string; dst: string; placement: boolean }[];
   window: { focus: string; ids: string[]; total: number; start: number };
@@ -209,6 +220,8 @@ export function Atlas({
   results,
 }: Props) {
   const { meta, spatial, group: requested } = graph;
+  const [playing, play] = useState(false);
+  const [address, showAddress] = useState(false);
   const focus = graph.focus ?? selected;
   const inspect = (meta: boolean) => project({ meta });
   const setSpatial = (spatial: boolean) => project({ spatial });
@@ -217,6 +230,8 @@ export function Atlas({
   const matches = !graph.focus ? results : undefined;
   const offset = matches?.shelf?.start ?? 0;
   const params = new URLSearchParams({ id: focus, start: String(requested) });
+  params.set('place', '1');
+  if (graph.graft) params.set('graft', graph.graft);
   const { data: branch, recovery } = useHomeRead<Branch>(
     matches ? undefined : '/api/atlas?' + params,
     token,
@@ -249,8 +264,11 @@ export function Atlas({
   const item = nodes.find((n) => n.id === range.focus);
   if (!item || !detail || detail.id !== item.id)
     return <p>Selection unavailable.</p>;
+  const place = source.place;
   const go = (id: string) => {
-    project({ focus: id, group: 0, meta: false }, true);
+    if (id === item.id) return;
+    const graft = place?.shortcuts.includes(id) ? place.apps : undefined;
+    project({ focus: id, graft, group: 0, meta: false }, true);
   };
   const linked = edges
     .filter((e) => !e.placement && (e.src === item.id || e.dst === item.id))
@@ -295,14 +313,62 @@ export function Atlas({
           </button>
         </div>
       </div>
+      {place && (
+        <div className="actions" role="group" aria-label="Places">
+          <button
+            disabled={place.home === item.id}
+            onClick={() => go(place.home)}
+          >
+            Home
+          </button>
+          <button
+            disabled={place.library === item.id}
+            onClick={() => go(place.library)}
+          >
+            Library
+          </button>
+          <button
+            disabled={place.apps === item.id}
+            onClick={() => go(place.apps)}
+          >
+            {place.graft ? 'Via Apps' : 'Apps'}
+          </button>
+          <button aria-expanded={address} onClick={() => showAddress(!address)}>
+            Address
+          </button>
+          {address && <code className="atlas-address">{place.address}</code>}
+        </div>
+      )}
+      {!!place?.shortcuts.length && (
+        <div className="actions" role="group" aria-label="Added to Apps">
+          {nodes
+            .filter((n) => place.shortcuts.includes(n.id))
+            .map((n) => (
+              <button key={n.id} onClick={() => go(n.id)}>
+                {n.title}
+              </button>
+            ))}
+        </div>
+      )}
       <div className="atlas-title">
         <h1>{item.title}</h1>
+        {place?.app && (
+          <button className="primary" onClick={() => play(!playing)}>
+            {playing ? 'Close app' : 'Run app'}
+          </button>
+        )}
         {(!item.role || item.role === 'library') && !item.version && (
           <button className="primary" onClick={() => open(item.id)}>
             Open in Files
           </button>
         )}
       </div>
+      {place?.app && playing && (
+        <AppPlayer
+          key={JSON.stringify(place.app.pages)}
+          pages={place.app.pages}
+        />
+      )}
       {meta && !matches && detail.file === 'original' && (
         <OriginalPreview item={item} token={token} revision={revision} />
       )}
@@ -316,9 +382,11 @@ export function Atlas({
                 ? 'Version'
                 : item.garden
                   ? 'Folder'
-                  : item.note
-                    ? 'Note'
-                    : detail.type || 'App'}
+                  : place?.app
+                    ? 'App'
+                    : item.note
+                      ? 'Note'
+                      : detail.type || 'App'}
           </dd>
           {location && (
             <>

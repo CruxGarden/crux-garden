@@ -1,6 +1,6 @@
 // One ordered, ephemeral project per confirmed two-person visit. The local
 // owner retains exclusive control of any save, permissions and routing.
-const kinds = ['file', 'website', 'quiz', 'art'] as const;
+const kinds = ['file', 'website', 'quiz', 'art', 'app'] as const;
 export type Project = {
   kind: (typeof kinds)[number];
   title: string;

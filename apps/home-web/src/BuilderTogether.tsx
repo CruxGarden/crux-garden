@@ -14,11 +14,24 @@ import {
 import type { Original } from './AtlasInvitation';
 import { SaveProject, type Creation } from './SaveProject';
 
+import { appPages } from '../../home-desktop/garden-view/BuilderFormat.js';
+import { AppPlayer } from './AppPlayer';
+
+function AppPreview({ body }: { body: string }) {
+  const result = appPages(body);
+  return result.pages ? (
+    <AppPlayer pages={result.pages} />
+  ) : (
+    <p role="status">{result.problem}</p>
+  );
+}
+
 const choices = [
   ['file', 'Write'],
   ['website', 'Website'],
   ['art', 'Pixel art'],
   ['quiz', 'Quiz'],
+  ['app', 'App'],
 ] as const;
 const emptyDrawing = Array(16).fill('0'.repeat(16)).join('\n');
 const pigments = [
@@ -443,7 +456,12 @@ export function BuilderTogether({
                   current.current?.invite({
                     kind: type,
                     title: '',
-                    body: type === 'art' ? emptyDrawing : '',
+                    body:
+                      type === 'art'
+                        ? emptyDrawing
+                        : type === 'app'
+                          ? '# Game night\n= Score\n[ ] Ready'
+                          : '',
                   })
                 }
               >
@@ -513,7 +531,9 @@ export function BuilderTogether({
           role="region"
         >
           <h2 dir="auto">{title || 'Untitled'}</h2>
-          {kind === 'quiz' ? (
+          {kind === 'app' ? (
+            <AppPreview body={body} key={body} />
+          ) : kind === 'quiz' ? (
             <Quiz body={body} key={body} />
           ) : kind === 'website' ? (
             <Page body={body} />
@@ -544,6 +564,12 @@ export function BuilderTogether({
                 <small>
                   One question per line. Question | Correct answer | Another
                   answer
+                </small>
+              )}
+              {kind === 'app' && (
+                <small>
+                  One line per item. # Page · = Counter · [ ] Task · &gt; Page
+                  link. Each preview plays privately.
                 </small>
               )}
               {kind === 'website' && (

@@ -1056,7 +1056,9 @@ Each line defines one part of the app. Start a page with `# Name`. Use `= Label`
 > Day trip
 ```
 
-Counters and check marks last for the current run. Relaunching or editing the design resets them. This first app type uses built-in controls only. It cannot run scripts, access other projects or connect to the network. Connect invitations currently cover the other Builder types.
+Counters and check marks last for the current run. Relaunching or editing the design resets them. This first app type uses built-in controls only. It cannot run scripts, access other projects or connect to the network. In a personal Connect session, two people can edit the design together. Each person can try it independently. Only the design travels between Homes. Each guest copy stays in Library and cannot be pinned to Apps.
+
+In the browser, open **Atlas → Apps** and choose a shortcut. On a paired phone, open **Graph** or **Meta**, choose **Go to → Apps**, then choose the app in **Go to**. **Run app** plays the saved design. **Via Apps** tells you where you entered. Use **Up** on a phone to return to the containing Library folder, or use **Back** to retrace your steps. Desktop Home owns shortcut changes.
 
 #### Build together from Atlas
 
@@ -1065,7 +1067,7 @@ Use two personal desktop Homes running this version. Keep Home open while you wo
 1. From Home in Atlas, choose **New Crux** to create in Library. You can also start in a writable Library folder. Choose a project type, name it, make a first edit and save. Atlas selects the saved Crux.
 2. With the project selected, choose **Invite to build**. Personal Connect opens in your browser. Keep the browser address private. Use Connect’s visit invitation or a saved contact to reach the other person. Check that your numbers match.
 3. Choose **Review Crux from Atlas** within 15 minutes. Check the recipient and the contents. Choose **Send invitation**. Your guest chooses **Join Builder** or **Join music**. They can decline. If the selection expires, return to Atlas to invite again.
-4. Type at the same time in Write, Website or Quiz, or draw together in Pixel art. If you paint the same square simultaneously, the inviter’s color wins. In Music each person plays their own part. Both people can keep what they receive. Keep private information out of the draft.
+4. Type at the same time in Write, Website, App or Quiz, or draw together in Pixel art. If you paint the same square simultaneously, the inviter’s color wins. In Music each person plays their own part. Both people can keep what they receive. Keep private information out of the draft.
 5. Wait for edits to finish sending. Before leaving, the inviter can choose **Review changes → Save changes**. Check the snapshot. This updates the contents of the original Crux under its existing name. Edits made after review stay in the live draft. For music you keep only your own part.
 6. Either person can instead save a separate copy to their own Library. Use this if the original changed elsewhere or the visit’s save permission expired. To work together again, start a new invitation.
 

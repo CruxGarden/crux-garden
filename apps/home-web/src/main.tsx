@@ -661,7 +661,7 @@ function App() {
               </svg>{' '}
               Atlas
             </button>
-            {path.map((i) => (
+            {!(atlas && graph.focus) && path.map((i) => (
               <button
                 key={i.id}
                 disabled={!!draft}

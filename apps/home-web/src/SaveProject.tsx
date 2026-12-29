@@ -7,7 +7,7 @@ import {
 } from './AtlasInvitation';
 
 export type Creation = {
-  kind: 'file' | 'quiz' | 'website' | 'art' | 'music';
+  kind: 'file' | 'quiz' | 'website' | 'art' | 'music' | 'app';
   title: string;
   body: string;
   voice?: Voice;

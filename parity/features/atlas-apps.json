@@ -1,0 +1,22 @@
+{
+  "title": "Open Builder apps from another client",
+  "goal": "Play a linked app from Home without copying the project or sharing play state.",
+  "criteria": [
+    {
+      "id": "AC-atlas-apps-1",
+      "level": "ui",
+      "require": ["web"],
+      "test": "app-graft",
+      "expect": "Launch a Library app through Apps. Keep the shortcut address across views and keep play state private.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-2",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "app-player",
+      "expect": "Open a real Home app through Apps. A page turn retains a counter, reopening resets it, and the project stays unchanged.",
+      "expected": true
+    }
+  ]
+}

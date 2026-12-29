@@ -46,6 +46,36 @@ final class NavigationTests: XCTestCase {
       }
     }
     try await pair("invite")
+    if "FIXTURE_APPS" == "1" {
+      try tap("Graph")
+      try tap("Go to")
+      try tap("Apps")
+      try tap("Go to")
+      try tap("Night sky")
+      XCTAssertTrue(app.buttons["Via Apps"].waitForExistence(timeout: 8))
+      try tap("Meta")
+      try tap("Via Apps")
+      try tap("atlas-library")
+      XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 8))
+      try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Via Apps"].waitForExistence(timeout: 8))
+      try tap("Run app")
+      let counter = app.staticTexts["app-counter-0"]
+      try tap("Increase Stars")
+      try tap("Rules")
+      try tap("Previous page")
+      XCTAssertTrue(counter.waitForExistence(timeout: 5))
+      XCTAssertEqual(counter.label, "1")
+      let shot = XCTAttachment(screenshot: app.screenshot())
+      shot.name = "app-player"
+      shot.lifetime = .keepAlways
+      add(shot)
+      try tap("Done")
+      try tap("Run app")
+      XCTAssertTrue(counter.waitForExistence(timeout: 5))
+      XCTAssertEqual(counter.label, "0")
+      return
+    }
     if "FIXTURE_PREVIEW" == "1" {
       try tap("Cloud.txt")
       try tap("Preview")

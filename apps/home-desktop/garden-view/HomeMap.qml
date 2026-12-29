@@ -590,8 +590,8 @@ GardenView {
         highlightedId=""
         jump(id)
     }
-    function begin(id,search) {
-        contextIds={}
+    function begin(id,search,context=null) {
+        contextIds=context || {}
         switchView(dimensions)
         resumed=false; pendingResume=null
         returning=null
@@ -1349,7 +1349,7 @@ GardenView {
             Action {
                 id:invite
                 objectName:"atlasInvite"; text:"Invite to build"
-                visible:editProject.visible && !!atlas.selected.builder && atlas.selected.builder!=="app" && !!atlas.homeScene?.canVisit && !atlas.homeScene.television
+                visible:editProject.visible && !!atlas.selected.builder && !!atlas.homeScene?.canVisit && !atlas.homeScene.television
                 enabled:atlas.canStep && !atlas.navigation?.busy
                 onClicked:{
                     if (!atlas.navigation.inviteProject(atlas.currentId,atlas.revision,atlas.paneIndex)) {

@@ -416,7 +416,12 @@ if (!wait(ready,"run from Atlas") || !item("builderPlayer") || address()!=graftU
     !press("builderBack") || !wait([&]{return !studio->property("visible").toBool() &&
         atlas->property("canStep").toBool() && address()==graftUrl;},"Back to Graft")) return 234;
 capture("BuilderAppGraph.png",65);
+// The globe in the player reveals the same App, including its origin.
+map.property("openSelection").callWithInstance(map);
+if (!wait(ready,"return to player") || !press("builderGraph") ||
+    !wait([&]{return !studio->property("visible").toBool() &&
+        atlas->property("canStep").toBool() && address()==graftUrl;},"reveal player Graft")) return 235;
 qInfo()<<"Builder app, Graft, shelf, player and Atlas return passed";
-const auto json=QJsonDocument(QJsonObject{{"builder",made}}).toJson(QJsonDocument::Compact);
+const auto json=QJsonDocument(QJsonObject{{"builder",made},{"app-graft",true}}).toJson(QJsonDocument::Compact);
 std::puts(json.constData());
 return 0;

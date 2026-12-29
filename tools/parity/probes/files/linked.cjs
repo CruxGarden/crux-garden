@@ -14,6 +14,7 @@ async function main() {
   const lightingOnly = process.argv[4] === '--lighting-only';
   const repeatedHour = process.argv[4] === '--repeated-hour';
   const calendarOnly = process.argv[4] === '--calendar-only';
+  const appsOnly = process.argv[4] === '--apps-only';
   const previewOnly = process.argv[4] === '--preview-only';
   const reviewOnly = process.argv[4] === '--review-only';
   // Advance only this disposable owner process, never a phone or the system clock.
@@ -154,8 +155,22 @@ async function main() {
         fs.rmSync(scratch, { recursive: true, force: true });
       }
     }
+    let original;
+    const builder = async (value) => {
+      const {result} = await home.navigate({ v: 1, op: 'builder', id: 1, value, revision });
+      assert.ifError(result.error);
+      revision = result.revision;
+      return result.project;
+    };
+    if (appsOnly) {
+      await home.navigate({ v:1, op:'hello', id:0 });
+      original = await builder({ action:'save', kind:'app', title:'Night sky',
+        body:'# Game\n= Stars\n[ ] Ready\n> Rules\n# Rules\nCount the stars.\n> Game' });
+      original = await builder({ action:'addToApps', id:original.id });
+      assert.equal(original.pinned, true);
+    }
     // Cross both the 24-connection Atlas page and the 96-hit search page.
-    for (let i = 1; !householdOnly && !lightingOnly && !accessOnly && !replayOnly && !calendarOnly && !repeatedHour && !reviewOnly && !previewOnly && i <= 98; i++) {
+    for (let i = 1; !householdOnly && !lightingOnly && !accessOnly && !replayOnly && !calendarOnly && !repeatedHour && !reviewOnly && !previewOnly && !appsOnly && i <= 98; i++) {
       const entry = await api('shelf', {
         op: 'create',
         id: folder.focus,
@@ -198,7 +213,7 @@ async function main() {
         revision,
       });
     }
-    if (!previewOnly) finished.subscribe(afterRead);
+    if (!previewOnly && !appsOnly) finished.subscribe(afterRead);
     // Count only outcomes on the phone transport. Never inspect request
     // headers, pairing secrets or draft bodies.
     const shelfPosts = [];
@@ -742,6 +757,7 @@ async function main() {
           return authorize(false);
         }]);
     }
+    if (appsOnly) steps.splice(1);
     let pending = false;
     control.on('request', async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
@@ -784,6 +800,10 @@ async function main() {
           devices.map((d) => d.name),
           ['Trial'],
         );
+        if (appsOnly) {
+          assert.deepEqual(await builder({ action:'launch', id: original.id }),original);
+          return;
+        }
         if (previewOnly) {
           finished.unsubscribe(observePreview);
           assert.equal(!!devices[0].previews, false);

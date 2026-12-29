@@ -172,6 +172,14 @@
       "test": "builder",
       "expect": "Create five kinds of work in Builder. Reopen each by identity, edit without duplicating the original and return to a playable quiz from Atlas.",
       "expected": ["file", "website", "art", "music", "quiz"]
+    },
+    {
+      "id": "AC-home-navigation-20",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "app-graft",
+      "expect": "Launch a Library app through Apps. Keep the shortcut address across views and keep play state private.",
+      "expected": true
     }
   ]
 }

@@ -158,6 +158,87 @@ private final class HomeTrust: NSObject, URLSessionTaskDelegate {
   ) { completionHandler(nil) }
 }
 
+private struct AtlasPlace: Decodable {
+  struct App: Decodable {
+    struct Page: Decodable {
+      struct Block: Decodable {
+        let type, text: String
+        let target: Int?
+      }
+      let title: String
+      let blocks: [Block]
+    }
+    let pages: [Page]
+  }
+  let home, library, apps, address: String
+  let graft: String?
+  let shortcuts: [String]
+  let app: App?
+}
+
+// A sheet owns one play session. A page link never changes the Atlas location.
+private struct AppPlayer: View {
+  let app: AtlasPlace.App
+  let title: String
+  let style: LightingStyle
+  @Environment(\.dismiss) private var dismiss
+  @State private var index = 0
+  @State private var trail: [Int] = []
+  @State private var values: [Int: Int] = [:]
+
+  @ViewBuilder private func block(_ row: AtlasPlace.App.Page.Block, _ key: Int) -> some View {
+    let value = values[key] ?? 0
+    switch row.type {
+    case "counter":
+      HStack(spacing: 12) {
+        Text(verbatim: row.text)
+        Spacer()
+        Button { values[key] = max(0, value - 1) } label: {
+          Image(systemName: "minus").frame(minWidth: 44, minHeight: 44)
+        }.accessibilityLabel(Text(verbatim: "Decrease \(row.text)")).disabled(value == 0)
+        Text(verbatim: String(value)).monospacedDigit().accessibilityIdentifier("app-counter-\(key)")
+        Button { values[key] = min(9999, value + 1) } label: {
+          Image(systemName: "plus").frame(minWidth: 44, minHeight: 44)
+        }.accessibilityLabel(Text(verbatim: "Increase \(row.text)")).disabled(value == 9999)
+      }.buttonStyle(PlasmaButton(style: style, compact: true))
+    case "task":
+      Toggle(isOn: Binding(get: { value == 1 }, set: { values[key] = $0 ? 1 : 0 })) {
+        Text(verbatim: row.text)
+      }
+    case "link":
+      if let target = row.target, app.pages.indices.contains(target) {
+        Button {
+          if trail.last == target { trail.removeLast() }
+          else { trail = Array((trail + [index]).suffix(32)) }
+          index = target
+        } label: { Text(verbatim: row.text) }.buttonStyle(PlasmaButton(style: style))
+      }
+    default: Text(verbatim: row.text)
+    }
+  }
+  var body: some View {
+    NavigationStack {
+      if app.pages.indices.contains(index) {
+        let page = app.pages[index]
+        ScrollView {
+          VStack(alignment: .leading, spacing: 20) {
+            Text(verbatim: page.title).font(.title2).accessibilityAddTraits(.isHeader)
+            ForEach(page.blocks.indices, id: \.self) { i in
+              block(page.blocks[i], index * 100 + i)
+            }
+          }.frame(maxWidth: .infinity, alignment: .leading).padding()
+        }.id(index).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+          .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+              if !trail.isEmpty { Button("Previous page") { index = trail.removeLast() } }
+            }
+            ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+          }
+      }
+    }
+  }
+}
+
 private struct Shelf: Decodable {
   struct Page: Decodable {
     let start, total, limit: Int
@@ -178,6 +259,7 @@ private struct Shelf: Decodable {
   let items: [Row]
   let shelf: Page?
   let detail: AtlasDetail?
+  let place: AtlasPlace?
   var current: Row? { items.first { $0.id == focus } ?? items.first }
   var results: [Row] {
     guard let shelf else { return items.filter { $0.parent == current?.id } }
@@ -417,6 +499,7 @@ struct LinkedHome: View {
   @State private var notice = ""
   private enum Connection { case offline, revoked }
   @State private var interruption: Connection?
+  @State private var playing = false
   @State private var retryVisit: HomeVisit?
   @State private var graphStart = 0
   @State private var term = ""
@@ -436,12 +519,12 @@ struct LinkedHome: View {
     guard let data else { return nil }
     return HomeVisit(
       id: data.focus, query: query, lastFile: lastFile, page: data.shelf?.start ?? 0, mode: mode,
-      group: graphStart)
+      group: graphStart, graft: data.place?.graft)
   }
   private func revisit(forward: Bool) {
     guard let target = forward ? history.forward : history.back, let previous = location, let link else { return }
     perform {
-      try await read(link, target.id, target.page, target.query, target.mode, target.group)
+      try await read(link, target.id, target.page, target.query, target.mode, target.group, restoring: target)
       if target.mode != 0 { lastFile = target.lastFile }
       if let current = location { history.arrived(from: previous, at: current, forward: forward) }
     }
@@ -488,15 +571,20 @@ struct LinkedHome: View {
   }
   private func read(
     _ home: Link, _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0,
-    _ group: Int = 0
+    _ group: Int = 0, restoring: HomeVisit? = nil
   ) async throws {
     let q = filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-    let endpoint = view == 0 || !filter.isEmpty ? "/api/shelf?view=files" : "/api/atlas?compact=1"
+    let origin = data?.place
+    let via = origin?.shortcuts.contains(id) == true ? origin?.apps : (data?.focus == id ? origin?.graft : nil)
+    let graft = restoring == nil ? via : restoring?.graft
+    let context = graft?.addingPercentEncoding(withAllowedCharacters: .alphanumerics).map { "&graft=" + $0 } ?? ""
+    let endpoint = view == 0 || !filter.isEmpty ? "/api/shelf?view=files" : "/api/atlas?compact=1&place=1" + context
     let path = endpoint + "&id=" + id + "&start=" + String(start) + "&query=" + q
     let next: Shelf = try await home.call(path)
     if next.revision != lastSave?.revision { lastSave = nil }
     interruption = nil
     retryVisit = nil
+    playing = false
     data = next
     graphStart =
       next.focus == id && (next.shelf?.start ?? 0) == start && group < next.results.count
@@ -703,7 +791,7 @@ struct LinkedHome: View {
 
   @ViewBuilder private func content(_ data: Shelf, _ item: Shelf.Row) -> some View {
     if let meta = data.detail {
-      Text(meta.kind(folder: item.garden)).font(.headline)
+      Text(data.place?.app == nil ? meta.kind(folder: item.garden) : "App").font(.headline)
       if let ancestors = meta.ancestors, !ancestors.isEmpty {
         VStack(alignment: .leading, spacing: 0) {
           Text("Location").font(.subheadline).foregroundStyle(quiet)
@@ -882,6 +970,31 @@ struct LinkedHome: View {
             .accessibilityAddTraits(mode == view ? .isSelected : [])
         }
       }.padding(4).background(well, in: Capsule()).foregroundStyle(style.color(\.ink))
+      if mode != 0, let place = data.place {
+        HStack {
+          Menu {
+            Button("Home") { browse(place.home, 0, "", mode, follow: true) }
+            Button("Library") { browse(place.library, 0, "", mode, follow: true) }
+              .accessibilityIdentifier("atlas-library")
+            Button("Apps") { browse(place.apps, 0, "", mode, follow: true) }
+            if !place.shortcuts.isEmpty {
+              Section("Added to Apps") {
+                ForEach(data.items.filter { place.shortcuts.contains($0.id) }) { app in
+                  Button(app.title) { browse(app.id, 0, "", mode, follow: true) }
+                }
+              }
+            }
+            Button("Copy address") { UIPasteboard.general.string = place.address }
+          } label: {
+            Label(place.graft != nil ? "Via Apps" : "Go to", systemImage: "globe")
+          }.buttonStyle(PlasmaButton(style: style, compact: true))
+          Spacer()
+          if let app = place.app {
+            Button("Run app") { playing = true }.buttonStyle(PlasmaButton(style: style))
+              .sheet(isPresented: $playing) { AppPlayer(app: app, title: item.title, style: style) }
+          }
+        }
+      }
       if mode == 0, !searching, query.isEmpty, let changes = fileHistory(at: data.revision) {
         ViewThatFits(in: .horizontal) {
           HStack { replayButtons(changes, data.revision) }

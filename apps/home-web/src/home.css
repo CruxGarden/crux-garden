@@ -1253,3 +1253,28 @@ dialog.visit[open]:has(> .builder-session[data-wide]):not(:has(> .peer-call[data
     align-self:start; grid-column:2; grid-row:2; position:sticky; top:0;
   }
 }
+
+.atlas-address {
+  width: 100%;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.app-player {
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: var(--corner);
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.app-page {
+  display: grid;
+  gap: .7rem;
+}
+.app-page output {
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-page, .atlas-title {
+    animation: arrive var(--ease);
+  }
+}

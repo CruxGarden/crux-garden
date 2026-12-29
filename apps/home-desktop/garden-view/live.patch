@@ -566,7 +566,7 @@
 +    }
 +    onToolRoleChanged:if (!toolRole && coveredAtlas) Qt.callLater(restoreCoveredAtlas)
 +    onFilesOpenChanged:if (!filesOpen && coveredAtlas) Qt.callLater(restoreCoveredAtlas)
-+    function revealPlace(id,dismiss,mode=3) {
++    function revealPlace(id,dismiss,mode=3,context=null) {
 +        if (!linked || !id || gardenNav.privateAtlas || gardenNav.busy || gardenNav.error) return
 +        const pane=atlas.item?.currentPane
 +        // A successful save invalidates the hidden graph. Re-read by ID
@@ -579,8 +579,8 @@
 +            filesOpen=!!shelf && filesPane.item.resumeFiles(shelf)
 +            coveredAtlas=null
 +        }
-+        if (!mapOpen) openMap(false,id)
-+        else if (pane.currentId!==id) pane.jump(id,null,null,pane.awaitingRevision)
++        if (!mapOpen) openMap(false,id,false,context)
++        else if (pane.currentId!==id || context) pane.jump(id,null,context,pane.awaitingRevision)
 +        if (mapOpen) atlas.item.currentPane.switchView(mode)
 +    }
 +    Shortcut { sequence: "Shift+M"; autoRepeat:false; enabled:win.linked && win.headerEnabled; onActivated:win.openMood() }
@@ -1007,7 +1007,7 @@
 +        openMap(false,gardenNav.destinations.ids.library)
 +        if (mapOpen) atlas.item.currentPane.switchView(1)
 +    }
-+    function openMap(search=false,identity="",privateView=false) {
++    function openMap(search=false,identity="",privateView=false,context=null) {
 +        if(!linked || gardenNav.busy || gardenNav.error || !gardenNav.page.item) return
 +        if (gardenNav.privateAtlas) return
 +        if (coveredAtlas && filesOpen && identity && !privateView) {
@@ -1027,7 +1027,7 @@
 +            return
 +        }
 +        mapOpen=true
-+        atlas.item.begin(identity || gardenNav.page.item.id,search)
++        atlas.item.begin(identity || gardenNav.page.item.id,search,context)
 +    }
 +    ControlFrost {
 +        id: preparingAtlas

@@ -6,6 +6,21 @@ from npm at the exact version in package.json and checks the lockfile integrity
 hash. It includes both `parity` and `crux-build`. Keep the CLI implementation
 upstream and the Home requirements, adapters and SDK setup here.
 
+### Builder apps across clients
+
+Use the SDK and Home runtime setup below. Each check uses temporary Homes. The WebRTC exercise needs Chromium and the paired tests need the corresponding simulator or emulator.
+
+```sh
+npm run --silent parity -- check --feature home-navigation --target desktop --strict
+npm run --silent parity -- check --feature atlas-apps --target web --strict
+npm run --silent parity -- check --feature atlas-apps --target 'ios->desktop' --strict
+npm run --silent parity -- check --feature atlas-apps --target 'android->desktop' --strict
+```
+
+For a focused run with screenshots, use `GARDEN_APPS_TRIAL=1` alongside the normal paired runtime and output settings. The paired fixture checks that the original is unchanged after play.
+
+### Environment
+
 From the repository root, use Node from .nvmrc and Python 3.12.
 
 ```sh

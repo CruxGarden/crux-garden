@@ -12,6 +12,10 @@ Let the owner inspect the recipient and snapshot. Send the kind before acceptanc
 
 Saving is independent of editing. Review freezes the proposed content. Only the local owner can approve replacing the selected project's contents, retaining its ID, parent, kind, origin and name. Re-read through the authorized projection when claiming and before saving on the serialized owner queue. Reject a missing, moved or changed original. A new copy has its own ID and Connect provenance. Closing the session grants no continuing access.
 
+### Builder apps
+
+An App invitation shares the editable design after acceptance. Preview parses the same page grammar as desktop. A link can refer only to a named page in this design. Each participant has an independent, short-lived play session. Names, counters and text are inert UI content. The owner reviews a frozen snapshot before saving changes to an original. That approval preserves an existing shortcut. Keeping a guest copy records its Connect origin. The owner refuses to create an Apps shortcut for a guest copy.
+
 ## Trade-offs and checks
 
 Taking turns prevents simultaneous creation. Granting a visitor write access to Library would bypass local review. A persistent shared database would require membership, revocation, offline reconciliation and history policies. Keep this version bounded to one live pair and built-in project formats. A disconnected draft can diverge. Save a local copy before leaving and invite again to resume work.

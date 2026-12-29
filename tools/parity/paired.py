@@ -7,11 +7,13 @@ import tempfile
 
 
 @contextmanager
-def paired_owner(runtime, *, repeated_hour=False, calendar_only=False, review_only=False, lighting_only=False, replay_only=False, access_only=False, household_only=False, preview_only=False):
+def paired_owner(runtime, *, repeated_hour=False, calendar_only=False, review_only=False, lighting_only=False, replay_only=False, access_only=False, household_only=False, preview_only=False, apps_only=False):
     fixture = Path(__file__).parent / 'probes/files/linked.cjs'
     with tempfile.TemporaryDirectory(prefix='paired-home-') as profile:
         args = ['node', fixture, Path(runtime).resolve(), profile]
-        if preview_only:
+        if apps_only:
+            args.append('--apps-only')
+        elif preview_only:
             args.append('--preview-only')
         elif repeated_hour:
             args.append('--repeated-hour')
