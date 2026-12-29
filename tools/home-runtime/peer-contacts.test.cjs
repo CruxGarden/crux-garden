@@ -2112,8 +2112,27 @@ test(
                   checkpoint('tv-mic');
                   observations.tvMicrophone=true;
                   await button(a,'Focus call').click();
+                  // Playing on TV was already visible before focus changed.
+                  // Wait for the focused controls and their actual keyboard
+                  // target, then exercise the same pointer click as before.
+                  await button(a,'Show visit').waitFor();
                   await a.getByText('Playing on TV',{exact:true}).waitFor();
-                  await button(a,'Stop TV mic').click();
+                  const stopMic=button(a,'Stop TV mic');
+                  try {
+                    await stopMic.and(a.locator(':focus')).waitFor();
+                    await requireLiveMic();
+                    const picture=await a.locator('.peer-call[data-focused] .call-picture').boundingBox();
+                    assert.ok(picture && picture.height > a.viewportSize().height / 2,
+                      'The live mic notice must leave room for the video');
+                    checkpoint('tv-mic-focused');
+                    await stopMic.click();
+                  } catch (error) {
+                    // The disconnect notice lives under hidden details in
+                    // focus mode. Check the sender without logging its ID.
+                    if ((await input())[0]===original) checkpoint('tv-mic-disconnected');
+                    else if (await stopMic.isVisible()) checkpoint('tv-mic-control');
+                    throw error;
+                  }
                 } finally {
                   clearInterval(micFeed);
                 }

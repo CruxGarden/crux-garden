@@ -1020,6 +1020,11 @@ dialog.visit:has(> .peer-call[data-focused]) {
   justify-content: center;
   gap: 0.7em;
 }
+/* The call stacks vertically in focus mode. A full-row flex basis on
+   the live TV notice would otherwise shrink the video to its minimum. */
+.visit .peer-call[data-focused] > p[role='status'] {
+  flex: none;
+}
 .visit .peer-call[data-focused] .call-state p {
   flex: none;
   max-width: 100%;
