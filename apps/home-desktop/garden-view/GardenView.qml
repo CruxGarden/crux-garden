@@ -1395,6 +1395,7 @@ Rectangle {
             Chip { visible:win.layoutMode!==0; text:"Reset"; hint:"Reset view"; plain:true; onClicked:win.resetCamera() }
         }
     }
+    readonly property string fileAddress: files.locationAddress
     GardenFiles {
         id:files
         visible:fileMode && !win.navigator

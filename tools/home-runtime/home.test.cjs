@@ -952,6 +952,21 @@ test('Home is a Garden with durable destinations, Gates, Grafts and marked Growt
   assert.equal(await alias(root), null);
   assert.ok(!hello.apps.some((x) => x.id === files || x.role === 'files'));
   assert.ok(hello.apps.some((x) => x.role === 'migrate'));
+  assert.equal(hello.places.files, undefined);
+  assert.equal(hello.places.home.id, hello.ids.home);
+  assert.deepEqual(
+    Object.keys(hello.places).sort(),
+    Object.keys(hello.ids).filter((key) => key !== 'files').sort(),
+  );
+  for (const [role, place] of Object.entries(hello.places)) {
+    assert.equal(place.id, hello.ids[role]);
+    if (role === 'home') continue;
+    assert.equal(
+      place.parentId,
+      hello.apps.some((x) => x.id === place.id) ? apps : hello.ids.home,
+    );
+    assert.ok(place.title);
+  }
   const page = async (gardenId) => (await send('open', { gardenId })).result;
   const catalog = await page(apps);
   assert.equal(catalog.chain[0].id, root);
@@ -7156,7 +7171,11 @@ test('Builder saves one real Library Crux, preserves its route and reopens the l
     value: folder.focus,
   });
   assert.ifError(moved.error);
-  assert.equal((await read()).project.parentId, folder.focus);
+  const relocated = await read();
+  assert.equal(relocated.project.parentId, folder.focus);
+  assert.notEqual(relocated.project.parentId, ids.games);
+  assert.equal(relocated.parentTitle, 'Games');
+  assert.equal(relocated.project.parentTitle, undefined);
   const trashed = await profile.home.request({
     op: 'trash',
     revision: moved.revision,

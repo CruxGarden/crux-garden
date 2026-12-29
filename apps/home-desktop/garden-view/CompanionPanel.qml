@@ -882,9 +882,15 @@ C.Popup {
                 id:header
                 readonly property bool compact:television && width<260
                 width:body.width; height:44
+                RouteBar {
+                    id:route; host:panel.host; role:panel.role
+                    width:Math.max(0,parent.width-closeButton.width-6-(homeButton.visible ? homeButton.width+8 : 0))
+                    visible:!!place && !header.compact && !panel.running && panel.games
+                    onNavigate:id=>host.revealPlace(id,()=>panel.close())
+                }
                 ServiceLabel {
                     anchors.verticalCenter:parent.verticalCenter
-                    visible:!header.compact
+                    visible:!header.compact && !route.visible
                     width:Math.max(0,parent.width-closeButton.width-6-(homeButton.visible ? homeButton.width+8 : 0))
                     font.family:outfitFamily; font.pixelSize:panel.host.sky.eventSize
                     color:panel.host.ink; service:panel.running ? panel.runningClient : panel.games ? "" : panel.client

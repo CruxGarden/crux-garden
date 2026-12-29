@@ -579,6 +579,9 @@ Item {
                 host.clearInput()
                 const area=packet.destination
                 const tab=["home","library","apps"].indexOf(area)
+                // A deliberate destination replaces Gyro. Only closing it
+                // without a destination should reveal its covered pane.
+                host.coveredAtlas=null
                 host.leave()
                 if (area==="atlas") host.openMap(false,packet.focusId || "",!!packet.focusId)
                 else if (tab>=0) host.showSection(tab)

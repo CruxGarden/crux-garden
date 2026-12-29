@@ -131,10 +131,14 @@ GardenView {
     readonly property bool addressing: query.text.trim().startsWith("/")
     // The current placement supplies Up even after a cold address lookup.
     // Gate context belongs to one visit, never to the entire pane or a label.
+    // Tags change the visible neighborhood. The synthetic tag hub can
+    // never be the subject of a link, even while it has graph focus.
+    readonly property var routeRows:topicOrigin?.rows || rows
+    readonly property var routeItem:topicOrigin ? routeRows[topicOrigin.current] : selected
     property var contextIds:({})
     property var requestedContext:({})
     function location(id,parentId,version,containerId) {
-        const context=id===currentId ? Object.assign({},contextIds) : {}
+        const context=id===routeItem?.id ? Object.assign({},contextIds) : {}
         if (version) context.growthId=id
         return [version ? parentId : id,version ? containerId : parentId,context]
     }
@@ -148,10 +152,12 @@ GardenView {
     }
     readonly property var ownerRow: inTopic ? null : rows[selected.parent]
     readonly property var containerRow: selected.version ? rows[ownerRow?.parent] : ownerRow
-    readonly property bool urls: !!homeScene?.nerdMode && !privateView && !inTopic
+    readonly property bool urls: !!homeScene?.nerdMode && !privateView
     readonly property string address: {
-        if (!navigation || !available || inTopic || privateView) return ""
-        const place=location(currentId,selected.parentId || "",selected.version,containerRow?.id || "")
+        if (!navigation || !available || !routeItem || privateView) return ""
+        const owner=routeRows[routeItem.parent]
+        const container=routeItem.version ? routeRows[owner?.parent] : owner
+        const place=location(routeItem.id,routeItem.parentId || "",routeItem.version,container?.id || "")
         return navigation.addressFor(place[0],place[1],place[2])
     }
     function upOneLevel() {
@@ -170,14 +176,18 @@ GardenView {
         addressFailed=false
         request({op:"map",revision,address})
     }
+    function focusLocation(link) {
+        query.forceActiveFocus(Qt.ShortcutFocusReason)
+        if (urls && link && !finding) query.text=link
+        query.selectAll()
+    }
     Shortcut {
         sequence:"Ctrl+L"; enabled:atlas.selectedPane && atlas.canStep
-        onActivated:{
-            const link=atlas.urls ? atlas.address : ""
-            query.forceActiveFocus(Qt.ShortcutFocusReason)
-            if (link && !atlas.finding) query.text=link
-            query.selectAll()
-        }
+        onActivated:atlas.focusLocation(atlas.address)
+    }
+    Shortcut {
+        sequence:"Alt+Up"; enabled:atlas.selectedPane && atlas.canStep && !!atlas.containerRow?.id
+        onActivated:atlas.upOneLevel()
     }
     property bool focusResults:false
     function clearSearch() {
@@ -464,10 +474,13 @@ GardenView {
         // even if its revision notification arrived before the save reply.
         jump(id,null,null,true)
     }
-    function jump(id,collection,context=null,created=false) {
-        if (!available && !created) return
+    function jump(id,collection,context=null,forceRead=false) {
+        if (!available && !forceRead) return
         returning=null
         if (!collection && inTopic && id===currentId) { fitAll(); return }
+        // A second click on the current node must not strip the context
+        // of the link that brought us here.
+        if (!collection && !forceRead && id===currentId && !finding && !context) return
         if (collection || id!==currentId || finding) {
             const origin=position()
             if (collection) origin.collection=collection
@@ -478,12 +491,12 @@ GardenView {
         contextIds=context || {}
         highlightedId=""
         clearSearch()
-        if (branchPage || created) browse(id)
+        if (branchPage || forceRead) browse(id)
         else {
             choose(byIdentity.get(id) ?? 0,false)
             if (showBrowse && !selected.garden) switchView(0)
         }
-        if (!created) list.forceActiveFocus(Qt.TabFocusReason)
+        if (!forceRead) list.forceActiveFocus(Qt.TabFocusReason)
     }
     branchVisit: id=>jump(id)
     required property var navigation
@@ -918,7 +931,7 @@ GardenView {
             C.ToolTip.text:Accessible.name; C.ToolTip.visible:hovered; C.ToolTip.delay:600
             onClicked:atlas.newPane()
         }
-        Action { objectName:"atlasHome"; text:"Home"; visible:atlas.selected.parent>0 && atlas.width-atlas.gutter>(atlas.privateView ? 490 : 440); onClicked:{atlas.inspect(0); atlas.fitAll()} }
+        Action { objectName:"atlasHome"; text:"Home"; visible:atlas.selected.parent>0 && atlas.width-atlas.gutter>(atlas.privateView ? 490 : 440); onClicked:{atlas.jump(atlas.navigation.destinations.ids.home); atlas.fitAll()} }
     }
     Row {
         id: graphTools

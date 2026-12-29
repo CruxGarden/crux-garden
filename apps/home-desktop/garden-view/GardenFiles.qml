@@ -133,10 +133,25 @@ Item {
         captureShelf(entry,slot)
         return entry
     }
+    readonly property string locationAddress: {
+        if (!host.embedded || host.navigator || !host.homeScene.linked || gardenNav.privateAtlas) return ""
+        if (review.visible || (sheet.visible && dialog==="Migrate") || waitingForMigration)
+            return host.homeScene.placeFor("migrate")?.address || ""
+        if (collection && !host.expanded) return host.homeScene.placeFor(collection.role)?.address || ""
+        const ids=gardenNav.destinations.ids
+        if (!ids || !rows[chosen]) return ""
+        // A filter or a multi-selection is a view, never a synthetic Crux.
+        if (trash || favorites || searching) return host.homeScene.placeFor("library")?.address || ""
+        const index=selecting ? folder : chosen
+        const row=rows[index]
+        if (!row || Lib.hidden(rows,index)) return ""
+        if (index===0) return host.homeScene.placeFor("library")?.address || ""
+        return host.homeScene.addressOf(row.id,row.parent===0 ? ids.library : rows[row.parent]?.id || "")
+    }
     function showInAtlas(i) {
         if (!canShowAtlas || !rows[i] || Lib.hidden(rows,i)) return
         const entry=shelfPosition(items.indexOf(i))
-        host.homeScene.openMap(false,rows[i].id)
+        host.homeScene.openMap(false,i===0 ? gardenNav.destinations.ids.library : rows[i].id)
         if (host.homeScene.mapOpen) atlasReturn=entry
         else toast("Atlas is busy. Try again.")
     }
@@ -2368,20 +2383,20 @@ Item {
         LocationUrl {
             id:organizerAddress; objectName:"organizerUrl"
             visible:host.embedded && !!host.homeScene?.nerdMode && !ui.selecting && !ui.trash &&
-                    !ui.favorites && !ui.searching && !ui.collection
+                    !ui.favorites && !ui.searching && !!ui.locationAddress && !collectionRoute.visible
             finish:host.finishColors
             x:heading.x; y:heading.y+5; height:44; width:heading.width
-            text:{
-                if (!visible || !gardenNav) return ""
-                const row=ui.rows[ui.folder]
-                const ids=gardenNav.destinations.ids
-                if (!row || !ids) return ""
-                return gardenNav.addressFor(ui.folder===0 ? ids.library : row.id,
-                    ui.folder===0 ? ids.home : row.parent===0 ? ids.library : ui.rows[row.parent]?.id || "",{})
-            }
+            text:visible ? ui.locationAddress : ""
+        }
+        RouteBar {
+            id:collectionRoute; host:ui.host.homeScene || ui.host; role:ui.collection?.role || ""
+            visible:!!place && !ui.selecting && !ui.host.expanded && !ui.dialogVisible
+            enabled:ui.canShowAtlas
+            x:heading.x; y:heading.y+5; height:44; width:heading.width
+            onNavigate:id=>host.revealPlace(id,()=>{})
         }
         Ink {
-            visible:!organizerAddress.visible
+            visible:!organizerAddress.visible && !collectionRoute.visible
             id:heading; x:pane.margin+4; y:bar.y+51
             width:pane.width-x*2-(playerLink.visible ? playerLink.width+8 : 0); height:54
             readonly property real titleExpansion: ui.small ? (pane.width<400?0:1) : host.paneWidth<400 ? pane.expansion : 1
@@ -3056,7 +3071,14 @@ Item {
                 id:body; width:parent.width; spacing:5
                 opacity:checksMotion.progress
                 transform:Translate { y:checksMotion.offset }
+                RouteBar {
+                    id:migrationRoute; host:ui.host.homeScene || ui.host; role:"migrate"; width:parent.width
+                    visible:!!place && ui.dialog==="Migrate" && sheet.showingOptions
+                    enabled:ui.canShowAtlas
+                    onNavigate:id=>host.revealPlace(id,()=>sheet.back())
+                }
                 SourceLabel {
+                    visible:!migrationRoute.visible
                     service:sheet.showingDropbox?"dropbox":sheet.showingOneDrive?"onedrive":""
                     width:parent.width; font.pixelSize:ui.theme.type.topicTitle; height:42
                     text:sheet.copyOffer?"Automatic copies":sheet.showingUsb?"USB drives":sheet.showingDropbox?"Connect Dropbox":sheet.showingOneDrive?"Personal OneDrive":sheet.showingChecks?"Source checks":ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog

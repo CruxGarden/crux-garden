@@ -70,8 +70,10 @@ C.Popup {
     readonly property bool grid:kind==="art" || kind==="music"
     readonly property bool dirty:!!kind && (original ? original.body!==source.text || (kind==="music" && original.voice!==canvas.voice) :
         !!name.text.trim() || (grid ? source.text!==blank(kind) : !!source.text))
-    readonly property string address:!navigation ? "" : original ? navigation.addressFor(original.id,original.parentId,{}) :
-        navigation?.destinations.ids?.builder ? navigation.addressFor(navigation.destinations.ids.builder,navigation.destinations.ids.apps,{}) : ""
+    property string parentTitle:""
+    readonly property var place:original ? {id:original.id,title:original.title,parentId:original.parentId,
+        parentTitle:parentTitle,address:host.addressOf(original.id,original.parentId)} : host.placeFor("builder")
+    readonly property string address:place?.address || ""
     readonly property string problem:!name.text.trim() ? "Give your creation a name." :
         grid ? canvas.problem : preview.problem
     function blank(type) {
@@ -170,10 +172,7 @@ C.Popup {
     }
     function locate() {
         if (!original || dirty || pending || navigation.busy) return
-        const id=original.id
-        close()
-        host.openMap(false,id)
-        if (host.mapOpen) host.inspectAtlas()
+        host.revealPlace(original.id,()=>studio.close(),0)
     }
     onClosed:{
         if (creationPane && createdId) creationPane.projectCreated(createdId)
@@ -231,6 +230,7 @@ C.Popup {
                 studio.close()
                 return
             }
+            studio.parentTitle=reply.parentTitle || "Parent"
             studio.original=reply.project
             studio.kind=reply.project.kind
             if (studio.kind==="music") canvas.voice=reply.project.voice ?? 0
@@ -302,16 +302,23 @@ C.Popup {
             }
             Item {
                 width:Math.max(0,top.width-backButton.width-origin.width-top.spacing*(origin.visible?2:1)); height:42
+                RouteBar {
+                    id:route; host:studio.host; role:"builder"; place:studio.place
+                    anchors.fill:parent
+                    visible:!studio.classic && !!place && !studio.creationPane && (!studio.kind || !!studio.original)
+                    enabled:!studio.pending && !studio.dirty && !studio.sharing && !studio.confirming
+                    onNavigate:id=>host.revealPlace(id,()=>studio.close())
+                }
                 Caption {
                     anchors.fill:parent; verticalAlignment:Text.AlignVCenter
-                    visible:!studio.host.nerdMode && (studio.classic || !!studio.kind)
+                    visible:!route.visible && !studio.host.nerdMode && (studio.classic || !!studio.kind)
                     color:studio.classic ? Style.paper : studio.host.ink
                     font.pixelSize:studio.host.sky.topicTitle
                     text:!studio.kind ? studio.heading : name.text.trim() || studio.tools.find(t=>t.kind===studio.kind)?.label || "Builder"
                 }
                 LocationUrl {
                     anchors.fill:parent; finish:studio.host.finishColors
-                    visible:studio.host.nerdMode
+                    visible:!route.visible && studio.host.nerdMode
                     text:visible ? studio.address : ""
                 }
             }

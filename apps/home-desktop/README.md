@@ -978,7 +978,7 @@ Use **Apps → Calendar → New** or **Calendar → New reminder, task or event*
 
 The upper left shows where you are. **Library › Observatory** becomes **Observatory › First light** when you open that note. Select the left name to go up one level. Select the frosted name or press **Alt+Down** to jump to Home, Library, Apps or a folder higher in the path. Back and Forward retrace visits independently of the current path. If your mouse has Back and Forward buttons, use them to follow the same history as the keyboard. Back closes an open Files filter first. During the idle animation the first press only wakes Home. Modified clicks and presses while dragging keep their usual behavior.
 
-Select the **globe** beside the current path or press **B** to open **Atlas** from Home, Library or Apps. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations.
+You start at Home. Atlas is how you navigate. Select the **globe** beside the path or press **B** to see your current location in the graph. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations.
 
 Inside Atlas, use **‹** and **›** to retrace a branch or search. Back and Forward remember the focused result, its position in the sidebar and your graph view while Atlas stays open. If the result has moved to a different page, Atlas looks for its ID in the current results. If the result is gone, Atlas tries the next and then the previous neighbor recorded on that page. Closing Atlas ends this trail. The [desktop navigation plan](../../ROADMAP.md#atlas-navigation-mvp) tracks returns across Files and other screens.
 
@@ -1012,7 +1012,9 @@ Meta shows a thumbnail and the source pixel dimensions for supported small PNG a
 
 In Easy Mode the location shows names. For example, select **Trip** in **Trip › Birch.jpg** to open the folder, then **Library** to go up again. **Back** retraces the places you visited, even when you arrived directly from a link.
 
-In Nerd Mode the location shows the URL instead. Select or scroll the field to read a long link. In Atlas, **⌘L** on Mac or **Ctrl+L** elsewhere focuses search. In Nerd Mode it fills an empty search field with the current location. Paste a local link and press **Enter** or choose **Go**. Atlas selects the item. Opening it is a separate action. **Copy link** in Meta copies the selected item's address. That local address helps you find it again. Use **Invite to build** to bring someone into a Builder project.
+Open **Calendar** from the Apps graph. The breadcrumb reads **Apps › Calendar**. Use **Back** to uncover the same view with the same zoom. Select **Apps** to move up to the Apps graph, or the **globe** to see Calendar in 3D. **Alt+Up** (Option+Up on Mac) follows the parent even if you arrived from a different place. Try the same thing with a saved Builder project. Its parent is the Library folder where it lives. Save unfinished work before leaving the editor.
+
+In Nerd Mode the location shows the URL instead. Select or scroll the field to read a long link. From Home or the Atlas pane, **⌘L** on Mac or **Ctrl+L** elsewhere focuses search. In Nerd Mode it fills an empty search field with the current location. Paste a local link and press **Enter** or choose **Go**. Atlas selects the item. Opening it is a separate action. **Copy link** in Meta copies the selected item's address. That local address helps you find it again. Use **Invite to build** to bring someone into a Builder project.
 
 - Home uses `/garden/<homeId>`.
 - Every other address uses `/garden/<gardenId>/crux/<cruxId>`. Renaming an item keeps its address. A move changes its containing folder and invalidates the old location.

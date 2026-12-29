@@ -44,7 +44,13 @@ C.Popup {
             id: body
             width: scroll.width
             spacing: 6
+            RouteBar {
+                id:route; role:"mood"; host:mood.host
+                visible:!!place; width:parent.width
+                onNavigate:id=>host.revealPlace(id,()=>mood.close())
+            }
             Text {
+                visible:!route.visible
                 text: "Mood"
                 leftPadding: 12
                 bottomPadding: 8

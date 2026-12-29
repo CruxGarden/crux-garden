@@ -190,6 +190,47 @@ if (!browse(ids["home"].toString()) || !wait([&]{
     return item("atlasShape_library") && item("atlasShape_gyro") && atlas->property("graphReveal").toReal()==1;
 },"Home in 3D")) return 202;
 capture("HomeGraph.png",85);
+// Open a real tool above a zoomed graph. Back preserves the exact visit,
+// while Up navigates to its registered parent, regardless of the launcher.
+const auto jumpTo=[&](QString role) {
+    const auto id=ids[role].toString();
+    map.property("jump").callWithInstance(map,{id});
+    return wait([&]{return atlas->property("canStep").toBool() && atlas->property("currentId").toString()==id;},role.toUtf8().constData());
+};
+const auto openTool=[&](QString role,QString parent) {
+    map.property("openSelection").callWithInstance(map);
+    const auto expected=nav.addressFor(ids[role].toString(),ids[parent].toString(),{});
+    return wait([&]{
+        auto *up=item(role+"Parent");
+        return up && up->isEnabled() && item(role+"Graph") && address()==expected;
+    },"tool location");
+};
+if (!jumpTo("calendar")) return 221;
+map.property("zoomAt").callWithInstance(map,{1.3});
+const auto zoom=atlas->property("zoom");
+const auto visits=map.property("backTrail").property("length").toInt();
+if (!openTool("calendar","apps")) return 222;
+capture("CalendarRoute.png",40);
+if (!call("choose",{5,1}) || !wait([&]{
+    auto *location=item("calendarUrl");
+    return location && location->property("text").toString()==address() && !item("calendarParent");
+},"Calendar URL") || !call("choose",{5,0}) || !item("calendarParent")) return 227;
+if (!press("householdBack") || !wait([&]{return atlas->property("canStep").toBool();},"return after Calendar") ||
+    atlas->property("zoom")!=zoom || map.property("backTrail").property("length").toInt()!=visits ||
+    address()!=nav.addressFor(ids["calendar"].toString(),ids["apps"].toString(),{})) return 223;
+if (!openTool("calendar","apps") || !press("calendarParent") ||
+    !wait([&]{return atlas->property("canStep").toBool() && atlas->property("currentId").toString()==ids["apps"].toString()
+        && address()==nav.addressFor(ids["apps"].toString(),ids["home"].toString(),{});},"Calendar Up")) return 224;
+capture("AppsRoute.png",60);
+if (!jumpTo("gyro") || !openTool("gyro","home") || !call("leave") ||
+    !wait([&]{return view.property("mapOpen").toBool() && atlas->property("canStep").toBool() &&
+        address()==nav.addressFor(ids["gyro"].toString(),ids["home"].toString(),{});},"Back from Gyro")) return 230;
+if (!jumpTo("settings") || !openTool("settings","home") || !press("settingsGraph") ||
+    !wait([&]{return atlas->property("canStep").toBool() && atlas->property("currentId").toString()==ids["settings"].toString()
+        && view.property("mapOpen").toBool();},"Settings globe")) return 225;
+if (!jumpTo("mood") || !openTool("mood","home") || !press("moodParent") ||
+    !wait([&]{return atlas->property("canStep").toBool() && address()=="/garden/"+ids["home"].toString();},"Mood Up")) return 226;
+qInfo()<<"Atlas tool URLs, Back, Up and 3D reveal passed";
 if (!browse(ids["library"].toString()) || !wait([&]{return item("atlasShape_quiz") && item("atlasShape_music");},
     "project shapes")) return 203;
 capture("LibraryGraph.png",85);
@@ -262,6 +303,14 @@ if (address()!=savedRoute || history()!=trail+1) return 212;
     if (!exchange({{"action","release"},{"grant",grant}}).value("released").toBool()) return 218;
     if (!press("atlasBuilder") || !wait(ready,"reopen shared project") ||
         engine.newQObject(studio).property("original").property("body").toString()!="Written together") return 217;
+    if (!press("builderMode") || !item("builderBody")) return 228;
+    item("builderBody")->setProperty("text","After collaboration");
+    if (!item("builderGraph") || item("builderGraph")->isEnabled() ||
+        !press("builderSave") || !wait(ready,"edit in place") || !press("builderGraph") ||
+        !wait([&]{return atlas->property("canStep").toBool() && address()==savedRoute &&
+            !atlas->property("showPreview").toBool() && !atlas->property("showBrowse").toBool() &&
+            atlas->property("dimensions").toInt()==3;},"same Crux after save in 3D") || history()!=trail+1) return 229;
+    capture("ProjectRoute.png",60);
 }
 #endif
 const auto json=QJsonDocument(QJsonObject{{"builder",made}}).toJson(QJsonDocument::Compact);

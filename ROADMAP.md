@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 29 UTC · One location in desktop Home.** You start in Home. Atlas navigates the hierarchy. The graph, rows, tiles, Meta and the tool you open use the [same local address](docs/adr/0115-atlas-locations.md#tools-in-atlas). Try Apps › Calendar from a zoomed graph. Back returns to the same camera. The globe reveals Calendar in 3D. Apps moves up. A saved Builder project lives under its actual Library parent. Switching to Nerd Mode shows the URL. Tags leave the underlying address intact. See the [desktop guide](apps/home-desktop/README.md#local-atlas-addresses).
+
 **December 29 UTC · Build together from Atlas.** In a personal desktop Home, **New Crux** creates a Builder project in Library or a writable subfolder. The same Atlas pane selects it after saving. **Invite to build** opens personal Connect in the browser. Two people can write, edit a website or quiz, draw at the same time, or play separate music parts. The inviter reviews changes before saving back to the original. Either person can keep a copy. See the [walkthrough](apps/home-desktop/README.md#build-together-from-atlas) and [ADR 0117](docs/adr/0117-atlas-collaboration.md).
 
 **December 29 UTC · Professional Home designs.** [Mood → Templates](apps/home-desktop/README.md#change-the-interface) now supports Office, Ledger, Edition, Blueprint, Research and Boardroom. These are six ways to open the same seven Home destinations. The layouts work from [local data](tools/home-moods/professional.json) without external images. [Assembly instructions](tools/home-moods/README.md) cover all fifteen layouts. The private Mac collection has 36 illustrated templates, six professional ones and Classic. It stays separate from the release candidate. Deeper workspaces keep their controls. No business services, remote packages or household data are added.
@@ -1695,6 +1697,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 
 
 ## Atlas navigation MVP
+
+**December 29 · Desktop routing.** [Location behavior](docs/adr/0115-atlas-locations.md#tools-in-atlas) now covers Home tools, collections and saved projects. Keep the active Crux when changing presentations. Check the globe, parent and Back paths independently. The shared shell on hardware still needs a remote pass. Web and mobile adoption remain separate.
 
 December 19 · Desktop first. This integrates Daniel's *Atlas — Universal navigation for Crux Garden OS*, draft 1.0, with the Qt implementation. Atlas is how people find their way through Home, including Files, apps, conversations and settings. The graph is one way of seeing those places. Gyro can help, but the core journey must work offline with AI Off.
 

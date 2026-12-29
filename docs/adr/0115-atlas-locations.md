@@ -29,6 +29,12 @@ Home is the initial Crux. Graph, Meta, Browse and its grid, list and orbit layou
 
 Builder saves a typed Library item. Its kind selects a built-in editor and preview. Returning through Atlas or editing that item preserves its identity. The local owner can [invite a collaborator and confirm a snapshot](0117-atlas-collaboration.md) to update that same Crux. Keeping a copy from Connect creates a new item in the accepting owner's Library. A visitor cannot specify a destination ID or overwrite the original.
 
+### Tools in Atlas
+
+In desktop Home the visible tool participates in the same location model. The local owner supplies a bounded catalog of installed Cruxes and their parents. Only an accepted owner lookup can dispatch a tool. The hidden Files command has no separate public location. A collection is an Apps Crux, and a saved project is its own Library Crux even while Builder edits it. Drafts, ordinary dialogs, hover and camera changes do not create new addresses.
+
+Back uncovers the prior pane. The globe reveals the active Crux in 3D. Up selects its parent by ID. Reuse the current pane rather than opening a new workspace on top. Revalidate an invalidated neighborhood after a save. Private browsing and session changes must not expose a covered location or restore another profile's view.
+
 ## Alternatives
 
 A name-based path would change after a rename and require disambiguation. Putting every ancestor in the URL would change every descendant link when an ancestor moves. A second graph in the file organizer would require a second camera and history. Separate views on one location avoid those problems.

@@ -1207,6 +1207,11 @@ C.Popup {
                 spacing:8
                 Accessible.role:Accessible.StaticText
                 Accessible.name:title.text+" "+notice.text+" "+hint.text+" "+(panel.editing || garden.entering ? entry.text : code.text)
+                RouteBar {
+                    host:panel.host; role:"visit"; width:status.width
+                    visible:!!place && garden.primary && garden.screen==="home" && !panel.prompt && !panel.calling
+                    onNavigate:id=>host.revealPlace(id,()=>panel.close())
+                }
                 Line {
                     id:title
                     width:status.width

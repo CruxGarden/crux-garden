@@ -2564,6 +2564,14 @@ async function openFiles(
           v: 1,
           event: 'ready',
           ids,
+          places: Object.fromEntries(
+            [...builtins.values()]
+              .filter((item) => item.id !== ids.files)
+              .map(({ role, id, title, parentId, garden }) => [
+                role,
+                { id, title, parentId, garden },
+              ]),
+          ),
           shortcuts: [ids.home, ids.library, ids.apps],
           tabs: [ids.home, ids.library, ids.apps].map(
             (id) => builtins.get(id).title,
@@ -2580,6 +2588,15 @@ async function openFiles(
           const data = await builderProjects(packet, {
             db, scope, root, library: ids.library, projection, request, revision, nameOf,
           });
+          // Only look up a label after Builder authorized the project.
+          // Keep the parent local to the owner, outside the shared body.
+          if (data.project?.parentId) {
+            const parent = await db.get(
+              'SELECT title FROM cruxes WHERE id=? AND author_id=? AND home_id=? AND deleted IS NULL',
+              [data.project.parentId, scope.authorId, scope.homeId],
+            );
+            if (parent) data.parentTitle = parent.title;
+          }
           return reply({ revision, ...data });
         } catch {
           return reply({ revision, error: 'Could not open or save this project. Check Library.' });

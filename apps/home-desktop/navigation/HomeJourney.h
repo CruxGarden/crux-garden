@@ -1741,12 +1741,14 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     filesView.property("revealInGarden").callWithInstance(filesView);
     if(!settled(1) || view.property("filesOpen").toBool() || nav.page()["cruxId"].toString()!=note) return 70;
     if(!call("openMap",{true}) || !wait([&]{return atlas->property("available").toBool();})) return 71;
+    const auto topicOrigin=view.property("atlasAddress").toString();
     query->setProperty("text","#");
     const auto topics=map.property("results");
     if (topics.property("length").toInt()!=2 || topics.property(0).property("uses").toInt()!=1) return 129;
     map.property("selectResult").callWithInstance(map,{topics.property(0)});
     if (query->property("text").toString()!="#dawn" || map.property("results").property("length").toInt()!=1) return 130;
-    if (!map.property("inTopic").toBool() || map.property("currentId").toString()!="#dawn" ||
+    if (topicOrigin.isEmpty() || view.property("atlasAddress").toString()!=topicOrigin ||
+        !map.property("inTopic").toBool() || map.property("currentId").toString()!="#dawn" ||
         map.property("rows").property("length").toInt()!=2 ||
         map.property("rows").property(1).property("id").toString()!=note) return 131;
     map.property("choose").callWithInstance(map,{1});
@@ -1965,7 +1967,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if(!call("showSection",{2}) || !settled(2) || !call("visitView",{"photos"}) ||
         !wait([&]{return view.property("filesOpen").toBool() && idle();})) return 74;
     const auto collection=ui.property("collection").property("role").toString();
-    if(collection!="photos") return 75;
+    if(collection!="photos" || view.property("atlasAddress").toString()!=
+        nav.addressFor(ids["photos"].toString(),ids["apps"].toString(),{})) return 75;
     observed.insert("find",found.property("length").toInt());
     observed.insert("placement",QJsonArray{moved,returned});
     observed.insert("recovery",QJsonArray{hidden,ui.property("rows").property(index).property("id").toString()==note && parentId()==garden});
@@ -1986,6 +1989,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
        !wait([&]{return view.property("filesOpen").toBool() && idle() &&
                   manager->property("dialogVisible").toBool() &&
                   manager->property("dialog").toString()=="Migrate";})) return 164;
+    if (view.property("atlasAddress").toString()!=nav.addressFor(migration,ids["apps"].toString(),{})) return 164;
     const auto migrationTitle=manager->property("dialog").toString();
     if (!wait([&]{return serviceReady("photos") && serviceReady("apple") &&
         serviceReady("dropbox") && serviceReady("onedrive");})) return 164;
