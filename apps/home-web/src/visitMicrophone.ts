@@ -12,7 +12,7 @@ export function receiveMicrophone(fail: () => void): {
 } {
   const options = { sampleRate: rate, sinkId: { type: 'none' } };
   const context = new AudioContext(options);
-  const sources = new Set<AudioBufferSourceNode>();
+  const sources = new Map<AudioBufferSourceNode, number>();
   let output: MediaStreamAudioDestinationNode;
   let track: MediaStreamTrack | undefined;
   let next: number | undefined;
@@ -24,7 +24,7 @@ export function receiveMicrophone(fail: () => void): {
     window.removeEventListener('pagehide', failed);
     context.onstatechange = null;
     track?.stop();
-    for (const source of sources) {
+    for (const source of sources.keys()) {
       source.onended = null;
       source.stop();
       source.disconnect();
@@ -56,7 +56,15 @@ export function receiveMicrophone(fail: () => void): {
       const now = context.currentTime;
       const start = next !== undefined && next > now ? next : now + lead;
       const end = start + samples / rate;
-      // Bound retained nodes too if the main thread is late processing ended events.
+      // The audio clock can advance before the main thread receives ended.
+      // Only retire buffers that have already played. A late callback must
+      // never make an active mic look like it has six queued buffers.
+      for (const [source, until] of sources) {
+        if (until > now) break;
+        source.onended = null;
+        source.disconnect();
+        sources.delete(source);
+      }
       if (
         (next !== undefined && now - next > maxDelay) ||
         end - now > maxDelay ||
@@ -79,7 +87,7 @@ export function receiveMicrophone(fail: () => void): {
         sources.delete(source);
       };
       source.start(start);
-      sources.add(source);
+      sources.set(source, end);
       next = end;
     } catch {
       failed();

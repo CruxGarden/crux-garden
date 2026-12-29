@@ -38,3 +38,15 @@ class AndroidScreen(unittest.TestCase):
             trial.wait_for_screen('edit', 'Dewdrop', 'personal draft')
         self.assertEqual(str(error.exception), 'Expected screen did not settle: edit')
         self.assertEqual(read.call_count, 2)
+
+
+    @patch.object(trial, 'call', side_effect=AssertionError('unexpected input'))
+    @patch.object(trial.time, 'monotonic', side_effect=[0, 16, 20])
+    @patch.object(trial.time, 'sleep')
+    @patch.object(trial, 'hierarchy')
+    def test_calendar_waits_for_its_own_empty_state(self, read, sleep, clock, call):
+        read.side_effect = [frame('No upcoming items.'), frame('Calendar', 'Loading'),
+                            frame('Calendar', 'No upcoming items.')]
+        trial.wait_for_screen('empty-calendar', 'Calendar', 'No upcoming items.', timeout=35)
+        self.assertEqual(read.call_count, 3)
+        call.assert_not_called()

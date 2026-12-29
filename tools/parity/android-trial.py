@@ -83,10 +83,10 @@ def capture_frame(*, png=False):
     raise RuntimeError('Could not capture a complete Android display frame')
 
 
-def wait_for_screen(name, heading, context):
+def wait_for_screen(name, heading, context, *, timeout=15):
     # The editor can remain visible while Home commits a change. Require both
     # observations together in the new view. Never tap Save a second time.
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + timeout
     while True:
         time.sleep(.45)
         nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
@@ -758,13 +758,18 @@ def connected(runtime, screen):
                     check_colors(key, choice)
                     checked.add((key, choice))
                     action('Home options', library)
-                    action('Calendar')
-                    agenda = wait_for_text('No upcoming items.')
+                    # Use the menu's own coordinates once it has replaced the
+                    # weather picker. Never replay a tap on a loading Calendar.
+                    menu = wait_for_screen('calendar-menu', 'Lighting', 'Calendar')
+                    action('Calendar', menu)
+                    agenda = wait_for_screen('empty-calendar', 'Calendar', 'No upcoming items.',
+                                             timeout=35)
                     calendar_colors(agenda, key, choice, empty=True)
                     calendars.add((key, choice))
                     action('Close', agenda)
                     action('Home options', wait_for_text('Library'))
-                    action('Smart Home')
+                    menu = wait_for_screen('smart-menu', 'Lighting', 'Smart Home')
+                    action('Smart Home', menu)
                     panel = wait_for_text('Study')
                     smart_colors(panel, key, choice)
                     smart_panels.add((key, choice))
@@ -866,11 +871,11 @@ def connected(runtime, screen):
             call('shell', 'input', 'keyevent', 'MOVE_END')
             call('shell', 'input', 'text', '%stoday')
             action('Save')
-            wait_for_text('Water seedlings today')
-            wait_for_text('Task · Snoozed')
+            wait_for_screen('series-edited', 'Water seedlings today', 'Task · Snoozed', timeout=35)
             owner.step('series-edited')
             action('Water seedlings today')
-            action('Complete')
+            task = wait_for_screen('series-actions', 'Water seedlings today', 'Complete')
+            action('Complete', task)
             next_task = wait_for_text('Task · Daily')
             if any(n['text'].startswith(prefix) for n in next_task):
                 raise ValueError('Snooze carried into the next occurrence')

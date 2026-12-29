@@ -90,6 +90,7 @@ jobs:
         run: |
           export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home)}"
           npm run --silent parity -- check --feature garden-visits --level pair --target 'ios->android'
+          node --test tools/home-runtime/visit-microphone.test.cjs
           node --test tools/home-runtime/peer-mobile.test.cjs
           node apps/home-ios/tests/visit-page-check.mjs
           mkdir "$RUNNER_TEMP/android-visit"
