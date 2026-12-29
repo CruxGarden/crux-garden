@@ -42,7 +42,7 @@ const auto facing=[&](int place) {
 turnKey(Qt::Key_Left);
 if (!wait([&]{return facing(0);},"turn to writing")) return 194;
 turnKey(Qt::Key_Left);
-if (!wait([&]{return facing(4);},"wrap to music")) return 195;
+if (!wait([&]{return facing(5);},"wrap to app")) return 195;
 turnKey(Qt::Key_Right);
 if (!wait([&]{return facing(0);},"wrap to writing")) return 196;
 // Drag from the front sculpture. The button must surrender its click
@@ -67,6 +67,46 @@ if (!wait([&]{return facing(0);},"after dragging")) return 199;
 const auto ids=nav.destinations()["ids"].toMap();
 const auto address=[&]{return view.property("atlasAddress").toString();};
 if (address()!=nav.addressFor(ids["builder"].toString(),ids["apps"].toString(),{})) return 173;
+// A shortcut re-enters the same Crux through Apps. Local play state lasts
+// across page turns, never across launches or edits to the source.
+const auto shortcut=[&]{
+    const auto shelf=view.property("apps");
+    for (int i=0;i<shelf.property("length").toInt();++i)
+        if (shelf.property(i).property("role").toString()=="builderApp") return i;
+    return -1;
+};
+turnKey(Qt::Key_Left);
+if (!wait([&]{return facing(5);},"app tool")) return 241;
+turnKey(Qt::Key_Return);
+if (!item("builderName")) return 242;
+item("builderName")->setProperty("text","Family scoreboard");
+capture("BuilderAppEdit.png",55);
+if (!press("builderSave") || !wait(ready,"save app") || !item("builderApps")) return 243;
+const auto appId=engine.newQObject(studio).property("original").property("id").toString();
+if (appId.isEmpty() || shortcut()!=-1 || address()!=nav.addressFor(appId,ids["library"].toString(),{})) return 244;
+capture("BuilderAppSaved.png",55);
+if (!press("builderApps") || !wait([&]{return ready() && shortcut()>=0;},"add to Apps")) return 245;
+if (!press("builderShelf") || !wait([&]{return !studio->property("visible").toBool() &&
+    view.property("appIndex").toInt()==shortcut();},"reveal shortcut in Apps")) return 246;
+capture("BuilderAppShelf.png",70);
+if (!call("openExample",{shortcut()+4}) || !wait(ready,"launch shortcut") ||
+    address()!=nav.addressFor(appId,ids["library"].toString(),{{"graftId",ids["apps"]}})) return 247;
+if (!press("appPlus_1") || !press("appPlus_1") || !press("appPlus_2")) return 248;
+capture("BuilderAppRun.png",55);
+if (!press("appAction_3") || !press("appAction_0") || !item("appAction_0")->property("checked").toBool()) return 249;
+capture("BuilderAppPage.png",55);
+if (!press("appAction_2") || !item("appValue_1") || item("appValue_1")->property("text").toString()!="2") return 250;
+if (!press("builderBack") || !wait([&]{return !studio->property("visible").toBool();},"return to Apps") ||
+    !settled(2) || !call("openExample",{shortcut()+4}) || !wait(ready,"relaunch shortcut") ||
+    !item("appValue_1") || item("appValue_1")->property("text").toString()!="0") return 251;
+if (!press("builderApps") || !wait([&]{return ready() && shortcut()==-1;},"unpin") ||
+    address()!=nav.addressFor(appId,ids["library"].toString(),{})) return 252;
+if (!press("builderBack") || !wait([&]{return !studio->property("visible").toBool();},"return from app") ||
+    !call("openExample",{index+4}) || !wait(ready,"return to Builder")) return 253;
+if (!item("builderRecent0") || !press("builderRecent0") || !wait(ready,"original project") ||
+    engine.newQObject(studio).property("original").property("id").toString()!=appId ||
+    !press("builderApps") || !wait([&]{return ready() && shortcut()>=0;},"restore shortcut") ||
+    !press("builderBack") || !wait(ready,"back to tools")) return 254;
 QJsonArray made;
 for (const auto &kind:QStringList{"file","website","art","music","quiz"}) {
     if (!press("builderNew_"+kind)) return 174;
@@ -355,6 +395,28 @@ if (address()!=savedRoute || history()!=trail+1) return 212;
     capture("ProjectRoute.png",60);
 }
 #endif
+// Browse treats an Apps Graft as a launch point. Back retains Atlas' place.
+if (!browse(ids["apps"].toString())) return 255;
+map.property("switchView").callWithInstance(map,{1});
+const auto pinnedResult=[&] {
+    const auto contents=map.property("contents");
+    for (int i=0;i<contents.property("length").toInt();++i) {
+        auto row=contents.property(i);
+        if (row.property("title").toString()=="Family scoreboard") return row;
+    }
+    return QJSValue();
+};
+if (!wait([&]{return pinnedResult().isObject();},"Graft in Apps contents")) return 232;
+const auto graftUrl=nav.addressFor(appId,ids["library"].toString(),{{"graftId",ids["apps"]}});
+map.property("selectResult").callWithInstance(map,{pinnedResult()});
+if (!wait([&]{return atlas->property("canStep").toBool() && address()==graftUrl;},"Atlas Graft address")) return 233;
+map.property("switchView").callWithInstance(map,{3});
+map.property("openSelection").callWithInstance(map);
+if (!wait(ready,"run from Atlas") || !item("builderPlayer") || address()!=graftUrl ||
+    !press("builderBack") || !wait([&]{return !studio->property("visible").toBool() &&
+        atlas->property("canStep").toBool() && address()==graftUrl;},"Back to Graft")) return 234;
+capture("BuilderAppGraph.png",65);
+qInfo()<<"Builder app, Graft, shelf, player and Atlas return passed";
 const auto json=QJsonDocument(QJsonObject{{"builder",made}}).toJson(QJsonDocument::Compact);
 std::puts(json.constData());
 return 0;

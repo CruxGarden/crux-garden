@@ -1032,9 +1032,31 @@ Switching views keeps your place and Back history. The 3D graph gives nearby Cru
 
 When saving shared text, a quiz or a website from a personal Connect visit, **Check the copy** shows the snapshot you are saving. Later edits by the other person do not change that snapshot. The desktop editor labels a shared copy **From Connect** when you reopen it.
 
-1. In **Apps → Builder**, choose **Write**, **Website**, **Quiz**, **Pixel art** or **Music**. You can also choose **Open answer in Builder** on a Gyro reply to start a draft.
+1. In **Apps → Builder**, choose **Write**, **Website**, **Quiz**, **Pixel art**, **Music** or **App**. You can also choose **Open answer in Builder** on a Gyro reply to start a draft.
 2. Make something and try **Preview** or **Play**. Choose **Save to Library** when ready. A saved project has a normal Library address. **Show in Atlas** takes you to it. Open it again in Builder and use **Save changes** to keep that address.
 3. Text and website projects can also be exported on desktop. Website preview uses built-in formatting. Export creates a local HTML file. Publishing is a separate step outside this tool.
+
+#### Make an app and add it to Apps
+
+1. Choose **Apps → Builder → App**. Name the starter scoreboard, then choose **Run** to try it. Use **Edit** to change the layout. Wide screens show the result alongside the source.
+2. **Save to Library** gives the project a permanent address. **Add to Apps** puts a shortcut on the Apps shelf. If you started in the shelf, choose **Show in Apps** to jump to the new icon. When there are more than three, use **All apps** to browse the full set in Atlas.
+3. Open the shortcut. **Back** returns to where you launched it. **Edit in Builder** changes the original, so the shortcut always opens the latest saved design. **Remove from Apps** leaves your Library project and its history alone.
+
+Each line defines one part of the app. Start a page with `# Name`. Use `= Label` for a counter, `[ ] Label` for a task and `> Name` to go to another page. Other lines appear as plain text. For example, try a packing list with two pages.
+
+```text
+# Day trip
+[ ] Fill water bottles
+[ ] Pack lunch
+> Camera bag
+
+# Camera bag
+[ ] Charge battery
+[ ] Insert memory card
+> Day trip
+```
+
+Counters and check marks last for the current run. Relaunching or editing the design resets them. This first app type uses built-in controls only. It cannot run scripts, access other projects or connect to the network. Connect invitations currently cover the other Builder types.
 
 #### Build together from Atlas
 

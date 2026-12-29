@@ -163,6 +163,8 @@ async function mapHome(db, scope, shell, rows, hidden, indexed = false) {
         canCreate: false,
       });
     if (!nodes.has(dst)) continue;
+    if (type === 'graft' && kind === 'builder-app' && src === shell.ids.apps &&
+        nodes.get(dst).builder === 'app') nodes.get(dst).pinned = true;
     edges.push({
       src,
       dst,

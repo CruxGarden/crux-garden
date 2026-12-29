@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 29 UTC · Builder apps.** In desktop Home choose **Apps → Builder → App**, then **Save to Library → Add to Apps → Show in Apps**. A single Library Crux can be launched from Apps through a dedicated Graft. Removing the shortcut preserves the project. Atlas, Orbit and the shelf use the same owner IDs. App pages support local links, counters and tasks. Play state resets at launch. This first version is local only. See the [Home guide](apps/home-desktop/README.md#make-an-app-and-add-it-to-apps) and [Atlas locations](docs/adr/0115-atlas-locations.md#personal-apps).
+
 **December 29 UTC · Orbit in Atlas.** Desktop Home and folders now offer Orbit alongside Graph, Meta and Browse. Turn to a Crux and open it. An individual item comes forward in Meta. Back returns to the same front shape by ID if it still exists. View changes keep the same address. Grid and List stay in Browse. Classic stays static. See [Atlas locations](docs/adr/0115-atlas-locations.md#one-location-across-views) and the [desktop walkthrough](apps/home-desktop/README.md#atlas-views).
 
 **December 29 UTC · One location in desktop Home.** You start in Home. Atlas navigates the hierarchy. The graph, rows, tiles, Meta and the tool you open use the [same local address](docs/adr/0115-atlas-locations.md#tools-in-atlas). Try Apps › Calendar from a zoomed graph. Back returns to the same camera. The globe reveals Calendar in 3D. Apps moves up. A saved Builder project lives under its actual Library parent. Switching to Nerd Mode shows the URL. Tags leave the underlying address intact. See the [desktop guide](apps/home-desktop/README.md#local-atlas-addresses).

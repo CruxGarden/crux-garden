@@ -52,3 +52,15 @@ test('Quiz requires a prompt and 2–6 distinct nonempty answers on up to 50 lin
   assert.equal(format.parse('quiz', 'Quiz', body).questions.length, 50);
   assert.ok(format.parse('quiz', 'Quiz', body + 'q|a|b').problem);
 });
+
+test('App pages only link locally and share the owner grammar', () => {
+  const { appPages } = require('./BuilderFormat.js');
+  const source = '# Play\n= North\n> Finish\n# Finish\n[ ] Save score\n<b>literal</b>';
+  const result = format.parse('app', 'Game', source);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), appPages(source));
+  assert.equal(result.pages[0].blocks[1].target, 1);
+  assert.equal(result.pages[1].blocks[1].type, 'copy');
+  for (const body of ['hello', '# Start\n= ', '# Start\n> https://example.com',
+    '# A\n= A\n# A\n= B', '# A\n> B\n# B', '# A\n' + '= x\n'.repeat(101)])
+    assert.ok(format.parse('app', 'Game', body).problem);
+});

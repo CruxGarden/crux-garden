@@ -501,7 +501,8 @@ GardenView {
             forwardTrail=[]
             resumed=false
         }
-        contextIds=context || {}
+        const app=rows[byIdentity.get(id)]
+        contextIds=context || (selected.role==="apps" && app?.pinned ? {graftId:currentId} : {})
         highlightedId=""
         clearSearch()
         if (branchPage || forceRead) browse(id)
@@ -783,6 +784,13 @@ GardenView {
             }
             return
         }
+        const target=showPreview ? rows[byIdentity.get(previewId)] : selected
+        if (target?.builder==="app" && (!showPreview || detail?.id===previewId)) {
+            const apps=navigation.destinations.ids.apps
+            homeScene.runBuilderApp(target.id,!!(target.pinned && currentId===apps) ||
+                (target.id===currentId && contextIds.graftId===apps))
+            return
+        }
         if (showPreview) {
             if (!detail || detail.id!==previewId) return
             if (detail.version)
@@ -933,7 +941,8 @@ GardenView {
             keyboard:button.visualFocus
         }
     }
-    readonly property var contents: showingContents || browser.visible ? results.filter(item=>finding || item.group==="Contents") : []
+    readonly property var contents: showingContents || browser.visible ? results.filter(item=>finding || item.group==="Contents" ||
+        (selected.role==="apps" && item.group==="Grafts" && rows[item.index]?.pinned)) : []
     function focusOrbit() {
         if (!showOrbit) return
         carousel.focusRequested=true
@@ -1340,7 +1349,7 @@ GardenView {
             Action {
                 id:invite
                 objectName:"atlasInvite"; text:"Invite to build"
-                visible:editProject.visible && !!atlas.selected.builder && !!atlas.homeScene?.canVisit && !atlas.homeScene.television
+                visible:editProject.visible && !!atlas.selected.builder && atlas.selected.builder!=="app" && !!atlas.homeScene?.canVisit && !atlas.homeScene.television
                 enabled:atlas.canStep && !atlas.navigation?.busy
                 onClicked:{
                     if (!atlas.navigation.inviteProject(atlas.currentId,atlas.revision,atlas.paneIndex)) {

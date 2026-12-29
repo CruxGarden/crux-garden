@@ -49,8 +49,12 @@ C.Popup {
 
     readonly property var tools:[
         {kind:"file",label:"Write"}, {kind:"website",label:"Website"}, {kind:"quiz",label:"Quiz"},
-        {kind:"art",label:"Pixel art"}, {kind:"music",label:"Music"}
+        {kind:"art",label:"Pixel art"}, {kind:"music",label:"Music"}, {kind:"app",label:"App"}
     ]
+    property bool running:false
+    property bool viaApps:false
+    property bool revealShortcut:false
+    readonly property bool picking:!kind && !running && pending!=="read"
     property string kind:""
     property var original:null
     property var creationPane:null
@@ -72,7 +76,9 @@ C.Popup {
         !!name.text.trim() || (grid ? source.text!==blank(kind) : !!source.text))
     property string parentTitle:""
     readonly property var place:original ? {id:original.id,title:original.title,parentId:original.parentId,
-        parentTitle:parentTitle,address:host.addressOf(original.id,original.parentId)} : host.placeFor("builder")
+        parentTitle:parentTitle,address:viaApps && original.pinned ?
+            navigation.addressFor(original.id,original.parentId,{graftId:navigation.destinations.ids.apps}) :
+            host.addressOf(original.id,original.parentId)} : host.placeFor("builder")
     readonly property string address:place?.address || ""
     readonly property string problem:!name.text.trim() ? "Give your creation a name." :
         grid ? canvas.problem : preview.problem
@@ -110,6 +116,7 @@ C.Popup {
         endDuet()
         canvas.playing=false
         message=""; confirming=false; editing=false; fromGyro=false
+        running=false; viaApps=false
         kind=""; original=null; name.clear(); source.clear()
     }
     function request(value) {
@@ -127,15 +134,16 @@ C.Popup {
         projects=[]; next=-1
         request({action:"list",offset:start})
     }
-    function present(id="",draft=null,pane=null,parentId="") {
+    function present(id="",draft=null,pane=null,parentId="",play=false,fromApps=false) {
         if (visible || pending || !navigation || navigation.privateAtlas) return
         reset()
         revision=""
+        running=play; viaApps=fromApps
         seed=draft
         creationPane=pane
         destination=parentId
         open()
-        if (id) request({action:"read",id})
+        if (id) request({action:fromApps?"launch":"read",id})
         else list()
     }
     function create(type,draft=null) {
@@ -143,7 +151,8 @@ C.Popup {
         kind=type
         name.text=draft?.title || ""
         fromGyro=!!draft
-        source.text=draft?.body || (grid ? blank(type) : type==="quiz" ?
+        source.text=draft?.body || (grid ? blank(type) : type==="app" ?
+            "# Game night\nFirst to eleven wins.\n= Home\n= Visitors\n> Next round\n\n# Next round\n[ ] Switch sides\n[ ] Pick a new captain\n> Game night" : type==="quiz" ?
             "Which planet has the most visible rings? | Saturn | Mars | Venus" : "")
         editing=true
         name.forceActiveFocus(Qt.TabFocusReason)
@@ -167,14 +176,28 @@ C.Popup {
         if (pending) return
         if (confirming) { confirming=false; return }
         if (dirty) { confirming=true; keep.forceActiveFocus(Qt.TabFocusReason); return }
-        if (kind) list()
+        if (running || createdId) close()
+        else if (kind) list()
         else close()
     }
+    readonly property int shortcut:original?.pinned ?
+        host.apps.findIndex(item=>item.role==="builderApp" && item.id===original.id) : -1
     function locate() {
         if (!original || dirty || pending || navigation.busy) return
-        host.revealPlace(original.id,()=>studio.close(),0)
+        host.revealPlace(original.id,()=>{ createdId=""; studio.close() },0)
     }
     onClosed:{
+        // Re-enabling the shelf can synthesize a hover under a stationary
+        // pointer. Restore by identity after that event, even if the list moved.
+        if ((revealShortcut || viaApps) && original?.pinned && !host.mapOpen) {
+            const id=original.id
+            Qt.callLater(()=>{
+                if (!host.browsing || studio.visible) return
+                const index=host.apps.findIndex(item=>item.role==="builderApp" && item.id===id)
+                if (index>=0) host.appIndex=index
+            })
+        }
+        revealShortcut=false
         if (creationPane && createdId) creationPane.projectCreated(createdId)
         creationPane=null; destination=""; createdId=""
         reset()
@@ -227,7 +250,12 @@ C.Popup {
             }
             if (op==="save" && !studio.original && studio.creationPane) {
                 studio.createdId=reply.project.id
-                studio.close()
+                if (reply.project.kind!=="app") { studio.close(); return }
+            }
+            if (op==="addToApps" || op==="removeFromApps") {
+                studio.original=reply.project
+                if (!reply.project.pinned) studio.viaApps=false
+                studio.message=reply.project.pinned ? "Added to Apps" : "Removed from Apps. Saved in Library."
                 return
             }
             studio.parentTitle=reply.parentTitle || "Parent"
@@ -237,7 +265,11 @@ C.Popup {
             name.text=reply.project.title
             source.text=reply.project.body
             if (op==="save") studio.message="Saved in Library"
-            studio.showPreview()
+            if (reply.project.repair) {
+                studio.editing=true
+                studio.message="Check the app in Builder before running it."
+                source.forceActiveFocus()
+            } else studio.showPreview()
         }
     }
     Native.FileDialog {
@@ -276,6 +308,7 @@ C.Popup {
     }
     RouteMotion { id:arrival; kind:RouteMotion.Page }
     onKindChanged:arrival.replay()
+    onEditingChanged:if (kind==="app") arrival.replay()
     contentItem:Item {
         Item {
         width:Math.min(parent.width,studio.classic && !studio.kind ? 640 : 1180)
@@ -297,7 +330,7 @@ C.Popup {
             Action {
                 id:backButton; Keys.onDownPressed:if (!studio.kind) studio.focusTools()
                 objectName:"builderBack"; enabled:!studio.pending
-                text:studio.kind ? "Projects" : "Close"
+                text:studio.running || !!studio.createdId ? "Back" : studio.kind ? "Projects" : "Close"
                 onClicked:studio.back()
             }
             Item {
@@ -336,7 +369,7 @@ C.Popup {
             objectName:"builderOrbit"
             prefix:"builderNew_"; initial:1
             heading:studio.host.nerdMode?"":studio.heading
-            visible:!studio.kind && !studio.classic
+            visible:studio.picking && !studio.classic
             enabled:!!studio.revision && !studio.pending
             choices:studio.tools; finish:studio.host.finishColors
             seconds:studio.host.fieldTime
@@ -349,7 +382,7 @@ C.Popup {
         }
         ClassicBevel {
             id:flat
-            visible:studio.classic && !studio.kind
+            visible:studio.classic && studio.picking
             enabled:!!studio.revision && !studio.pending
             y:62; width:parent.width; height:Math.max(76,start.height-y)
             inset:true
@@ -364,8 +397,8 @@ C.Popup {
                         width:(flat.width-12)/tools95.count
                         role:modelData.kind; text:modelData.label
                         objectName:"builderNew_"+role
-                        Keys.onLeftPressed:tools95.itemAt((index+4)%5).forceActiveFocus(Qt.TabFocusReason)
-                        Keys.onRightPressed:tools95.itemAt((index+1)%5).forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onLeftPressed:tools95.itemAt((index+tools95.count-1)%tools95.count).forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onRightPressed:tools95.itemAt((index+1)%tools95.count).forceActiveFocus(Qt.TabFocusReason)
                         Keys.onUpPressed:backButton.forceActiveFocus(Qt.TabFocusReason)
                         Keys.onDownPressed:if(recent.count)recent.forceActiveFocus(Qt.TabFocusReason)
                         onClicked:studio.create(role)
@@ -377,7 +410,7 @@ C.Popup {
             id:recent
             anchors.top:start.bottom; anchors.bottom:status.top; anchors.margins:10
             width:Math.min(640,panel.width); anchors.horizontalCenter:parent.horizontalCenter
-            visible:!studio.kind && count>0; clip:true; spacing:6
+            visible:studio.picking && count>0; clip:true; spacing:6
             model:studio.projects
             C.ScrollBar.vertical:C.ScrollBar {}
             keyNavigationWraps:false
@@ -427,7 +460,8 @@ C.Popup {
             }
             Caption {
                 visible:!!text; width:parent.width; wrapMode:Text.Wrap
-                text:studio.kind==="quiz" ? "One per line. Question | Correct answer | Other answers separated by pipes" :
+                text:studio.kind==="app" ? "Use one line per item.   # Page    = Counter    [ ] Task    > Page link" :
+                      studio.kind==="quiz" ? "One per line. Question | Correct answer | Other answers separated by pipes" :
                       studio.kind==="website" ? "Start a heading with # and a space. Leave a blank line between paragraphs." : ""
                 color:studio.host.quietInk
             }
@@ -492,12 +526,12 @@ C.Popup {
             }
             Action { text:"Previous"; visible:!studio.kind && studio.offset>0; onClicked:studio.list(Math.max(0,studio.offset-16)) }
             Action { text:"Next"; visible:!studio.kind && studio.next>=0; onClicked:studio.list(studio.next) }
-            Action { text:"Retry"; visible:!studio.kind && !!studio.message; onClicked:studio.list() }
+            Action { text:"Retry"; visible:studio.picking && !!studio.message; onClicked:studio.list() }
             Action { id:keep; text:"Keep editing"; visible:studio.confirming; onClicked:studio.confirming=false }
-            Action { id:discard; text:"Discard"; visible:studio.confirming; onClicked:studio.list() }
+            Action { id:discard; text:"Discard"; visible:studio.confirming; onClicked:if (studio.running || studio.createdId) studio.close(); else studio.list() }
             Action {
                 objectName:"builderMode"; visible:!!studio.kind && !studio.confirming
-                text:studio.editing ? (studio.kind==="quiz"?"Play":"Preview") : "Edit"
+                text:studio.editing ? (studio.kind==="quiz"?"Play":studio.kind==="app"?"Run":"Preview") : studio.running?"Edit in Builder":"Edit"
                 enabled:!studio.editing || !studio.problem
                 onClicked:if (studio.editing) studio.showPreview(); else { studio.editing=true; studio.message=""; if (studio.grid) canvas.takeFocus(); else source.forceActiveFocus() }
             }
@@ -506,6 +540,22 @@ C.Popup {
                 enabled:!studio.problem
                 chosen:true; text:studio.original?"Save changes":"Save to Library"
                 onClicked:studio.save()
+            }
+            Action {
+                objectName:"builderShelf"
+                visible:studio.shortcut>=0 && !studio.running && !studio.dirty && !studio.confirming &&
+                    !studio.creationPane && studio.host.activeTab===2 && !studio.host.mapOpen
+                text:"Show in Apps"
+                chosen:true
+                onClicked:{ studio.revealShortcut=true; studio.host.appIndex=studio.shortcut; studio.close() }
+            }
+            Action {
+                objectName:"builderApps"
+                visible:studio.kind==="app" && !!studio.original && !studio.dirty && !studio.confirming &&
+                    (studio.original.pinned || !studio.problem)
+                text:studio.original?.pinned ? "Remove from Apps" : "Add to Apps"
+                chosen:!studio.original?.pinned
+                onClicked:studio.request({action:studio.original.pinned ? "removeFromApps" : "addToApps",id:studio.original.id})
             }
             Action {
                 objectName:"builderAtlas"; visible:!!studio.original && !studio.dirty

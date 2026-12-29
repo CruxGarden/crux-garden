@@ -143,7 +143,11 @@ FocusScope {
                                 objectName:"classicApp_"+role
                                 onActiveFocusChanged:if(activeFocus)
                                     appList.contentY=Math.max(0,Math.min(y,Math.max(appList.contentY,y+height-appList.height)))
-                                onClicked:desk.launch(role)
+                                onClicked:{
+                                    if (role==="builderApp") desk.host.runBuilderApp(modelData.id,true)
+                                    else if (role==="moreApps") desk.host.openMap(false,desk.host.places.apps.id)
+                                    else desk.launch(role)
+                                }
                             }
                         }
                     }

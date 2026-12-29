@@ -566,6 +566,16 @@ async function atlasPages(
       folded: r.descendants,
     }));
     const shown = new Map(nodes.map((r) => [r.id, r]));
+    if (shown.has(shell.ids.apps) && nodes.some(r => r.builder === 'app')) {
+      const pins = await db.all(
+        `SELECT target_id FROM dimensions WHERE home_id=? AND source_id=?
+          AND type='graft' AND kind='builder-app' AND deleted IS NULL
+          AND target_id IN (SELECT value FROM json_each(?))`,
+        [homeId, shell.ids.apps, [...shown.keys()]],
+      );
+      for (const pin of pins) if (shown.get(pin.target_id).builder === 'app')
+        shown.get(pin.target_id).pinned = true;
+    }
     const edges = [];
     for (const r of nodes)
       if (r.parentId) {
@@ -1409,6 +1419,23 @@ async function atlasPages(
     return true;
   }
   return {
+    // A Graft changes peer slots only, never placement or descendant counts.
+    async refreshAppLink(id) {
+      const apps = shell.ids.apps;
+      await cache.invalidate?.();
+      await run("DELETE FROM atlas_links WHERE src=? AND dst=? AND type='graft'", [apps, id]);
+      await run(
+        `INSERT INTO atlas_links(src,dst,type)
+         SELECT source_id,target_id,type FROM dimensions WHERE home_id=? AND
+         source_id=? AND target_id=? AND type='graft' AND deleted IS NULL`,
+        [homeId, apps, id],
+      );
+      for (const parent of [apps, id]) {
+        await run('DELETE FROM atlas_slots WHERE parent=?', [parent]);
+        await appendLinks(parent);
+      }
+      await cache.seal?.(count, originalsCount);
+    },
     indexSlice,
     shelfFilter,
     shelfWindow,

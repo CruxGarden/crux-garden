@@ -207,6 +207,20 @@ public:
                 },1.55,.8);
             }
             bead({0,0,4},10);
+        } else if(tool=="app") {
+            // Four rounded keys with a pearl suspended over the active key.
+            model.rotate(-12,1,0,0);
+            for(int x:{-1,1}) for(int y:{-1,1}) {
+                const float z=7*std::sin(phase+x*1.7f+y);
+                const auto curve=[](float v){return std::copysign(std::sqrt(std::abs(v)),v);};
+                for(int j=0;j<7;j++) {
+                    const float w=22-j*1.25f;
+                    line(52,[&](float t){
+                        return V(27*x+w*curve(std::cos(t*2*pi)),27*y+w*curve(std::sin(t*2*pi)),z+j);
+                    },j ? 1.1 : 2.6,j ? .44 : 1);
+                }
+                if(x==1 && y==-1) bead({27,-27,z+10},9);
+            }
         } else if(tool=="gyro") {
             for(int i=0;i<3;i++) {
                 auto ring=model;

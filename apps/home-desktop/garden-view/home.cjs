@@ -1184,7 +1184,7 @@ async function startHome(
             return { v: 1, id: packet.id, result };
           }
           const reply = await owner.navigate(packet);
-          if (packet.value?.action === 'save' && reply.result?.project) changed();
+          if ((packet.value?.action === 'save' && reply.result?.project) || reply.result?.linksChanged) changed();
           return reply;
         });
       return run(() => owner.navigate(packet));

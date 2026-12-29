@@ -2,7 +2,8 @@
 // Only a private owner command can add the kind during the original create.
 const projectKind = Symbol('builder');
 const fromConnect = Symbol('fromConnect');
-const kinds = ['file', 'website', 'quiz', 'art', 'music'];
+const { appPages } = require('./BuilderFormat.js');
+const kinds = ['file', 'website', 'quiz', 'art', 'music', 'app'];
 const pageSize = 16;
 const voices = ['soft', 'pluck', 'bell'];
 
@@ -29,6 +30,7 @@ function confirmedProject(input) {
     /[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(
       title,
     ) ||
+    kind === 'app' ||
     !validSource(kind, body)
   )
     return;
@@ -54,6 +56,7 @@ function validSource(kind, body) {
     body.includes('\0')
   )
     return false;
+  if (kind === 'app') return !appPages(body).problem;
   if (kind === 'quiz') {
     const lines = body.split(/\r\n?|\n/).filter((line) => line.trim());
     return (
@@ -89,15 +92,16 @@ function validSource(kind, body) {
 // current note head, even after a Library edit or a Growth restore.
 async function builderProjects(
   packet,
-  { db, scope, root, library, projection, request, revision, nameOf },
+  { db, scope, root, library, apps, projection, request, revision, nameOf },
 ) {
   const unavailable = {
     error: 'This project is unavailable. Check Library and try again.',
   };
   const { action, offset = 0, id, body, kind } = packet.value || {};
-  if (packet.browser || !['save', 'read', 'list'].includes(action))
+  const pin = action === 'addToApps' || action === 'removeFromApps';
+  if (packet.browser || (!pin && !['save', 'read', 'list', 'launch'].includes(action)))
     return unavailable;
-  if (action === 'save' && packet.revision !== revision)
+  if ((action === 'save' || pin) && packet.revision !== revision)
     return { error: 'Library changed. Reopen Builder before saving.' };
   const atlas = await projection();
   const select = `SELECT n.id, c.title, n.parent AS parentId, json_extract(c.meta,'$.files.builder') AS kind,
@@ -128,7 +132,7 @@ async function builderProjects(
   }
 
   let existing;
-  if (action === 'read' || Object.hasOwn(packet.value, 'id')) {
+  if (action !== 'save' || Object.hasOwn(packet.value, 'id')) {
     if (typeof id !== 'string' || !(await atlas.visibleOriginal(id)))
       return unavailable;
     const item = await db.get(select + ' AND n.id=?', [...args, id]);
@@ -137,7 +141,18 @@ async function builderProjects(
     existing.kind ??= 'file';
     if (!kinds.includes(existing.kind)) return unavailable;
   }
-  if (action === 'read') {
+  // Neither a role supplied by a client nor an unrelated Graft grants a launch.
+  const link = existing?.kind === 'app' && await db.get(
+    `SELECT id FROM dimensions WHERE home_id=? AND source_id=? AND target_id=?
+      AND type='graft' AND kind='builder-app' AND deleted IS NULL`,
+    [scope.homeId, apps, id],
+  );
+  if (pin || action === 'launch') {
+    if (existing.kind !== 'app' || existing.fromConnect ||
+        !(await atlas.visibleWithin(id, library)) ||
+        (action === 'launch' && !link)) return unavailable;
+  }
+  if (action !== 'save') {
     const saved = await request({
       op: 'preview',
       id,
@@ -153,11 +168,29 @@ async function builderProjects(
       existing.voice = instrument ? voices.indexOf(instrument[1]) : 0;
       if (instrument) content = content.slice(instrument[0].length);
     }
-    if (existing.kind !== 'file' && !validSource(existing.kind, content))
-      return {
-        error: 'Check the source in Library before opening this project.',
-      };
-    return { project: { ...existing, body: content } };
+    if (existing.kind !== 'file' && !validSource(existing.kind, content)) {
+      // Library can also edit a note. Keep an invalid app editable and
+      // removable, but never install or play it until it validates again.
+      if (existing.kind !== 'app' || action === 'addToApps' || content.length > 12000)
+        return { error: 'Check the source in Library before opening this project.' };
+      existing.repair = true;
+    }
+    let linksChanged = false;
+    if (action === 'addToApps' && !link) {
+      await db.createDimension({
+        homeId: scope.homeId, type: 'graft', kind: 'builder-app',
+        sourceId: apps, targetId: id,
+      });
+      linksChanged = true;
+    } else if (action === 'removeFromApps' && link) {
+      await db.run(
+        'UPDATE dimensions SET deleted=CURRENT_TIMESTAMP, updated=CURRENT_TIMESTAMP WHERE id=? AND deleted IS NULL',
+        [link.id],
+      );
+      linksChanged = true;
+    }
+    if (existing.kind === 'app') existing.pinned = pin ? action === 'addToApps' : !!link;
+    return { project: { ...existing, body: content }, ...(linksChanged && { linksChanged }) };
   }
   if (!validSource(kind, body))
     return { error: 'Check the project contents before saving.' };
@@ -213,10 +246,33 @@ async function builderProjects(
       kind,
       body,
       ...(kind === 'music' && { voice }),
+      ...(kind === 'app' && { pinned: !!link }),
     },
   };
 }
+// Three recent shortcuts and one overflow sentinel. Atlas pages the full set.
+async function appShelf(db, scope, apps, projection) {
+  const links = `FROM dimensions d WHERE d.home_id=? AND d.source_id=?
+    AND d.type='graft' AND d.kind='builder-app' AND d.deleted IS NULL`;
+  const args = [scope.homeId, apps];
+  if (!(await db.get('SELECT 1 ' + links + ' LIMIT 1', args))) return [];
+  await projection();
+  return db.all(
+    `SELECT n.id, c.title, 'builderApp' AS role FROM
+      (SELECT d.target_id, d.rowid AS added ` + links + `) a
+      CROSS JOIN atlas_nodes n ON n.id=a.target_id
+      CROSS JOIN cruxes c ON c.id=n.id
+      WHERE n.note=1 AND n.version=0 AND c.kind='page' AND c.deleted IS NULL
+      AND c.author_id=? AND c.home_id=? AND json_extract(c.meta,'$.files.file')='note.txt'
+      AND json_extract(c.meta,'$.files.builder')='app'
+      AND coalesce(json_extract(c.meta,'$.files.fromConnect'),0)=0
+      ORDER BY a.added DESC LIMIT 4`,
+    [...args, scope.authorId, scope.homeId],
+  );
+}
+
 module.exports = {
+  appShelf,
   builderProjects,
   projectKind,
   fromConnect,

@@ -30,6 +30,7 @@ function parse(kind, title, body) {
         return {problem:"Remove incomplete characters before saving."}
     }
     if (body.includes("\0")) return {problem:"Remove null characters before saving."}
+    if (kind === "app") return appPages(body)
     if (kind === "website") return {sections:sections(body)}
     if (kind === "file") return {sections:[{text:body, heading:false}]}
     if (kind !== "quiz") return {problem:"Choose a type of creation."}
@@ -88,3 +89,44 @@ function page(title, blocks) {
         ''
     ].join("\n")
 }
+
+// The owner and the QML player accept the same closed set of controls.
+// Links stay inside this document. All other content is literal text.
+function appPages(body) {
+    const pages = []
+    let page, controls = 0, blocks = 0
+    for (const line of body.split(/\r\n?|\n/)) {
+        const text = line.trim()
+        if (!text) continue
+        if (/^#(\s|$)/.test(text)) {
+            const title = text.slice(1).trim()
+            if (!title || title.length > 80 || pages.some(p => p.title === title))
+                return {problem:"Give each page a unique name of up to 80 characters."}
+            if (pages.length >= 24) return {problem:"Use up to 24 pages."}
+            page = {title, blocks:[]}
+            pages.push(page)
+            continue
+        }
+        if (!page) return {problem:"Start with # and a page name."}
+        if (++blocks > 100) return {problem:"Use up to 100 lines of content."}
+        const match = /^(=|>|\[ \])(?:\s+|$)/.exec(text)
+        const type = !match ? "copy" : match[1] === "=" ? "counter" : match[1] === ">" ? "link" : "task"
+        const label = match ? text.slice(match[0].length) : text
+        if (match && (!label || label.length > 80))
+            return {problem:"Give each control a label of up to 80 characters."}
+        if (match) ++controls
+        page.blocks.push({type, text:label})
+    }
+    if (!controls) return {problem:"Add a counter (=), a task ([ ]) or a link (>) followed by a name."}
+    for (const p of pages) {
+        if (!p.blocks.length) return {problem:"Add content to each page."}
+        for (const block of p.blocks) {
+            if (block.type !== "link") continue
+            block.target = pages.findIndex(other => other.title === block.text)
+            if (block.target < 0) return {problem:"Each > link must match a page name."}
+        }
+    }
+    return {pages}
+}
+
+if (typeof module !== "undefined") module.exports = {appPages}

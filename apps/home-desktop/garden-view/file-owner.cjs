@@ -9,7 +9,7 @@ const { createInterface } = require('node:readline');
 const { installHome, mapHome, collectionFor } = require('./home-graph.cjs');
 const { advanced, contentSearch } = require('./library-search.cjs');
 const { editContext } = require('./edit-context.cjs');
-const { builderProjects, projectKind, fromConnect } = require('./builder-projects.cjs');
+const { appShelf, builderProjects, projectKind, fromConnect } = require('./builder-projects.cjs');
 const { filesPage, shelfSize } = require('./files-page.cjs');
 const { atlasCollections } = require('./atlas-collections.cjs');
 const { textName, excerpt } = require('./atlas-text.cjs');
@@ -2586,8 +2586,19 @@ async function openFiles(
           return reply({ revision, error: 'Finish importing before using Builder.' });
         try {
           const data = await builderProjects(packet, {
-            db, scope, root, library: ids.library, projection, request, revision, nameOf,
+            db, scope, root, library: ids.library, apps: ids.apps, projection, request, revision, nameOf,
           });
+          if (data.linksChanged) {
+            revision = randomUUID();
+            memoryMap = undefined;
+            try {
+              await indexed.refreshAppLink(data.project.id);
+            } catch {
+              indexed = undefined;
+            }
+          }
+          if (data.project?.kind === 'app')
+            data.builderApps = await appShelf(db, scope, ids.apps, projection);
           // Only look up a label after Builder authorized the project.
           // Keep the parent local to the owner, outside the shared body.
           if (data.project?.parentId) {
@@ -2965,6 +2976,8 @@ async function openFiles(
         page.items = children.slice(0, 4);
         page.next = children.length > 4 ? page.items[3].id : null;
       }
+      if (target === ids.apps && profile && !browserPreview && !packet.browser)
+        page.builderApps = await appShelf(db, scope, ids.apps, projection);
       const destination = builtins.get(page.item.id);
       if (destination) page.item.title = destination.title;
       let item = rowIds ? rows[byId(page.item.id)] : null;

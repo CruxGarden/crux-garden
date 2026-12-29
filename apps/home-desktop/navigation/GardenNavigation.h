@@ -232,6 +232,10 @@ class GardenNavigation final : public QAbstractListModel {
                 return;
             }
 #endif
+            if (result["builderApps"].isArray() && !privateBrowsing) {
+                catalog.insert("builderApps",result["builderApps"]);
+                emit changed();
+            }
             emit builderResult(result);
             return;
         }
@@ -373,6 +377,8 @@ class GardenNavigation final : public QAbstractListModel {
             return;
         }
 #endif
+        if (result["builderApps"].isArray() && !privateBrowsing)
+            catalog.insert("builderApps",result.take("builderApps"));
         staged = result;
         emit ready(result["tab"].toInt());
     }

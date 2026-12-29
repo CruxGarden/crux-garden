@@ -8003,3 +8003,120 @@ test('Competing Atlas visits cannot overwrite one another, even on simultaneous 
   assert.equal((await read(id)).body, 'Tab ' + results.findIndex((r) => r.ok));
   assert.equal(profile.changes(), 2);
 });
+
+test('Builder app Grafts launch one live Library Crux and survive a restart', async (t) => {
+  let profile = await session(t);
+  let seq = 0;
+  const send = (op, options = {}) =>
+    profile.home.navigate({ v: 1, id: ++seq, op, ...options });
+  const command = async (value, revision) =>
+    (await send('builder', { value, revision })).result;
+  const { ids } = await send('hello');
+  const shelf = async () => (await send('open', { gardenId: ids.apps })).result.builderApps;
+  const list = await command({ action: 'list' });
+  const input = { action: 'save', kind: 'app', title: 'Scores', body: '# Round\n= Teams' };
+  assert.ok((await command({ ...input, body: '# Game\n> Unknown' }, list.revision)).error);
+  const saved = await command(input, list.revision);
+  assert.ifError(saved.error);
+  const { id, parentId, pinned } = saved.project;
+  assert.equal(parentId, ids.library);
+  assert.equal(pinned, false);
+  const launch = () => command({ action: 'launch', id });
+  const add = { action: 'addToApps', id };
+  const remove = { action: 'removeFromApps', id };
+  assert.ok((await launch()).error);
+  assert.ok((await command(add, list.revision)).error);
+  assert.ok((await command({ ...add, id: ids.builder }, saved.revision)).error);
+  assert.deepEqual(await shelf(), []);
+  const added = await command(add, saved.revision);
+  assert.ifError(added.error);
+  assert.equal(added.project.pinned, true);
+  assert.equal(added.linksChanged, true);
+  assert.notEqual(added.revision, saved.revision);
+  const retry = await command(add, added.revision);
+  assert.equal(retry.revision, added.revision);
+  assert.equal(retry.linksChanged, undefined);
+  assert.deepEqual(await shelf(), [{ id, role: 'builderApp', title: input.title }]);
+  const address = { gardenId: parentId, cruxId: id, graftId: ids.apps };
+  const resolve = async (revision) => (await send('map', { revision, address })).result.resolved;
+  assert.equal(await resolve(added.revision), id);
+  const edited = await command({ ...input, id, body: '# New round\n= Teams' }, added.revision);
+  assert.ifError(edited.error);
+  assert.equal(edited.project.pinned, true);
+  profile = await profile.restart();
+  await send('hello');
+  assert.deepEqual(await shelf(), added.builderApps);
+  const launched = await launch();
+  assert.deepEqual(launched.project, edited.project);
+  assert.equal(await resolve(launched.revision), id);
+  const removed = await command(remove, launched.revision);
+  assert.ifError(removed.error);
+  assert.equal(removed.project.pinned, false);
+  assert.deepEqual(await shelf(), []);
+  assert.notEqual(await resolve(removed.revision), id);
+  assert.ok((await launch()).error);
+  assert.deepEqual((await command({ action: 'read', id })).project, removed.project);
+  assert.equal((await command({ action: 'list' })).projects.length, 1);
+  const again = await command(add, removed.revision);
+  assert.equal(again.project.pinned, true);
+  const broken = await profile.home.request({
+    op: 'edit', id, revision: again.revision, value: '# Incomplete',
+  });
+  assert.ifError(broken.error);
+  assert.equal((await launch()).project.repair, true);
+  assert.ok((await command(add, broken.revision)).error);
+  assert.equal((await command(remove, broken.revision)).project.pinned, false);
+});
+
+test('Builder Apps shelf is bounded, private to Home and independent of unrelated Grafts', async (t) => {
+  let profile = await session(t);
+  let seq = 0;
+  const send = async (op, fields) =>
+    (await profile.home.navigate({ v: 1, id: ++seq, op, ...fields })).result;
+  const { ids } = await profile.home.navigate({ v: 1, id: ++seq, op: 'hello' });
+  const list = () => send('builder', { value: { action: 'list' } });
+  const shelf = () => send('open', { gardenId: ids.apps });
+  let { revision } = await list();
+  const command = (action, fields) => send('builder', { value: { action, ...fields }, revision });
+  const save = async (kind, title) => {
+    const result = await command('save', { kind, title, body: '# A\n[ ] Play' });
+    assert.ifError(result.error);
+    revision = result.revision;
+    return result.project.id;
+  };
+  const note = await save('file', 'Apps');
+  assert.ok((await command('addToApps', { id: note })).error);
+  const projects = [];
+  for (let i = 0; i < 6; ++i) {
+    const id = await save('app', 'App ' + i);
+    projects.unshift(id);
+    const pinned = await command('addToApps', { id });
+    assert.ifError(pinned.error);
+    revision = pinned.revision;
+  }
+  const id = projects[0];
+  const recent = async () => (await shelf()).builderApps.map((item) => item.id);
+  assert.deepEqual(await recent(), projects.slice(0, 4));
+  const page = await send('map', { focus: ids.apps, windowed: true, within: ids.apps, revision });
+  assert.deepEqual(page.nodes.filter((node) => node.pinned).map((node) => node.id).sort(),
+    projects.slice().sort());
+  assert.equal((await send('builder', { browser: true, value: { action: 'launch', id } })).status, 'unavailable');
+  assert.ok((await command('launch', { id: projects.at(-1) })).project);
+  const trashed = await profile.home.request({ op: 'trash', revision, id, value: true });
+  assert.ifError(trashed.error);
+  revision = trashed.revision;
+  assert.ok((await command('launch', { id })).error);
+  assert.deepEqual(await recent(), projects.slice(1, 5));
+  const kept = projects[1];
+  profile = await profile.restart(async (db) => {
+    const { home_id: homeId } = await db.get('SELECT home_id FROM cruxes WHERE id=?', [kept]);
+    await db.createDimension({ homeId, sourceId: ids.apps, targetId: kept, type: 'graft', kind: 'reference' });
+  });
+  revision = (await list()).revision;
+  const unpinned = await command('removeFromApps', { id: kept });
+  assert.ifError(unpinned.error);
+  assert.ok((await command('launch', { id: kept })).error);
+  const address = { gardenId: ids.library, cruxId: kept, graftId: ids.apps };
+  assert.equal((await send('map', { revision: unpinned.revision, address })).resolved, kept);
+  assert.deepEqual(await recent(), projects.slice(2));
+});

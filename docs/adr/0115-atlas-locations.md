@@ -23,6 +23,12 @@ Easy Mode shows the container and item names. Nerd Mode shows the URL alone in t
 
 Atlas reuses the authorized, paged neighborhood for Browse. Graph offers two or three dimensions. Meta reads one authorized detail. The existing file organizer handles edits and returns to the same Atlas visit. Application commands still use installation-owned identities. A user-created item named Settings cannot launch Settings. Browser, mobile, inter-Home links and OS-level URL dispatch are separate work.
 
+### Personal apps
+
+A Builder App has one Library membership. **Add to Apps** asks the local owner to create a `graft` dimension of kind `builder-app` from the installed Apps Crux to that project. The address through Apps is `/garden/<parentId>/crux/<projectId>?graft=<appsId>`. Up follows the Library parent. Back follows the visit. **Remove from Apps** retires only the dedicated Graft. The app keeps its ID and content history.
+
+The shelf requests titles and IDs for a bounded set, with overflow in Atlas. A launch checks the active link and live project in the current profile. A name, a different Graft or a Connect message cannot install a shortcut. App pages describe local controls. Playing never mutates the design or gives it access to Home services.
+
 ## One location across views
 
 Home is the initial Crux. Graph and Meta are available at any real location. A Garden also offers Browse (grid or list) and Orbit (a carousel of up to five items from the current page). The static Classic mood keeps Browse and omits Orbit. All views use the same authorized neighborhood. Moving the camera, changing density and turning the orbit are local presentation changes. Only a visit changes location history. Opening a leaf from Orbit or Browse brings its Meta view forward. Back re-reads the authorized page and restores the view. Orbit finds the front item by Crux ID, falling back to the first available item if it disappeared. Never store a carousel index as a route. Draw detailed forms for a bounded set near the focus. Retain a label and ordinary selection controls so understanding a shape is optional.

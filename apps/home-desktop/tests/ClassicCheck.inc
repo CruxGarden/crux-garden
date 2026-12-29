@@ -52,9 +52,15 @@ const auto project=view.property("atlasAddress").toString();
 capture("ClassicQuiz.png",25);
 if (!press("builderBack") || !wait([&]{return ready() && item("builderRecent0");},"Return to Classic projects") ||
     !press("builderRecent0") || !wait(ready,"Reopen Classic quiz") || view.property("atlasAddress").toString()!=project ||
-    !press("builderBack") || !wait(ready,"Project list") || !press("builderBack") || !wait(atDesk,"Return to Classic desktop")) return 207;
+    !press("builderBack") || !wait(ready,"Project list") || !press("builderNew_app") || !item("builderName")) return 207;
+item("builderName")->setProperty("text","Classic scores");
+if (!press("builderSave") || !wait(ready,"Save Classic app") || !press("builderApps") ||
+    !wait(ready,"Add Classic app") || !press("builderBack") || !wait(ready,"Project list") || !press("builderBack") || !wait(atDesk,"Return to Classic desktop")) return 207;
 if (!press("classic_apps") || !settled(2) || !item("classicApp_builder")) return 208;
 capture("ClassicApps.png",25);
+if (!press("classicApp_builderApp") || !wait(ready,"Launch Classic app") || !press("appPlus_1") ||
+    !view.property("atlasAddress").toString().contains("?graft=") ||
+    !press("builderBack") || !wait([&]{return !studio->property("visible").toBool();},"Back to Classic Apps")) return 223;
 if (!press("classic_home") || !settled(0) || !press("classicLibrary") ||
     !wait([&]{return window->property("mapOpen").toBool() && item("atlasBrowsePanel");},"Classic Library")) return 209;
 capture("ClassicLibrary.png",45);
