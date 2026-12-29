@@ -27,10 +27,12 @@ def observe(work):
     templates = work / 'Moods'
     templates.mkdir()
     recipes = json.loads((Path(__file__).parents[1] / 'home-moods/collection.json').read_text())
-    layouts = {entry['layout']: entry for entry in recipes.values()}
+    work_styles = json.loads((Path(__file__).parents[1] / 'home-moods/professional.json').read_text())
+    layouts = {entry['layout']: entry for entry in [*recipes.values(), *work_styles]}
     for key, entry in {**layouts, 'invalid': {'layout': 'https://example.invalid'}}.items():
         (templates / f'{key}.json').write_text(json.dumps({'version': 1, **entry}))
-        shutil.copyfile(kit / 'src/apps/home-desktop/garden-view/classic/home.png', templates / f'{key}.png')
+        if entry not in work_styles:
+            shutil.copyfile(kit / 'src/apps/home-desktop/garden-view/classic/home.png', templates / f'{key}.png')
     output = run(binary, '--check-home-navigation', '--check-classic', '--ai-off', '--silent',
                  CRUX_MOOD_FOLDER=str(templates), QT_QPA_PLATFORM='offscreen',
                  QT_QUICK_BACKEND='software', DYLD_FRAMEWORK_PATH=str(qt / 'lib'))

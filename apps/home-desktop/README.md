@@ -22,6 +22,8 @@ Open **Mood → Interface** to switch between Plasma and Classic. Classic has a 
 
 With a [local template collection](../../tools/home-moods/README.md), choose **Mood → Templates** and open a thumbnail. Arrow keys move between destinations. Enter opens one. Choose **Mood → Interface** to go back to Plasma. The template sets up the Home launcher, artwork, type and surfaces. Deeper workspaces keep their own controls. The choice is local to this installation.
 
+The collection includes six professional designs. Office uses a sidebar. Ledger has number keys 1 through 7. Edition and Boardroom use a numbered index. Blueprint and Research use a grid. All six open the same destinations and can run without external artwork.
+
 ## Find your way around Home
 
 Use the globe for **Atlas** or open the Home menu (Alt+Down) to choose a destination. The menu also follows the folders above your current item.

@@ -48,7 +48,7 @@ C.Popup {
                 background:Rectangle { color:parent.hovered || parent.index===list.currentIndex ? gallery.host.ink : gallery.host.fieldTint }
                 contentItem: Rectangle {
                     color:parent.modelData.base; clip:true
-                    Image { anchors.fill:parent; fillMode:Image.PreserveAspectCrop; source:parent.parent.modelData.thumb || parent.parent.modelData.image; sourceSize.width:440; asynchronous:true; retainWhileLoading:true }
+                    Image { anchors.fill:parent; fillMode:Image.PreserveAspectCrop; source:parent.parent.modelData.thumb || parent.parent.modelData.image || ""; sourceSize.width:440; asynchronous:true; retainWhileLoading:true }
                     Rectangle {
                         width:parent.width; height:30; anchors.bottom:parent.bottom
                         color:parent.color

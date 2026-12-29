@@ -18,9 +18,9 @@
 +    readonly property var art:localMoodGallery.find(item=>item.id===interfaceId) || null
 +    readonly property bool custom:classic || !!art
 +    readonly property string interfaceFace:classic ? "Tahoma" : !art ? "" :
-+        ["map","signal","radio","pocket"].includes(art.layout) ? "Courier New" :
-+        ["journal","cathedral"].includes(art.layout) ? "Georgia" : "Arial"
-+    readonly property int corner:classic ? 0 : art ? ({pop:38,chart:26,radio:4,pocket:6,journal:2,cathedral:18})[art.layout] || 0 : Palette.daylight.sheetRadius
++        ["map","signal","radio","pocket","blueprint","ledger"].includes(art.layout) ? "Courier New" :
++        ["journal","cathedral","edition","boardroom"].includes(art.layout) ? "Georgia" : "Arial"
++    readonly property int corner:classic ? 0 : art ? ({office:10,research:16,boardroom:3,pop:38,chart:26,radio:4,pocket:6,journal:2,cathedral:18})[art.layout] || 0 : Palette.daylight.sheetRadius
 +    readonly property var sky:custom ? Object.assign({},Palette.daylight,{sheetRadius:corner,chatRadius:corner}) : Palette.daylight
 +    function setInterface(key) {
 +        interfaceId=key

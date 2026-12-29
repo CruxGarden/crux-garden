@@ -14,8 +14,11 @@ for (const entry of readdirSync(source, { withFileTypes: true })) {
   const digest = createHash('sha256').update(readFileSync(file)).digest('hex')
   if (Object.hasOwn(recipes, digest)) found.set(digest, file)
 }
-if (!found.size) throw Error('No matching artwork found')
+const professional = JSON.parse(readFileSync(new URL('professional.json', import.meta.url)))
 mkdirSync(destination)
+for (const entry of professional) {
+  writeFileSync(join(destination, entry.layout + '.json'), JSON.stringify(entry, null, 2) + '\n', { flag: 'wx' })
+}
 for (const [digest, file] of found) {
   const spec = recipes[digest]
   const stem = join(destination, spec.name.toLowerCase().replaceAll(' ', '-'))
@@ -25,4 +28,4 @@ for (const [digest, file] of found) {
   }
   writeFileSync(stem + '.json', JSON.stringify({ version: 1, ...spec }, null, 2) + '\n', { flag: 'wx' })
 }
-console.log(found.size + ' local templates assembled')
+console.log(found.size + professional.length + ' local templates assembled')

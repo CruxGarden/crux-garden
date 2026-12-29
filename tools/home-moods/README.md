@@ -1,12 +1,14 @@
 # Local Home templates
 
-A template pairs a small JSON file with a PNG of the same name. Each selects one of nine compiled Home layouts. A host or a shared project cannot replace navigation handlers. Home loads no scripts, addresses, fonts or paths from these files. The picker appears only when at least one template is available.
+A small JSON file selects one of fifteen built-in Home layouts. Nine use a matching PNG. Six professional layouts draw their controls and graphics directly. A host or a shared project cannot replace navigation handlers. Home loads no scripts, addresses, fonts or paths from these files. The picker appears only when at least one template is available.
 
 ## Make a template
 
-Place the two files in the local application data directory under `Moods`. On a Mac the default folder is `~/Library/Application Support/Crux Garden Home/Moods`. You can select a different absolute folder at launch with `CRUX_MOOD_FOLDER`. A local Mac preview may include artwork in its bundle as a fallback. A custom folder replaces that collection. Relaunch Home after editing.
+Place the template files in the local application data directory under `Moods`. On a Mac the default folder is `~/Library/Application Support/Crux Garden Home/Moods`. You can select a different absolute folder at launch with `CRUX_MOOD_FOLDER`. A local Mac preview may include artwork in its bundle as a fallback. A custom folder replaces that collection. Relaunch Home after editing.
 
-For example, pair `evening.png` with `evening.json`.
+To try the six professional layouts alone, run `node tools/home-moods/assemble.mjs /absolute/empty-folder /absolute/new-folder` with an empty source directory. You can also save one entry from [professional.json](professional.json) as a separate file such as `office.json`. These designs use their own paper and ink colors and accept optional thumbnails.
+
+For a layout with artwork, pair `evening.png` with `evening.json`.
 
 ```json
 {
@@ -33,10 +35,16 @@ Use lowercase ASCII letters, digits or hyphens in the filename stem, up to 48 ch
 | type | Large type with an editorial index |
 | pop | Staggered two-column cutouts |
 | cathedral | Centered arch with a vertical menu |
+| office | Sidebar and a description of the selected destination |
+| ledger | Directory with number keys 1 through 7 |
+| edition | Contents page with a large section number |
+| blueprint | Technical drawing with a directional grid |
+| research | Index cards and a description of the selection |
+| boardroom | Dark background and a numbered list |
 
 ## Rebuild the private collection
 
-Run `node tools/home-moods/assemble.mjs /absolute/artwork /absolute/new-folder` from the checkout. The tool matches local PNGs by content against [the recipes](collection.json), skips duplicates, and refuses to overwrite an existing folder. On macOS it also generates thumbnails. The original artwork stays outside the checkout. Keep private packages and captures out of release artifacts.
+Run `node tools/home-moods/assemble.mjs /absolute/artwork /absolute/new-folder` from the checkout. The tool writes the six professional templates, matches local PNGs by content against [the recipes](collection.json), skips duplicates, and refuses to overwrite an existing folder. On macOS it also generates thumbnails. The original artwork stays outside the checkout. Keep private packages and captures out of release artifacts.
 
 ## Check
 

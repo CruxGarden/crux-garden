@@ -158,7 +158,7 @@ if(HOME_GARDEN_VIEW)
       FILES_NODE="${FILES_NODE}" FILES_HOST="${view}/file-owner.cjs")
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
-    FILES "${view}/MoodArt.qml" "${view}/ArtHome.qml" "${view}/MoodGallery.qml" "${view}/Classic.js" "${view}/ClassicDesktop.qml" "${view}/ClassicWindow.qml"
+    FILES "${view}/WorkHome.qml" "${view}/MoodArt.qml" "${view}/ArtHome.qml" "${view}/MoodGallery.qml" "${view}/Classic.js" "${view}/ClassicDesktop.qml" "${view}/ClassicWindow.qml"
           "${view}/ClassicBevel.qml" "${view}/ClassicTile.qml" "${view}/ClassicButton.qml"
           "${view}/classic/wordmark.png" "${view}/classic/monitor.png" "${view}/classic/weave.png"
           "${view}/classic/apps.png" "${view}/classic/atlas.png" "${view}/classic/builder.png"

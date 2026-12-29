@@ -75,13 +75,25 @@ for (int i=0;i<scenes.size();++i) {
     item("artGallery")->setProperty("currentIndex",i);
     sendKey(Qt::Key_Return);
     if (!wait([&]{return window->property("interfaceId").toString()==id &&
-                !opened() && item("artHome_Library") && item("localArtwork") &&
-                item("localArtwork")->property("status").toInt()==1;},"Load artwork")) return 216;
+                !opened() && item("artHome_Library") &&
+                (scenes.at(i).toMap().value("professional").toBool() ? item("workHome")!=nullptr :
+                 (item("localArtwork") && item("localArtwork")->property("status").toInt()==1));},"Load artwork")) return 216;
     if (!wait([&]{return item("artHome_Library")->isEnabled();},"Enable template")) return 221;
     item("artHome_Library")->forceActiveFocus(Qt::TabFocusReason);
     capture("Mood-"+id+".png",28);
     sendKey(Qt::Key_Right);
     if (!item("artHome_Apps") || item("artHome_Library")->hasActiveFocus()) return 217;
+    if (scenes.at(i).toMap().value("professional").toBool()) {
+        // The pointer and Return must refer to the same destination.
+        for (const auto name:{"artHome_Apps","artHome_Library"}) {
+            auto *target=item(name);
+            const auto point=target->mapToScene({target->width()/2,target->height()/2});
+            QMouseEvent hover(QEvent::MouseMove,point,point,window->mapToGlobal(point),
+                              Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&hover);
+            if (!target->hasActiveFocus()) return 222;
+        }
+    }
     if (!i) {
         item("artHome_Library")->forceActiveFocus(Qt::TabFocusReason);
         sendKey(Qt::Key_Return);

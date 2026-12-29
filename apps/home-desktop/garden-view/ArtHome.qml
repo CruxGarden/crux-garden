@@ -7,6 +7,7 @@ FocusScope {
     id: shell
     required property var host
     readonly property var spec:host.art
+    readonly property bool work:!!spec?.professional
     readonly property string style:spec?.layout || ""
     readonly property string number:spec?.number || ""
     readonly property string label:spec?.label || ""
@@ -34,9 +35,11 @@ FocusScope {
     property int cursor:0
     function pick(i) {
         cursor=(i+commands.length)%commands.length
-        keys.itemAt(cursor)?.forceActiveFocus(Qt.TabFocusReason)
+        if (work) office.item?.focusKey(cursor)
+        else keys.itemAt(cursor)?.forceActiveFocus(Qt.TabFocusReason)
     }
     function move(dx,dy) {
+        if (work) { office.item?.move(dx,dy);return }
         if (pop) {
             const next=cursor+(dy ? 2*dy : dx)
             pick(next<0 ? commands.length-1 : next>=commands.length ? 0 : next)
@@ -69,6 +72,12 @@ FocusScope {
     onSpecChanged:{ cursor=0; Qt.callLater(focusEntry) }
     onVisibleChanged:if(visible) Qt.callLater(focusEntry)
     onEnabledChanged:if(enabled) Qt.callLater(focusEntry)
+    Keys.onPressed:event=>{
+        if (style==="ledger" && event.key>=Qt.Key_1 && event.key<=Qt.Key_7) {
+            launch(event.key-Qt.Key_1)
+            event.accepted=true
+        }
+    }
     Keys.onUpPressed:move(0,-1)
     Keys.onDownPressed:move(0,1)
     Keys.onLeftPressed:move(-1,0)
@@ -81,7 +90,15 @@ FocusScope {
         verticalAlignment:Text.AlignVCenter
     }
     component Rule: Rectangle { color:shell.light; height:1 }
+    Loader {
+        id:office
+        active:shell.work
+        anchors.fill:parent
+        sourceComponent:WorkHome { desk:shell }
+        onLoaded:Qt.callLater(shell.focusEntry)
+    }
     Item {
+        visible:!shell.work
         width:960; height:540; anchors.centerIn:parent
         scale:Math.min(shell.width/width,shell.height/height)
         Item {
@@ -285,7 +302,7 @@ FocusScope {
                 padding:0
                     onClicked:shell.launch(index)
                     onActiveFocusChanged:if(activeFocus)shell.cursor=index
-                    HoverHandler { onPointChanged:if(hovered && shell.visible && shell.enabled) shell.cursor=key.index }
+                    HoverHandler { onPointChanged:if(hovered && shell.visible && shell.enabled) key.forceActiveFocus(Qt.MouseFocusReason) }
                     Keys.onReturnPressed:event=>{if(!event.isAutoRepeat)click()}
                     Keys.onEnterPressed:event=>{if(!event.isAutoRepeat)click()}
                     Keys.onSelectPressed:event=>{if(!event.isAutoRepeat)click()}

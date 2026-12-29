@@ -14,6 +14,7 @@ inline QVariantList localMoods(const QString &folder) {
     if (folder.isEmpty() || !QDir::isAbsolutePath(folder)) return result;
     const QDir root(folder);
     const QStringList layouts{"signal","map","radio","journal","chart","type","pocket","pop","cathedral"};
+    const QStringList work{"office","ledger","edition","blueprint","research","boardroom"};
     const QRegularExpression hex("^#[0-9a-fA-F]{6}$");
     const QRegularExpression stem("^[a-z0-9-]{1,48}$");
     for (const auto &entry:root.entryInfoList({"*.json"}, QDir::Files | QDir::NoSymLinks, QDir::Name)) {
@@ -23,7 +24,9 @@ inline QVariantList localMoods(const QString &folder) {
         QFile file(entry.filePath());
         if (!file.open(QIODevice::ReadOnly)) continue;
         const auto obj=QJsonDocument::fromJson(file.read(4096)).object();
-        if (obj.value("version").toInt()!=1 || !layouts.contains(obj.value("layout").toString())) continue;
+        const auto layout=obj.value("layout").toString();
+        const bool professional=work.contains(layout);
+        if (obj.value("version").toInt()!=1 || !(professional || layouts.contains(layout))) continue;
         QVariantMap mood{{"id",key}};
         for (const auto *field:{"name","label","number","layout","base","accent"}) {
             const auto text=obj.value(field).toString().simplified();
@@ -32,14 +35,17 @@ inline QVariantList localMoods(const QString &folder) {
         }
         if (mood.size()!=7 || !hex.match(mood["base"].toString()).hasMatch() ||
             !hex.match(mood["accent"].toString()).hasMatch()) continue;
-        const QFileInfo image(root.filePath(key+".png"));
-        if (!image.isFile() || image.isSymLink() || image.size()>32*1024*1024) continue;
-        QImageReader reader(image.filePath(),"png");
-        reader.setAutoDetectImageFormat(false);
-        const auto size=reader.size();
-        if (size.isEmpty() || size.width()>8192 || size.height()>8192 ||
-            qint64(size.width())*size.height()>24000000) continue;
-        mood.insert("image",QUrl::fromLocalFile(image.filePath()));
+        mood.insert("professional",professional);
+        if (!professional) {
+            const QFileInfo image(root.filePath(key+".png"));
+            if (!image.isFile() || image.isSymLink() || image.size()>32*1024*1024) continue;
+            QImageReader reader(image.filePath(),"png");
+            reader.setAutoDetectImageFormat(false);
+            const auto size=reader.size();
+            if (size.isEmpty() || size.width()>8192 || size.height()>8192 ||
+                qint64(size.width())*size.height()>24000000) continue;
+            mood.insert("image",QUrl::fromLocalFile(image.filePath()));
+        }
         const QFileInfo thumb(root.filePath(key+".thumb.png"));
         QImageReader preview(thumb.filePath(),"png");
         preview.setAutoDetectImageFormat(false);

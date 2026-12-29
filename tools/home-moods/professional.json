@@ -1,0 +1,56 @@
+[
+  {
+    "version": 1,
+    "name": "Office",
+    "layout": "office",
+    "base": "#132958",
+    "accent": "#93c8ff",
+    "label": "Workplace",
+    "number": "01"
+  },
+  {
+    "version": 1,
+    "name": "Ledger",
+    "layout": "ledger",
+    "base": "#0b191b",
+    "accent": "#6cf4c9",
+    "label": "Finance",
+    "number": "02"
+  },
+  {
+    "version": 1,
+    "name": "Edition",
+    "layout": "edition",
+    "base": "#251a18",
+    "accent": "#ffb1a5",
+    "label": "Editorial",
+    "number": "03"
+  },
+  {
+    "version": 1,
+    "name": "Blueprint",
+    "layout": "blueprint",
+    "base": "#092a56",
+    "accent": "#a3dbff",
+    "label": "Engineering",
+    "number": "04"
+  },
+  {
+    "version": 1,
+    "name": "Research",
+    "layout": "research",
+    "base": "#113a31",
+    "accent": "#adf2ca",
+    "label": "Research",
+    "number": "05"
+  },
+  {
+    "version": 1,
+    "name": "Boardroom",
+    "layout": "boardroom",
+    "base": "#211f1b",
+    "accent": "#dfc491",
+    "label": "Executive",
+    "number": "06"
+  }
+]

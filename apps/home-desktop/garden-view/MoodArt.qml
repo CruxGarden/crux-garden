@@ -3,7 +3,7 @@ import QtQuick
 Item {
     id: scene
     required property var art
-    visible:!!art
+    visible:!!art && !art.professional
     clip:true
     readonly property string style:art?.layout || ""
     Image {
