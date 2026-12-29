@@ -76,6 +76,8 @@ if (result.status !== 0) {
     step = [...tap.matchAll(/^# CONTACT_STEP (first|altered|invalid|return|meet|controller|link|alert|display|tv-mic-started|tv-mic-disconnected|tv-mic-focused|tv-mic-control|tv-mic|tv-camera|return-tv) (\d{1,6})$/gm)].at(-1);
   else if (test.endsWith('several saved contacts can ring, but only the first verified request reaches the owner'))
     step = [...tap.matchAll(/^# INBOX_STEP (listening|declined|replay-blocked|calling|comparing|matched|delivered) (\d{1,6})$/gm)].at(-1);
+  const audio = tap.match(/^# TV_AUDIO (covered|moving|click|waiting) (\d{1,6})$/m);
+  const playback = audio && audio[1] + ' max-audio-gap=' + audio[2] + 'ms';
   const progress = step && step[1] + '@' + step[2] + 'ms';
   const timeout = /^  failureType: 'testTimeoutFailure'$/m.test(failed)
     ? 'test timeout'
@@ -85,7 +87,7 @@ if (result.status !== 0) {
   )?.[1];
   throw Error(
     result.error?.message ||
-      [test, timeout || reason, site, state, contact, closed, progress]
+      [test, timeout || reason, site, state, contact, closed, progress, playback]
         .filter(Boolean)
         .join(' ') ||
       'Visit runner exited ' + result.status,

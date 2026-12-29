@@ -511,6 +511,9 @@ test(
     // page below creates an empty context for every restarted Home. Trying to
     // launch a second container on the same side collides with the first.
     const native = new Map();
+    // Reuse the existing response observer. Keep just the worst gap between
+    // playback acknowledgements during the synthetic microphone handoff.
+    let micTiming;
     // Only the comparison digits cross the simulated human handoff. Inspect
     // the actual stages returned by the shared service, never a UI self-report.
     const linkedStages=[];
@@ -552,7 +555,13 @@ test(
       const trace = [];
       p.on('response', (response) => {
         if (new URL(response.url()).pathname !== '/api/visit-contacts') return;
-        const { op, phase } = response.request().postDataJSON();
+        const { op, phase, action: media } = response.request().postDataJSON();
+        if (micTiming?.page === p && op === 'tvPlayback' && media === 'audio') {
+          const now = performance.now();
+          if (micTiming.last !== undefined)
+            micTiming.gap = Math.max(micTiming.gap, now - micTiming.last);
+          micTiming.last = now;
+        }
         const action = op === 'exchange' ? phase : op;
         if (
           [
@@ -2087,20 +2096,21 @@ test(
                 // Keep sending synthetic mic frames while checking playback and
                 // focus. A short burst can trip the real 1.5 s silence watchdog
                 // while the remote browser is still collecting audio stats.
+                micTiming={page:a,gap:0};
                 const micFeed=setInterval(()=>linked.input('voice',sample),50);
                 try {
                   // Check the live indicator as the mic starts, then again
                   // after the receiver reports audio. Distinguish a dropped
                   // link from a missing indicator without logging call data.
-                  const live=a.getByText('TV microphone live.',{exact:true});
-                  const lost=a.getByText('Home controls disconnected. Your call continues here.',{exact:true});
+                  const panel=a.locator('.peer-call');
+                  const live=panel.getByText('TV microphone live.',{exact:true});
+                  const lost=panel.getByText('Home controls disconnected. Your call continues here.',{exact:true});
                   async function requireLiveMic() {
-                    await live.or(lost).waitFor();
-                    if (await lost.isVisible()) {
+                    const status=await live.or(lost).filter({visible:true}).innerText();
+                    if (status.trim()!=='TV microphone live.') {
                       checkpoint('tv-mic-disconnected');
                       assert.fail('TV mic link dropped during playback');
                     }
-                    assert.ok(await live.isVisible(),'Missing live TV mic indicator');
                   }
                   await requireLiveMic();
                   checkpoint('tv-mic-started');
@@ -2111,21 +2121,31 @@ test(
                   await requireLiveMic();
                   checkpoint('tv-mic');
                   observations.tvMicrophone=true;
-                  await button(a,'Focus call').click();
-                  // Playing on TV was already visible before focus changed.
-                  // Wait for the focused controls and their actual keyboard
-                  // target, then exercise the same pointer click as before.
-                  await button(a,'Show visit').waitFor();
-                  await a.getByText('Playing on TV',{exact:true}).waitFor();
-                  const stopMic=button(a,'Stop TV mic');
+                  const stopMic=a.locator('.peer-call[data-focused]')
+                    .getByRole('button',{name:'Stop TV mic',exact:true});
+                  await panel.getByRole('button',{name:'Focus call',exact:true}).click();
                   try {
-                    await stopMic.and(a.locator(':focus')).waitFor();
-                    await requireLiveMic();
-                    const picture=await a.locator('.peer-call[data-focused] .call-picture').boundingBox();
-                    assert.ok(picture && picture.height > a.viewportSize().height / 2,
+                    // Inspect one focused layout. Serial whole-page queries on
+                    // a live video call can stall the renderer feeding the mic.
+                    // Never click a replacement computer microphone control.
+                    const focusedStop=stopMic.and(a.locator(':focus'));
+                    const layout=await focusedStop.evaluate((target)=>{
+                      const root=target.closest('.peer-call');
+                      const visible=(selector,text)=>[...root.querySelectorAll(selector)].some(el=>
+                        el.textContent.trim()===text && el.checkVisibility({visibilityProperty:true}) &&
+                        el.getBoundingClientRect().height>0);
+                      return {
+                        show:visible('button','Show visit'),
+                        playing:visible('.call-state span','Playing on TV'),
+                        live:visible('[role="status"]','TV microphone live.'),
+                        picture:root.querySelector('.call-picture').getBoundingClientRect().height,
+                      };
+                    });
+                    assert.ok(layout.show && layout.playing && layout.live,'Missing focused TV controls or live status');
+                    assert.ok(layout.picture > a.viewportSize().height / 2,
                       'The live mic notice must leave room for the video');
                     checkpoint('tv-mic-focused');
-                    await stopMic.click();
+                    await focusedStop.click();
                   } catch (error) {
                     // The disconnect notice lives under hidden details in
                     // focus mode. Check the sender without logging its ID.
@@ -2133,7 +2153,16 @@ test(
                     else if (await stopMic.isVisible()) checkpoint('tv-mic-control');
                     throw error;
                   }
+                } catch (error) {
+                  // Never forward Playwright logs, which can contain page text.
+                  const stage=/intercepts pointer events/.test(error.message) ? 'covered'
+                    : /element is not stable/.test(error.message) ? 'moving'
+                    : /performing click action/.test(error.message) ? 'click'
+                    : 'waiting';
+                  t.diagnostic('TV_AUDIO ' + stage + ' ' + Math.round(micTiming.gap));
+                  throw error;
                 } finally {
+                  micTiming=undefined;
                   clearInterval(micFeed);
                 }
                 await tv.closed();

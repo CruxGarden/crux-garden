@@ -28,6 +28,9 @@ test('Parity preserves the visit failure category and omits private data', (t) =
       t.diagnostic('CONTACT_STATE meet 7 route/1/stable/failed/failed unavailable');
       t.diagnostic('VISIT_CLOSE Enter closed input secret');
       t.diagnostic('VISIT_CLOSE Enter open timeout');
+      t.diagnostic('TV_AUDIO covered 1234 5678');
+      t.diagnostic('TV_AUDIO secret 50');
+      t.diagnostic('TV_AUDIO waiting 421');
       const error = Error('replysecret 1234 5678');
       error.name = 'TimeoutError';
       error.stack = 'TimeoutError: replysecret\\n    at async /private/peer-contacts.test.cjs:42:19';
@@ -55,6 +58,7 @@ test('Parity preserves the visit failure category and omits private data', (t) =
   assert.ok(result.stderr.includes(states.join(' ') + ' invalid'));
   assert.ok(result.stderr.includes('meet 7 route/1/stable/failed/failed unavailable'));
   assert.ok(result.stderr.includes('Enter open timeout'));
+  assert.ok(result.stderr.includes('waiting max-audio-gap=421ms'));
   assert.ok(!result.stderr.includes('Enter closed input'));
   assert.doesNotMatch(result.stderr, /secret|1234 5678/);
 });
