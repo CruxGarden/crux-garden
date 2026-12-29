@@ -5347,16 +5347,24 @@ test(
       const prior = await energy();
       assert.ok(prior.every(Number.isFinite));
       const sample = Buffer.alloc(2400, 32).toString('base64');
-      for (let i = 0; i < 10; i++) {
-        input('voice', sample);
-        await new Promise(resolve => setTimeout(resolve, 50));
+      // A TV sends a frame every 50 ms until the handoff ends. Keep it
+      // running while both receivers are queried, including when the test
+      // observer is late. Never extend the mic's production silence limit.
+      const feed = setInterval(() => input('voice', sample), 50);
+      try {
+        await live.waitFor({ timeout: 2500 });
+        await new Promise(resolve => setTimeout(resolve, 500));
+        for (let i = 0; i < 12; i++) {
+          if ((await energy()).every((n, j) => n > prior[j])) {
+            assert.ok(await live.isVisible(), 'Group TV mic dropped while receivers were active');
+            return;
+          }
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        assert.fail('TV audio did not reach both other Homes');
+      } finally {
+        clearInterval(feed);
       }
-      await live.waitFor({ timeout: 2500 });
-      for (let i = 0; i < 12; i++) {
-        if ((await energy()).every((n, j) => n > prior[j])) return;
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
-      assert.fail('TV audio did not reach both other Homes');
     }
     async function restoredMic(senders = 2) {
       await remoteSound(false);
