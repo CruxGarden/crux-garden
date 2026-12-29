@@ -55,20 +55,30 @@ async function profile(t) {
 }
 
 async function pair(t, seed) {
+  // Drain the isolated browsers' loopback requests before stopping either Home.
+  const browsers = [];
+  t.after(() => Promise.all(browsers.map(closeVisitBrowser)));
   const owner = await profile(t);
   const guest = await profile(t);
   const original = await owner.save(seed);
   const ticket = await owner.invite(original.id);
-  const browser = await visitBrowser(t);
-  t.after(() => closeVisitBrowser(browser));
+  const split = process.env.CG_SPLIT_VISIT;
+  if (split) assert.match(split, /^cg-visit-[a-f0-9]{16}$/);
+  const ownerBrowser = await visitBrowser(t, split, 'a');
+  browsers.push(ownerBrowser);
+  const guestBrowser = split ? await visitBrowser(t, split, 'b') : ownerBrowser;
+  if (split) browsers.push(guestBrowser);
   const errors = [];
   const actions = [];
-  async function open(profile, inviteId) {
+  async function open(browser, profile, inviteId) {
     const page = await browser.newPage({
+      // Match the Visit fixtures on software GPUs. Keep CSS pixels and the
+      // real peer connection, and reduce the two background framebuffers.
+      deviceScaleFactor: 0.35,
       permissions: ['local-network-access'],
       reducedMotion: 'reduce',
     });
-    page.setDefaultTimeout(12000);
+    page.setDefaultTimeout(split ? 30000 : 12000);
     page.on('pageerror', (e) => errors.push(e.name));
     page.on('request', (r) => {
       if (new URL(r.url()).pathname === '/api/builder-project')
@@ -77,11 +87,12 @@ async function pair(t, seed) {
           r.postDataJSON().action,
         ]);
     });
-    await limitRequests(page, new URL(profile.home.url).origin, false, errors);
+    await limitRequests(page, new URL(profile.home.url).origin, split, errors);
     await page.addInitScript(() => {
       window.framesSent = [];
       window.RTCPeerConnection = class extends RTCPeerConnection {
         createDataChannel(label, options) {
+          if (label === 'project-v1') window.builderPeer = this;
           const channel = super.createDataChannel(label, options);
           if (['project-v1', 'jam-v1'].includes(label)) {
             const send = channel.send.bind(channel);
@@ -118,7 +129,16 @@ async function pair(t, seed) {
     );
     return page;
   }
-  const [a, b] = await Promise.all([open(owner, ticket), open(guest)]);
+  const [a, b] = await Promise.all([open(ownerBrowser, owner, ticket), open(guestBrowser, guest)]);
+  if (split) {
+    for (const page of [a, b]) {
+      await page.getByText('Family relay', { exact: true }).click();
+      await page.getByLabel('Allow a relay for this visit').check();
+      await page.getByLabel('Relay address').fill('turn:' + split + '-turn:3478');
+      await page.getByLabel('Relay user').fill('visit');
+      await page.getByLabel('Relay password').fill(process.env.CG_VISIT_FIXTURE_PASS);
+    }
+  }
   await click(a, 'Create invitation');
   await b
     .getByPlaceholder('Paste invitation')
@@ -131,6 +151,19 @@ async function pair(t, seed) {
   await click(a, 'Numbers match');
   await click(b, 'Numbers match');
   await button(a, 'Review Crux from Atlas').waitFor();
+  if (split) {
+    for (const page of [a, b]) {
+      await page.waitForFunction(() => !!window.builderPeer);
+      const route = await page.evaluate(async () => {
+        const stats = await window.builderPeer.getStats();
+        const transport = [...stats.values()].find((row) => row.selectedCandidatePairId);
+        const pair = stats.get(transport.selectedCandidatePairId);
+        const local = stats.get(pair.localCandidateId);
+        return [local.candidateType, local.relayProtocol];
+      });
+      assert.deepEqual(route, ['relay', 'tcp']);
+    }
+  }
   assert.equal(await button(b, 'Review Crux from Atlas').count(), 0);
   assert.deepEqual(actions, []);
   await click(a, 'Review Crux from Atlas');
@@ -301,7 +334,7 @@ test(
 
 test(
   'Atlas app drafts are shared by consent, play privately and save to the same Crux',
-  { timeout: 60000 },
+  { timeout: process.env.CG_SPLIT_VISIT ? 180000 : 60000 },
   async (t) => {
     const seed = {
       kind: 'app',
@@ -355,7 +388,7 @@ test(
     await owner.pin(original.id);
     const browser = await visitBrowser(t);
     t.after(() => closeVisitBrowser(browser));
-    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 0.5 });
     page.setDefaultTimeout(6500);
     await page.goto(owner.home.url);
     // Initial Plasma compilation can outlast an ordinary interaction on

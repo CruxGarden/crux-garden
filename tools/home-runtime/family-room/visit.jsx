@@ -103,7 +103,7 @@ function FileSharing({ call, view }) {
             </span>
             <button onClick={stop}>Close sharing</button>
           </div>
-          <PeerFiles channel={files.channel} />
+          <PeerFiles channel={files.channel} recipient={id} />
         </>
       ) : phase === 'incoming' ? (
         <div className="buttons">

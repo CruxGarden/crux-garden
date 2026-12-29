@@ -7,6 +7,15 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 const picker = (page) => page.getByLabel('Send file', { exact: true });
 const pair = ['Rowan', 'Fern', 'Ash'];
 
+async function offerToFern(sender, file) {
+  const previous = await sender.evaluate(() => window.wire.offered);
+  await picker(sender).setInputFiles(file);
+  const review = sender.getByRole('region', { name: 'Review files' });
+  await review.locator('strong').filter({ hasText: 'Share with Fern?' }).waitFor();
+  assert.equal(await sender.evaluate(() => window.wire.offered), previous);
+  await button(review, 'Offer 1 file').click();
+}
+
 async function participants(t) {
   const trial = await openTrial(true, { pair });
   t.after(async () => {
@@ -79,10 +88,10 @@ test(
     assert.equal(await picker(b).count(), 0);
     await button(a, 'Share files with Fern').click();
     await button(b, 'Allow sharing with Rowan').click();
-    await picker(a).setInputFiles(file);
+    await offerToFern(a, file);
     await button(b, 'Decline file').click();
     await a.getByText('File declined.').waitFor();
-    await picker(a).setInputFiles(file);
+    await offerToFern(a, file);
     await button(b, 'Accept file').waitFor();
     assert.equal((await wire(a)).sent, 0);
     assert.equal((await wire(a)).offered, 2);
@@ -136,7 +145,7 @@ test(
         });
       };
     });
-    await picker(c).setInputFiles({
+    await offerToFern(c, {
       name: 'private-test.bin',
       mimeType: 'application/octet-stream',
       buffer: Buffer.alloc(2024, 7),
@@ -179,7 +188,7 @@ test(
     const [owner, guest, sender] = await participants(t);
     await button(sender, 'Share files with Fern').click();
     await button(guest, 'Allow sharing with Ash').click();
-    await picker(sender).setInputFiles({
+    await offerToFern(sender, {
       name: 'private-test.bin',
       mimeType: 'application/octet-stream',
       buffer: Buffer.alloc(2048, 14),
