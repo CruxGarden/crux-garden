@@ -388,3 +388,109 @@ test(
     );
   },
 );
+
+test(
+  'Web Atlas keeps the front Crux through Orbit, Browse and Back',
+  { timeout: 60000 },
+  async (t) => {
+    const owner = await profile(t);
+    const games = [];
+    for (let i = 1; i <= 7; i++) {
+      games.push(
+        await owner.save({
+          kind: 'app',
+          title: 'Constellation ' + i,
+          body: '# Night sky\n= Stars',
+        }),
+      );
+    }
+    const browser = await visitBrowser(t);
+    t.after(() => closeVisitBrowser(browser));
+    const page = await browser.newPage({
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 0.5,
+    });
+    page.setDefaultTimeout(6500);
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(owner.home.url);
+    await button(page, 'Atlas').waitFor({ timeout: 30000 });
+    await click(page, 'Atlas');
+    const atlas = page.getByRole('region', { name: 'Atlas' });
+    const places = atlas.getByRole('group', { name: 'Places', exact: true });
+    await click(places, 'Home');
+    const trail = page.getByRole('navigation', { name: 'Location' });
+    const sidebar = page.getByRole('region', { name: 'Files', exact: true });
+    await button(sidebar, 'Apps').waitFor();
+    assert.equal(await button(sidebar, 'New Crux').count(), 0);
+    await click(atlas, 'Orbit');
+    const orbit = atlas.getByRole('group', { name: 'Orbit', exact: true });
+    const front = orbit.locator('button[aria-current="true"]');
+    if (
+      (await button(orbit, 'Library').getAttribute('aria-current')) !== 'true'
+    )
+      await click(orbit, 'Library');
+    await click(orbit, 'Library');
+    await atlas
+      .getByRole('heading', { name: 'Library', exact: true })
+      .waitFor();
+    await front.waitFor();
+    const first = await front.textContent();
+    await front.press('ArrowRight');
+    const second = await front.textContent();
+    assert.notEqual(first, second);
+    await click(atlas, 'Browse');
+    await click(atlas, 'List');
+    await click(atlas, 'Meta');
+    await click(atlas, 'Orbit');
+    assert.equal(await front.textContent(), second);
+    await front.press('Enter');
+    await atlas.getByRole('heading', { name: second, exact: true }).waitFor();
+    await atlas.locator('.facts').waitFor();
+    await click(places, 'Address');
+    await button(trail, 'Up to Library').waitFor();
+    assert.equal(
+      await trail.locator('[aria-current="page"]').textContent(),
+      second,
+    );
+    const app = games.find((g) => g.title === second);
+    assert.equal(
+      await atlas.locator('.atlas-address').textContent(),
+      '/garden/' + app.parentId + '/crux/' + app.id,
+    );
+    await click(atlas, 'Back');
+    await front.waitFor();
+    assert.equal(await front.textContent(), second);
+    await click(atlas, 'Next');
+    await front.waitFor();
+    assert.equal(await orbit.locator('button[aria-current]').count(), 1);
+    await page.setViewportSize({ width: 360, height: 760 });
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await click(atlas, 'Browse');
+    assert.equal(
+      await button(atlas, 'List').getAttribute('aria-pressed'),
+      'true',
+    );
+    await click(atlas, 'Grid');
+    await click(atlas, 'Previous');
+    await atlas.locator('.atlas-shelf button').first().waitFor();
+    assert.equal(await atlas.locator('.atlas-shelf button').count(), 6);
+    const tile = atlas.locator('.atlas-shelf button').nth(4);
+    const picked = await tile.textContent();
+    await tile.click();
+    await atlas.locator('.facts').waitFor();
+    await click(atlas, 'Back');
+    await click(atlas, 'Orbit');
+    assert.equal(await front.textContent(), picked);
+    await click(trail, 'Up to Home');
+    await atlas.getByRole('heading', { name: 'Home', exact: true }).waitFor();
+    await click(atlas, 'Back');
+    assert.equal(await front.textContent(), picked);
+    assert.deepEqual(errors, []);
+  },
+);

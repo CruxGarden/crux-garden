@@ -17,6 +17,14 @@
       "test": "app-player",
       "expect": "Open a real Home app through Apps. A page turn retains a counter, reopening resets it, and the project stays unchanged.",
       "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-3",
+      "level": "ui",
+      "require": ["web"],
+      "test": "atlas-views",
+      "expect": "Navigate Home and Library in Orbit, switch to Browse and Meta, open a Crux and return to it by ID across paged views.",
+      "expected": true
     }
   ]
 }

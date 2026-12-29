@@ -1278,3 +1278,133 @@ dialog.visit[open]:has(> .builder-session[data-wide]):not(:has(> .peer-call[data
     animation: arrive var(--ease);
   }
 }
+
+.atlas .switch[aria-label='Atlas view'] {
+  flex-wrap: wrap;
+  max-width: 100%;
+  justify-content: center;
+}
+.atlas .switch[aria-label='Atlas view'] button {
+  min-height: 2.75rem;
+  padding-inline: clamp(0.42rem, 2vw, 1rem);
+}
+nav button[aria-current='page']:disabled {
+  color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 6rem;
+}
+.atlas-shelf {
+  margin-block: 1rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
+  gap: 0.65rem;
+}
+.atlas-shelf button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  gap: 0.45rem;
+  border-radius: var(--corner);
+  padding: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.atlas-shelf .atlas-bloom {
+  width: min(6rem, 100%);
+}
+.atlas-shelf[data-list='true'] {
+  grid-template-columns: 1fr;
+}
+.atlas-shelf[data-list='true'] button {
+  flex-direction: row;
+  text-align: left;
+  padding: 0.4rem 0.9rem;
+}
+.atlas-shelf[data-list='true'] .atlas-bloom {
+  width: 2.8rem;
+  flex: none;
+}
+.orbit-track {
+  position: relative;
+  height: clamp(21rem, 42dvh, 28rem);
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+.orbit-track::before {
+  content: '';
+  position: absolute;
+  inset: 38% 12% 18%;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--quiet) 30%, transparent);
+  background: radial-gradient(ellipse, var(--rest), transparent 70%);
+}
+.atlas-orbit .orbit-track button,
+.atlas-orbit .orbit-track button:enabled:is(:focus-visible, :hover, :active) {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 32%;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  transition:
+    left var(--scene-motion),
+    top var(--scene-motion),
+    transform var(--scene-motion);
+}
+.orbit-track .atlas-bloom {
+  width: 100%;
+  max-width: min(10rem, 18dvh);
+  filter: drop-shadow(0 0 0.6rem var(--glow));
+  pointer-events: none;
+}
+.atlas-orbit .orbit-track button:focus-visible svg {
+  stroke: none;
+  filter: drop-shadow(0 0 0.8rem var(--active));
+}
+.orbit-track button span {
+  max-width: 112%;
+  width: max-content;
+  padding: 0.3rem 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--field);
+  border-radius: var(--pill);
+  font-size: 1.25rem;
+  pointer-events: none;
+}
+.orbit-track button[aria-current='true'] span {
+  max-width: 175%;
+  background: var(--rest);
+  font-size: 1.05rem;
+}
+.orbit-track button:is(:hover, :focus-visible) span {
+  background: var(--active);
+  color: var(--active-ink);
+}
+.orbit-controls {
+  display: flex;
+  justify-content: center;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .atlas-shelf,
+  .atlas-orbit {
+    animation: arrive var(--ease) both;
+  }
+  .orbit-track .atlas-bloom {
+    animation: float-bloom 18s ease-in-out infinite alternate;
+  }
+  @keyframes float-bloom {
+    from {
+      transform: rotate(-5deg);
+    }
+    to {
+      transform: rotate(7deg);
+    }
+  }
+}

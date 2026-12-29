@@ -4,7 +4,9 @@ export type Projection = {
   focus?: string;
   graft?: string;
   group: number;
-  meta: boolean;
+  view: 'Graph' | 'Meta' | 'Browse' | 'Orbit';
+  front?: string;
+  list?: boolean;
   spatial: boolean;
 };
 
@@ -24,7 +26,7 @@ function initial(): Visit {
     start: 0,
     query: '',
     atlas: false,
-    graph: { group: 0, meta: false, spatial: true },
+    graph: { group: 0, view: 'Graph', spatial: true },
   };
 }
 
@@ -47,12 +49,14 @@ export function useHomeNavigation() {
     places.set(visit, entry);
     if (places.size > 50) places.delete(places.keys().next().value!);
   }
-  function navigate(next: Visit, follow = false) {
+  function navigate(next: Visit, follow = false, front?: string) {
     let visit = history.state?.visit ?? crypto.randomUUID();
     if (follow) {
       // A fresh branch replaces Forward. Only link entries created by this tab.
       const destination = crypto.randomUUID();
-      remember(visit, { ...current, next: destination });
+      const origin = current.graph;
+      const returnTo = front ? { ...origin, front } : origin;
+      remember(visit, { ...current, graph: returnTo, next: destination });
       history.replaceState({ item: current.selected, visit }, '', '/');
       next = { ...next, previous: visit, next: undefined };
       visit = destination;
@@ -63,7 +67,11 @@ export function useHomeNavigation() {
     remember(visit, next);
     show(next);
   }
-  const graph = { group: 0, meta: false, spatial: current.graph.spatial };
+  const graph: Projection = {
+    group: 0,
+    view: 'Graph',
+    spatial: current.graph.spatial,
+  };
   function select(id: string, atlas = current.atlas) {
     navigate(
       { ...current, selected: id, start: 0, query: '', atlas, graph },
@@ -81,8 +89,12 @@ export function useHomeNavigation() {
       navigate({ ...current, start, graph: { ...graph, group } }),
     search: (query: string, follow = false) =>
       navigate({ ...current, query, start: 0, graph }, follow),
-    project: (change: Partial<Projection>, follow = false) =>
-      navigate({ ...current, graph: { ...current.graph, ...change } }, follow),
+    project: (change: Partial<Projection>, follow = false, front?: string) =>
+      navigate(
+        { ...current, graph: { ...current.graph, ...change } },
+        follow,
+        front,
+      ),
     back:
       current.previous && cache.current.has(current.previous)
         ? () => history.back()

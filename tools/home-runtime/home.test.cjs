@@ -8142,3 +8142,54 @@ test('Builder Apps shelf is bounded, private to Home and independent of unrelate
   assert.equal((await send('map', { revision: unpinned.revision, address })).resolved, kept);
   assert.deepEqual(await recent(), projects.slice(2));
 });
+
+test('Every installed Atlas destination has a persisted identity, placement and resolvable API address', async (t) => {
+  const profile = await session(t);
+  const { ids, places } = await profile.home.navigate({
+    v: 1,
+    id: 1,
+    op: 'hello',
+  });
+  // Compare the public projection to the database, not to a second copy
+  // of the shell catalog. Files is an internal alias for Library.
+  const again = await profile.restart(async (db) => {
+    for (const [role, place] of Object.entries(places)) {
+      const row = await db.get(
+        'SELECT id, kind, title FROM cruxes WHERE id=? AND deleted IS NULL',
+        [place.id],
+      );
+      assert.equal(row?.id, ids[role], role);
+      const parents = await db.all(
+        `SELECT source_id FROM dimensions WHERE target_id=? AND deleted IS NULL
+          AND type='garden' AND kind='membership'`,
+        [place.id],
+      );
+      if (role === 'home') {
+        assert.deepEqual(parents, []);
+      } else {
+        assert.equal(row.title, place.title, role);
+        assert.deepEqual(parents, [{ source_id: place.parentId }], role);
+      }
+    }
+  });
+  const reached = new Set([ids.home]);
+  for (const [role, place] of Object.entries(places)) {
+    const url = new URL('/api/atlas?place=1&id=' + place.id, again.url);
+    const res = await fetch(url, { headers: again.headers });
+    assert.equal(res.status, 200);
+    const branch = await res.json();
+    assert.equal(branch.window.focus, place.id, role);
+    assert.equal(
+      branch.place.address,
+      role === 'home'
+        ? '/garden/' + place.id
+        : '/garden/' + place.parentId + '/crux/' + place.id,
+      role,
+    );
+    assert.ok(!branch.nodes.some((n) => n.id === ids.files));
+    if (place.garden) {
+      for (const id of branch.window.ids) reached.add(id);
+    }
+  }
+  assert.deepEqual(reached, new Set(Object.values(places).map((p) => p.id)));
+});

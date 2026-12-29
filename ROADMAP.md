@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 29 UTC · Atlas hierarchy and web views.** The [location guide](docs/adr/0115-atlas-locations.md#what-atlas-can-reach) identifies the 16 built-in locations and separates personal placements, Apps shortcuts and private records. A new Home runtime check compares built-in identities and memberships with SQLite and resolves each API address after restart. Web Atlas adds Orbit and Browse alongside Graph and Meta. Follow a branch to see the same location in the sidebar and breadcrumb. Back restores the front item by ID. The [Parity baseline](tools/parity/BASELINE.md) now requires 222 checks including the new browser journey.
+
 **December 29 UTC · One app across Atlas.** Apps opens the original Library Crux on desktop, web and paired phones. Home checks the Graft and returns the allowed pages. Back remembers how you arrived. Each player keeps its own counters and tasks until closed. **Invite to build** shares a draft for two people to edit in the browser. The owner reviews changes before saving. Guest copies stay out of Apps. Phone users can play these apps, with authoring still in Builder. See the [Home guide](apps/home-desktop/README.md#make-an-app-and-add-it-to-apps).
 
 **December 29 UTC · Builder apps.** In desktop Home choose **Apps → Builder → App**, then **Save to Library → Add to Apps → Show in Apps**. A single Library Crux can be launched from Apps through a dedicated Graft. Removing the shortcut preserves the project. Atlas, Orbit and the shelf use the same owner IDs. App pages support local links, counters and tasks. Play state resets at launch. See the [Home guide](apps/home-desktop/README.md#make-an-app-and-add-it-to-apps) and [Atlas locations](docs/adr/0115-atlas-locations.md#personal-apps).

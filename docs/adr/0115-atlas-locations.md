@@ -2,6 +2,27 @@
 
 **December 29 · Desktop and TV design.** Home is the root. Its destinations are Library, Apps, Gyro, Mood and Settings. Atlas navigates them. The [Home guide](../../apps/home-desktop/README.md#local-atlas-addresses) describes the controls.
 
+## What Atlas can reach
+
+A fresh Home has 16 visible built-in locations. The [Home service](../../apps/home-desktop/garden-view/home-graph.cjs) creates their Cruxes and memberships in the profile database. The installed catalog defines the built-in roles, names and expected parents. The [hierarchy test](../../tools/home-runtime/home.test.cjs) checks each visible identity against those records, restarts the service, and resolves the addresses and child lists through the Atlas API.
+
+```text
+Home
+├── Library
+│   └── Folders, files, notes and saved Builder projects
+├── Apps
+│   ├── Photos, Music, Films, Calendar, Games and Books
+│   ├── Smart Home, Migrate, Builder and Connect
+│   └── Shortcuts to Library apps
+├── Gyro
+├── Mood
+└── Settings
+```
+
+The user content and shortcuts in this diagram appear as people add them. Each named tool under Apps is a direct child. Atlas itself is the navigator. Files is a way to manage Library content. Neither adds a second root.
+
+For design review, ask whether a person should be able to return to an item by its own address. A saved app has one addressable identity. A page inside the running app, the current counter, a dialog and the selected view belong to that experience. They have no independent Atlas address. Some identities are deliberately private. For example, [Gyro conversations](../../apps/home-desktop/garden-view/gyro-topics.cjs) have Crux IDs. The general hierarchy and search omit those conversations. Open them through Gyro history.
+
 ## Location
 
 The [local owner](../../apps/home-desktop/garden-view/atlas-pages.cjs) supplies the reachable items and relationships for a profile. [Navigation](../../apps/home-desktop/navigation/GardenNavigation.h) formats Home as `/garden/<homeId>`. A child has the address `/garden/<gardenId>/crux/<cruxId>`. The first ID names the immediate containing Garden, including when the child is itself a folder. Each path component uses an API identity. The Home root has no second component.
@@ -21,13 +42,17 @@ Check the parent and every requested relationship against the authorized project
 
 Easy Mode shows the container and item names. Nerd Mode shows the URL alone in the same location control. Changing mode or switching between Browse, Graph and Meta leaves the selected identity and visit history intact. Private Atlas keeps addresses off the screen and clipboard. Up follows placement. Back follows visits. A direct link works without a prior visit. A rename changes the label, while moving to another folder changes the URL.
 
-Atlas reuses the authorized, paged neighborhood for Browse. Graph offers two or three dimensions. Meta reads one authorized detail. The existing file organizer handles edits and returns to the same Atlas visit. Application commands still use installation-owned identities. A user-created item named Settings cannot launch Settings. Browser, mobile, inter-Home links and OS-level URL dispatch are separate work.
+Atlas reuses the authorized, paged neighborhood for Browse. Graph offers two or three dimensions. Meta reads one authorized detail. The existing file organizer handles edits and returns to the same Atlas visit. Application commands still use installation-owned identities. A user-created item named Settings cannot launch Settings. Clients can display an address without registering it as a public URL. Inter-Home links and OS-level URL dispatch are separate work.
 
 ### Personal apps
 
 A Builder App has one Library membership. **Add to Apps** asks the local owner to create a `graft` dimension of kind `builder-app` from the installed Apps Crux to that project. The address through Apps is `/garden/<parentId>/crux/<projectId>?graft=<appsId>`. Up follows the Library parent. Back follows the visit. **Remove from Apps** retires only the dedicated Graft. The app keeps its ID and content history.
 
 The shelf requests titles and IDs for a bounded set, with overflow in Atlas. A launch checks the active link and live project in the current profile. A name, a different Graft or a Connect message cannot install a shortcut. App pages describe local controls. Playing never mutates the design or gives it access to Home services.
+
+### Web views
+
+The [web navigator](../../apps/home-web/src/Atlas.tsx) offers Graph, Orbit, Browse and Meta in a Garden. Orbit turns with the arrow keys, swipe or buttons. Browse offers Grid and List. Opening an individual item from either view shows Meta. Up follows the actual parent even after entering through Apps. Back restores the previous group and looks up the front item by ID. When exploring an Atlas branch, the breadcrumb and sidebar read the same authorized response. A search remains a temporary view. The browser keeps view choices in memory.
 
 ### Locations on paired clients
 

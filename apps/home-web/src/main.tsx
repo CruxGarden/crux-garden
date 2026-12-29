@@ -229,6 +229,8 @@ function App() {
   const [uploading, setUploading] = useState(false);
   const [reload, bump] = useState(0);
   const [mode, setMode] = useState<Lighting>('Local time');
+  const [trail, setTrail] = useState<HTMLElement | null>(null);
+  const [neighbors, setNeighbors] = useState<HTMLDivElement | null>(null);
   const [garden, setGarden] = useState<Garden>();
   const {
     selected,
@@ -247,6 +249,7 @@ function App() {
   const [restore, setRestore] = useState<Draft>();
   const [draft, edit] = useState<Draft>();
   const editing = !!draft;
+  const exploring = atlas && !editing && !!graph.focus;
   const [error, report] = useState('');
   const [saving, save] = useState(false);
   const expired = error === expiredMessage;
@@ -640,7 +643,7 @@ function App() {
                 <button onClick={() => edit(restore)}>Restore</button>
               </div>
             )}
-          <nav aria-label="Location">
+          <nav aria-label="Location" ref={setTrail}>
             <button
               disabled={editing}
               aria-pressed={atlas}
@@ -661,53 +664,58 @@ function App() {
               </svg>{' '}
               Atlas
             </button>
-            {!(atlas && graph.focus) && path.map((i) => (
-              <button
-                key={i.id}
-                disabled={!!draft}
-                onClick={() => select(i.id)}
-              >
-                {i.title}
-              </button>
-            ))}
+            {!exploring &&
+              path.map((i) => (
+                <button
+                  key={i.id}
+                  disabled={!!draft}
+                  onClick={() => select(i.id)}
+                >
+                  {i.title}
+                </button>
+              ))}
           </nav>
           <div className="panes" inert={saving && !editing}>
             <section aria-label="Files" hidden={!!draft}>
-              <div className="actions">
-                {!atlas && back && <button onClick={back}>Back</button>}
-                {!atlas && forward && <button onClick={forward}>Forward</button>}
-                <button className="primary" onClick={() => create(false)}>
-                  New Crux
-                </button>
-                <button onClick={() => create(true)}>New Garden</button>
-                <Trash
-                  token={key}
-                  revision={garden.revision}
-                  restore={(row, revision) =>
-                    edit({
-                      ...row,
-                      op: 'restore',
-                      text: '',
-                      garden: false,
-                      revision,
-                    })
-                  }
-                />
-                {(['undo', 'redo'] as const).map((op) => {
-                  const action = history?.[op];
-                  return action ? (
-                    <button
-                      key={op}
-                      disabled={saving || uploading}
-                      onClick={() =>
-                        void submit({ op, revision: garden.revision })
-                      }
-                    >
-                      {op === 'undo' ? 'Undo' : 'Redo'} {changeNames[action]}
-                    </button>
-                  ) : null;
-                })}
-              </div>
+              {!exploring && (
+                <div className="actions">
+                  {!atlas && back && <button onClick={back}>Back</button>}
+                  {!atlas && forward && (
+                    <button onClick={forward}>Forward</button>
+                  )}
+                  <button className="primary" onClick={() => create(false)}>
+                    New Crux
+                  </button>
+                  <button onClick={() => create(true)}>New Garden</button>
+                  <Trash
+                    token={key}
+                    revision={garden.revision}
+                    restore={(row, revision) =>
+                      edit({
+                        ...row,
+                        op: 'restore',
+                        text: '',
+                        garden: false,
+                        revision,
+                      })
+                    }
+                  />
+                  {(['undo', 'redo'] as const).map((op) => {
+                    const action = history?.[op];
+                    return action ? (
+                      <button
+                        key={op}
+                        disabled={saving || uploading}
+                        onClick={() =>
+                          void submit({ op, revision: garden.revision })
+                        }
+                      >
+                        {op === 'undo' ? 'Undo' : 'Redo'} {changeNames[action]}
+                      </button>
+                    ) : null;
+                  })}
+                </div>
+              )}
               <input
                 type="search"
                 aria-label="Search Files"
@@ -718,68 +726,76 @@ function App() {
                   search(e.target.value);
                 }}
               />
-              {shelf?.notice && <p>{shelf.notice}</p>}
-              {shelf && shelf.total > shelf.limit && (
-                <div className="actions">
-                  <button
-                    disabled={!shelf.start}
-                    onClick={() => page(shelf.start - shelf.limit)}
-                  >
-                    Previous
-                  </button>
-                  <small>
-                    {shelf.start + 1}–{shelf.start + shelf.ids.length} of{' '}
-                    {shelf.total}
-                  </small>
-                  <button
-                    disabled={shelf.start + shelf.limit >= shelf.total}
-                    onClick={() => page(shelf.start + shelf.limit)}
-                  >
-                    Next
-                  </button>
-                </div>
-              )}
-              {children.length === 0 && (
-                <p>{term ? 'No results' : 'This Garden is empty.'}</p>
-              )}
-              {children.map((i) => {
-                const folders = term ? ancestry(i).slice(0, -1) : [];
-                const title = (
-                  <button
-                    key={i.id}
-                    className={term ? 'match-title' : 'row'}
-                    aria-label={
-                      term
-                        ? [i.title, ...folders.map((a) => a.title)].join(' › ')
-                        : undefined
-                    }
-                    aria-current={current.id === i.id}
-                    onClick={() => select(i.id)}
-                  >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path
-                        d={
-                          i.garden
-                            ? 'M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z'
-                            : 'M5 3H15L19 7V21H5Z M9 11H15 M9 15H14'
+              {exploring ? (
+                <div ref={setNeighbors} />
+              ) : (
+                <>
+                  {shelf?.notice && <p>{shelf.notice}</p>}
+                  {shelf && shelf.total > shelf.limit && (
+                    <div className="actions">
+                      <button
+                        disabled={!shelf.start}
+                        onClick={() => page(shelf.start - shelf.limit)}
+                      >
+                        Previous
+                      </button>
+                      <small>
+                        {shelf.start + 1}–{shelf.start + shelf.ids.length} of{' '}
+                        {shelf.total}
+                      </small>
+                      <button
+                        disabled={shelf.start + shelf.limit >= shelf.total}
+                        onClick={() => page(shelf.start + shelf.limit)}
+                      >
+                        Next
+                      </button>
+                    </div>
+                  )}
+                  {children.length === 0 && (
+                    <p>{term ? 'No results' : 'This Garden is empty.'}</p>
+                  )}
+                  {children.map((i) => {
+                    const folders = term ? ancestry(i).slice(0, -1) : [];
+                    const title = (
+                      <button
+                        key={i.id}
+                        className={term ? 'match-title' : 'row'}
+                        aria-label={
+                          term
+                            ? [i.title, ...folders.map((a) => a.title)].join(
+                                ' › ',
+                              )
+                            : undefined
                         }
-                      />
-                    </svg>
-                    <span>{i.title}</span>
-                  </button>
-                );
-                return term ? (
-                  <div className="row match" key={i.id}>
-                    {title}
-                    <FolderTrail
-                      folders={folders}
-                      browse={(id) => select(id)}
-                    />
-                  </div>
-                ) : (
-                  title
-                );
-              })}
+                        aria-current={current.id === i.id}
+                        onClick={() => select(i.id)}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            d={
+                              i.garden
+                                ? 'M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z'
+                                : 'M5 3H15L19 7V21H5Z M9 11H15 M9 15H14'
+                            }
+                          />
+                        </svg>
+                        <span>{i.title}</span>
+                      </button>
+                    );
+                    return term ? (
+                      <div className="row match" key={i.id}>
+                        {title}
+                        <FolderTrail
+                          folders={folders}
+                          browse={(id) => select(id)}
+                        />
+                      </div>
+                    ) : (
+                      title
+                    );
+                  })}
+                </>
+              )}
             </section>
             <article>
               {atlas && !draft ? (
@@ -799,6 +815,8 @@ function App() {
                   token={key!}
                   revision={garden.revision}
                   selected={current.id}
+                  trail={exploring ? trail : null}
+                  neighbors={exploring ? neighbors : null}
                   graph={graph}
                   project={project}
                   back={back}
@@ -1006,7 +1024,10 @@ function App() {
                             </button>
                             {!saving && !uploading && (
                               <SaveNoteCopy
-                                key={JSON.stringify([current.id, garden.revision])}
+                                key={JSON.stringify([
+                                  current.id,
+                                  garden.revision,
+                                ])}
                                 note={current}
                                 revision={garden.revision}
                                 expired={() => {

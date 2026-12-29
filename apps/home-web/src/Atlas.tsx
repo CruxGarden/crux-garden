@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { AtlasCollection } from './AtlasCollection';
 import { AppPlayer } from './AppPlayer';
 import type { AppPage } from '../../home-desktop/garden-view/BuilderFormat.js';
 import { OriginalPreview } from './OriginalPreview';
@@ -190,8 +192,14 @@ function GroupPager({
   );
 }
 type Props = {
+  trail: HTMLElement | null;
+  neighbors: HTMLElement | null;
   graph: Projection;
-  project: (change: Partial<Projection>, follow?: boolean) => void;
+  project: (
+    change: Partial<Projection>,
+    follow?: boolean,
+    front?: string,
+  ) => void;
   back?: () => void;
   forward?: () => void;
   token: string;
@@ -208,6 +216,8 @@ type Props = {
 };
 
 export function Atlas({
+  trail,
+  neighbors,
   graph,
   project,
   back,
@@ -219,11 +229,10 @@ export function Atlas({
   search,
   results,
 }: Props) {
-  const { meta, spatial, group: requested } = graph;
+  const { spatial, group: requested } = graph;
   const [playing, play] = useState(false);
   const [address, showAddress] = useState(false);
   const focus = graph.focus ?? selected;
-  const inspect = (meta: boolean) => project({ meta });
   const setSpatial = (spatial: boolean) => project({ spatial });
   // A filter is a temporary center. Clicking through follows the real
   // relationships and Back returns to this search without moving any files.
@@ -265,10 +274,24 @@ export function Atlas({
   if (!item || !detail || detail.id !== item.id)
     return <p>Selection unavailable.</p>;
   const place = source.place;
+  const views: Projection['view'][] =
+    item.garden && !matches
+      ? ['Graph', 'Orbit', 'Browse', 'Meta']
+      : ['Graph', 'Meta'];
+  const view = views.includes(graph.view) ? graph.view : 'Meta';
+  const meta = view === 'Meta';
+  const collection = view === 'Browse' || view === 'Orbit';
+  const parent = nodes.find((n) => n.id === item.parentId);
   const go = (id: string) => {
     if (id === item.id) return;
     const graft = place?.shortcuts.includes(id) ? place.apps : undefined;
-    project({ focus: id, graft, group: 0, meta: false }, true);
+    const destination = nodes.find((n) => n.id === id);
+    const next = collection ? (destination?.garden ? view : 'Meta') : 'Graph';
+    project(
+      { focus: id, graft, group: 0, front: undefined, view: next },
+      true,
+      collection && group.includes(id) ? id : undefined,
+    );
   };
   const linked = edges
     .filter((e) => !e.placement && (e.src === item.id || e.dst === item.id))
@@ -289,7 +312,7 @@ export function Atlas({
         return;
       }
     }
-    project({ group: position - offset });
+    project({ group: position - offset, front: undefined });
   };
   const group = range.ids.slice(
     Math.max(0, start - range.start),
@@ -299,18 +322,26 @@ export function Atlas({
     nodes.filter((n) => n.id === id),
   );
   const location = detail.location;
+  // The owner response drives both panes and the trail. Never leave the
+  // previous folder's edit controls visible while exploring another Crux.
+  const choices = near.filter((n) => n.id !== parent?.id);
+  const entries = group.flatMap((id) => nodes.filter((n) => n.id === id));
+  const front = entries.find((n) => n.id === graph.front) ?? entries[0];
   return (
     <div className="atlas" role="region" aria-label="Atlas">
       <div className="actions">
         {back && <button onClick={back}>Back</button>}
         {forward && <button onClick={forward}>Forward</button>}
         <div className="switch" role="group" aria-label="Atlas view">
-          <button aria-pressed={!meta} onClick={() => inspect(false)}>
-            Graph
-          </button>
-          <button aria-pressed={meta} onClick={() => inspect(true)}>
-            Meta
-          </button>
+          {views.map((v) => (
+            <button
+              key={v}
+              aria-pressed={v === view}
+              onClick={() => project({ view: v })}
+            >
+              {v}
+            </button>
+          ))}
         </div>
       </div>
       {place && (
@@ -350,6 +381,44 @@ export function Atlas({
             ))}
         </div>
       )}
+      {trail &&
+        createPortal(
+          <>
+            {parent && (
+              <button
+                onClick={() => go(parent.id)}
+                aria-label={'Up to ' + parent.title}
+              >
+                {parent.title}
+              </button>
+            )}
+            <button aria-current="page" disabled>
+              {item.title}
+            </button>
+          </>,
+          trail,
+        )}
+      {neighbors &&
+        createPortal(
+          <>
+            {parent && (
+              <button className="row" onClick={() => go(parent.id)}>
+                ↑ {parent.title}
+              </button>
+            )}
+            {choices.map((n) => (
+              <button
+                key={n.id}
+                className="row"
+                aria-current={view === 'Orbit' && n.id === front?.id}
+                onClick={() => go(n.id)}
+              >
+                {n.title}
+              </button>
+            ))}
+          </>,
+          neighbors,
+        )}
       <div className="atlas-title">
         <h1>{item.title}</h1>
         {place?.app && (
@@ -448,15 +517,24 @@ export function Atlas({
         </dl>
       ) : (
         <>
-          <Neighborhood
-            key={JSON.stringify([item.id, start, matches?.title])}
-            item={item}
-            near={near}
-            go={go}
-            inspect={() => inspect(true)}
-            spatial={spatial}
-            setSpatial={setSpatial}
-          />
+          {collection ? (
+            <AtlasCollection
+              entries={entries}
+              graph={graph}
+              project={project}
+              go={go}
+            />
+          ) : (
+            <Neighborhood
+              key={JSON.stringify([item.id, start, matches?.title])}
+              item={item}
+              near={near}
+              go={go}
+              inspect={() => project({ view: 'Meta' })}
+              spatial={spatial}
+              setSpatial={setSpatial}
+            />
+          )}
           {range.total > 6 && (
             <GroupPager
               start={start}
