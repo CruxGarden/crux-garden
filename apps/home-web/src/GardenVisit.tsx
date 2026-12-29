@@ -1,6 +1,12 @@
 import { ConnectionHealth } from './ConnectionHealth';
 import { SaveVisit, VisitHistory, type Line } from './VisitHistory';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   discoveryServer,
   GardenPeer,
@@ -33,6 +39,7 @@ import { VisitGroups } from './VisitGroups';
 import { useFamilyRelay } from './FamilyRelay';
 import { FamilyConnection, loadPass, type RelayPass } from './FamilyConnection';
 import type { WaitingTV } from './waitingTV';
+import { SaveProject, type Creation } from './SaveProject';
 import { SessionBuilder } from './SessionBuilder';
 import { PeerCall } from './PeerCall';
 
@@ -42,20 +49,24 @@ declare const __TV_PROBE__: boolean;
 export function GardenVisit({
   token,
   initial,
+  inviteId,
   groups,
   destination,
 }: {
   destination?: FileDestination;
   token: string;
   initial: boolean;
+  inviteId?: string;
   groups?: boolean;
 }) {
   const [open, show] = useState(initial);
   const [resume, reset] = useState(groups);
+  const [ticket, setTicket] = useState(inviteId);
   const [listening, listen] = useState(false);
   function leave() {
     listen(false);
     reset(false);
+    setTicket(undefined);
     show(false);
   }
   return (
@@ -74,6 +85,7 @@ export function GardenVisit({
           token={token}
           destination={destination}
           groups={resume}
+          inviteId={ticket}
           leave={leave}
           listening={listening}
           listen={listen}
@@ -117,6 +129,7 @@ export function Visit({
   listen,
   groups,
   leave,
+  inviteId,
   token,
   destination,
 }: {
@@ -125,6 +138,7 @@ export function Visit({
   listening?: boolean;
   listen?: (enabled: boolean) => void;
   leave: () => void;
+  inviteId?: string;
   token?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -229,6 +243,7 @@ export function Visit({
     if (el) el.scrollTop = el.scrollHeight;
   }, [lines]);
   function startOver() {
+    setRecovery(undefined);
     block(undefined);
     setCanReview(false);
     setSavingProgress(false);
@@ -367,6 +382,16 @@ export function Visit({
     }
   }
   const active = peer.current;
+  // Disconnection can unmount Builder before its data channel closes. Keep
+  // only the last visible draft in memory on this visit, never an owner grant.
+  const [recovery, setRecovery] = useState<{ draft: Creation; id: number }>();
+  const recover = useCallback(
+    (draft: Creation) => {
+      if (token && active && active === peer.current && draft.body.trim())
+        setRecovery((last) => ({ draft, id: (last?.id ?? 0) + 1 }));
+    },
+    [active, token],
+  );
   const endedOnOwner =
     event.state === 'error' &&
     (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
@@ -477,6 +502,12 @@ export function Visit({
       {first && (
         <>
           <div hidden={requesting}>
+            {inviteId && (
+              <p className="builder-launch">
+                <strong>Build together</strong> Connect with one person. You’ll
+                review your Crux from Atlas before inviting them.
+              </p>
+            )}
             <p>
               {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token
                 ? 'Chat, call or share a file. Choose Groups to visit several people together. Each person can save messages on their own Home.'
@@ -950,14 +981,32 @@ export function Visit({
           video={active.video}
         />
       )}
-      {ready && !interruption && blocked !== active && (
-        <SessionBuilder
-          music={active.jam}
-          project={active.project}
-          token={token}
-          block={stopBuilder}
-        />
-      )}
+      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+        ready &&
+        !interruption &&
+        blocked !== active && (
+          <SessionBuilder
+            recover={recover}
+            music={active.jam}
+            project={active.project}
+            token={token}
+            block={stopBuilder}
+            recipient={recipient}
+            inviteId={inviteId}
+          />
+        )}
+      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+        (ready || endedOnOwner) &&
+        recovery && (
+          <details key={recovery.id} className="builder-recovery">
+            <summary>Keep the last Builder draft</summary>
+            <p>
+              Check the copy before leaving. The last changes may have reached
+              only one person.
+            </p>
+            <SaveProject token={token} {...recovery.draft} />
+          </details>
+        )}
       {(ready || (endedOnOwner && lines.length > 0)) && (
         <div role="log" aria-label="Visit messages" ref={bottom}>
           {!lines.length && (

@@ -53,6 +53,10 @@ C.Popup {
     ]
     property string kind:""
     property var original:null
+    property var creationPane:null
+    property string destination:""
+    property string createdId:""
+    readonly property string heading:creationPane ? "New Crux" : "Builder"
     property var projects:[]
     property string revision:""
     property int offset:0
@@ -121,11 +125,13 @@ C.Popup {
         projects=[]; next=-1
         request({action:"list",offset:start})
     }
-    function present(id="",draft=null) {
+    function present(id="",draft=null,pane=null,parentId="") {
         if (visible || pending || !navigation || navigation.privateAtlas) return
         reset()
         revision=""
         seed=draft
+        creationPane=pane
+        destination=parentId
         open()
         if (id) request({action:"read",id})
         else list()
@@ -146,6 +152,7 @@ C.Popup {
         const value={action:"save",kind,title:name.text.trim(),body:source.text}
         if (kind==="music") value.voice=canvas.voice
         if (original) value.id=original.id
+        else if (creationPane) value.parentId=destination
         request(value)
     }
     function showPreview() {
@@ -169,6 +176,8 @@ C.Popup {
         if (host.mapOpen) host.inspectAtlas()
     }
     onClosed:{
+        if (creationPane && createdId) creationPane.projectCreated(createdId)
+        creationPane=null; destination=""; createdId=""
         reset()
         projects=[]; seed=null; revision=""
         navigation?.stopSteps()
@@ -209,12 +218,17 @@ C.Popup {
             }
             studio.revision=reply.revision
             if (op==="list") {
-                studio.projects=reply.projects
-                studio.next=reply.next ?? -1
+                studio.projects=studio.creationPane ? [] : reply.projects
+                studio.next=studio.creationPane ? -1 : (reply.next ?? -1)
                 if (studio.seed) {
                     studio.create("file",studio.seed)
                     studio.seed=null
                 } else studio.focusTools()
+                return
+            }
+            if (op==="save" && !studio.original && studio.creationPane) {
+                studio.createdId=reply.project.id
+                studio.close()
                 return
             }
             studio.original=reply.project
@@ -293,7 +307,7 @@ C.Popup {
                     visible:!studio.host.nerdMode && (studio.classic || !!studio.kind)
                     color:studio.classic ? Style.paper : studio.host.ink
                     font.pixelSize:studio.host.sky.topicTitle
-                    text:!studio.kind ? "Builder" : name.text.trim() || studio.tools.find(t=>t.kind===studio.kind)?.label || "Builder"
+                    text:!studio.kind ? studio.heading : name.text.trim() || studio.tools.find(t=>t.kind===studio.kind)?.label || "Builder"
                 }
                 LocationUrl {
                     anchors.fill:parent; finish:studio.host.finishColors
@@ -314,7 +328,7 @@ C.Popup {
             id:start
             objectName:"builderOrbit"
             prefix:"builderNew_"; initial:1
-            heading:studio.host.nerdMode?"":"Builder"
+            heading:studio.host.nerdMode?"":studio.heading
             visible:!studio.kind && !studio.classic
             enabled:!!studio.revision && !studio.pending
             choices:studio.tools; finish:studio.host.finishColors

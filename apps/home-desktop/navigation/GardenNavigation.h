@@ -74,7 +74,7 @@ class GardenNavigation final : public QAbstractListModel {
     };
     std::array<AtlasRequests,2> atlas{};
     bool privateBrowsing = false;
-    int filePreview = 0, builder = 0;
+    int filePreview = 0, builder = 0, invitePane = -1;
     void checkTimeout() {
 #ifdef HOME_SERVICE
         if (awaitingHello) return;
@@ -101,6 +101,7 @@ class GardenNavigation final : public QAbstractListModel {
 
     void fail(QString text = QStringLiteral("Garden unavailable")) {
         pending = edit = builder = 0;
+        invitePane = -1;
         atlas = {};
         filePreview = 0;
         staged = {};
@@ -219,6 +220,18 @@ class GardenNavigation final : public QAbstractListModel {
         if (builder && id==builder) {
             builder=0;
             checkTimeout();
+#ifdef HOME_SERVICE
+            // Never send a browser handoff (or the owner URL) to the scene.
+            if (invitePane>=0) {
+                const int pane=invitePane;
+                invitePane=-1;
+                QString error=result["error"].toString();
+                if (error.isEmpty() && (privateBrowsing || !session.openProjectVisit(result["inviteId"].toString())))
+                    error="Could not open Connect. Try again.";
+                emit projectInvited(pane,error);
+                return;
+            }
+#endif
             emit builderResult(result);
             return;
         }
@@ -544,10 +557,20 @@ public:
     // The Files inspector shares the authorized preview endpoint but never
     // replaces an outstanding request in either Atlas pane.
 #ifdef HOME_SERVICE
-    Q_INVOKABLE bool builderCommand(const QVariantMap &value,const QString &revision) {
+    bool sendBuilder(const QVariantMap &value,const QString &revision) {
         if (!connected || privateBrowsing || builder || !message.isEmpty()) return false;
         builder=send({{"op","builder"},{"value",QJsonObject::fromVariantMap(value)},{"revision",revision}});
         return builder!=0;
+    }
+    Q_INVOKABLE bool builderCommand(const QVariantMap &value,const QString &revision) {
+        return value.value("action").toString()!="invite" && sendBuilder(value,revision);
+    }
+    Q_INVOKABLE bool inviteProject(const QString &id,const QString &revision,int pane) {
+        if (pane<0 || pane>=int(atlas.size()) || id.isEmpty() || revision.isEmpty() ||
+            busy() || !session.personalBrowserAvailable()) return false;
+        if (!sendBuilder({{"action","invite"},{"id",id}},revision)) return false;
+        invitePane=pane;
+        return true;
     }
     Q_INVOKABLE bool livePattern(QString action,QString body,int voice) {
         if (!connected || privateBrowsing || !message.isEmpty()) return false;
@@ -796,6 +819,7 @@ signals:
     void mapResult(QJsonObject result);
     void duetResult(QJsonObject result);
     void builderResult(QJsonObject result);
+    void projectInvited(int pane,QString error);
     void previewResult(QJsonObject result);
     void savedResult(QJsonObject result);
     void deviceResult(QJsonObject result);

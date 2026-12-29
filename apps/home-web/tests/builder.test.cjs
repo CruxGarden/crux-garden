@@ -220,7 +220,7 @@ test(
     await b.getByText('Still here', { exact: true }).waitFor();
     await a.getByText('You · Delivered', { exact: true }).waitFor();
     // The same visit can move from conversation to any Builder tool.
-    // Peer video stays up while the authors take turns with the source.
+    // Peer video stays up while both people edit the same draft.
     await click(a, 'Write');
     await click(b, 'Decline');
     await b.getByText('Visit safety', { exact: true }).click();
@@ -250,16 +250,63 @@ test(
     const text = (p) => p.getByLabel('Project content', { exact: true });
     await a.getByLabel('Project title').fill('Family journal');
     await text(a).fill('One');
-    await click(a, 'Pass editing');
-    await button(b, 'Pass editing').waitFor();
-    assert.equal(await text(b).inputValue(), 'One');
-    assert.equal(await text(a).isEditable(), false);
+    const waitForText = (page, expected) =>
+      page.waitForFunction(
+        (value) =>
+          document.querySelector('[aria-label="Project content"]')?.value ===
+          value,
+        expected,
+      );
+    await waitForText(b, 'One');
+    assert.equal(await text(a).isEditable(), true);
+    assert.equal(await text(b).isEditable(), true);
+    await text(a).focus();
+    await text(a).evaluate((field) => field.setSelectionRange(1, 2));
+    await text(b).fill('New One');
+    await waitForText(a, 'New One');
+    assert.deepEqual(
+      await text(a).evaluate((field) => [
+        field.selectionStart,
+        field.selectionEnd,
+      ]),
+      [5, 6],
+    );
+    await text(b).fill('One');
+    await waitForText(a, 'One');
+    await text(a).evaluate((field) => field.setSelectionRange(0, 0));
+    await text(b).evaluate((field) => field.setSelectionRange(3, 3));
+    await Promise.all([
+      a.keyboard.insertText('Start '),
+      b.keyboard.insertText(' and two'),
+    ]);
+    for (const page of [a, b]) await waitForText(page, 'Start One and two');
     await text(b).fill('One and two');
     await a.waitForFunction(
       () =>
         document.querySelector('[aria-label="Project content"]')?.value ===
         'One and two',
     );
+    // A real Chromium composition stays private while the other person
+    // edits. Committing must retain both insertions without jumping focus.
+    await text(a).focus();
+    await text(a).evaluate((field) =>
+      field.setSelectionRange(field.value.length, field.value.length),
+    );
+    const ime = await a.context().newCDPSession(a);
+    await ime.send('Input.imeSetComposition', {
+      text: 'draft',
+      selectionStart: 5,
+      selectionEnd: 5,
+    });
+    await text(b).fill('New One and two');
+    await b.getByText('Write · Editing together').waitFor();
+    assert.equal(await text(a).inputValue(), 'One and twodraft');
+    assert.equal(await text(b).inputValue(), 'New One and two');
+    await ime.send('Input.insertText', { text: '花' });
+    for (const page of [a, b]) await waitForText(page, 'New One and two花');
+    await ime.detach();
+    await text(a).fill('One and two');
+    await waitForText(b, 'One and two');
     await click(a, 'Keep in Library');
     await text(b).fill('Later draft');
     await a.locator('.builder-copy summary').click();
@@ -279,7 +326,15 @@ test(
     await click(b, 'End session');
     await click(a, 'Pixel art');
     await click(b, 'Join Builder');
-    await click(a, 'Pixel row 1, column 1');
+    await Promise.all([
+      click(a, 'Pixel row 1, column 1'),
+      click(b, 'Pixel row 2, column 2'),
+    ]);
+    await a.waitForFunction(
+      () =>
+        document.querySelector('[aria-label="Pixel row 2, column 2"]')?.dataset
+          .color === '1',
+    );
     await b.waitForFunction(
       () =>
         document.querySelector('[aria-label="Pixel row 1, column 1"]')?.dataset

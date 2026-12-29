@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { SaveProject } from './SaveProject';
+import { useEffect, type RefObject, useState } from 'react';
+import type { Original } from './AtlasInvitation';
+import { SaveProject, type Creation } from './SaveProject';
 import { Jam, initial, voices, toggle, validLane } from './jam';
 
 // This connection goes only to the local owner. The visitor never sees
@@ -71,6 +72,10 @@ export function PeerJam({
   token,
   choosing,
   projectBusy,
+  session,
+  original,
+  ended,
+  recover,
   onBusy,
   block,
 }: {
@@ -78,17 +83,30 @@ export function PeerJam({
   channel: RTCDataChannel;
   choosing: boolean;
   projectBusy: boolean;
+  session: RefObject<Jam | null>;
+  original?: Original;
+  ended: () => void;
+  recover: (draft: Creation) => void;
   onBusy: (busy: boolean) => void;
   token?: string;
 }) {
-  const session = useRef<Jam | null>(null);
   const [state, render] = useState(initial);
   const [wide, expand] = useState(true);
   const [bridge, link] = useState('');
   const [open, ready] = useState(channel.readyState === 'open');
   const [cursor, focus] = useState(0);
   useEffect(() => {
-    const jam = new Jam(channel, render);
+    let last: Creation | undefined;
+    const jam = new Jam(channel, (next) => {
+      if (next.phase === 'active' && !jam.linked)
+        last = { kind: 'music', title: 'Our loop', ...next.mine };
+      if (next.phase === 'idle') {
+        if (last) recover(last);
+        last = undefined;
+        ended();
+      }
+      render(next);
+    });
     session.current = jam;
     const update = () => ready(channel.readyState === 'open');
     channel.addEventListener('open', update);
@@ -100,7 +118,7 @@ export function PeerJam({
       session.current = null;
       jam.dispose();
     };
-  }, [channel]);
+  }, [channel, session, ended, recover]);
   const { phase, mine, peer, column, notice } = state;
   const active = phase === 'active';
   const linking = bridge === 'waiting' || bridge === 'linked';
@@ -233,12 +251,13 @@ export function PeerJam({
         <SaveProject
           token={token}
           kind="music"
-          title="Our loop"
+          title={original?.title ?? 'Our loop'}
+          original={original}
           body={mine.body}
           voice={mine.voice}
         />
       )}
-      {token && (
+      {token && !original && (
         <div className="builder-session-line">
           <button
             disabled={column < 0 && !linking}

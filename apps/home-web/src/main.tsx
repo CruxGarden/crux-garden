@@ -62,15 +62,22 @@ type Draft = {
 const returnToGroups = !location.hash && history.state?.returnToGroups === true;
 const accountLink = /^#account:([0-9a-f]{64})$/.exec(location.hash);
 const devicesLink = /^#devices:([0-9a-f]{64})$/.exec(location.hash);
-const visitLink = /^#visit:([0-9a-f]{64})$/.exec(location.hash);
+const visitLink =
+  /^#visit:(?:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}):)?([0-9a-f]{64})$/.exec(
+    location.hash,
+  );
 const key =
-  visitLink?.[1] ||
+  visitLink?.[2] ||
   accountLink?.[1] ||
   devicesLink?.[1] ||
-  location.hash.slice(1) ||
+  (location.hash.startsWith('#visit:') ? '' : location.hash.slice(1)) ||
   sessionStorage.getItem('home') ||
   '';
-history.replaceState(location.hash || returnToGroups ? null : history.state, '', '/');
+history.replaceState(
+  location.hash || returnToGroups ? null : history.state,
+  '',
+  '/',
+);
 if (key) sessionStorage.setItem('home', key);
 
 async function files(
@@ -537,6 +544,7 @@ function App() {
           <GardenVisit
             token={key}
             initial={!!visitLink || returnToGroups}
+            inviteId={visitLink?.[1]}
             groups={returnToGroups}
             destination={
               folder?.canCreate && !editing && !saving && !uploading && !atlas

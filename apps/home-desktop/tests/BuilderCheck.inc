@@ -206,6 +206,64 @@ const auto before=atlas->property("zoom").toReal();
 map.property("zoomAt").callWithInstance(map,{1.8});
 if (atlas->property("zoom").toReal()<before*1.79) return 207;
 capture("Approach.png",80);
+// Create in the current Atlas pane, then return to the saved Crux. The
+// project picker only shares the saved body, never an unfinished draft.
+if (!press("atlasBrowse") || !wait([&]{return item("atlasListToggle");},"create in list") ||
+    !press("atlasNewCrux") || !wait(ready,"Builder from Atlas") || item("builderRecent0")) return 208;
+capture("NewCrux.png",45);
+if (!press("builderNew_file")) return 208;
+if (!item("builderName")) {
+    if (!wait([&]{return facing(0);},"face file tool")) return 209;
+    turnKey(Qt::Key_Return);
+}
+if (!item("builderName") || !item("builderBody")) return 210;
+item("builderName")->setProperty("text","Our story");
+item("builderBody")->setProperty("text","Opening line");
+if (!press("builderSave") || !wait([&]{
+    return !studio->property("visible").toBool() && item("atlasBuilder") &&
+        atlas->property("available").toBool() && atlas->property("currentId").toString()!=ids["library"].toString();
+},"new project in Atlas")) return 211;
+const auto created=atlas->property("currentId").toString();
+const auto savedRoute=nav.addressFor(created,ids["library"].toString(),{});
+if (address()!=savedRoute || history()!=trail+1) return 212;
+#ifndef HOME_DEVICE
+{
+    capture("InviteToBuild.png",65);
+    BrowserCapture browser;
+    const auto owner=files.localUrl();
+    if (files.openProjectVisit("bad:fragment") || browser.count ||
+        nav.builderCommand({{"action","invite"},{"id",created}},atlas->property("revision").toString())) return 219;
+    if (!press("atlasInvite") || !wait([&]{return browser.count==1;},"invite to build")) return 213;
+    const auto fragment=browser.url.fragment().split(':');
+    if (browser.url.adjusted(QUrl::RemoveFragment)!=owner.adjusted(QUrl::RemoveFragment) ||
+        fragment.size()!=3 || fragment[0]!="visit" || QUuid(fragment[1]).isNull() || fragment[2]!=owner.fragment()) return 214;
+    QNetworkAccessManager client;
+    client.setProxy(QNetworkProxy::NoProxy);
+    QNetworkRequest endpoint(owner.resolved(QUrl("/api/builder-project")));
+    endpoint.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    endpoint.setRawHeader("Authorization","Bearer "+owner.fragment().toLatin1());
+    endpoint.setRawHeader("Origin",owner.adjusted(QUrl::RemovePath|QUrl::RemoveFragment|QUrl::RemoveQuery).toEncoded());
+    endpoint.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
+    const auto exchange=[&](const QJsonObject &body) {
+        auto *reply=client.post(endpoint,QJsonDocument(body).toJson(QJsonDocument::Compact));
+        if (!wait([&]{return reply->isFinished();},"Builder visit") || reply->error()!=QNetworkReply::NoError)
+            return QJsonObject{};
+        return QJsonDocument::fromJson(reply->readAll()).object();
+    };
+    const auto claim=exchange({{"action","claim"},{"inviteId",fragment[1]}});
+    const auto grant=claim.value("grant").toString();
+    if (grant.isEmpty() || claim.value("project").toObject()["body"]!="Opening line") return 215;
+    const auto revision=atlas->property("revision").toString();
+    const auto reply=exchange({{"action","update"},{"grant",grant},{"body","Written together"},{"confirm",true}});
+    if (!reply.value("saved").toBool() || !wait([&]{
+        return atlas->property("available").toBool() && atlas->property("revision").toString()!=revision &&
+            address()==savedRoute;
+    },"Atlas refresh after shared save")) return 216;
+    if (!exchange({{"action","release"},{"grant",grant}}).value("released").toBool()) return 218;
+    if (!press("atlasBuilder") || !wait(ready,"reopen shared project") ||
+        engine.newQObject(studio).property("original").property("body").toString()!="Written together") return 217;
+}
+#endif
 const auto json=QJsonDocument(QJsonObject{{"builder",made}}).toJson(QJsonDocument::Compact);
 std::puts(json.constData());
 return 0;

@@ -137,9 +137,13 @@ export class Jam {
   private wait() {
     this.timer = window.setTimeout(() => this.stop(), 30000);
   }
-  join() {
+  get inviting() {
+    return this.state.phase === 'asking' && this.inviter;
+  }
+  join(seed?: Lane) {
     const inviting = this.state.phase === 'idle';
     if (!inviting && this.state.phase !== 'offered') return;
+    if (seed && (!inviting || !validLane(seed))) return;
     if (inviting) this.id = crypto.randomUUID();
     this.inviter = inviting;
     try {
@@ -154,7 +158,10 @@ export class Jam {
     }
     if (inviting) {
       this.wait();
-      this.show({ phase: 'asking', notice: '' });
+      // The invitation carries no notes. Send the reviewed lane on the
+      // first tick only after both people have agreed to play.
+      this.dirty = !!seed;
+      this.show({ phase: 'asking', notice: '', mine: seed ?? initial.mine });
       this.send('invite');
     } else {
       this.send('accept');

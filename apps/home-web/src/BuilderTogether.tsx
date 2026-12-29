@@ -1,6 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
-import { SharedProject, initialProject, type Project } from './sharedProject';
-import { SaveProject } from './SaveProject';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
+import {
+  SharedProject,
+  initialProject,
+  mapCaret,
+  type Project,
+} from './sharedProject';
+import type { Original } from './AtlasInvitation';
+import { SaveProject, type Creation } from './SaveProject';
 
 const choices = [
   ['file', 'Write'],
@@ -34,7 +46,7 @@ function Drawing({
   const cells = useRef<HTMLDivElement>(null);
   const last = useRef(-1);
   const draft = useRef(body);
-  useEffect(() => {
+  useLayoutEffect(() => {
     draft.current = body;
     if (!editing) last.current = -1;
   }, [body, editing]);
@@ -265,7 +277,76 @@ function Page({ body }: { body: string }) {
   });
 }
 
+// Let the browser own the field while the author is typing. Applying
+// incoming changes before paint keeps the selection and scroll position.
+function useSharedField<T extends HTMLInputElement | HTMLTextAreaElement>(
+  session: RefObject<SharedProject | null>,
+  field: 'title' | 'body',
+  value: string,
+) {
+  const ref = useRef<T>(null);
+  const composing = useRef<T | null>(null);
+  const original = useRef('');
+  useLayoutEffect(() => {
+    const input = ref.current;
+    if (!input || input === composing.current || input.value === value) return;
+    const {
+      value: before,
+      selectionStart,
+      selectionEnd,
+      selectionDirection,
+      scrollTop,
+      scrollLeft,
+    } = input;
+    input.value = value;
+    if (document.activeElement === input)
+      input.setSelectionRange(
+        mapCaret(before, value, selectionStart ?? 0),
+        mapCaret(before, value, selectionEnd ?? 0),
+        selectionDirection ?? 'none',
+      );
+    input.scrollTop = scrollTop;
+    input.scrollLeft = scrollLeft;
+  });
+  return {
+    ref,
+    onChange() {
+      const input = ref.current;
+      const workspace = session.current;
+      if (input && input !== composing.current && workspace?.state.editing)
+        workspace.setProject({
+          ...workspace.state.project,
+          [field]: input.value,
+        });
+    },
+    onCompositionStart() {
+      const input = ref.current;
+      if (input && session.current?.beginComposition(field)) {
+        composing.current = input;
+        original.current = input.value;
+      }
+    },
+    onCompositionEnd() {
+      const input = composing.current;
+      composing.current = null;
+      if (input) session.current?.finishComposition(field, input.value);
+    },
+    onBlur() {
+      if (composing.current) {
+        // IMEs normally commit on blur. If no compositionend was sent,
+        // release the field without sending a partial candidate.
+        composing.current = null;
+        session.current?.finishComposition(field, original.current);
+      }
+    },
+  };
+}
+
 export function BuilderTogether({
+  current,
+  original,
+  ended,
+  recover,
   channel,
   token,
   choosing,
@@ -273,6 +354,10 @@ export function BuilderTogether({
   onBusy,
   block,
 }: {
+  current: RefObject<SharedProject | null>;
+  original?: Original;
+  ended: () => void;
+  recover: (draft: Creation) => void;
   block: () => void;
   channel: RTCDataChannel;
   token?: string;
@@ -280,13 +365,22 @@ export function BuilderTogether({
   musicBusy: boolean;
   onBusy: (busy: boolean) => void;
 }) {
-  const current = useRef<SharedProject | null>(null);
   const [state, render] = useState(initialProject);
   const [wide, expand] = useState(true);
   const [preview, show] = useState(false);
   const [open, ready] = useState(channel.readyState === 'open');
   useEffect(() => {
-    const workspace = new SharedProject(channel, render);
+    let last: Project | undefined;
+    function finish() {
+      if (last) recover(last);
+      last = undefined;
+      ended();
+    }
+    const workspace = new SharedProject(channel, (next) => {
+      if (next.editing) last = next.project;
+      if (next.phase === 'idle') finish();
+      render(next);
+    });
     current.current = workspace;
     render(workspace.state);
     const update = () => ready(channel.readyState === 'open');
@@ -298,13 +392,16 @@ export function BuilderTogether({
       channel.removeEventListener('close', update);
       current.current = null;
       workspace.dispose();
+      finish();
     };
-  }, [channel]);
+  }, [channel, current, ended, recover]);
   useEffect(() => {
     if (current.current) current.current.busy = musicBusy;
-  }, [channel, musicBusy]);
-  const { phase, project, editing, passing, notice } = state;
+  }, [channel, musicBusy, current]);
+  const { phase, project, editing, pending, host, notice } = state;
   const { kind, title, body } = project;
+  const titleCaret = useSharedField<HTMLInputElement>(current, 'title', title);
+  const bodyCaret = useSharedField<HTMLTextAreaElement>(current, 'body', body);
   const busy = open && phase !== 'idle';
   useEffect(() => {
     onBusy(busy);
@@ -315,6 +412,12 @@ export function BuilderTogether({
       show(false);
     }
   }, [phase]);
+  if (phase === 'idle' && notice && !musicBusy && (!choosing || !open))
+    return (
+      <div className="builder-session-line">
+        <small role="status">{notice}</small>
+      </div>
+    );
   if (!open || (!choosing && phase === 'idle')) return null;
   const stop = () => current.current?.stop();
   const label = choices.find((c) => c[0] === kind)?.[1];
@@ -367,10 +470,16 @@ export function BuilderTogether({
         </div>
       </div>
     );
-  const writable = editing && !passing;
+  if (!editing)
+    return (
+      <div className="builder-session-line">
+        <small role="status">Opening shared draft…</small>
+        <button onClick={stop}>End session</button>
+      </div>
+    );
   function update(patch: Partial<Project>) {
     const session = current.current;
-    if (session && writable)
+    if (session && session.state.editing)
       session.setProject({ ...session.state.project, ...patch });
   }
   return (
@@ -387,26 +496,12 @@ export function BuilderTogether({
         <button onClick={stop}>End session</button>
       </div>
       <div className="builder-session-line">
-        <small role="status">
-          {label} ·{' '}
-          {passing
-            ? 'Passing editing…'
-            : editing
-              ? 'Your edits are live'
-              : 'Your friend is editing'}
+        <small>
+          {label} · {pending ? 'Sending edits…' : 'Editing together'}
         </small>
-        {writable && (
-          <button onClick={() => current.current?.pass()}>Pass editing</button>
-        )}
         {kind !== 'art' && (
           <button onClick={() => show(!preview)}>
-            {preview
-              ? writable
-                ? 'Edit'
-                : 'Source'
-              : kind === 'quiz'
-                ? 'Play quiz'
-                : 'Preview'}
+            {preview ? 'Edit' : kind === 'quiz' ? 'Play quiz' : 'Preview'}
           </button>
         )}
       </div>
@@ -429,20 +524,18 @@ export function BuilderTogether({
       ) : (
         <>
           <input
+            {...titleCaret}
             aria-label="Project title"
             autoComplete="off"
             type="text"
             dir="auto"
             maxLength={120}
-            readOnly={!writable}
             placeholder="Give it a name"
-            value={title}
-            onChange={(e) => update({ title: e.target.value })}
           />
           {kind === 'art' ? (
             <Drawing
               body={body}
-              editing={writable}
+              editing={editing}
               change={(value) => update({ body: value })}
             />
           ) : (
@@ -460,16 +553,14 @@ export function BuilderTogether({
                 </small>
               )}
               <textarea
+                {...bodyCaret}
                 aria-label="Project content"
                 autoComplete="off"
                 dir="auto"
-                readOnly={!writable}
                 maxLength={12000}
                 placeholder={
                   kind === 'quiz' ? 'Write a question…' : 'Start writing…'
                 }
-                value={body}
-                onChange={(e) => update({ body: e.target.value })}
               />
             </>
           )}
@@ -477,11 +568,25 @@ export function BuilderTogether({
       )}
       <div className="builder-session-line">
         <small>
-          {token
-            ? 'Save a copy before either of you leaves.'
-            : 'This draft lasts for the visit.'}
+          {host && original ? (
+            <>
+              Review changes before saving to <bdi>{original.title}</bdi>. The
+              original name stays the same.
+            </>
+          ) : token ? (
+            'Save a copy before either of you leaves.'
+          ) : (
+            'This draft lasts for the visit.'
+          )}
         </small>
-        <SaveProject token={token} kind={kind} title={title} body={body} />
+        <SaveProject
+          token={token}
+          kind={kind}
+          title={title}
+          body={body}
+          original={host ? original : undefined}
+          locked={pending}
+        />
       </div>
     </section>
   );

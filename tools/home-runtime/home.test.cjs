@@ -7686,3 +7686,301 @@ test('Builder stores music instrument with the grid across edit, undo, restart a
   assert.equal(restored.id, id);
   assert.deepEqual((await read()).project, pluck.project);
 });
+
+async function atlasVisit(profile) {
+  const { home, headers, url } = profile;
+  let seq = 0;
+  const go = (op, extra) => home.navigate({ v: 1, id: ++seq, op, ...extra });
+  const { ids } = await go('hello');
+  const builder = async (value, revision) =>
+    (await go('builder', { value, revision })).result;
+  const revision = async () => (await builder({ action: 'list' })).revision;
+  const post = (frame, extra) =>
+    fetch(url.origin + '/api/builder-project', {
+      method: 'POST',
+      headers: { ...headers, origin: url.origin, ...extra },
+      body: JSON.stringify(frame),
+    });
+  const create = async (extra = {}) => {
+    const result = await builder(
+      {
+        action: 'save',
+        kind: 'file',
+        title: 'Ideas',
+        body: 'A new start',
+        ...extra,
+      },
+      await revision(),
+    );
+    assert.ifError(result.error);
+    return result.project;
+  };
+  const invite = async (id) => {
+    const { inviteId, error } = await builder(
+      { action: 'invite', id },
+      await revision(),
+    );
+    assert.ifError(error);
+    assert.match(inviteId, /^[0-9a-f-]{36}$/);
+    return { action: 'claim', inviteId };
+  };
+  const claim = async (id) => {
+    const response = await post(await invite(id));
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const read = async (id) => (await builder({ action: 'read', id })).project;
+  return { ids, go, builder, revision, post, create, invite, claim, read };
+}
+
+test('Atlas project saves in the selected Library folder and returns to its address after a visit', async (t) => {
+  const profile = await session(t);
+  const { ids, revision, builder, create, go, claim, post, read } =
+    await atlasVisit(profile);
+  const folder = await profile.home.request({
+    op: 'create',
+    revision: await revision(),
+    id: ids.library,
+    value: { garden: true, title: 'Sketchbook' },
+  });
+  assert.ifError(folder.error);
+  const parentId = folder.focus;
+  const project = await create({ parentId });
+  assert.equal(project.parentId, parentId);
+  for (const parent of [ids.home, ids.apps, project.id, null, 'absent']) {
+    const denied = await builder(
+      {
+        action: 'save',
+        kind: 'file',
+        title: 'No',
+        body: 'No',
+        parentId: parent,
+      },
+      await revision(),
+    );
+    assert.ok(denied.error);
+  }
+  const { id } = project;
+  const address = { cruxId: id, gardenId: parentId };
+  assert.equal((await go('open', address)).result.builder, true);
+  const visit = await claim(id);
+  assert.deepEqual(visit.project, {
+    title: 'Ideas',
+    kind: 'file',
+    body: 'A new start',
+  });
+  assert.deepEqual(Object.keys(visit).sort(), ['grant', 'project']);
+  const other = await create();
+  const prior = profile.changes();
+  const update = {
+    action: 'update',
+    grant: visit.grant,
+    body: 'One 🌱 Two',
+    confirm: true,
+  };
+  assert.deepEqual(await (await post(update)).json(), { saved: true });
+  assert.equal(profile.changes(), prior + 1);
+  assert.deepEqual(await read(id), { ...project, body: update.body });
+  assert.deepEqual(await read(other.id), other);
+  assert.equal((await go('open', address)).result.teaser, update.body);
+  assert.equal((await post(update)).status, 200);
+  assert.equal(profile.changes(), prior + 1);
+  assert.equal((await post({ ...update, body: 'Both here' })).status, 200);
+  const restart = await atlasVisit(await profile.restart());
+  assert.equal((await restart.post(update)).status, 409);
+  assert.deepEqual(await restart.read(id), { ...project, body: 'Both here' });
+  assert.equal((await restart.go('open', address)).result.teaser, 'Both here');
+});
+
+test('Atlas invitation is one-use, local, owner-confirmed and scoped to one project', async (t) => {
+  const profile = await session(t);
+  const { create, invite, builder, revision, post, read, go } =
+    await atlasVisit(profile);
+  const { id } = await create({ kind: 'quiz', body: 'Sky? | Blue | Green' });
+  const action = { action: 'invite', id };
+  assert.ok((await builder(action, 'stale')).error);
+  assert.ok(
+    (
+      await go('builder', {
+        browser: true,
+        value: action,
+        revision: await revision(),
+      })
+    ).result.error,
+  );
+  const stale = await invite(id);
+  const frame = await invite(id);
+  assert.equal((await post(stale)).status, 409);
+  assert.equal(
+    (await post(frame, { origin: 'https://unrelated.invalid' })).status,
+    403,
+  );
+  assert.equal(
+    (await post(frame, { Authorization: 'Bearer none' })).status,
+    401,
+  );
+  const second = await atlasVisit(await session(t));
+  assert.equal((await second.post(frame)).status, 409);
+  assert.equal((await post({ ...frame, id })).status, 400);
+  const attempts = await Promise.all([post(frame), post(frame)]);
+  assert.deepEqual(attempts.map((a) => a.status).sort(), [200, 409]);
+  const { grant } = await attempts.find((a) => a.ok).json();
+  assert.notEqual(frame.inviteId, grant);
+  assert.equal((await post({ action: 'claim', inviteId: grant })).status, 409);
+  const save = {
+    action: 'update',
+    grant,
+    body: 'Sky? | Pink | Green',
+    confirm: true,
+  };
+  for (const bad of [
+    { id },
+    { parentId: id },
+    { kind: 'file' },
+    { title: 'Other' },
+    { voice: 'bell' },
+    { body: 'not a quiz' },
+    { confirm: false },
+    { confirm: 1 },
+    { confirm: undefined },
+  ]) {
+    assert.equal((await post({ ...save, ...bad })).status, 400);
+  }
+  assert.equal((await second.post(save)).status, 409);
+  assert.equal(profile.changes(), 1);
+  assert.equal((await post(save)).status, 200);
+  const release = { action: 'release', grant };
+  assert.equal((await post(release)).status, 200);
+  assert.equal((await post({ ...save, body: 'Late? | Yes | No' })).status, 409);
+  assert.equal((await read(id)).body, save.body);
+  assert.equal(profile.changes(), 2);
+});
+
+test('Atlas invitation will not expose or overwrite a project after a local change', async (t) => {
+  const profile = await session(t);
+  const { create, invite, claim, revision, post, read } =
+    await atlasVisit(profile);
+  const { id } = await create();
+  const { grant } = await claim(id);
+  const pending = await invite(id);
+  const changed = await profile.home.request({
+    op: 'edit',
+    id,
+    revision: await revision(),
+    value: 'Local only',
+  });
+  assert.ifError(changed.error);
+  assert.equal((await post(pending)).status, 409);
+  assert.equal(
+    (await post({ action: 'update', grant, confirm: true, body: 'Old visit' }))
+      .status,
+    409,
+  );
+  assert.equal((await read(id)).body, 'Local only');
+  const old = await invite(id);
+  const removed = await profile.home.request({
+    op: 'trash',
+    id,
+    revision: await revision(),
+  });
+  assert.ifError(removed.error);
+  assert.equal((await post(old)).status, 409);
+});
+
+test('Atlas invitation keeps music notes and instrument together', async (t) => {
+  const { create, claim, post, read } = await atlasVisit(await session(t));
+  const body = Array(8).fill('0000000000000000').join('\n');
+  const { id } = await create({ kind: 'music', voice: 2, body });
+  const { project, grant } = await claim(id);
+  assert.deepEqual(project, {
+    title: 'Ideas',
+    kind: 'music',
+    voice: 'bell',
+    body,
+  });
+  const save = {
+    action: 'update',
+    grant,
+    body: '1' + body.slice(1),
+    confirm: true,
+  };
+  assert.equal((await post(save)).status, 400);
+  assert.equal((await post({ ...save, voice: 'pluck' })).status, 200);
+  const updated = await read(id);
+  assert.equal(updated.voice, 1);
+  assert.equal(updated.body, save.body);
+});
+
+test('Atlas invitation expires before claim and after use, and stops on Home shutdown', async (t) => {
+  const {
+    projectVisits,
+  } = require('../../apps/home-desktop/garden-view/builder-visit.cjs');
+  const project = {
+    id: 'only',
+    parentId: 'library',
+    kind: 'file',
+    title: 'Draft',
+    body: 'before',
+  };
+  const owner = {
+    currentRevision: () => 'current',
+    navigate: async (packet) => {
+      assert.equal(packet.value.action, 'read');
+      return { result: { project } };
+    },
+  };
+  let now = 0;
+  const visits = projectVisits(
+    owner,
+    () => assert.fail('No edits expected'),
+    () => now,
+  );
+  t.after(() => visits.close());
+  const invite = async () => ({
+    action: 'claim',
+    inviteId: (
+      await visits.invite({
+        op: 'builder',
+        v: 1,
+        id: 1,
+        value: { action: 'invite', id: 'only' },
+        revision: 'current',
+      })
+    ).inviteId,
+  });
+  const first = await invite();
+  now += 15 * 60_000;
+  assert.equal((await visits.web(first)).status, 409);
+  const claim = await visits.web(await invite());
+  assert.equal(claim.status, 200);
+  now += 240 * 60_000;
+  assert.equal(
+    (
+      await visits.web({
+        action: 'update',
+        grant: claim.result.grant,
+        confirm: true,
+        body: 'late',
+      })
+    ).status,
+    409,
+  );
+  const fresh = await invite();
+  visits.close();
+  assert.equal((await visits.web(fresh)).status, 409);
+});
+
+test('Competing Atlas visits cannot overwrite one another, even on simultaneous saves', async (t) => {
+  const profile = await session(t);
+  const { create, claim, post, read } = await atlasVisit(profile);
+  const { id } = await create();
+  const tabs = [await claim(id), await claim(id)];
+  const results = await Promise.all(
+    tabs.map(({ grant }, i) =>
+      post({ action: 'update', grant, confirm: true, body: 'Tab ' + i }),
+    ),
+  );
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  assert.equal((await read(id)).body, 'Tab ' + results.findIndex((r) => r.ok));
+  assert.equal(profile.changes(), 2);
+});

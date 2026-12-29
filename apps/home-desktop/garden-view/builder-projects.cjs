@@ -161,6 +161,12 @@ async function builderProjects(
   }
   if (!validSource(kind, body))
     return { error: 'Check the project contents before saving.' };
+  // Only the native New Crux command can choose a folder. The regular
+  // create command also checks the folder is writable inside this profile.
+  const parentId = Object.hasOwn(packet.value, 'parentId') ? packet.value.parentId : library;
+  if (Object.hasOwn(packet.value, 'parentId') &&
+      (existing || typeof parentId !== 'string' || !(await atlas.visibleWithin(parentId, library))))
+    return unavailable;
   const title = nameOf(packet.value.title);
   if (!title.isWellFormed()) return unavailable;
   if (existing && (existing.kind !== kind || existing.title !== title))
@@ -184,7 +190,7 @@ async function builderProjects(
       ? { op: 'edit', id, value: content }
       : {
           op: 'create',
-          id: library,
+          id: parentId,
           value: {
             garden: false,
             title,
@@ -199,7 +205,7 @@ async function builderProjects(
   return {
     project: {
       id: savedId,
-      parentId: existing?.parentId ?? library,
+      parentId: existing?.parentId ?? parentId,
       ...((existing?.fromConnect || packet.value[fromConnect]) && {
         fromConnect: true,
       }),

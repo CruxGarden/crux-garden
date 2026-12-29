@@ -27,7 +27,7 @@ Atlas reuses the authorized, paged neighborhood for Browse. Graph offers two or 
 
 Home is the initial Crux. Graph, Meta, Browse and its grid, list and orbit layouts are presentations of the current authorized neighborhood. Moving the camera, changing density and turning the orbit are local presentation changes. Only a visit changes location history. Draw detailed forms for a bounded set near the focus. Retain a label and ordinary selection controls so understanding a shape is optional.
 
-Builder saves a typed Library item. Its kind selects a built-in editor and preview. Returning through Atlas or editing that item preserves its identity. Keeping a copy from Connect creates a new item in the accepting owner's Library. A visitor cannot specify a destination ID or overwrite the original.
+Builder saves a typed Library item. Its kind selects a built-in editor and preview. Returning through Atlas or editing that item preserves its identity. The local owner can [invite a collaborator and confirm a snapshot](0117-atlas-collaboration.md) to update that same Crux. Keeping a copy from Connect creates a new item in the accepting owner's Library. A visitor cannot specify a destination ID or overwrite the original.
 
 ## Alternatives
 

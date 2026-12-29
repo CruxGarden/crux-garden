@@ -28,7 +28,16 @@ GardenView {
             countSerial=0
         }
     }
-    onEnabledChanged: if (enabled && hits?.counting && !countSerial) countLater.restart()
+    onEnabledChanged: {
+        if (!enabled) return
+        if (hits?.counting && !countSerial) countLater.restart()
+        // An owner notification can arrive with Builder still covering both panes.
+        if (awaitingRevision) Qt.callLater(refreshOnReturn)
+    }
+    function refreshOnReturn() {
+        if (enabled && awaitingRevision && revision && !loading && !navigation?.busy)
+            refreshBranch()
+    }
     Timer { id:countLater; interval:35; onTriggered:atlas.continueCount() }
     function continueCount() {
         if (!hits?.counting || hits.query!==query.text || !enabled || awaitingRevision ||
@@ -450,8 +459,13 @@ GardenView {
     }
     Shortcut { sequences:atlas.navigation?.backKeys || []; autoRepeat:false; enabled:atlas.selectedPane && atlas.canStep && !query.activeFocus; onActivated:atlas.step(-1) }
     Shortcut { sequences:atlas.navigation?.forwardKeys || []; autoRepeat:false; enabled:atlas.selectedPane && atlas.canStep && !query.activeFocus; onActivated:atlas.step(1) }
-    function jump(id,collection,context=null) {
-        if (!available) return
+    function projectCreated(id) {
+        // The new Crux cannot be in the current graph. Always ask the owner,
+        // even if its revision notification arrived before the save reply.
+        jump(id,null,null,true)
+    }
+    function jump(id,collection,context=null,created=false) {
+        if (!available && !created) return
         returning=null
         if (!collection && inTopic && id===currentId) { fitAll(); return }
         if (collection || id!==currentId || finding) {
@@ -464,12 +478,12 @@ GardenView {
         contextIds=context || {}
         highlightedId=""
         clearSearch()
-        if (branchPage) browse(id)
+        if (branchPage || created) browse(id)
         else {
             choose(byIdentity.get(id) ?? 0,false)
             if (showBrowse && !selected.garden) switchView(0)
         }
-        list.forceActiveFocus(Qt.TabFocusReason)
+        if (!created) list.forceActiveFocus(Qt.TabFocusReason)
     }
     branchVisit: id=>jump(id)
     required property var navigation
@@ -758,6 +772,11 @@ GardenView {
     RouteMotion { id: neighborsMotion; kind: RouteMotion.Page; instant: atlas.immediate }
     Connections {
         target:atlas.navigation
+        function onProjectInvited(pane,error) {
+            if (pane!==atlas.paneIndex || atlas.privateView) return
+            atlas.feedback=error || "Choose someone in Connect."
+            inviteNotice.restart()
+        }
         function onAtlasInvalidated(droppedRead) {
             atlas.awaitingRevision=true
             atlas.contextIds={}
@@ -1049,7 +1068,7 @@ GardenView {
         }
         Row {
             id: pager
-            x:14; y:parent.height-98; spacing:4
+            x:14; y:actions.y-44; spacing:4
             visible:atlas.pages
             Action { text:"‹"; Accessible.name:"Previous page"; enabled:atlas.available && atlas.paging?.start>0; onClicked:atlas.turnPage(-1) }
             Caption {
@@ -1073,7 +1092,7 @@ GardenView {
             PanelScroll { id: neighborScroll; view: list }
             opacity: neighborsMotion.progress
             transform: Translate { y: neighborsMotion.offset }
-            x:12; y:98; width:parent.width-24; height:Math.max(0,parent.height-y-(atlas.pages?104:60))
+            x:12; y:98; width:parent.width-24; height:Math.max(0,actions.y-y-(atlas.pages?50:6))
             clip:true; model:atlas.results
             onCurrentIndexChanged:if(activeFocus && currentIndex>=0 && atlas.showPreview)
                 atlas.highlight(atlas.results[currentIndex])
@@ -1137,8 +1156,9 @@ GardenView {
             }
             C.ScrollBar.vertical:C.ScrollBar {}
         }
-        Row {
-            x:14; y:parent.height-54; spacing:6
+        Flow {
+            id:actions
+            x:14; width:parent.width-28; y:parent.height-height-14; spacing:6
             Action {
                 id:openAction
                 objectName:"atlasOpen"
@@ -1147,27 +1167,58 @@ GardenView {
                 enabled:atlas.available && !atlas.addressing && (!atlas.showPreview || !!atlas.detail)
                 onClicked:atlas.openSelection()
                 KeyNavigation.up:list; KeyNavigation.left:list
-                KeyNavigation.right:metaPane.folderButton.visible && metaPane.folderButton.enabled ? metaPane.folderButton : markAction
+                KeyNavigation.right:newCrux.visible ? newCrux : editProject.visible ? editProject :
+                    metaPane.folderButton.visible && metaPane.folderButton.enabled ? metaPane.folderButton : markAction
+            }
+            Action {
+                id:newCrux
+                objectName:"atlasNewCrux"; text:"New Crux"
+                readonly property string destination:atlas.currentId===atlas.navigation?.destinations?.ids?.home ?
+                    atlas.navigation.destinations.ids.library : atlas.selected.canCreate ? atlas.currentId : ""
+                visible:!!destination && !atlas.privateView && !atlas.inTopic && !atlas.finding &&
+                    (!atlas.showPreview || atlas.previewId===atlas.currentId)
+                enabled:atlas.canStep && !atlas.navigation?.busy
+                onClicked:atlas.homeScene.createInAtlas(atlas,destination)
+                KeyNavigation.up:list; KeyNavigation.left:openAction
+                KeyNavigation.right:metaPane.folderButton.visible && metaPane.folderButton.enabled ? metaPane.folderButton : null
             }
             Action {
                 text:"Browse"; visible:atlas.showPreview && !!atlas.detail?.garden && atlas.previewId!==atlas.currentId
                 onClicked:atlas.browsePreview()
             }
             Action {
+                id:editProject
                 objectName:"atlasBuilder"; text:"Builder"
                 visible:!atlas.privateView && !!atlas.selected.note && (!atlas.showPreview || atlas.previewId===atlas.currentId)
                 enabled:atlas.available && !atlas.navigation?.busy
                 onClicked:atlas.homeScene.visitView("builder",atlas.currentId)
+                KeyNavigation.up:list; KeyNavigation.left:openAction
+                KeyNavigation.right:invite.visible ? invite : markAction
             }
             Action {
-                id:markAction; visible:!atlas.privateView && !!atlas.selected.note && (!atlas.showPreview || atlas.previewId===atlas.currentId)
-                KeyNavigation.up:list; KeyNavigation.left:openAction
+                id:invite
+                objectName:"atlasInvite"; text:"Invite to build"
+                visible:editProject.visible && !!atlas.selected.builder && !!atlas.homeScene?.canVisit && !atlas.homeScene.television
+                enabled:atlas.canStep && !atlas.navigation?.busy
+                onClicked:{
+                    if (!atlas.navigation.inviteProject(atlas.currentId,atlas.revision,atlas.paneIndex)) {
+                        atlas.feedback="Connect is busy. Try again."
+                        inviteNotice.restart()
+                    }
+                }
+                KeyNavigation.up:list; KeyNavigation.left:editProject; KeyNavigation.right:markAction
+            }
+            Action {
+                id:markAction; visible:editProject.visible
+                KeyNavigation.up:list; KeyNavigation.left:invite.visible ? invite : editProject
                 text:"Mark version"; enabled:atlas.available
                 onClicked:atlas.markVersion()
             }
         }
     }
     Timer { id:restored; interval:3500 }
+    Timer { id:inviteNotice; interval:4200; onTriggered:atlas.feedback="" }
+    onFeedbackChanged:inviteNotice.stop()
     Rectangle {
         z:5; anchors.horizontalCenter:parent.horizontalCenter; y:64
         width:Math.min(parent.width-28,statusText.implicitWidth+36); height:44

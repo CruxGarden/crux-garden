@@ -112,3 +112,67 @@
   box-shadow: 0 0 0 4px var(--field);
   z-index: 1;
 }
+.visit .builder-launch {
+  max-height: none;
+  margin-block: 0.8rem;
+  padding: 1rem;
+  border-radius: var(--corner);
+  background: var(--field);
+  overflow-wrap: anywhere;
+}
+.visit .builder-source {
+  flex-basis: 100%;
+  max-height: 14rem;
+  overflow-y: auto;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.visit .builder-save,
+.visit .builder-copy {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.builder-snapshot {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 1px;
+  max-width: 12rem;
+}
+.builder-snapshot span {
+  aspect-ratio: 1;
+  background: var(--pigment);
+}
+.visit .builder-save[data-review] {
+  flex: 1 1 100%;
+  border-radius: var(--corner);
+  padding: 1rem;
+  background: var(--field);
+  scroll-margin-block-start: 5rem;
+}
+.visit .builder-save[data-review] > strong {
+  flex-basis: 100%;
+}
+.builder-figure {
+  width: 100%;
+  text-align: center;
+}
+.builder-snapshot [data-color='0'] {
+  background: var(--rest);
+}
+/* Keep the participant and exit visible above even a long review. */
+.visit:has(.builder-session[data-wide]) .visit-heading::before {
+  content: '';
+  position: absolute;
+  inset: -2rem 0 100%;
+  background: var(--panel);
+  pointer-events: none;
+}
+.visit
+  .together[data-wide]:has(.builder-save[data-review])
+  :is(textarea, .together-page) {
+  height: 16dvh;
+  min-height: 6rem;
+}

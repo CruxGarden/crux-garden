@@ -371,6 +371,8 @@ async function startHome(
   // Backups work independently of the AI policy. Only an explicitly
   // cloud-enabled personal desktop can hand the session to Gyro.
   const personal = !demo && !device && owner.profile;
+  const projects = personal && !tv
+    ? require('./builder-visit.cjs').projectVisits(owner, changed) : null;
   const jam = personal && !tv ? require('./builder-jam.cjs').createJam() : null;
   const forwarder = personal && !tv
     ? require('../../../tools/home-runtime/visit-forwarder.cjs').createForwarder(forwarderBinary)
@@ -839,6 +841,11 @@ async function startHome(
     } else if (req.method !== 'GET') return send(405);
     try {
       if (keepProject) {
+        if (['claim', 'update', 'release'].includes(input.action)) {
+          if (input.action !== 'release' && (uploading || queue)) return send(409);
+          const { status, result } = await run(() => projects.web(input));
+          return result ? send(status, JSON.stringify(result), 'application/json') : send(status);
+        }
         const value = require('./builder-projects.cjs').confirmedProject(input);
         if (!value) return send(400);
         if (uploading || queue) return send(409);
@@ -1171,6 +1178,11 @@ async function startHome(
         });
       if (packet.op === 'builder')
         return run(async () => {
+          if (packet.value?.action === 'invite') {
+            const result = projects ? await projects.invite(packet)
+              : { error: 'Invite from a personal desktop Home.' };
+            return { v: 1, id: packet.id, result };
+          }
           const reply = await owner.navigate(packet);
           if (packet.value?.action === 'save' && reply.result?.project) changed();
           return reply;
@@ -1201,6 +1213,7 @@ async function startHome(
       }),
     async close(quitAlerts = false, requestedAt) {
       closedIndex = true;
+      projects?.close();
       jam?.close();
       gardens?.close();
       remote?.close();

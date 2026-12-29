@@ -429,7 +429,7 @@
          if (!showingDemo && idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
          if (weatherTour && !startHome && !noGyro) {
              quiet = cycle<8.25 || cycle>=19.75
-@@ -518,12 +680,130 @@
+@@ -518,12 +680,131 @@
          if (engaged) leave()
          quiet = !quiet
      }
@@ -497,6 +497,7 @@
 +        art:win.mapOpen || win.filesOpen || studio.visible ? null : win.art
 +    }
 +    Builder { id:studio; host:win; navigation:gardenNav; panorama:gardenBuffer }
++    function createInAtlas(pane,parentId) { studio.present("",null,pane,parentId) }
 +    property var builderDraft:null
 +    function buildAnswer(title,body) {
 +        if (!linked || gardenNav.busy || !gardenNav.destinations.ids?.builder) return
