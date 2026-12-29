@@ -59,6 +59,17 @@ export function SaveProject({ token, kind, title, body, voice }: Creation) {
     <div className="builder-session-line">
       {copy ? (
         <>
+          <small>
+            Copy from Connect ·{' '}
+            {kind === 'music' ? 'Your part' : 'Shared project'}. Only save
+            content you recognize.
+          </small>
+          {kind !== 'music' && kind !== 'art' && (
+            <details className="builder-copy">
+              <summary>Check the copy</summary>
+              <pre dir="auto">{copy.body}</pre>
+            </details>
+          )}
           <input
             aria-label="Name in Library"
             value={name}
@@ -67,7 +78,11 @@ export function SaveProject({ token, kind, title, body, voice }: Creation) {
             onChange={(event) => rename(event.target.value)}
           />
           <button
-            disabled={pending || !name.trim()}
+            disabled={
+              pending ||
+              !name.trim() ||
+              /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(name)
+            }
             onClick={() => void save()}
           >
             Save copy

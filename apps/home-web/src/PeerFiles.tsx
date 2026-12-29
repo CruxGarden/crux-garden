@@ -289,10 +289,12 @@ type SelectedFile = File | Original;
 // Only the sender sees this list. Keep local references and Home metadata.
 // No file contents are read during review or shared as a manifest.
 function ReviewFiles({
+  recipient,
   files,
   close,
   offer,
 }: {
+  recipient: string;
   files: SelectedFile[];
   close: () => void;
   offer: (files: SelectedFile[]) => void;
@@ -309,11 +311,13 @@ function ReviewFiles({
   }
   return (
     <section className="visit-picker" aria-label="Review files">
-      <strong>Review files</strong>
+      <strong>
+        Share with <bdi>{recipient}</bdi>?
+      </strong>
       <p>
-        Offer one at a time. Each name and size is shared when offered. The
-        other person can keep each file they accept. A decline or interruption
-        stops the list.
+        They’ll see each name and size and can keep a copy. Only share files you
+        meant to send.{' '}
+        {count > 1 && 'A decline or interruption stops the list.'}
       </p>
       {invalid && (
         <p role="alert">
@@ -365,6 +369,7 @@ function ReviewFiles({
 // This channel is ordered and reliable. Only one accepted offer in each
 // direction can own the binary messages between accept and finish.
 export function PeerFiles({
+  recipient = 'the other device',
   channel,
   token,
   destination,
@@ -372,6 +377,7 @@ export function PeerFiles({
   onSavingProgress,
   onKeepLocal,
 }: {
+  recipient?: string;
   channel: RTCDataChannel;
   token?: string;
   destination?: FileDestination;
@@ -1296,9 +1302,15 @@ export function PeerFiles({
       {ended && out?.unconfirmed && <p role="status">{unconfirmedDelivery}</p>}
       {!ended && selection && (
         <ReviewFiles
+          recipient={recipient}
           files={selection}
           close={() => review(undefined)}
-          offer={choose.current}
+          offer={(files) => {
+            if (files.length === 1 && files[0] && !('revision' in files[0])) {
+              review(undefined);
+              choose.current(files[0]);
+            } else choose.current(files);
+          }}
         />
       )}
       {!ended && !picking && !selection && (
@@ -1317,8 +1329,8 @@ export function PeerFiles({
             onChange={(event) => {
               const files = Array.from(event.currentTarget.files ?? []);
               event.currentTarget.value = '';
-              if (files.length > 1) review(files);
-              else if (files[0]) choose.current(files[0]);
+              // Selecting a local file never discloses its metadata.
+              if (files.length) review(files);
             }}
           />
         </label>
@@ -1331,6 +1343,7 @@ export function PeerFiles({
         !out?.cancel &&
         (picking ? (
           <VisitPicker
+            recipient={recipient}
             token={token}
             valid={valid}
             close={() => pick(false)}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PeerJam } from './PeerJam';
 import { BuilderTogether } from './BuilderTogether';
 
@@ -6,7 +6,9 @@ export function SessionBuilder({
   music,
   project,
   token,
+  block,
 }: {
+  block: () => void;
   music?: RTCDataChannel;
   project?: RTCDataChannel;
   token?: string;
@@ -15,7 +17,21 @@ export function SessionBuilder({
   const [musicBusy, setMusic] = useState(false);
   const [projectBusy, setProject] = useState(false);
   const available = !musicBusy && !projectBusy;
-  if (!music && !project) return null;
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const changed = () => refresh((n) => n + 1);
+    music?.addEventListener('close', changed);
+    project?.addEventListener('close', changed);
+    return () => {
+      music?.removeEventListener('close', changed);
+      project?.removeEventListener('close', changed);
+    };
+  }, [music, project]);
+  if (
+    (!music || music.readyState === 'closed') &&
+    (!project || project.readyState === 'closed')
+  )
+    return null;
   return (
     <>
       {available && (
@@ -24,7 +40,10 @@ export function SessionBuilder({
             {choosing ? 'Close Builder' : 'Build together'}
           </button>
           {choosing && (
-            <small>Choose what to make. Your friend can join or decline.</small>
+            <small>
+              Edits are shared live. Keep passwords, sign-in codes and payment
+              details private.
+            </small>
           )}
         </div>
       )}
@@ -34,6 +53,7 @@ export function SessionBuilder({
           token={token}
           choosing={choosing && available}
           musicBusy={musicBusy}
+          block={block}
           onBusy={setProject}
         />
       )}
@@ -43,6 +63,7 @@ export function SessionBuilder({
           token={token}
           choosing={choosing && available}
           projectBusy={projectBusy}
+          block={block}
           onBusy={setMusic}
         />
       )}

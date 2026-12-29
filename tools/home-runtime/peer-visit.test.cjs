@@ -399,9 +399,11 @@ test(
         buffer: payload,
       };
       await a.getByLabel('Send file', { exact: true }).setInputFiles(file);
+      await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
       await button(b, 'Decline file').click();
       await a.getByText('File declined.').waitFor();
       await a.getByLabel('Send file', { exact: true }).setInputFiles(file);
+      await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
       if (!relay) {
         // Stall one disk write so the credit window fills even on loopback.
         await b.evaluate(() => {
@@ -444,6 +446,7 @@ test(
       const followUp = { ...file, name: 'next.bin', buffer: Buffer.from('next') };
       await a.getByText('File delivered.').waitFor();
       await a.getByLabel('Send file', { exact: true }).setInputFiles(followUp);
+      await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
       await button(b, 'Accept file').waitFor();
       assert(await button(b, 'Accept file').isDisabled());
       await a.getByText('Waiting for acceptance · next.bin').waitFor();
@@ -664,10 +667,12 @@ test(
       await a.getByLabel('Send file', { exact: true }).setInputFiles({
         ...file, name: 'last.bin', buffer: Buffer.from('goodbye'),
       });
+      await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
       await button(b, 'Accept file').click();
       await button(b, 'Save to Files').waitFor();
       await a.getByText('File delivered.').waitFor();
       await a.getByLabel('Send file', { exact: true }).setInputFiles(followUp);
+      await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
       await button(b, 'Decline file').waitFor();
       // Lose a receipt right before the recipient leaves. The sender must
       // know delivery is uncertain, even though text actually arrived.

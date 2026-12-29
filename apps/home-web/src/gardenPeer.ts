@@ -179,6 +179,12 @@ export class GardenPeer {
   get project() {
     return this.projectLane;
   }
+  // Only a new visit can negotiate fresh collaboration channels.
+  blockBuilder() {
+    this.music = this.projects = false;
+    this.jam?.close();
+    this.projectLane?.close();
+  }
   private projects: boolean;
   private music: boolean;
   private local = false;

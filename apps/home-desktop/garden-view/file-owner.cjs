@@ -9,7 +9,7 @@ const { createInterface } = require('node:readline');
 const { installHome, mapHome, collectionFor } = require('./home-graph.cjs');
 const { advanced, contentSearch } = require('./library-search.cjs');
 const { editContext } = require('./edit-context.cjs');
-const { builderProjects, projectKind } = require('./builder-projects.cjs');
+const { builderProjects, projectKind, fromConnect } = require('./builder-projects.cjs');
 const { filesPage, shelfSize } = require('./files-page.cjs');
 const { atlasCollections } = require('./atlas-collections.cjs');
 const { textName, excerpt } = require('./atlas-text.cjs');
@@ -615,6 +615,7 @@ async function openFiles(
           art: info.art,
           file: info.file,
           ...(info.builder ? { builder: info.builder } : {}),
+          ...(info.fromConnect && { fromConnect: true }),
           ...(info.mimeType ? { mimeType: info.mimeType } : {}),
           collection:
             info.file === 'original' ? collectionFor(r.title) : undefined,
@@ -904,6 +905,7 @@ async function openFiles(
             art: r.art,
             file: r.file,
             ...(r.builder ? { builder: r.builder } : {}),
+            ...(r.fromConnect && { fromConnect: true }),
             ...(r.mimeType ? { mimeType: r.mimeType } : {}),
             size: r.size,
             initialLayout: r.layout,
@@ -1014,6 +1016,7 @@ async function openFiles(
           ? {}
           : { art: 12, type: 'Note', file: 'note.txt', size: bytes.length };
         if (!garden && value[projectKind]) info.builder = value[projectKind];
+        if (info.builder && value[fromConnect]) info.fromConnect = true;
         await db.createCrux(
           {
             ...scope,
@@ -2464,7 +2467,7 @@ async function openFiles(
         `WITH builtin(id,parent) AS (
            SELECT value->>'id',value->>'parentId' FROM json_each(?)
          ), members(id) AS (
-           SELECT id FROM builtin WHERE parent=? ${range?.clause('id') ?? ''}
+           SELECT id FROM builtin WHERE parent=? AND id<>? ${range?.clause('id') ?? ''}
            UNION ALL
            SELECT d.target_id FROM dimensions d INDEXED BY ${range ? 'idx_dimensions_target' : 'idx_dimensions_source_type'}
            WHERE d.source_id=? AND d.type='garden' AND d.kind='membership'
@@ -2482,6 +2485,7 @@ async function openFiles(
         [
           [...shell.builtins.values()],
           parent,
+          shell.ids.files,
           ...(range?.args ?? []),
           parent,
           homeId,
@@ -2923,7 +2927,9 @@ async function openFiles(
         return unavailable();
       // Keep authorization, route and ancestry in the local API. Its general
       // child query can scan the entire author index to return four rows.
-      const windowed = paged || visibleUntil !== undefined;
+      // Exclude the internal organizer before counting or choosing a cursor,
+      // just as atlasPages does. Even a small Home has multiple pages of Apps.
+      const windowed = paged || visibleUntil !== undefined || gardenId === ids.apps;
       const page = await db.navigateGarden(
         { gardenId, cruxId, after, limit: windowed ? 0 : 4 },
         scope,
@@ -2944,8 +2950,6 @@ async function openFiles(
       }
       const destination = builtins.get(page.item.id);
       if (destination) page.item.title = destination.title;
-      if (destination?.role === 'apps' && page.items)
-        page.items = page.items.filter((item) => item.id !== ids.files);
       let item = rowIds ? rows[byId(page.item.id)] : null;
       if (!rowIds && !destination) {
         item = await db.get(

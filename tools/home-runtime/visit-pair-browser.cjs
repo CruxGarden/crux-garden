@@ -175,12 +175,14 @@ async function shareDocument(sender, receiver) {
   const input = sender.getByLabel('Send file', { exact: true });
   const link = receiver.getByRole('link', { name: 'Download file' });
   await input.setInputFiles(file);
+  await sender.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
   await button(receiver, 'Decline file').click();
   await text(sender, 'File declined.').waitFor();
   assert.equal(await link.count(), 0);
   assert.equal(await button(receiver, 'Save to Files').count(), 0);
 
   await input.setInputFiles(file);
+  await sender.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
   await button(receiver, 'Accept file').click();
   await text(sender, 'File delivered.').waitFor();
   const [download] = await Promise.all([

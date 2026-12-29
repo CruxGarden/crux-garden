@@ -111,6 +111,7 @@ test(
       for (const p of [a, b])
         await p.waitForFunction(() => channel.readyState === 'open');
       await a.getByLabel('Send file').setInputFiles(file);
+      await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
       if (!recover) return b.getByText('Save directly to disk').click();
       await b.getByText('Keep progress if disconnected').click();
       await b.getByText(drop ? 'Save with recovery' : 'Continue from disk', {
@@ -433,6 +434,7 @@ test(
           mimeType: 'video/quicktime',
           buffer: bytes,
         });
+        await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
       await b.getByText('Keep progress if disconnected').click();
       assert.equal(await b.evaluate(() => window.received), 0);
       const choose = b.getByText(

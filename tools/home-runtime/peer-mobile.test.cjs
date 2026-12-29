@@ -105,12 +105,14 @@ test(
         false,
       );
     }
-    const offer = (side) =>
-      side.locator('input[type=file]').setInputFiles({
+    const offer = async (side) => {
+      await side.locator('input[type=file]').setInputFiles({
         name: 'test.txt',
         mimeType: 'text/plain',
         buffer: Buffer.from('two devices'),
       });
+      await button(side, 'Offer 1 file').click();
+    };
     await offer(a);
     await button(b, 'Decline file').click();
     await a.locator('input[type=file]:enabled').waitFor();

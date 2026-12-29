@@ -27,7 +27,9 @@ function valid(project: Project) {
     !kinds.includes(kind) ||
     typeof title !== 'string' ||
     title.length > 120 ||
-    /[\u0000-\u001f]/.test(title) ||
+    /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(
+      title,
+    ) ||
     typeof body !== 'string' ||
     body.length > 12000 ||
     /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(body)
@@ -64,15 +66,15 @@ export class SharedProject {
     channel.addEventListener('message', this.receive);
     channel.addEventListener('close', this.lost);
     channel.addEventListener('error', this.lost);
-    window.addEventListener('pagehide', this.stop);
+    window.addEventListener('pagehide', this.withdraw);
   }
   dispose() {
     this.disposed = true;
     this.channel.removeEventListener('message', this.receive);
     this.channel.removeEventListener('close', this.lost);
     this.channel.removeEventListener('error', this.lost);
-    window.removeEventListener('pagehide', this.stop);
-    this.stop();
+    window.removeEventListener('pagehide', this.withdraw);
+    this.withdraw();
   }
   private show(next: Partial<ProjectState>) {
     this.state = { ...this.state, ...next };
@@ -161,6 +163,12 @@ export class SharedProject {
     }, 10000);
     return true;
   }
+  // Losing the UI or disconnecting withdraws permission immediately.
+  // Only a deliberate End session flushes the last local edit.
+  private withdraw = () => {
+    if (this.id) this.send(this.id, 'end');
+    this.finish('');
+  };
   stop = () => {
     if (!this.id || !this.flush()) return;
     if (this.send(this.id, 'end')) this.finish('');

@@ -7549,6 +7549,8 @@ test('Connect saves an explicitly confirmed local copy and cannot target an exis
     { confirm: undefined },
     { confirm: 'true' },
     { id: null },
+    { fromConnect: false },
+    { title: 'Report\u202Etxt' },
     { parentId: 'elsewhere' },
     { title: '   ' },
     { title: 'a'.repeat(121) },
@@ -7601,6 +7603,7 @@ test('Connect saves an explicitly confirmed local copy and cannot target an exis
     const project = await read(id);
     assert.deepEqual(project, {
       ...result,
+      fromConnect: true,
       title: packet.title,
       kind: packet.kind,
       body: packet.body,
@@ -7608,6 +7611,21 @@ test('Connect saves an explicitly confirmed local copy and cannot target an exis
     });
   }
   assert.equal(profile.changes(), outputs.size);
+  const id = outputs.values().next().value;
+  const { result } = await home.navigate({
+    v: 1, id: ++serial, op: 'builder', value: { action: 'read', id },
+  });
+  const edited = await home.navigate({
+    v: 1, id: ++serial, op: 'builder', revision: result.revision,
+    value: { action: 'save', id, kind: 'music', title: tune.title, voice: 1, body },
+  });
+  assert.equal(edited.result.project.fromConnect, true);
+  const reopened = await profile.restart();
+  const saved = await reopened.home.navigate({
+    v: 1, id: ++serial, op: 'builder', value: { action: 'read', id },
+  });
+  assert.equal(saved.result.project.fromConnect, true);
+  assert.equal(saved.result.project.voice, 1);
 });
 
 test('Builder stores music instrument with the grid across edit, undo, restart and Growth restore', async (t) => {
@@ -7631,6 +7649,7 @@ test('Builder stores music instrument with the grid across edit, undo, restart a
   const created = await save(revision, {});
   const { id } = created.project;
   assert.equal(created.project.voice, 0);
+  assert.equal(created.project.fromConnect, undefined);
   const read = () => send('builder', { value: { action: 'read', id } });
   const pluck = await save(created.revision, { id, voice: 1 });
   assert.equal(pluck.project.voice, 1);

@@ -895,6 +895,24 @@ dialog.visit {
 .visit-choices bdi { overflow-wrap: anywhere; }
 .visit-heading {
   justify-content: space-between;
+  grid-column: 1 / -1;
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  z-index: 3;
+}
+.visit .visit-identity {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.visit:has(> .builder-session[data-wide]) .visit-heading h2 {
+  display: none;
+}
+.visit .builder-copy pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 25dvh;
+  overflow: auto;
 }
 .visit h2 {
   margin: 0;
@@ -1224,14 +1242,14 @@ dialog.visit[open]:has(> .builder-session[data-wide]):not(:has(> .peer-call[data
   display:grid;
   gap:1rem;
 }
-.visit:has(> .builder-session[data-wide]) > :not(.builder-session,.peer-call) { display:none; }
+.visit:has(> .builder-session[data-wide]) > :not(.builder-session,.peer-call,.visit-heading) { display:none; }
 .builder-session[data-wide] .builder-session-keys { max-height:max(12rem,calc(96dvh - 16rem)); width:100%; }
 @media (min-width: 54rem) {
   dialog.visit[open]:has(> .builder-session[data-wide]):not(:has(> .peer-call[data-focused])) {
     grid-template-columns:minmax(0,1fr) clamp(14rem,23vw,26rem);
   }
-  .builder-session[data-wide] { grid-column:1; grid-row:1; }
+  .builder-session[data-wide] { grid-column:1; grid-row:2; }
   .visit:has(> .builder-session[data-wide]) > .peer-call:not([data-focused]) {
-    align-self:start; grid-column:2; grid-row:1; position:sticky; top:0;
+    align-self:start; grid-column:2; grid-row:2; position:sticky; top:0;
   }
 }

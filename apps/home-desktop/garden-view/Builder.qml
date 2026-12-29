@@ -273,7 +273,7 @@ C.Popup {
                 onClicked:studio.back()
             }
             Item {
-                width:top.width-backButton.width-top.spacing; height:42
+                width:Math.max(0,top.width-backButton.width-origin.width-top.spacing*(origin.visible?2:1)); height:42
                 Caption {
                     anchors.fill:parent; verticalAlignment:Text.AlignVCenter
                     visible:!studio.host.nerdMode && !!studio.kind
@@ -285,6 +285,13 @@ C.Popup {
                     visible:studio.host.nerdMode
                     text:visible ? studio.address : ""
                 }
+            }
+            Caption {
+                id:origin; objectName:"builderConnectOrigin"
+                visible:studio.original?.fromConnect === true
+                width:visible?Math.min(implicitWidth,top.width*.42):0
+                height:42; verticalAlignment:Text.AlignVCenter
+                text:"From Connect"
             }
         }
         AtlasOrbit {

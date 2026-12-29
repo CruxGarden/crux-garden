@@ -279,6 +279,7 @@ for (const route of ['direct', 'relay']) {
             b.evaluate(async () => (await target.getFile()).size);
           assert.equal(await saved(), prior);
           await a.getByLabel('Send file', { exact: true }).setInputFiles(video);
+          await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
           await b.getByText('Keep progress if disconnected').click();
           assert.equal(await b.evaluate(() => window.payload), 0);
           await click(b, prior ? 'Continue from disk' : 'Save with recovery');

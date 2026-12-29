@@ -1,6 +1,7 @@
 // A project is a Library note. Its kind only selects a built-in renderer.
 // Only a private owner command can add the kind during the original create.
 const projectKind = Symbol('builder');
+const fromConnect = Symbol('fromConnect');
 const kinds = ['file', 'website', 'quiz', 'art', 'music'];
 const pageSize = 16;
 const voices = ['soft', 'pluck', 'bell'];
@@ -25,13 +26,22 @@ function confirmedProject(input) {
     !title.isWellFormed() ||
     !title.trim() ||
     title.length > 120 ||
-    /[\x00-\x1f]/.test(title) ||
+    /[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(
+      title,
+    ) ||
     !validSource(kind, body)
   )
     return;
   const voice = voices.indexOf(input.voice);
   if (music && voice < 0) return;
-  return { action: 'save', kind, title, body, ...(music && { voice }) };
+  return {
+    action: 'save',
+    [fromConnect]: true,
+    kind,
+    title,
+    body,
+    ...(music && { voice }),
+  };
 }
 
 function validSource(kind, body) {
@@ -90,11 +100,14 @@ async function builderProjects(
   if (action === 'save' && packet.revision !== revision)
     return { error: 'Library changed. Reopen Builder before saving.' };
   const atlas = await projection();
-  const select = `SELECT n.id, c.title, n.parent AS parentId, json_extract(c.meta,'$.files.builder') AS kind
+  const select = `SELECT n.id, c.title, n.parent AS parentId, json_extract(c.meta,'$.files.builder') AS kind,
+    json_extract(c.meta,'$.files.fromConnect') AS origin
     FROM atlas_nodes n CROSS JOIN cruxes c ON c.id=n.id
     WHERE n.note=1 AND n.version=0 AND c.kind='page' AND c.deleted IS NULL
     AND c.author_id=? AND c.home_id=? AND json_extract(c.meta,'$.files.file')='note.txt'`;
   const args = [scope.authorId, scope.homeId];
+  const projectInfo = ({ origin, ...fields }) =>
+    origin === 1 ? { ...fields, fromConnect: true } : fields;
   if (action === 'list') {
     if (!Number.isSafeInteger(offset) || offset < 0) return unavailable;
     const items = await db.all(
@@ -109,7 +122,7 @@ async function builderProjects(
     );
     if (visible.length !== items.length) return unavailable;
     return {
-      projects: items.slice(0, pageSize),
+      projects: items.slice(0, pageSize).map(projectInfo),
       ...(items.length > pageSize ? { next: offset + pageSize } : {}),
     };
   }
@@ -118,8 +131,9 @@ async function builderProjects(
   if (action === 'read' || Object.hasOwn(packet.value, 'id')) {
     if (typeof id !== 'string' || !(await atlas.visibleOriginal(id)))
       return unavailable;
-    existing = await db.get(select + ' AND n.id=?', [...args, id]);
-    if (!existing) return unavailable;
+    const item = await db.get(select + ' AND n.id=?', [...args, id]);
+    if (!item) return unavailable;
+    existing = projectInfo(item);
     existing.kind ??= 'file';
     if (!kinds.includes(existing.kind)) return unavailable;
   }
@@ -176,6 +190,7 @@ async function builderProjects(
             title,
             description: content,
             [projectKind]: kind,
+            [fromConnect]: packet.value[fromConnect] === true,
           },
         }),
   });
@@ -185,6 +200,9 @@ async function builderProjects(
     project: {
       id: savedId,
       parentId: existing?.parentId ?? library,
+      ...((existing?.fromConnect || packet.value[fromConnect]) && {
+        fromConnect: true,
+      }),
       title,
       kind,
       body,
@@ -195,6 +213,7 @@ async function builderProjects(
 module.exports = {
   builderProjects,
   projectKind,
+  fromConnect,
   validSource,
   voices,
   confirmedProject,

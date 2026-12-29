@@ -116,3 +116,21 @@ test('Reject broken and oversized drafts. Do not lose the local draft on disconn
   assert.equal(a.state.phase, 'idle');
   assert.equal(a.state.project.body[0], '5');
 });
+
+test('Leaving immediately withdraws pending drafts and rejects misleading titles', (t) => {
+  const { a, b, flush, project, packets } = pair(t);
+  assert.equal(a.invite({ ...project, title: 'Receipt\u202etxt' }), false);
+  a.invite(project);
+  flush();
+  b.join();
+  flush();
+  a.setProject({ ...project, body: 'pending' });
+  a.dispose();
+  assert.equal(
+    packets.some(({ data }) => data.includes('pending')),
+    false,
+  );
+  flush();
+  assert.equal(b.state.phase, 'idle');
+  assert.equal(b.state.project.body, project.body);
+});

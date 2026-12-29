@@ -229,6 +229,7 @@ export function Visit({
     if (el) el.scrollTop = el.scrollHeight;
   }, [lines]);
   function startOver() {
+    block(undefined);
     setCanReview(false);
     setSavingProgress(false);
     setWaitingTV(undefined);
@@ -352,7 +353,7 @@ export function Visit({
         directOnly,
         directOnly ? helper.trim() : '',
         false,
-        (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__),
+        typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__,
       );
       peer.current = active;
       if (meeting) void active.meet();
@@ -380,6 +381,19 @@ export function Visit({
         : first && selected && isFirstVisit(code)
           ? 'Ask for a new invitation sent from Saved contacts.'
           : '';
+  const [blocked, block] = useState<GardenPeer>();
+  function stopBuilder() {
+    if (!active) return;
+    active.blockBuilder();
+    block(active);
+    const safety =
+      dialog.current?.querySelector<HTMLDetailsElement>('.visit-safety');
+    if (safety) {
+      safety.open = true;
+      safety.querySelector('summary')?.focus();
+    }
+  }
+  const recipient = selected?.name || 'Guest';
   const ready = event.state === 'connected' && active;
   useLayoutEffect(() => {
     if (display && ((first && !requesting) || event.state === 'error'))
@@ -452,6 +466,12 @@ export function Visit({
                 : 'Connected'
               : 'Visit another Garden')}
         </h2>
+        {ready && (
+          <small className="visit-identity">
+            {selected ? 'Saved device · ' : 'This visit · '}
+            <bdi>{recipient}</bdi>
+          </small>
+        )}
         <button onClick={leave}>{ready ? 'Leave visit' : 'Close'}</button>
       </div>
       {first && (
@@ -812,7 +832,7 @@ export function Visit({
           </p>
           {selected && (
             <p>
-              Saved contact verified · <bdi>{selected.name}</bdi>
+              Saved device verified · <bdi>{selected.name}</bdi>
             </p>
           )}
           <strong className="visit-number">{event.value}</strong>
@@ -891,10 +911,30 @@ export function Visit({
           </p>
         </details>
       )}
-      {ready && selected && (
-        <p>
-          Visiting <bdi>{selected.name}</bdi>
-        </p>
+      {ready && (
+        <details className="visit-safety">
+          <summary>Visit safety</summary>
+          <p>
+            A device match cannot tell you who is speaking. If someone asks for
+            money or private information, leave and call a number you already
+            know. Never share passwords or sign-in codes.
+          </p>
+          {blocked === active ? (
+            <p role="status">
+              Builder is off for this visit. Chat and calls are still available.
+            </p>
+          ) : (
+            (active.project || active.jam) && (
+              <button onClick={stopBuilder}>
+                Turn off Builder for this visit
+              </button>
+            )
+          )}
+          <p>
+            If you need to report an incident, contact the service operator
+            through a trusted channel. Keep private details out of public posts.
+          </p>
+        </details>
       )}
       {ready && (
         <PeerCall
@@ -910,8 +950,13 @@ export function Visit({
           video={active.video}
         />
       )}
-      {ready && !interruption && (
-        <SessionBuilder music={active.jam} project={active.project} token={token} />
+      {ready && !interruption && blocked !== active && (
+        <SessionBuilder
+          music={active.jam}
+          project={active.project}
+          token={token}
+          block={stopBuilder}
+        />
       )}
       {(ready || (endedOnOwner && lines.length > 0)) && (
         <div role="log" aria-label="Visit messages" ref={bottom}>
@@ -1008,6 +1053,7 @@ export function Visit({
         active &&
         (ready || endedOnOwner) && (
           <PeerFiles
+            recipient={recipient}
             channel={active.files}
             token={token}
             destination={destination}

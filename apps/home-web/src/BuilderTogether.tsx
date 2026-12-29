@@ -271,7 +271,9 @@ export function BuilderTogether({
   choosing,
   musicBusy,
   onBusy,
+  block,
 }: {
+  block: () => void;
   channel: RTCDataChannel;
   token?: string;
   choosing: boolean;
@@ -321,8 +323,8 @@ export function BuilderTogether({
       <div className="builder-session">
         {phase === 'offered' && (
           <p role="status">
-            Join your friend in Crux Garden Builder for {label}? Take turns
-            editing. {token && 'You can save a copy in Library.'}
+            Join a shared {label} project? Both people can keep a copy of your
+            edits. Never enter passwords, sign-in codes or payment details.
           </p>
         )}
         {phase === 'asking' && (
@@ -358,6 +360,9 @@ export function BuilderTogether({
               {phase === 'offered' ? 'Decline' : 'Cancel invitation'}
             </button>
           )}
+          {phase === 'offered' && (
+            <button onClick={block}>Block Builder for this visit</button>
+          )}
           {notice && <small role="status">{notice}</small>}
         </div>
       </div>
@@ -375,7 +380,7 @@ export function BuilderTogether({
       data-wide={wide || undefined}
     >
       <div className="builder-session-line">
-        <strong>Crux Garden Builder</strong>
+        <strong>Shared Builder</strong>
         <button onClick={() => expand(!wide)}>
           {wide ? 'Show chat' : 'Expand'}
         </button>
@@ -387,7 +392,7 @@ export function BuilderTogether({
           {passing
             ? 'Passing editing…'
             : editing
-              ? 'You’re editing'
+              ? 'Your edits are live'
               : 'Your friend is editing'}
         </small>
         {writable && (
@@ -407,7 +412,11 @@ export function BuilderTogether({
       </div>
       {notice && <p role="status">{notice}</p>}
       {preview ? (
-        <div className="together-page">
+        <div
+          className="together-page"
+          aria-label="Shared content"
+          role="region"
+        >
           <h2 dir="auto">{title || 'Untitled'}</h2>
           {kind === 'quiz' ? (
             <Quiz body={body} key={body} />
@@ -421,6 +430,7 @@ export function BuilderTogether({
         <>
           <input
             aria-label="Project title"
+            autoComplete="off"
             type="text"
             dir="auto"
             maxLength={120}
@@ -451,6 +461,7 @@ export function BuilderTogether({
               )}
               <textarea
                 aria-label="Project content"
+                autoComplete="off"
                 dir="auto"
                 readOnly={!writable}
                 maxLength={12000}

@@ -868,7 +868,7 @@ test(
         }
         if (returning)
           await p
-            .getByText('Saved contact verified · ' + labels[i], { exact: true })
+            .getByText('Saved device verified · ' + labels[i], { exact: true })
             .waitFor();
         assert.equal(await button(p, 'Video call').count(), 0);
         assert.equal(
@@ -1341,6 +1341,7 @@ test(
             mimeType: 'application/octet-stream',
             buffer: bytes,
           });
+          await b.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
           await button(a, 'Accept file').waitFor();
           const link = a.getByRole('link', { name: 'Download file' });
           assert.equal(await link.count(), 0);
@@ -2288,6 +2289,7 @@ test(
                     input.files = files.files;
                     input.dispatchEvent(new Event('change', { bubbles: true }));
                   }, videoBytes);
+                  await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
                   await b.getByText('Keep progress if disconnected', { exact: true }).click();
                 };
                 // Drop the visit mid-transfer, then hold the disk commit open.
@@ -5837,6 +5839,7 @@ test(
         },
         { timeout: 6000 },
       );
+      await p.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
     };
     await shareFile(a);
     await click(b, 'Decline file');
@@ -5927,6 +5930,7 @@ test(
           el.files = selection.files;
           el.dispatchEvent(new Event('change', { bubbles: true }));
         }, size);
+        await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
         await privateBox(b).getByText('Keep progress if disconnected').click({timeout:6000});
         assert.ok(!(await privateBox(c).innerText()).includes('private-family'));
         assert.equal(await c.evaluate(() => window.privateChannels), 0);
@@ -6046,7 +6050,10 @@ test(
     const privateFile = {
       name: 'guest-only.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(65553, 29),
     };
-    const selectGuestFile = () => c.getByLabel('Send file', {exact:true}).setInputFiles(privateFile);
+    const selectGuestFile = async () => {
+      await c.getByLabel('Send file', {exact:true}).setInputFiles(privateFile);
+      await click(c, 'Offer 1 file');
+    };
     await selectGuestFile();
     await click(b, 'Decline file');
     await c.getByText('File declined.').waitFor({timeout:5000});
@@ -6356,7 +6363,7 @@ test(
       privateReturn = true;
       for (const [p] of guests) await click(p, 'Meet now');
       for (const [p, local] of guests) {
-        await p.getByText('Saved contact verified · ' + local, {exact:true}).waitFor({timeout:12000});
+        await p.getByText('Saved device verified · ' + local, {exact:true}).waitFor({timeout:12000});
         assert.equal(await field(p, 'Visit message').count(), 0);
       }
       assert.ok((await b.locator('.visit-number').innerText()) === (await c.locator('.visit-number').innerText()));

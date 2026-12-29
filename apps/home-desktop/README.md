@@ -47,6 +47,10 @@ A fresh Home offers a short guide after its first local page loads. Press **F1**
 
 ## Visit family
 
+For help with impersonation or suspicious requests, see [Who runs a Garden?](../../docs/projects/home/trust.md). In a personal Connect visit, **Visit safety** can turn off Builder while keeping chat and calls available. During expanded editing, **Leave visit** stays beside the contact or guest label. The saved label identifies a device. Check who is using it separately.
+
+When you pick a file on your device, review the name, size and recipient. **Offer 1 file** shares the details with that person. They still decide whether to accept. Cancel or remove the file to keep those details private.
+
 In the personal desktop preview choose **Apps → Connect**. This opens the local browser unless you’ve [sent one request to the Home app](#use-the-home-app-for-a-visit-request). In an already open Home browser choose **Visit**. Start with two Homes on the same network.
 
 1. Choose **Create invitation**. Share only that code privately with the other person. Never send the address from the browser bar. Codes can include network addresses.
@@ -1015,6 +1019,8 @@ Start at Home. Open Library and try **Graph → 3D**. The nearby shapes are the 
 Switching views keeps your place and Back history. The 3D graph gives nearby Cruxes distinct shapes and leaves more distant items as small points. A shape is a visual cue. Select an item to see its name and use Open to enter it. Reduced motion skips the layout animation.
 
 ### Builder
+
+When saving shared text, a quiz or a website from a personal Connect visit, **Check the copy** shows the snapshot you are saving. Later edits by the other person do not change that snapshot. The desktop editor labels a shared copy **From Connect** when you reopen it.
 
 1. In **Apps → Builder**, choose **Write**, **Website**, **Quiz**, **Pixel art** or **Music**. You can also choose **Open answer in Builder** on a Gyro reply to start a draft.
 2. Make something and try **Preview** or **Play**. Choose **Save to Library** when ready. A saved project has a normal Library address. **Show in Atlas** takes you to it. Open it again in Builder and use **Save changes** to keep that address.

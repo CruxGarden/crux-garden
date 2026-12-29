@@ -223,8 +223,30 @@ test(
     // Peer video stays up while the authors take turns with the source.
     await click(a, 'Write');
     await click(b, 'Decline');
+    await b.getByText('Visit safety', { exact: true }).click();
+    await button(b, 'Turn off Builder for this visit').waitFor();
+    await b.getByText('Visit safety', { exact: true }).click();
     await click(a, 'Write');
+    await b.getByText(/Never enter passwords/).waitFor();
     await click(b, 'Join Builder');
+    for (const page of [a, b]) {
+      assert.equal(await button(page, 'Leave visit').isVisible(), true);
+      assert.equal(
+        await page.locator('.visit-identity').innerText(),
+        'This visit · Guest',
+      );
+    }
+    const viewport = b.viewportSize();
+    await b.setViewportSize({ width: 360, height: 640 });
+    const exit = await button(b, 'Leave visit').boundingBox();
+    assert.ok(
+      exit &&
+        exit.x >= 0 &&
+        exit.x + exit.width <= 360 &&
+        exit.y >= 0 &&
+        exit.y + exit.height <= 640,
+    );
+    await b.setViewportSize(viewport);
     const text = (p) => p.getByLabel('Project content', { exact: true });
     await a.getByLabel('Project title').fill('Family journal');
     await text(a).fill('One');
@@ -240,6 +262,11 @@ test(
     );
     await click(a, 'Keep in Library');
     await text(b).fill('Later draft');
+    await a.locator('.builder-copy summary').click();
+    assert.equal(
+      await a.locator('.builder-copy pre').innerText(),
+      'One and two',
+    );
     await click(a, 'Save copy');
     await a.getByText(/Saved .* to your Library/).waitFor();
     assert.deepEqual(saves[1], {
@@ -294,6 +321,21 @@ test(
     await button(b, 'Music').waitFor();
     for (const page of [a, b])
       assert.equal(await page.evaluate(() => window.active), 0);
+    await click(a, 'Quiz');
+    await click(b, 'Block Builder for this visit');
+    await b.getByText(/Builder is off for this visit/).waitFor();
+    assert.equal(
+      await b.evaluate(() => document.activeElement.textContent),
+      'Visit safety',
+    );
+    for (const page of [a, b]) {
+      await button(page, 'Build together').waitFor({ state: 'hidden' });
+      assert.equal(await button(page, 'Join Builder').count(), 0);
+    }
+    await a.getByLabel('Visit message', { exact: true }).fill('Just chatting');
+    await click(a, 'Send');
+    await b.getByText('Just chatting', { exact: true }).waitFor();
+    assert.equal(saves.length, 2);
     assert.deepEqual(errors, []);
   },
 );

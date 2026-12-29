@@ -72,7 +72,9 @@ export function PeerJam({
   choosing,
   projectBusy,
   onBusy,
+  block,
 }: {
+  block: () => void;
   channel: RTCDataChannel;
   choosing: boolean;
   projectBusy: boolean;
@@ -126,8 +128,8 @@ export function PeerJam({
       <div className="builder-session">
         {phase === 'offered' && (
           <p role="status">
-            Join your friend in Crux Garden Builder to make music? Your patterns
-            play on both devices during this visit.
+            Make music together? Both people can hear your pattern. Your desktop
+            project stays private unless you choose to share its notes.
           </p>
         )}
         {phase === 'asking' ? (
@@ -142,6 +144,9 @@ export function PeerJam({
             {phase === 'offered' ? 'Decline' : 'Cancel invitation'}
           </button>
         )}
+        {phase === 'offered' && (
+          <button onClick={block}>Block Builder for this visit</button>
+        )}
         {notice && <small role="status">{notice}</small>}
       </div>
     );
@@ -152,7 +157,7 @@ export function PeerJam({
       data-wide={wide || undefined}
     >
       <div className="builder-session-line">
-        <strong>Crux Garden Builder</strong>
+        <strong>Shared Builder</strong>
         <button onClick={() => expand(!wide)}>
           {wide ? 'Show chat' : 'Expand'}
         </button>

@@ -3088,6 +3088,15 @@ test('the ordinary owner pages edits, folder destinations and content filters be
         .result;
     const home = await open(ids.home);
     const apps = await open(ids.apps);
+    const expected = (await owner.navigate({ op: 'hello', v: 1, id: 3 }))
+      .apps.map((app) => app.id).sort();
+    let page = apps;
+    for (let offset = 0; offset < expected.length; offset += 4) {
+      const slice = expected.slice(offset, offset + 4);
+      assert.deepEqual(page.items.map((item) => item.id), slice);
+      assert.equal(page.next, expected.length > offset + 4 ? slice.at(-1) : null);
+      if (page.next) page = await open(ids.apps, page.next);
+    }
     const library = await open(ids.library);
     assert.equal(home.items.length, 4);
     assert.equal(library.items.length, 4);

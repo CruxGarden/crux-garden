@@ -92,12 +92,14 @@ export async function prepareOriginal(
 // All browsing and review happen on this Home. Deliver only the reviewed
 // original to the existing offer protocol. No peer chooses a local ID.
 export function VisitPicker({
+  recipient,
   token,
   offer,
   reviewList,
   close,
   valid,
 }: {
+  recipient: string;
   token: string;
   offer: (file: Source) => void;
   reviewList: (files: Original[]) => void;
@@ -214,8 +216,8 @@ export function VisitPicker({
           </small>
           <p>
             Offer <bdi>{selected.name}</bdi> ({selected.size.toLocaleString()}{' '}
-            bytes) to the other Garden? They’ll see the name and size. If they
-            accept, they can keep a copy.
+            bytes) to <bdi>{recipient}</bdi>? They’ll see the name and size. If
+            they accept, they can keep a copy.
           </p>
           <button
             autoFocus

@@ -15,6 +15,11 @@ const script = buildSync({
       import { PeerFiles } from './PeerFiles';
       import { GroupDestination, GroupFiles } from './GroupFiles';
       import { ReviewLink } from './reviewLink';
+      window.confirmOffer = () => {
+        const button = Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Offer 1 file');
+        if (!button) throw Error('Missing local offer review');
+        button.click();
+      };
       const root = createRoot(document.body);
       window.channel = Object.assign(new EventTarget(), {
         readyState: 'open', bufferedAmount: 0, packets: [], bytes: 0,
@@ -398,6 +403,11 @@ test('file sends wait for acceptance, pause for backpressure and stop on cancell
       channel.dispatchEvent(new Event('bufferedamountlow'));
     });
   await picker.setInputFiles(file);
+  assert.deepEqual(await page.evaluate(() => channel.packets), []);
+  await page.getByRole('button', { name: 'Cancel selection' }).click();
+  assert.deepEqual(await page.evaluate(() => channel.packets), []);
+  await picker.setInputFiles(file);
+  await page.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
   assert.equal(await page.evaluate(() => channel.bytes), 0);
   await accept();
   await page.waitForFunction(() => channel.bytes === 256 * 1024);
@@ -410,6 +420,7 @@ test('file sends wait for acceptance, pause for backpressure and stop on cancell
   assert.equal(await page.evaluate(() => channel.bytes), 256 * 1024);
 
   await picker.setInputFiles(file);
+  await page.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
   await accept();
   await page.waitForFunction(() => channel.bufferedAmount === 256 * 1024);
   await drain();
@@ -902,7 +913,7 @@ for (const [result, notice] of [
 
 test('disk sender waits for written bytes before reading beyond one window and ignores fake credits', async (t) => {
   const page = await client(t);
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const picker = document.querySelector('input[type=file]');
     window.reads = 0;
     const source = {
@@ -921,6 +932,8 @@ test('disk sender waits for written bytes before reading beyond one window and i
     };
     Object.defineProperty(picker, 'files', { value: [source] });
     picker.dispatchEvent(new Event('change', { bubbles: true }));
+    await Promise.resolve();
+    window.confirmOffer();
     window.id = channel.packets[0].id;
     window.drain = () => {
       channel.bufferedAmount = 0;
@@ -962,7 +975,7 @@ test('disk sender waits for written bytes before reading beyond one window and i
 test('pause preserves a pending source block and stops the clock on network inactivity', async (t) => {
   const page = await client(t);
   await page.clock.install();
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const picker = document.querySelector('input[type=file]');
     const source = {
       name: 'clip.mov',
@@ -976,6 +989,8 @@ test('pause preserves a pending source block and stops the clock on network inac
     };
     Object.defineProperty(picker, 'files', { value: [source] });
     picker.dispatchEvent(new Event('change', { bubbles: true }));
+    await Promise.resolve();
+    window.confirmOffer();
     window.id = channel.packets[0].id;
     channel.receive({ type: 'accept', id, pause: 1 });
   });
@@ -1044,11 +1059,13 @@ test('a paused receipt drains at most one window and cancellation never commits 
 for (const stage of ['reading', 'waiting for acceptance']) {
   test('a recovery check that expires while ' + stage + ' cannot resume after sleep', async (t) => {
     const page = await client(t);
-    const id = await page.evaluate((stage) => {
+    const id = await page.evaluate(async (stage) => {
       const picker = document.querySelector('input[type=file]');
       const source = new File([new Uint8Array(17000000)], 'Trip.mov');
       Object.defineProperty(picker, 'files', { value: [source] });
       picker.dispatchEvent(new Event('change', { bubbles: true }));
+      await Promise.resolve();
+      window.confirmOffer();
       const { id } = channel.packets[0];
       channel.receive({ type: 'check', id, written: 262144 });
       if (stage === 'reading') {
@@ -1105,11 +1122,13 @@ test('a recovery check that expires before local verification keeps the saved pa
 
 test('after sleep a stalled source read cannot send before its overdue timer runs', async (t) => {
   const page = await client(t);
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const picker = document.querySelector('input[type=file]');
     const files = [new File(['private'], 'Letter.txt')];
     Object.defineProperty(picker, 'files', { value: files });
     picker.dispatchEvent(new Event('change', { bubbles: true }));
+    await Promise.resolve();
+    window.confirmOffer();
     channel.receive({ type: 'accept', id: channel.packets[0].id });
     const wall = Date.now;
     Date.now = () => wall() + 60001;
@@ -1166,7 +1185,7 @@ test('a disk write delayed by sleep cannot grant more credit after expiry', asyn
 
 test('a remote resume after sleep cannot release a pending send before its overdue timer runs', async (t) => {
   const page = await client(t);
-  const last = await page.evaluate(() => {
+  const last = await page.evaluate(async () => {
     const picker = document.querySelector('input[type=file]');
     const source = {
       name: 'Trip.mov',
@@ -1175,6 +1194,8 @@ test('a remote resume after sleep cannot release a pending send before its overd
     };
     Object.defineProperty(picker, 'files', { value: [source] });
     picker.dispatchEvent(new Event('change', { bubbles: true }));
+    await Promise.resolve();
+    window.confirmOffer();
     const { id } = channel.packets[0];
     channel.receive({ type: 'accept', id, pause: 1 });
     channel.receive({ type: 'pause-receipt', id });
@@ -1446,6 +1467,7 @@ test('family selections stay local until review, then need individual receipts a
   await page.evaluate(({ id }) => channel.receive({ type: 'decline', id }), second);
   await page.getByText(/1 of 3 delivered.*File declined/).waitFor();
   await pick.setInputFiles(files[0]);
+  await page.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
   assert.deepEqual(await page.evaluate(() => channel.packets.filter(p => p.type === 'offer').map(p => p.name)),
     ['Family.jpg', 'Trip.mov', 'Family.jpg']);
 });
@@ -1503,6 +1525,7 @@ test('paged selections are discarded on a change of recipient', async (t) => {
   await submit.evaluate(el => el.click());
   assert.deepEqual(await page.evaluate(() => [previous.packets, channel.packets]), [[], []]);
   await pick.setInputFiles(files[10]);
+  await page.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
   assert.equal(await page.evaluate(() => channel.packets[0].name), 'photo-10.jpg');
 });
 
