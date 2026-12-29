@@ -1,5 +1,6 @@
 const rate = 24000;
 const samples = 1200;
+const frameDuration = samples / rate;
 const lead = 0.04;
 const maxDelay = 0.25;
 
@@ -51,11 +52,16 @@ export function receiveMicrophone(fail: () => void): {
       )
         return failed();
 
-      // Allow brief arrival jitter. Keep contiguous packets on the audio
-      // clock and restart after a small underrun without replaying sound.
+      // Keep a little lead at startup and after small gaps. After a whole
+      // frame of silence, start immediately. Adding the lead again there
+      // can push the next batch of fresh TV frames past the queue limit.
       const now = context.currentTime;
-      const start = next !== undefined && next > now ? next : now + lead;
-      const end = start + samples / rate;
+      let start = now + lead;
+      if (next !== undefined) {
+        if (next > now) start = next;
+        else if (now - next >= frameDuration) start = now;
+      }
+      const end = start + frameDuration;
       // The audio clock can advance before the main thread receives ended.
       // Only retire buffers that have already played. A late callback must
       // never make an active mic look like it has six queued buffers.

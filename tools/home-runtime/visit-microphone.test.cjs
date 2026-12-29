@@ -46,14 +46,14 @@ function microphone(t) {
   }
   const prior = { window: global.window, AudioContext: global.AudioContext };
   Object.assign(global, { window: new EventTarget(), AudioContext: Audio });
+  const input = receiveMicrophone(() => failures++);
   t.after(() => {
+    input.stop();
     for (const [key, value] of Object.entries(prior)) {
       if (value === undefined) delete global[key];
       else global[key] = value;
     }
   });
-  const input = receiveMicrophone(() => failures++);
-  t.after(input.stop);
   return {
     connected,
     track,
@@ -85,6 +85,33 @@ test('late ended events do not disconnect a steadily playing TV microphone', (t)
   delayed.forEach((fn) => fn());
   assert.equal(mic.connected.size, 0);
   assert.equal(mic.track.readyState, 'ended');
+  assert.equal(mic.failures, 0);
+});
+
+test('a late reply followed by a three-packet TV mic batch stays live', (t) => {
+  const mic = microphone(t);
+  // Audio clock offsets from a three-Home call with a delayed audio reply.
+  // The TV returns up to three 50 ms frames per playback acknowledgement.
+  const arrivals = [0, 42, 298, 304, 304, 304, 368, 421, 480, 480];
+  let previousEnd = 0;
+  for (const ms of arrivals) {
+    const now = ms / 1000;
+    mic.send(now);
+    assert.equal(mic.failures, 0, 'unexpected disconnect at ' + ms);
+    const start = [...mic.connected].at(-1).startAt;
+    assert.ok(start >= now && start >= previousEnd);
+    previousEnd = start + 0.05;
+    assert.ok(previousEnd - now <= 0.25);
+    assert.ok(mic.connected.size <= 6);
+  }
+  assert.equal(mic.track.readyState, 'live');
+});
+
+test('a brief mic underrun retains the normal jitter buffer', (t) => {
+  const mic = microphone(t);
+  mic.send(0);
+  mic.send(0.1);
+  assert.ok(Math.abs([...mic.connected].at(-1).startAt - 0.14) < 1e-8);
   assert.equal(mic.failures, 0);
 });
 
