@@ -13,7 +13,6 @@ Rectangle {
     y: 66
     width: parent.width-x-14
     height: Math.max(0,(host.narrow ? host.sidePanel.y-10 : parent.height-14)-y)
-    property bool orbitView:false
     property bool listView:false
     readonly property real unfold:motion.progress
     // Keep GridView's logical cells and scrolling exact while the visible
@@ -27,20 +26,22 @@ Rectangle {
     // labels and surfaces after the shapes have separated.
     readonly property real captionReveal: Math.max(0,unfold*2-1)*Math.pow(2*compact-1,2)
     function layoutAsList(value) {
-        if (spatial) orbitView=false
         const first=grid.indexAt(2,grid.contentY+2)
         listView=value
         grid.forceLayout()
         if (first>=0) grid.positionViewAtIndex(first,GridView.Beginning)
     }
-    property int offset:0
-    readonly property bool spatial:!host.finishColors.classic && orbitView && width>=350 && height>=230 && entries.length>0
-    readonly property var entries:visible ? host.results.filter(item=>host.finding || item.group==="Contents") : []
-    onEntriesChanged:offset=0
-    color:spatial ? "transparent" : host.finishColors.classic ? Classic.paper : Qt.alpha(host.mood.panel,unfold*.76); radius: host.mood.radius; border.color: host.mood.rule; border.width:spatial?0:1
+    readonly property var entries:visible ? host.contents : []
+    color:host.finishColors.classic ? Classic.paper : Qt.alpha(host.mood.panel,unfold*.76); radius: host.mood.radius; border.color: host.mood.rule; border.width:1
     visible: opacity>0; enabled: host.showBrowse && host.available
-    opacity: motion.progress
-    transform: Translate { y:motion.offset+pane.host.routeOffset }
+    opacity: motion.progress*host.folderReveal
+    transform: [
+        Scale {
+            origin.x:pane.width*pane.host.entryPoint.x; origin.y:pane.height*pane.host.entryPoint.y
+            xScale:pane.host.folderScale+pane.host.depth; yScale:xScale
+        },
+        Translate { y:motion.offset+pane.host.routeOffset }
+    ]
     RouteMotion { id:motion; kind:RouteMotion.Pane; presented:pane.host.showBrowse; instant:pane.host.immediate }
     component Toggle:C.Button {
         height:38; horizontalPadding:14
@@ -58,44 +59,20 @@ Rectangle {
         x:10; y:8; spacing:6
         visible:pane.width>=160 && pane.height>=140 && pane.entries.length>0
         Toggle {
-            objectName:"atlasOrbitToggle"
-            visible:!pane.host.finishColors.classic && pane.width>=350 && pane.height>=230
-            text:pane.spatial?(pane.listView?"List":"Grid"):"Orbit"
-            onClicked:{ pane.orbitView=!pane.orbitView; if(pane.spatial) ring.focusTool() }
-            Keys.onDownPressed:if(pane.spatial) ring.focusTool(); else grid.forceActiveFocus()
-        }
-        Toggle {
             objectName:"atlasListToggle"
-            visible:!pane.spatial
             text:pane.listView?"Grid":"List"
             onClicked:pane.layoutAsList(!pane.listView)
             Keys.onDownPressed:grid.forceActiveFocus(Qt.TabFocusReason)
         }
-        Toggle { text:"Previous"; visible:pane.spatial && pane.offset>0; onClicked:pane.offset-=5 }
-        Toggle { text:"Next"; visible:pane.spatial && pane.offset+5<pane.entries.length; onClicked:pane.offset+=5 }
-    }
-    AtlasOrbit {
-        id:ring; objectName:"atlasOrbit"
-        anchors.fill:parent; anchors.topMargin:46
-        visible:pane.spatial
-        finish:pane.host.finishColors
-        seconds:pane.host.homeScene?.fieldTime ?? pane.host.seconds
-        choices:!visible ? [] : pane.entries.slice(pane.offset,pane.offset+5).map((entry,index)=>{
-            const row=pane.host.rows[entry.index]
-            return {label:entry.title,key:index,kind:row?.role || row?.builder || (row?.garden?"folder":"file"),entry}
-        })
-        onUp:mode.children[0].forceActiveFocus(Qt.TabFocusReason)
-        onOpened:index=>pane.host.selectResult(choices[index].entry)
     }
     GridView {
         id: grid
-        visible:!pane.spatial
         anchors.fill:parent; anchors.margins:12; anchors.topMargin:mode.visible?50:12
         clip:pane.unfold===1
         readonly property real columnWidth:width/Math.max(1,Math.floor(width/154))
         cellWidth:pane.listView ? width : columnWidth
         cellHeight:pane.listView?58:112
-        model:pane.spatial?[]:pane.entries
+        model:pane.entries
         onModelChanged:positionViewAtBeginning()
         C.ScrollBar.vertical: C.ScrollBar {}
         Keys.onReturnPressed: if(currentItem) currentItem.click()
@@ -107,7 +84,10 @@ Rectangle {
             text:modelData.title
             width:grid.columnWidth+(grid.width-grid.columnWidth)*pane.compact-6
             height:106-54*pane.compact
-            onClicked:pane.host.selectResult(modelData)
+            onClicked:{
+                const center=tile.mapToItem(pane,width/2,height/2)
+                pane.host.selectResult(modelData,Qt.point(center.x/pane.width,center.y/pane.height))
+            }
             background:ControlFrost {
                 opacity:pane.captionReveal
                 bright:false; mood:pane.host.finishColors; resting:true
@@ -116,7 +96,7 @@ Rectangle {
             }
             // A visible delegate travels from its actual graph point.
             // Nodes outside the loaded projection simply fade into place.
-            readonly property var point:pane.unfold<1 && modelData.index>=0 &&
+            readonly property var point:pane.unfold<1 && pane.host.graphReveal>0 && modelData.index>=0 &&
                 (!modelData.id || modelData.id===node?.id) ? pane.host.screenPoints[modelData.index] : null
             property bool laidOut:false
             Component.onCompleted:Qt.callLater(()=>{laidOut=true})
@@ -167,7 +147,7 @@ Rectangle {
     }
     Text {
         anchors.centerIn:parent
-        visible:!pane.spatial && grid.count===0 && pane.enabled
+        visible:grid.count===0 && pane.enabled
         text:pane.host.finding ? "No matches" : "No items yet"
         color:pane.host.mood.secondary; font.family:pane.host.mood.family; font.pixelSize:16
     }

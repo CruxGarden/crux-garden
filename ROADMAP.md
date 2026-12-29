@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 29 UTC · Orbit in Atlas.** Desktop Home and folders now offer Orbit alongside Graph, Meta and Browse. Turn to a Crux and open it. An individual item comes forward in Meta. Back returns to the same front shape by ID if it still exists. View changes keep the same address. Grid and List stay in Browse. Classic stays static. See [Atlas locations](docs/adr/0115-atlas-locations.md#one-location-across-views) and the [desktop walkthrough](apps/home-desktop/README.md#atlas-views).
+
 **December 29 UTC · One location in desktop Home.** You start in Home. Atlas navigates the hierarchy. The graph, rows, tiles, Meta and the tool you open use the [same local address](docs/adr/0115-atlas-locations.md#tools-in-atlas). Try Apps › Calendar from a zoomed graph. Back returns to the same camera. The globe reveals Calendar in 3D. Apps moves up. A saved Builder project lives under its actual Library parent. Switching to Nerd Mode shows the URL. Tags leave the underlying address intact. See the [desktop guide](apps/home-desktop/README.md#local-atlas-addresses).
 
 **December 29 UTC · Build together from Atlas.** In a personal desktop Home, **New Crux** creates a Builder project in Library or a writable subfolder. The same Atlas pane selects it after saving. **Invite to build** opens personal Connect in the browser. Two people can write, edit a website or quiz, draw at the same time, or play separate music parts. The inviter reviews changes before saving back to the original. Either person can keep a copy. See the [walkthrough](apps/home-desktop/README.md#build-together-from-atlas) and [ADR 0117](docs/adr/0117-atlas-collaboration.md).
@@ -1697,6 +1699,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 
 
 ## Atlas navigation MVP
+
+**December 29 · Desktop depth transitions.** Keep Plasma and the side panel in place. Focus the zoom on the activated item. A folder keeps the current contents view. Orbit draws up to five items from the authorized page. The [desktop test](apps/home-desktop/tests/BuilderCheck.inc) turns to a second item, opens it and checks Back, Forward and Back without inserting view changes into history.
 
 **December 29 · Desktop routing.** [Location behavior](docs/adr/0115-atlas-locations.md#tools-in-atlas) now covers Home tools, collections and saved projects. Keep the active Crux when changing presentations. Check the globe, parent and Back paths independently. The shared shell on hardware still needs a remote pass. Web and mobile adoption remain separate.
 

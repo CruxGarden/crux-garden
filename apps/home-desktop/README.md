@@ -1024,7 +1024,7 @@ The [address rules](../../docs/adr/0115-atlas-locations.md) apply inside this Ho
 
 ### Atlas views
 
-Start at Home. Open Library and try **Graph → 3D**. The nearby shapes are the same items you see in Contents. Zoom closer with the zoom control or pinch around a point. Select **Browse** to gather them into a grid, then **List** for rows. Choose **Grid** to go back. On a roomy display, **Orbit** lets you turn through groups of up to five items with a drag, wheel or arrow keys. Bring an item to the front and activate it to select it. **Meta** shows details.
+Start at Home. Open Library and try **Graph → 3D**. The nearby shapes are the same items you see in Contents. Zoom closer with the zoom control or pinch around a point. Select **Browse** to gather them into a grid, then **List** for rows. Choose **Grid** to go back. In Home and folders, **Orbit** sits beside Graph, Meta and Browse. Drag, scroll or use the arrow keys to turn through up to five items at a time. Bring an item to the front, then click it or press Enter to go inside. A folder continues in Orbit. An individual item opens in **Meta**. Back brings the same item to the front if it is still available. Classic keeps a static grid or list instead.
 
 Switching views keeps your place and Back history. The 3D graph gives nearby Cruxes distinct shapes and leaves more distant items as small points. A shape is a visual cue. Select an item to see its name and use Open to enter it. Reduced motion skips the layout animation.
 

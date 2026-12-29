@@ -21,9 +21,14 @@ Rectangle {
     readonly property real routeOffset: (1-routeProgress)*Palette.daylight.lift
     readonly property bool immediate: systemStill || fixedClock
     component PaneMotion: RouteMotion { kind: RouteMotion.Pane; instant: win.immediate }
-    property bool showPreview: false
-    property bool showBrowse: false
-    PaneMotion { id: graphMotion; presented: win.layoutMode!==0 && !win.showPreview && !win.showBrowse }
+    // A view is local to this pane. Only navigation changes the address.
+    enum View { Meta, Browse, FlatGraph, SpatialGraph, Orbit }
+    property int presentation: GardenView.SpatialGraph
+    readonly property bool showPreview: navigator && presentation===GardenView.Meta
+    readonly property bool showBrowse: navigator && presentation===GardenView.Browse
+    readonly property bool showOrbit: navigator && presentation===GardenView.Orbit
+    readonly property bool showingContents: showBrowse || showOrbit
+    PaneMotion { id: graphMotion; presented: win.layoutMode!==0 && !win.showPreview && !win.showingContents }
     PaneMotion { id: browserMotion; presented: win.layoutMode!==2 }
     PaneMotion { id: sideMotion; presented: win.reversed }
     readonly property real graphReveal: graphMotion.progress
@@ -182,9 +187,8 @@ Rectangle {
         dirty=true
     }
     function switchView(d) {
-        showPreview=navigator && d===0
-        showBrowse=navigator && d===1
-        if (showPreview || showBrowse) { releaseNode(); hot=-1; return }
+        presentation=d
+        if (showPreview || showingContents) { releaseNode(); hot=-1; return }
         if (dimensions===d || (d!==2 && d!==3)) return
         const wasOverview=overview
         stopOrbit()
@@ -700,7 +704,7 @@ Rectangle {
         anchors.fill: parent
         visible: opacity>0
         enabled: graphMotion.presented
-        opacity: win.showBrowse ? win.graphReveal*win.graphReveal : win.graphReveal
+        opacity: win.showingContents ? win.graphReveal*win.graphReveal : win.graphReveal
         transform: Translate { y: win.routeOffset+graphMotion.offset }
         function overPanel(x,y) {
             const panel=win.sidePanel

@@ -17,12 +17,23 @@ Rectangle {
     color: host.mood.panel; radius: host.mood.radius; border.color: host.mood.rule
     visible: opacity>0; enabled: host.showPreview
     opacity: motion.progress
-    transform: Translate { y: motion.offset+pane.host.routeOffset }
+    transform: [
+        Scale {
+            origin.x:pane.width*pane.host.entryPoint.x; origin.y:pane.height*pane.host.entryPoint.y
+            xScale:1-(1-motion.progress)*(1-pane.host.mood.type.focusScale)
+            yScale:xScale
+        },
+        Translate { y:pane.host.routeOffset }
+    ]
     RouteMotion { id: motion; kind: RouteMotion.Pane; presented: pane.host.showPreview; instant: pane.host.immediate }
     RouteMotion { id: contentMotion; kind: RouteMotion.Page; instant: pane.host.immediate }
     onItemChanged: {
         copied.stop()
-        if (item.id) { view.contentY=0; contentMotion.replay() }
+        if (item.id) {
+            view.contentY=0
+            // Only animate the content separately when already inspecting.
+            if (motion.progress===1) contentMotion.replay()
+        }
     }
     // Explicit disclosure only. No grant names in snapshots, the graph or a
     // normal Settings preview. Switching views requires another deliberate read.
@@ -114,7 +125,7 @@ Rectangle {
         color:pane.host.mood.ink; textFormat:Text.PlainText; wrapMode:Text.Wrap
     }
     Ink {
-        visible: !pane.item.id
+        visible: pane.host.showPreview && !pane.item.id
         anchors.centerIn:parent; width:parent.width-2*pane.pad; horizontalAlignment:Text.AlignHCenter
         text: pane.host.previewFailed ? "Details unavailable" : !pane.host.previewId ? "Select an item" : ""
         color:pane.host.mood.secondary

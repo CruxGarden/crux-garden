@@ -56,7 +56,7 @@ GardenView {
         const name=data.query.trim().toLowerCase()
         if (!inTopic) {
             releaseNode()
-            if (showBrowse) switchView(dimensions)
+            if (showingContents) switchView(dimensions)
             topicOrigin={rows,current,yaw,pitch,panX,panY,zoom,overview,orbit,dimensions,
                          plane,space,built}
         }
@@ -229,7 +229,10 @@ GardenView {
         if (!results.length) return
         list.currentIndex=0
         list.positionViewAtBeginning()
-        if (selectedPane) railFocus()
+        if (selectedPane) {
+            if (showOrbit && ring.choices.length) focusOrbit()
+            else railFocus()
+        }
         if (showPreview) highlight(results[0])
     }
     // Advanced searches belong to the owner. Small local maps only
@@ -276,7 +279,9 @@ GardenView {
         searchPage(lookupOffset)
     }
     Timer { id:lookup; interval:35; onTriggered:atlas.searchPage(atlas.lookupOffset) }
-    function selectResult(item) {
+    // Normalized to the view, so the return trip also works after a resize.
+    property point entryPoint:Qt.point(.5,.5)
+    function selectResult(item, point=Qt.point(.5,.5)) {
         if (!item || !available) return
         if (item.label) {
             query.text="#"+item.label
@@ -285,6 +290,7 @@ GardenView {
             return
         }
         if (!item.id && item.index<0) return
+        entryPoint=point
         // A pointer click need not have moved keyboard focus first.
         const index=results.indexOf(item)
         if (index>=0) list.currentIndex=index
@@ -316,9 +322,18 @@ GardenView {
         const y=list.currentItem ? list.currentItem.y-list.contentY : 0
         return {id:inTopic ? topicOrigin.rows[topicOrigin.current].id : currentId,
                 start:branchPage?.start || 0, query:addressing ? "" : query.text, within, result:hits?.start ?? lookupOffset,
-                mode:dimensions, meta:showPreview, browsing:showBrowse, context:contextIds, contextRevision:revision, highlighted:!!highlightedId, zoom,panX,panY,yaw,pitch,orbit,overview,
+                mode:dimensions, meta:showPreview, browsing:showBrowse,
+                carousel:showOrbit, front:showOrbit ? carousel.front : "", entryPoint,
+                context:contextIds, contextRevision:revision, highlighted:!!highlightedId, zoom,panX,panY,yaw,pitch,orbit,overview,
                 pagedRow:finding || !!branchPage?.ids.includes(anchorAt(i)),
                 anchor:anchorAt(i), next:anchorAt(i+1), previous:anchorAt(i-1), y}
+    }
+    function restoreView(to) {
+        entryPoint=to.entryPoint || Qt.point(.5,.5)
+        switchView(to.mode)
+        if (to.meta) switchView(GardenView.Meta)
+        else if (to.carousel && !finishColors.classic) switchView(GardenView.Orbit)
+        else if (to.browsing || to.carousel) switchView(GardenView.Browse)
     }
     function restoreVisit() {
         const to=returning
@@ -332,6 +347,7 @@ GardenView {
         panX=to.panX; panY=to.panY; yaw=to.yaw; pitch=to.pitch
         zoom=to.zoom; orbit=to.orbit; overview=to.overview
         dirty=true
+        if (showOrbit) carousel.populate(to.front)
         if (to.collection && selectedPane) saved.present(to.collection)
         if (!to.anchor) { if (selectedPane) railFocus(); return }
         let index=-1
@@ -351,7 +367,10 @@ GardenView {
             const bottom=list.originY+Math.max(0,list.contentHeight-list.height)
             list.contentY=Math.max(list.originY,Math.min(bottom,row.y-y))
         }
-        if (selectedPane) railFocus()
+        if (selectedPane) {
+            if (showOrbit && ring.choices.length) focusOrbit()
+            else railFocus()
+        }
         if (showPreview && to.highlighted) highlight(results[list.currentIndex])
     }
     readonly property bool canStep: enabled && visible && available && !blocked
@@ -388,9 +407,7 @@ GardenView {
         backTrail=state.trail
         forwardTrail=forward
         const to=state.place
-        switchView(to.mode)
-        if (to.meta) switchView(0)
-        else if (to.browsing) switchView(1)
+        restoreView(to)
         returning=to
         awaitingRevision=true
         browse(to.id,to.start)
@@ -407,9 +424,7 @@ GardenView {
         backTrail=state.trail
         forwardTrail=[]
         const to=state.place
-        switchView(to.mode)
-        if (to.meta) switchView(0)
-        else if (to.browsing) switchView(1)
+        restoreView(to)
         resumeReady(state.shelf)
         applyVisit(to)
     }
@@ -447,9 +462,7 @@ GardenView {
             forwardTrail=from.slice(0,-1)
         }
         clearSearch()
-        switchView(to.mode)
-        if (to.meta) switchView(0)
-        else if (to.browsing) switchView(1)
+        restoreView(to)
         if (branchPage) {
             // Keep text and scope off screen until the owner's fresh page
             // confirms this visit. A missing branch may resolve to Home.
@@ -494,7 +507,7 @@ GardenView {
         if (branchPage || forceRead) browse(id)
         else {
             choose(byIdentity.get(id) ?? 0,false)
-            if (showBrowse && !selected.garden) switchView(0)
+            if (showingContents && !selected.garden) switchView(0)
         }
         if (!forceRead) list.forceActiveFocus(Qt.TabFocusReason)
     }
@@ -693,6 +706,8 @@ GardenView {
         const nextId=data.window?.focus || targetId
         const retained=data.window && branchPage && model[0].id===rows[0]?.id
         const wasCurrent=current
+        const enteringFolder=selected.garden && currentId!==nextId && model[ids.get(nextId)]?.garden
+        const movingUp=rows[selected.parent]?.id===nextId
         const start=points[previous.get(nextId)] || points[current]
         releaseNode()
         hot=-1
@@ -707,7 +722,11 @@ GardenView {
         awaitingRevision=false
         journal=[0]; cursor=0
         choose(target,false)
-        if (showBrowse && !selected.garden) switchView(0)
+        if (showingContents && !selected.garden) switchView(0)
+        if (showingContents && enteringFolder && routeProgress===1) {
+            folderMotion.outward=movingUp
+            folderMotion.replay()
+        }
         if (retained && target===wasCurrent && routeProgress===1) neighborsMotion.replay()
         if (retained && start && !immediate) {
             screenPoints=model.map(r=>points[previous.get(r.id)] || start)
@@ -914,7 +933,115 @@ GardenView {
             keyboard:button.visualFocus
         }
     }
-    AtlasBrowse { host:atlas; z:2 }
+    readonly property var contents: showingContents || browser.visible ? results.filter(item=>finding || item.group==="Contents") : []
+    function focusOrbit() {
+        if (!showOrbit) return
+        carousel.focusRequested=true
+        Qt.callLater(carousel.takeFocus)
+    }
+    // One clock for both sides of a depth change. The view behind Meta
+    // moves closer as the detail expands from the chosen shape.
+    RouteMotion {
+        id:folderMotion; kind:RouteMotion.Pane; instant:atlas.immediate
+        property bool outward:false
+    }
+    readonly property real depth:metaPane.opacity*(mood.graph.focusScale-1)
+    readonly property real folderReveal:folderMotion.progress
+    readonly property real folderScale:1+(folderMotion.outward?1:-1)*(1-folderMotion.progress)*(mood.graph.focusScale-1)
+    readonly property bool classicView:!!finishColors.classic
+    onClassicViewChanged:if (classicView && showOrbit) switchView(GardenView.Browse)
+    AtlasBrowse { id:browser; host:atlas; z:2 }
+    Item {
+        id:carousel
+        anchors.fill:browser
+        z:2; clip:true
+        enabled:atlas.showOrbit && atlas.available && !!atlas.selected.garden
+        visible:opacity>0
+        opacity:orbitMotion.progress*atlas.folderReveal
+        RouteMotion { id:orbitMotion; kind:RouteMotion.Pane; presented:atlas.showOrbit; instant:atlas.immediate }
+        // Hold only the five visible shapes while departing. Resolve a click
+        // against the current authorized page, never the outgoing model.
+        property int offset:0
+        readonly property int batch:5
+        property var cards:[]
+        readonly property string front:cards[ring.current]?.id || ""
+        // The owner may replace all five delegates on arrival. Transfer
+        // keyboard focus only once the new page is visible and interactive.
+        property bool focusRequested:false
+        property bool refreshQueued:false
+        function scheduleRefresh() {
+            refreshQueued=true
+            Qt.callLater(refresh)
+        }
+        function takeFocus() {
+            if (!focusRequested || refreshQueued || !enabled || !visible || !atlas.selectedPane) return
+            focusRequested=false
+            if (cards.length) ring.focusTool()
+            else viewModes.focusOrbit()
+        }
+        function refresh() {
+            refreshQueued=false
+            if (!enabled) return
+            populate(atlas.returning?.front || front)
+            Qt.callLater(takeFocus)
+        }
+        function populate(front="", start=0) {
+            if (!enabled) return
+            const index=front ? atlas.contents.findIndex(entry=>atlas.rowId(entry)===front) : -1
+            offset=index>=0 ? Math.floor(index/batch)*batch : start
+            ring.initial=Math.max(0,index-offset)
+            cards=atlas.contents.slice(offset,offset+batch).map((entry,key)=>{
+                const row=atlas.rows[entry.index]
+                return {label:entry.title,key,id:atlas.rowId(entry),
+                        kind:row?.role || row?.builder || (row?.garden?"folder":"file")}
+            })
+        }
+        // A page reply installs rows, selection and groups together. Wait for
+        // the entire reply before replacing the five shapes (also on Back).
+        onEnabledChanged:if (enabled) scheduleRefresh()
+        onVisibleChanged:{
+            if (visible) Qt.callLater(takeFocus)
+            else if (!atlas.showOrbit) cards=[]
+        }
+        Connections {
+            target:atlas
+            function onContentsChanged() { if (atlas.showOrbit) carousel.scheduleRefresh() }
+            function onShowOrbitChanged() { if (!atlas.showOrbit) carousel.focusRequested=false }
+        }
+        Row {
+            id:pages
+            spacing:6
+            Action { text:"Previous"; visible:carousel.offset>0; onClicked:carousel.populate("",carousel.offset-carousel.batch) }
+            Action { text:"Next"; visible:carousel.offset+carousel.batch<atlas.contents.length; onClicked:carousel.populate("",carousel.offset+carousel.batch) }
+        }
+        AtlasOrbit {
+            id:ring; objectName:"atlasOrbit"
+            anchors.fill:parent
+            visible:choices.length>0
+            finish:atlas.finishColors
+            seconds:atlas.homeScene?.fieldTime ?? atlas.seconds
+            choices:carousel.cards
+            // The forward sculpture and the incoming detail share a focal point.
+            transform:Scale {
+                origin.x:ring.width/2; origin.y:ring.height*ring.frontY
+                xScale:atlas.folderScale+atlas.depth
+                yScale:xScale
+            }
+            onDown:atlas.railFocus()
+            onUp:if (pages.width>0) pages.nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason); else viewModes.focusOrbit()
+            onOpened:index=>{
+                const entry=atlas.contents[carousel.offset+index]
+                if (!entry || choices[index]?.id!==atlas.rowId(entry)) return
+                carousel.focusRequested=!entry.label
+                atlas.selectResult(entry,Qt.point(.5,ring.frontY))
+            }
+        }
+        Caption {
+            anchors.centerIn:parent
+            visible:carousel.enabled && !ring.choices.length
+            text:atlas.finding ? "No matches" : "No items yet"
+        }
+    }
     AtlasPreview { id:metaPane; host:atlas; z:2 }
     AtlasSaved { id:saved; host:atlas; objectName:"savedPlaces" }
     Row {
@@ -923,15 +1050,16 @@ GardenView {
         transform: Translate { y: -atlas.routeOffset }
         x:atlas.narrow ? 14 : atlas.gutter+8; y:14; spacing:6
         Action { id:exitMap; objectName:"atlasClose"; text:atlas.privateView?"End private":"Close"; onClicked:atlas.dismissed(); KeyNavigation.down:query }
-        GraphMode { host:atlas; atlasViews:true }
+        readonly property real room:atlas.width-x-14
+        GraphMode { id:viewModes; host:atlas; atlasViews:true; availableWidth:views.room-exitMap.width-views.spacing }
         Action {
-            objectName:"atlasAddPane"; text:"+"; width:40
-            visible:!atlas.pairedPane && atlas.width-views.x>358; enabled:atlas.canStep
+            id:addPane; objectName:"atlasAddPane"; text:"+"; width:40
+            visible:!atlas.pairedPane && views.room>=exitMap.width+viewModes.width+width+12; enabled:atlas.canStep
             Accessible.name:"Open a second Atlas pane"
             C.ToolTip.text:Accessible.name; C.ToolTip.visible:hovered; C.ToolTip.delay:600
             onClicked:atlas.newPane()
         }
-        Action { objectName:"atlasHome"; text:"Home"; visible:atlas.selected.parent>0 && atlas.width-atlas.gutter>(atlas.privateView ? 490 : 440); onClicked:{atlas.jump(atlas.navigation.destinations.ids.home); atlas.fitAll()} }
+        Action { objectName:"atlasHome"; text:"Home"; visible:atlas.selected.parent>0 && views.room>=exitMap.width+viewModes.width+width+12+(addPane.visible?46:0); onClicked:{atlas.jump(atlas.navigation.destinations.ids.home); atlas.fitAll()} }
     }
     Row {
         id: graphTools
@@ -940,9 +1068,9 @@ GardenView {
         readonly property real room: atlas.width-14-views.x-views.width-12-camera.width-spacing
         y:room<dimension.width ? views.y+views.height+6 : views.y
         transform: Translate { y: -atlas.routeOffset }
-        opacity:atlas.graphReveal; visible:opacity>0; enabled:!atlas.showPreview && !atlas.showBrowse
+        opacity:atlas.graphReveal; visible:opacity>0; enabled:!atlas.showPreview && !atlas.showingContents
         spacing:6
-        Action { visible:!atlas.flat && graphTools.room>=dimension.width+fitButton.width+width+12; text:atlas.orbit?"Pause":"Orbit"; onClicked:{atlas.orbit=!atlas.orbit;atlas.paused=false} }
+        Action { visible:!atlas.flat && graphTools.room>=dimension.width+fitButton.width+width+12; text:atlas.orbit?"Pause":"Spin"; onClicked:{atlas.orbit=!atlas.orbit;atlas.paused=false} }
         Action { id:fitButton; text:"Fit"; visible:graphTools.room>=dimension.width+width+6; onClicked:atlas.fitAll() }
         GraphCamera { id:camera; objectName:"atlasCamera"; host:atlas; enabled:atlas.available }
         GraphMode { id:dimension; objectName:"atlasDimension"; host:atlas }
@@ -1161,8 +1289,9 @@ GardenView {
                     }
                 }
                 background:ControlFrost {
-                    chosen:atlas.showPreview && !!atlas.previewId && atlas.rowId(neighbor.modelData)===atlas.previewId
-                    bright:false; mood:atlas.finishColors; hovered:neighbor.previewing; pressed:neighbor.down
+                    chosen:atlas.showOrbit ? !!carousel.front && atlas.rowId(neighbor.modelData)===carousel.front :
+                        atlas.showPreview && !!atlas.previewId && atlas.rowId(neighbor.modelData)===atlas.previewId
+                    bright:false; mood:atlas.finishColors; hovered:neighbor.previewing && !atlas.showOrbit; pressed:neighbor.down
                     keyboard:neighbor.visualFocus || (list.activeFocus && neighbor.ListView.isCurrentItem &&
                         (!atlas.showPreview || chosen || !!neighbor.modelData.label))
                 }

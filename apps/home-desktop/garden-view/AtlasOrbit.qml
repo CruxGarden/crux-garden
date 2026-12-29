@@ -39,6 +39,7 @@ Item {
     // drive exactly the same pose. Never advance a hidden pane.
     required property real seconds
     readonly property real pulse:visible && !systemStill ? seconds*(2*Math.PI/18) : 0
+    readonly property real frontY:.47+.136/(1-.36)
     readonly property real horizon:width<530 ? .345 : .37
     readonly property real diameter:Math.min(width*.29,height*.53,310)
     readonly property real stride:Math.max(85,width*.25)

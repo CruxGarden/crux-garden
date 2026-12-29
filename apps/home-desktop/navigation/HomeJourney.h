@@ -1154,7 +1154,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         auto *orbit=rootMap->findChild<QQuickItem *>("atlasOrbit");
         if (!orbitToggle || !orbit || !wait([&]{ return orbitToggle->isVisible(); },"Home presentation") ||
             !click(orbitToggle) || !wait([&]{return orbit->isVisible() && orbit->property("count").toInt()==5;},"Home Orbit") ||
-            !click(orbitToggle) || !wait([&]{return !orbit->isVisible();},"Home grid")) return 154;
+            !rootMap->property("showOrbit").toBool() || rootMap->property("showBrowse").toBool() ||
+            !click(rootMap->findChild<QQuickItem *>("atlasBrowse")) ||
+            !wait([&]{return !orbit->isVisible();},"Home grid")) return 154;
         if (rootMap->property("address").toString()!=rootPath || !click(backButton) ||
             !wait(ready,"Back to Library") || !QMetaObject::invokeMethod(rootMap,"dismissed") ||
             !wait([&]{return !view.property("mapOpen").toBool() && !view.property("filesOpen").toBool();}) ||

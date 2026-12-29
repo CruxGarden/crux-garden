@@ -190,6 +190,24 @@ if (!browse(ids["home"].toString()) || !wait([&]{
     return item("atlasShape_library") && item("atlasShape_gyro") && atlas->property("graphReveal").toReal()==1;
 },"Home in 3D")) return 202;
 capture("HomeGraph.png",85);
+// Enter a folder from the carousel and keep turning with just the remote.
+if (!press("atlasOrbitToggle") || !wait([&]{return item("atlasOrbit_0") &&
+    item("atlasOrbit_0")->hasActiveFocus();},"Home Orbit focus")) return 236;
+auto homeChoices=engine.newQObject(item("atlasOrbit")).property("choices");
+int libraryCard=-1;
+for (int i=0;i<homeChoices.property("length").toInt();++i)
+    if (homeChoices.property(i).property("id").toString()==ids["library"].toString()) libraryCard=i;
+if (libraryCard<0) return 237;
+const auto frontLibrary=QString("atlasOrbit_%1").arg(libraryCard);
+if (libraryCard && !press(frontLibrary)) return 237;
+turnKey(Qt::Key_Return);
+if (!wait([&]{return atlas->property("currentId").toString()==ids["library"].toString() &&
+    item("atlasOrbit_0") && item("atlasOrbit_0")->hasActiveFocus();},"Orbit folder focus")) return 238;
+turnKey(Qt::Key_Right);
+if (!item("atlasOrbit_1") || !item("atlasOrbit_1")->hasActiveFocus() || !press("atlasBack") ||
+    !wait([&]{return atlas->property("currentId").toString()==ids["home"].toString() &&
+        item(frontLibrary) && item(frontLibrary)->hasActiveFocus();},"Orbit parent focus") ||
+    !press("atlasGraph") || !wait([&]{return atlas->property("graphReveal").toReal()==1;})) return 239;
 // Open a real tool above a zoomed graph. Back preserves the exact visit,
 // while Up navigates to its registered parent, regardless of the launcher.
 const auto jumpTo=[&](QString role) {
@@ -237,6 +255,30 @@ capture("LibraryGraph.png",85);
 const auto place=address();
 const auto history=[&]{return map.property("backTrail").property("length").toInt();};
 const int trail=history();
+// Orbit is a Garden view. Turning and changing views never add visits.
+// Enter a project, then reverse the visit to the same front sculpture.
+if (!press("atlasOrbitToggle") || !wait([&]{return item("atlasOrbit_1");},"Library Orbit") ||
+    address()!=place || history()!=trail || !atlas->property("showOrbit").toBool()) return 231;
+if (!press("atlasOrbit_1") || item("atlasOrbit")->property("current").toInt()!=1 ||
+    address()!=place || history()!=trail) return 232;
+capture("LibraryOrbit.png",60);
+if (!press("atlasOrbit_1") || !wait([&]{
+    return atlas->property("canStep").toBool() && atlas->property("showPreview").toBool() &&
+        item("atlasBack") && address()!=place && !item("atlasOrbitToggle");
+},"Orbit into project")) return 233;
+const auto orbitAddress=address();
+capture("OrbitDetail.png",60);
+if (!press("atlasBack") || !wait([&]{
+    return atlas->property("canStep").toBool() && address()==place && history()==trail &&
+        item("atlasOrbit_1") && item("atlasOrbit")->property("current").toInt()==1;
+},"Back to Orbit")) return 234;
+capture("OrbitReturn.png",60);
+if (!press("atlasForward") || !wait([&]{
+    return atlas->property("canStep").toBool() && address()==orbitAddress && atlas->property("showPreview").toBool();
+},"Forward to same project") || !press("atlasBack") || !wait([&]{
+    return atlas->property("canStep").toBool() && address()==place && history()==trail &&
+        item("atlasOrbit_1") && item("atlasOrbit")->property("current").toInt()==1;
+},"Reverse to same sculpture")) return 235;
 if (!press("atlasBrowse") || !wait([&]{return item("atlasListToggle");},"grid")) return 204;
 capture("LibraryGrid.png",45);
 if (!press("atlasListToggle") || !item("atlasBrowsePanel")->property("listView").toBool()) return 205;
