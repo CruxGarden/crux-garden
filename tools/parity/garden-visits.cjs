@@ -71,9 +71,11 @@ if (result.status !== 0) {
   )?.[1];
   // A whole-test timeout has no stack. Include only a known fixture step and
   // elapsed milliseconds, never arbitrary test output or browser messages.
-  const step = test.endsWith('two personal Homes save names privately and recognize a fresh visit after restart')
-    ? [...tap.matchAll(/^# CONTACT_STEP (first|altered|invalid|return|meet|controller|link|alert|display|tv-mic-started|tv-mic-disconnected|tv-mic-focused|tv-mic-control|tv-mic|tv-camera|return-tv) (\d{1,6})$/gm)].at(-1)
-    : undefined;
+  let step;
+  if (test.endsWith('two personal Homes save names privately and recognize a fresh visit after restart'))
+    step = [...tap.matchAll(/^# CONTACT_STEP (first|altered|invalid|return|meet|controller|link|alert|display|tv-mic-started|tv-mic-disconnected|tv-mic-focused|tv-mic-control|tv-mic|tv-camera|return-tv) (\d{1,6})$/gm)].at(-1);
+  else if (test.endsWith('several saved contacts can ring, but only the first verified request reaches the owner'))
+    step = [...tap.matchAll(/^# INBOX_STEP (listening|declined|replay-blocked|calling|comparing|matched|delivered) (\d{1,6})$/gm)].at(-1);
   const progress = step && step[1] + '@' + step[2] + 'ms';
   const timeout = /^  failureType: 'testTimeoutFailure'$/m.test(failed)
     ? 'test timeout'

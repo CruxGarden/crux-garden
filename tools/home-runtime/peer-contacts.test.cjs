@@ -7202,10 +7202,17 @@ test(
   },
 );
 
+// Three Homes share one scenario. Give the final parallel ICE and contact
+// comparison its own budget in addition to the two earlier rings, chooser
+// interactions, signed reply checks and message delivery.
+const inboxComparisonMs = 32_000;
 test(
   'several saved contacts can ring, but only the first verified request reaches the owner',
-  { timeout: 45000 },
+  { timeout: 45_000 + inboxComparisonMs },
   async (t) => {
+    const startedAt = performance.now();
+    const stage = (name) =>
+      t.diagnostic('INBOX_STEP ' + name + ' ' + Math.round(performance.now() - startedAt));
     const { meetingFile, origin, server } = await family(t, 9000);
     const start = setup(t);
     const home = await start('owner', { meetingFile });
@@ -7278,6 +7285,7 @@ test(
     await begin.click();
     await button('Keep listening in Home').click();
     await button('Visit · Listening').waitFor();
+    stage('listening');
     const incoming = oak.ask();
     const decline = button('Decline visit');
     await decline.waitFor();
@@ -7296,6 +7304,7 @@ test(
     assert.deepEqual(await (await incoming).json(), { declined: true });
     assert.deepEqual(errors, []);
     // The other contact is no longer busy, so a fresh wait can admit them.
+    stage('declined');
     const next = home.api(listen);
     const reply = fern.ask();
     const { id, review } = await next;
@@ -7325,6 +7334,7 @@ test(
       ]);
     // Reopen the signed chooser. Accepting must use the actual caller's
     // identity, even if they were neither first nor the previous caller.
+    stage('replay-blocked');
     await button('Clear selection').click();
     await button('Saved contacts').click();
     await button('Listen for several people').click();
@@ -7332,6 +7342,7 @@ test(
       await page.getByRole('checkbox', { name }).check();
     await begin.click();
     await button('Keep listening in Home').click();
+    await button('Visit · Listening').waitFor();
     const visitor = await browser.newPage({ reducedMotion: 'reduce' });
     visitor.setDefaultTimeout(9000);
     await limitRequests(visitor, new URL(fern.url).origin, false, errors);
@@ -7340,6 +7351,7 @@ test(
       visitor.getByRole('button', { name, exact: true }).click();
     await press('Saved contacts');
     await press('Owner');
+    stage('calling');
     await press('Ask to visit');
     await button('Accept visit').waitFor();
     assert.match(
@@ -7350,11 +7362,12 @@ test(
     // Both peers gather ICE candidates and verify the saved contact before
     // showing digits. Wait for the same comparison step as the TV visit,
     // without changing the shorter timeout for ordinary UI interactions.
+    stage('comparing');
     const digits = await Promise.all(
       [page, visitor].map(async (p, index) => {
         await p
           .getByRole('button', { name: 'Numbers match', exact: true })
-          .waitFor({ timeout: 32000 });
+          .waitFor({ timeout: inboxComparisonMs });
         const expected = index === 0 ? 'Fern' : 'Owner';
         await p
           .getByText('Saved contact verified · ' + expected, { exact: true })
@@ -7365,6 +7378,7 @@ test(
     // Keep verification digits out of assertion diagnostics.
     assert.ok(/^\d{4} \d{4}$/.test(digits[0]));
     assert.ok(digits[0] === digits[1], 'Saved visit comparison mismatch');
+    stage('matched');
     await button('Numbers match').click();
     await press('Numbers match');
     const message = page.getByRole('textbox', {
@@ -7375,6 +7389,7 @@ test(
     await message.press('Enter');
     await visitor.getByText('Welcome home', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.captures), 0);
+    stage('delivered');
     await button('Leave visit').click();
     assert.deepEqual(errors, []);
     t.diagnostic(
