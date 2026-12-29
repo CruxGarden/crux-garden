@@ -953,7 +953,8 @@ class GardenTrial : Activity() {
                 }
             },full,dp(48))
         }
-        val dialog=builder.setView(ScrollView(this).apply {addView(form)})
+        val editor = if(op=="create" || op=="edit") ScrollView(this).apply {addView(form)} else form
+        val dialog=builder.setView(editor)
             .setNegativeButton("Cancel",null).setPositiveButton("Save",null).showStyled(style)
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             change(op,item.id,item.parent,revision,title.text.toString(),body(),dialog,warning)
@@ -1349,7 +1350,8 @@ class GardenTrial : Activity() {
                         val target=entry.optString("id")
                         val graft=entry.optJSONObject("context")?.optString("graftId")?.takeIf {it.isNotEmpty()}
                         val button=noteButton(entry){
-                            if(target.isNotEmpty())exchange{readLive(target,mode="Meta",follow=true,linkedGraft=graft)}
+                            val view = if(entry.optString("kind")=="note" && entry.isNull("context")) "Files" else "Meta"
+                            if(target.isNotEmpty())exchange{readLive(target,mode=view,follow=true,linkedGraft=graft)}
                         }
                         button.isEnabled=target.isNotEmpty()
                         page.addView(button,full,dp(50))

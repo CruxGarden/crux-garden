@@ -1281,7 +1281,10 @@ tag.ids=google_apis_playstore
             env=dict(os.environ, ANDROID_AVD_HOME=str(work)),
             stdout=log, stderr=subprocess.STDOUT)
         try:
-            for _ in range(120):
+            # A fresh Play Store image can take over two minutes to finish
+            # booting while the other platform trials are compiling. This only
+            # extends startup. Keep the device identity and UI checks intact.
+            for _ in range(240):
                 if emulator.poll() is not None:
                     raise RuntimeError((out / 'emulator.log').read_text()[-850:])
                 if SERIAL + '\tdevice' in devices():

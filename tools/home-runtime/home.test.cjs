@@ -3014,6 +3014,10 @@ test('paired Atlas keeps the nearest three authorized folders and no note conten
     if (garden) folders.push({ id, title });
   }
   const read = (key) => call('/api/atlas?compact=1&id=' + key, reader.token);
+  const matches = await call('/api/note-targets?query=Herons', reader.token);
+  assert.equal(matches.status, 200);
+  assert.equal(matches.items[0].id, id);
+  assert.doesNotMatch(JSON.stringify(matches), /Private body/);
   const leaf = await read(id);
   assert.equal(leaf.status, 200);
   assert.deepEqual(leaf.detail.ancestors, folders.slice(-3));
@@ -3260,6 +3264,7 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
     '/api/atlas?id=' + id,
     '/api/atlas?compact=1&id=' + id,
     '/api/shelf?view=files&query=%23dawn',
+    '/api/note-targets?query=First%20light',
   ];
   const revisit = async (credential) => {
     for (const address of addresses) {
@@ -3268,7 +3273,12 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
       if (address.includes('compact=1')) assert.equal(result.items[0].id, id);
       else if (address.startsWith('/api/atlas'))
         assert.equal(result.detail.title, 'First light');
-      else assert.deepEqual(result.shelf.ids, [id]);
+      else if (address.startsWith('/api/note-targets')) {
+        assert.equal(result.items[0].id, id);
+        assert.equal(result.items[0].title, 'First light');
+        assert.equal(result.items[0].kind, 'note');
+        assert.equal(result.items[0].text, undefined);
+      } else assert.deepEqual(result.shelf.ids, [id]);
     }
   };
   await revisit(token);

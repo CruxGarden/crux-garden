@@ -32,6 +32,7 @@ Use the globe for **Atlas** or open the Home menu (Alt+Down) to choose a destina
 | --- | --- |
 | Find something anywhere in Home | Open **Atlas**. Choose **Browse privately** from the menu for a temporary, read-only visit. |
 | Create a note, organize folders, import, or recover a deleted item | Open **Library → Organize**. Use **+** to add items and **More actions → Trash** to recover them. |
+| Link to something in Home | In **New note** or **Edit note**, choose **Add link**. Enter a name or paste an Atlas address, choose **Find**, select the result and save the note. |
 | See the current folder or item in context | Choose **Graph** in Library. **Browse** returns to the same folder. **Meta** shows details. |
 | Use a tool | Open **Apps**. **Migrate** imports into Library. **Connect** opens family visits on supported devices. Media tools show matching items from Library. |
 | Ask for help or review a proposed change | Choose **Gyro**. Control file access in **Library → More actions → Gyro in Library**. |
@@ -39,6 +40,10 @@ Use the globe for **Atlas** or open the Home menu (Alt+Down) to choose a destina
 | Customize Home or manage the device | Choose **Settings**. Device tools vary by platform. |
 
 **Library** opens in Atlas. Browse shows the contents of a folder. Choose Graph to explore the connections around it or Meta for details. Open a file from Browse to inspect it, then choose **Open** to use it. In a writable folder, choose **Organize** to add, move or recover items. Back returns to Atlas. The same Library holds your existing files. The browser and paired phones may still call this area Files.
+
+A note shows each link with an icon and the current name of the destination. If two items have the same name, check the folder beside each result. Select the link to visit it and use **Back** to return. To remove a link, edit the note, choose the **×** beside the name and save. The destination stays in place.
+
+Links work within this Home and grant no extra access. A link added through **Add link** follows a renamed or moved item. A link to a saved version stays on that version. A destination in Trash shows as **Unavailable link** until restored.
 
 Choose **Settings → Navigation → Nerd Mode** for URLs in place of names. Choose **Easy Mode** to return to names. The default is Easy Mode.
 

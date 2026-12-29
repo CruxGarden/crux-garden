@@ -1005,7 +1005,11 @@ function App() {
                           <p className="note">{current.displayText ?? (current.text || 'Empty note')}</p>
                           {current.links && <div className="actions" role="group" aria-label="Note links">
                             {current.links.map(link=><button key={link.raw} disabled={link.unavailable}
-                              onClick={()=>{ if(!link.unavailable) followLink(link.id,link.context?.graftId); }}>
+                              onClick={() => {
+                                if (link.unavailable) return;
+                                if (link.kind === 'note' && !link.context) select(link.id, false);
+                                else followLink(link.id, link.context?.graftId);
+                              }}>
                               <LinkName item={link}/>
                             </button>)}
                           </div>}

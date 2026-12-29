@@ -935,7 +935,10 @@ struct LinkedHome: View {
     if query.isEmpty, let text = item.text, let link {
       ForEach(item.links ?? [], id: \.raw) { entry in
         Button {
-          if let id = entry.id { browse(id, 0, "", 2, follow: true, linkedGraft: entry.context?.graftId) }
+          if let id = entry.id {
+            let view = entry.kind == "note" && entry.context == nil ? 0 : 2
+            browse(id, 0, "", view, follow: true, linkedGraft: entry.context?.graftId)
+          }
         } label: {
           Label(entry.label, systemImage: entry.icon)
         }.accessibilityLabel(entry.label).disabled(entry.id == nil).buttonStyle(PlasmaButton(style: style))
@@ -1077,8 +1080,9 @@ struct LinkedHome: View {
               Text(child.title).lineLimit(2)
               Spacer()
               Image(systemName: "chevron.forward")
-            }.frame(minHeight: 44)
-          }.buttonStyle(.plain).accessibilityLabel(child.title)
+            }.frame(minHeight: 44).contentShape(Rectangle())
+          }.buttonStyle(PlasmaButton(style: style, compact: true, flat: true))
+            .accessibilityLabel(child.title)
         }
       }
       Button(mode == 3 ? "Browse" : "Orbit") { mode = mode == 3 ? 4 : 3 }

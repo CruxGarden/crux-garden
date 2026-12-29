@@ -7152,4 +7152,17 @@ test('Note links resolve by identity, follow moves and hide unavailable names', 
   assert.equal((await read()).links[0].id, id);
   await call('edit', { id: note, expectedParent: root, value: 'https://example.org' + star.path + ' ' + star.path + '?gate=bogus' });
   assert.equal((await read()).links, undefined);
+  const other = await create('First light', 'Different note');
+  const matches = await find('First light');
+  assert.deepEqual(new Set(matches.map(item => item.id)), new Set([id, other]));
+  assert.equal(matches.find(item => item.id === id).location, 'Research');
+  assert.equal(matches.find(item => item.id === other).location, 'Library');
+  for (let index = 1; index <= 8; index++) await create('Workshop ' + index, 'Draft');
+  const first = (await call('noteTargets', { query: 'Workshop' })).targets;
+  const next = (await call('noteTargets', { query: 'Workshop', start: 6 })).targets;
+  assert.equal(first.items.length, 6);
+  assert.equal(first.more, true);
+  assert.equal(next.items.length, 2);
+  assert.equal(next.more, false);
+  assert.equal(new Set([...first.items, ...next.items].map(item => item.id)).size, 8);
 });

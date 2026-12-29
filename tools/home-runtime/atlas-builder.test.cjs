@@ -603,6 +603,11 @@ test('Web note links show the current icon and name, open Atlas and return to th
     value: { title: 'Research log', description: 'Look here.' },
   });
   assert.ifError(note.error);
+  const destination = await home.request({
+    op: 'create', id: library, revision: note.revision,
+    value: { title: 'Field trip', description: 'Bring a telescope.' },
+  });
+  assert.ifError(destination.error);
   const browser = await visitBrowser(t);
   t.after(() => closeVisitBrowser(browser));
   const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 0.5 });
@@ -626,6 +631,18 @@ test('Web note links show the current icon and name, open Atlas and return to th
   await click(page, 'Edit note');
   assert.equal(await page.locator('textarea').inputValue(), 'Look here.');
   await click(page, 'Remove link to Settings');
+  await click(page, 'Add link');
+  await page.getByLabel('Find in Atlas or paste an address').fill(
+    '/garden/' + library + '/crux/' + destination.focus,
+  );
+  await click(page.getByRole('region', { name: 'Choose a link' }), 'Find');
+  await page.getByRole('button', { name: /^Field trip ·/ }).click();
+  await click(page, 'Save');
+  await click(links, 'Field trip');
+  await page.getByText('Bring a telescope.', { exact: true }).waitFor();
+  await click(page, 'Back');
+  await click(page, 'Edit note');
+  await click(page, 'Remove link to Field trip');
   await click(page, 'Save');
   await button(page, 'Edit note').waitFor();
   assert.equal(await links.count(), 0);
