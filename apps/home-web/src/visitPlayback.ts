@@ -42,6 +42,46 @@ function jpeg(canvas: HTMLCanvasElement) {
   throw Error();
 }
 
+// Frame the downmixed receiver audio separately from capture and consent.
+export function tvAudioPackets(
+  offer: (frame: { audio: string }, at: number) => void,
+) {
+  const bytes = new Uint8Array(2400); // 50 ms of 24 kHz mono S16LE.
+  let used = 0;
+  let started = 0;
+  let lastPacket: number | undefined;
+  return (block: AudioData, now: number) => {
+    if (block.sampleRate !== 24000 || block.numberOfChannels !== 1)
+      throw Error();
+    if (now - started > 150) used = 0;
+    for (let offset = 0; offset < block.numberOfFrames; ) {
+      if (!used) started = now;
+      const count = Math.min(
+        block.numberOfFrames - offset,
+        (bytes.length - used) / 2,
+      );
+      block.copyTo(bytes.subarray(used), {
+        planeIndex: 0,
+        frameOffset: offset,
+        frameCount: count,
+        format: 's16',
+      });
+      used += count * 2;
+      offset += count;
+      // A busy renderer can lose 10 ms input blocks. After 75 ms
+      // without a packet, pad the current tail instead of repeatedly
+      // discarding every partial packet at the 150 ms freshness limit.
+      // Only a new live block can send audio, never a timer.
+      if (used === bytes.length || now - (lastPacket ?? started) >= 75) {
+        if (used < bytes.length) bytes.fill(0, used);
+        offer({ audio: btoa(String.fromCharCode(...bytes)) }, started);
+        lastPacket = now;
+        used = 0;
+      }
+    }
+  };
+}
+
 export function sendPlayback(
   remote: MediaStream,
   send: (frame: Frame) => Promise<void>,
@@ -56,6 +96,7 @@ type Gallery = (options: {
     track: MediaStreamTrack,
     accept: (frame: VideoFrame) => void,
   ) => Promise<void>;
+  takePicture: () => boolean;
   show: (canvas?: HTMLCanvasElement) => void;
   failed: () => void;
 }) => void;
@@ -75,6 +116,15 @@ export function streamPlayback(
   let context: AudioContext | undefined;
   let output: MediaStreamTrack | undefined;
   let sending = false;
+  // Encoding a picture is expensive. Let audio through first and prefer
+  // encoding between sends. On a saturated link, allow a picture after
+  // three audio replies so a continuously busy sender cannot starve video.
+  let audioReplies = 0;
+  function takePicture() {
+    if (!audioReplies || (sending && audioReplies < 3)) return false;
+    audioReplies = 0;
+    return true;
+  }
   let pending: { frame: Frame; at: number }[] = [];
 
   function stop() {
@@ -116,6 +166,7 @@ export function streamPlayback(
         )
           continue;
         await send(frame);
+        if ('audio' in frame) audioReplies = Math.min(3, audioReplies + 1);
       }
     } catch {
       failed();
@@ -196,9 +247,7 @@ export function streamPlayback(
     for (const track of audio)
       context.createMediaStreamSource(new MediaStream([track])).connect(mix);
     output = mono.stream.getAudioTracks()[0]!;
-    const bytes = new Uint8Array(2400); // 50 ms of 24 kHz mono S16LE.
-    let used = 0;
-    let started = 0;
+    const pack = tvAudioPackets(offer);
     let cleared = false;
     function clear() {
       if (cleared) return;
@@ -208,35 +257,14 @@ export function streamPlayback(
     void read<AudioData>(output, (block) => {
       if (!audio.every(live)) throw Error();
       if (video && (!live(video) || video.muted)) clear();
-      if (block.sampleRate !== 24000 || block.numberOfChannels !== 1)
-        throw Error();
-      const now = performance.now();
-      if (now - started > 150) used = 0;
-      for (let offset = 0; offset < block.numberOfFrames; ) {
-        if (!used) started = now;
-        const count = Math.min(
-          block.numberOfFrames - offset,
-          (bytes.length - used) / 2,
-        );
-        block.copyTo(bytes.subarray(used), {
-          planeIndex: 0,
-          frameOffset: offset,
-          frameCount: count,
-          format: 's16',
-        });
-        used += count * 2;
-        offset += count;
-        if (used === bytes.length) {
-          offer({ audio: btoa(String.fromCharCode(...bytes)) }, started);
-          used = 0;
-        }
-      }
+      pack(block, performance.now());
     }).then(failed, failed);
 
     if (gallery) {
       gallery({
         signal,
         read: read<VideoFrame>,
+        takePicture,
         failed,
         show(canvas) {
           if (!canvas) return clear();
@@ -254,7 +282,7 @@ export function streamPlayback(
       void read<VideoFrame>(video, (frame) => {
         if (!live(video) || video.muted) return clear();
         const now = performance.now();
-        if (now < next) return;
+        if (now < next || !takePicture()) return;
         next = Math.max(now + 60, next + 1000 / 12);
         cleared = false;
         offer({ video: picture(canvas, frame) }, now);

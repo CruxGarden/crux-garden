@@ -180,3 +180,58 @@ for (const reason of ['overflow', 'late', 'invalid']) {
     assert.equal(mic.connected.size, 0);
   });
 }
+
+// The TV only sends microphone packets back with playback acknowledgements.
+// Simulate the 10 ms mono blocks supplied by the browser's receiver track.
+function playback() {
+  const { tvAudioPackets } = require('../../apps/home-web/src/visitPlayback.ts');
+  const sent = [];
+  const pack = tvAudioPackets(({ audio }, at) => {
+    sent.push({ bytes: Buffer.from(audio, 'base64'), at });
+  });
+  return {
+    sent,
+    block(now, value) {
+      pack({
+        sampleRate: 24000,
+        numberOfChannels: 1,
+        numberOfFrames: 240,
+        copyTo(output, { frameCount }) {
+          output.fill(value, 0, frameCount * 2);
+        },
+      }, now);
+    },
+  };
+}
+
+test('full TV audio retains all samples and a late packet never replays its tail', () => {
+  const { sent, block } = playback();
+  for (let i = 0; i < 5; i++) block(10 * i, i + 1);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].at, 0);
+  assert.deepEqual(sent[0].bytes, Buffer.concat([1, 2, 3, 4, 5].map(n => Buffer.alloc(480, n))));
+  block(50, 6);
+  block(114, 7);
+  assert.equal(sent.length, 1);
+  block(115, 8);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].at, 50);
+  assert.deepEqual(sent[1].bytes, Buffer.concat([
+    Buffer.alloc(480, 6), Buffer.alloc(480, 7), Buffer.alloc(480, 8), Buffer.alloc(960),
+  ]));
+});
+
+test('slow TV playback still carries microphone replies without sending stale audio', () => {
+  const { sent, block } = playback();
+  block(0, 99);
+  block(151, 1);
+  assert.equal(sent.length, 0);
+  for (let i = 1; i < 20; i++) block(151 + 80 * i, 1);
+  assert.equal(sent.length, 19);
+  assert.equal(sent[0].at, 151);
+  assert.deepEqual(sent[0].bytes, Buffer.concat([Buffer.alloc(960, 1), Buffer.alloc(1440)]));
+  for (const [i, packet] of sent.slice(1).entries()) {
+    assert.equal(packet.at, 311 + 80 * i);
+    assert.deepEqual(packet.bytes, Buffer.concat([Buffer.alloc(480, 1), Buffer.alloc(1920)]));
+  }
+});
