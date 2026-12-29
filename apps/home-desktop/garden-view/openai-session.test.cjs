@@ -825,9 +825,10 @@ test('sleep and AI Off end a device connection even before the idle timer fires'
 test('timeout during project discovery rejects late results and requires new device consent', async (t) => {
   const f = await fixture(t);
   await f.restart('device');
-  const later = performance.now() + 300001;
   let clock;
   f.client.discoverModels.mock.mockImplementationOnce(async () => {
+    // Advance from discovery itself, after the session has recorded activity.
+    const later = performance.now() + 300001;
     clock = t.mock.method(performance, 'now', () => later);
     return [model];
   });

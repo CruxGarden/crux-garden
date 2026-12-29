@@ -68,22 +68,22 @@ export function NoteEditor({ text, links, edit, token, revision, focus }: {
     <label>Note<textarea autoFocus={focus} maxLength={12000-footer.length} value={body}
       onChange={e => edit(e.target.value+footer)} /></label>
     <div className="actions">
-      {rows.map((item, index) => <button type="button" key={index}
+      {rows.map((item, index) => <button type="button" className="link-remove" key={index}
         aria-label={'Remove link to ' + (item.unavailable ? 'unavailable item' : item.title)}
         onClick={() => edit(body + rows.filter((_,i)=>i!==index).map(r=>'\n'+r.raw).join(''))}>
-        <LinkName item={item}/> ×
+        <LinkName item={item}/> <span aria-hidden="true">×</span>
       </button>)}
       <button type="button" onClick={()=>reset(query === undefined ? '' : undefined)}>
         {query === undefined ? 'Add link' : 'Cancel link'}
       </button>
     </div>
-    {query !== undefined && <section aria-label="Choose a link">
+    {query !== undefined && <div role="region" aria-label="Choose a link" className="link-picker">
       <label>Find in Atlas or paste an address<input autoFocus value={query} maxLength={256}
         onChange={e=>reset(e.target.value)}
         onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault(); if(query.trim()) find({query:query.trim(),start:0});}}}/></label>
       <button type="button" disabled={!query.trim()} onClick={()=>find({query:query.trim(),start:0})}>Find</button>
       {recovery}
-      {data && request && <div className="actions">
+      {data && request && <div className="actions link-results">
         {data.items.map(item=><button type="button" key={item.id}
           disabled={rows.length>=64 || rows.some(r=>!r.unavailable && r.path===item.path) || text.length+item.path.length+5>12000}
           onClick={()=>add(item)}><LinkName item={item}/>{item.location && ' · '+item.location}</button>)}
@@ -91,6 +91,6 @@ export function NoteEditor({ text, links, edit, token, revision, focus }: {
         {request.start>0 && <button type="button" onClick={()=>find({...request,start:request.start-6})}>Previous</button>}
         {data.more && <button type="button" onClick={()=>find({...request,start:request.start+6})}>Next</button>}
       </div>}
-    </section>}
+    </div>}
   </>;
 }

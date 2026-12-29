@@ -50,6 +50,7 @@ def observe(work, owner=False):
     scene.mkdir()
     files = [kit / "src/tv/Palettes.js", app / "ControlFrost.qml",
              app / "navigation/RouteTransition.qml", app / "navigation/RouteMotion.qml",
+             app / "garden-view/RouteBar.qml", app / "garden-view/LocationUrl.qml",
              app / "garden-view/Household.qml", app / "garden-view/GyroRequests.js"]
     if owner:
         runner = owner_runner(work, kit / "src", scene)
