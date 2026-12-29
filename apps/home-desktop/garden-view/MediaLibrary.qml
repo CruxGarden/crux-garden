@@ -103,7 +103,7 @@ C.Popup {
         copied=false
         preview=null
         status=reply.mediaLibrary || null
-        if (!status) problem=reply.error || "Reopen Files and check the folder."
+        if (!status) problem=reply.error || "Reopen Library and check the folder."
         if (opened) done.forceActiveFocus(Qt.TabFocusReason)
     }
     function change(action) {

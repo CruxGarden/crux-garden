@@ -1,0 +1,28 @@
+# 0115 · Home locations and views
+
+**December 29 · Desktop and TV design.** Home is the root. Its destinations are Library, Apps, Gyro, Mood and Settings. Atlas navigates them. The [Home guide](../../apps/home-desktop/README.md#local-atlas-addresses) describes the controls.
+
+## Location
+
+The [local owner](../../apps/home-desktop/garden-view/atlas-pages.cjs) supplies the reachable items and relationships for a profile. [Navigation](../../apps/home-desktop/navigation/GardenNavigation.h) formats Home as `/garden/<homeId>`. A child has the address `/garden/<gardenId>/crux/<cruxId>`. The first ID names the immediate containing Garden, including when the child is itself a folder. Each path component uses an API identity. The Home root has no second component.
+
+Context is optional. Write parameters in Gate, Graft, Growth order. Accept any order once per key. All values are Crux IDs. Omit unused parameters.
+
+| Dimension | Question | Rule |
+| --- | --- | --- |
+| Garden | What is here? | The placement links the container to its child. |
+| Gate | Where did this come from? | An entry can use the inverse placement or an explicit origin of the addressed item. Multiple origins can exist. |
+| Graft | What else is related? | The named item must be directly linked by a Graft in either direction. |
+| Growth | Which version? | The original stays in the path. The selected snapshot must belong to it. |
+
+Check the parent and every requested relationship against the authorized projection at the same revision before moving. Reject missing, malformed, repeated, unknown and unrelated values. A link supplies no permissions. Current Home file placements have one parent. Reuse the inverse of that relationship for Up. Do not write a reciprocal relationship just to show a breadcrumb. The owner can also ask the shell to choose between ambiguous locations. Never select a parent by title.
+
+## Presentation
+
+Easy Mode shows the container and item names. Nerd Mode shows the URL alone in the same location control. Changing mode or switching between Browse, Graph and Meta leaves the selected identity and visit history intact. Private Atlas keeps addresses off the screen and clipboard. Up follows placement. Back follows visits. A direct link works without a prior visit. A rename changes the label, while moving to another folder changes the URL.
+
+Atlas reuses the authorized, paged neighborhood for Browse. Graph offers two or three dimensions. Meta reads one authorized detail. The existing file organizer handles edits and returns to the same Atlas visit. Application commands still use installation-owned identities. A user-created item named Settings cannot launch Settings. Browser, mobile, inter-Home links and OS-level URL dispatch are separate work.
+
+## Alternatives
+
+A name-based path would change after a rename and require disambiguation. Putting every ancestor in the URL would change every descendant link when an ancestor moves. A second graph in the file organizer would require a second camera and history. Separate views on one location avoid those problems.

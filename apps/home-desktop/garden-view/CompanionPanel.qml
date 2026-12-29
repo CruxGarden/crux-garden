@@ -173,7 +173,7 @@ C.Popup {
             if (guideAvailable) return runningName+" is running. Press Guide to return to Home."
             return runningName+" is running. Quit the app to return to Home."
         }
-        if (status==="unmounted") return "No Games folder mounted. Check Library access in Files."
+        if (status==="unmounted") return "No Games folder mounted. Check sharing permissions in Library."
         if (status==="changed") return "Your game list changed. Refresh before continuing."
         if (status==="starting") return "Preparing to open "+labels[client]+". Press Back to cancel."
         if (status==="checking") return "Checking this computer…"

@@ -1349,22 +1349,24 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
     key(Qt::Key_Return);
     if (!until([&]{return map.property("addressFailed").toBool();}) ||
         !map.property("detail").isNull() || countVisits()!=beforeSearch+1) return 169;
-    searchBox->setProperty("text","/c/"+photo+"?garden="+photo);
+    searchBox->setProperty("text","/garden/"+photo+"/crux/"+photo);
     key(Qt::Key_Return);
     if (!until([&]{return map.property("addressFailed").toBool() &&
         map.property("available").toBool();}) || countVisits()!=beforeSearch+1) return 170;
-    searchBox->setProperty("text","/c/"+photo+"?garden="+camera);
+    const auto expectedLink="/garden/"+camera+"/crux/"+photo+"?gate="+camera;
+    searchBox->setProperty("text",expectedLink);
     if (!click("atlasTags") || !until([&]{return map.property("detail").property("id").toString()==photo &&
         !map.property("finding").toBool() && countVisits()==beforeSearch+2;})) return 171;
     QTest::mouseMove(window,QPoint(window->width()-4,window->height()-4));
     spin(500);
+    if (map.property("address").toString()!=expectedLink) return 171;
     capture("LocalAddress");
     const auto parents=map.property("detail").property("ancestors");
     const int last=parents.property("length").toInt()-1;
     if (last<0 || parents.property(last).property("id").toString()!=camera) return 172;
     // Never change the developer's clipboard during the macOS journey.
     if (QGuiApplication::platformName()=="offscreen" &&
-        (!click("copyAtlasAddress") || QGuiApplication::clipboard()->text()!="/c/"+photo)) return 173;
+        (!click("copyAtlasAddress") || QGuiApplication::clipboard()->text()!=expectedLink)) return 173;
     if (!click("atlasAncestor"+QString::number(last)) ||
         !until([&]{return map.property("currentId").toString()==camera &&
             map.property("available").toBool() && countVisits()==beforeSearch+3;})) {

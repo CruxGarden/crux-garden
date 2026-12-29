@@ -941,9 +941,21 @@ test('Home is a Garden with durable destinations, Gates, Grafts and marked Growt
     owner.navigate({ v: 1, id: ++id, op, ...args });
   const hello = await send('hello');
   const [root, library, apps] = hello.shortcuts;
-  const files = hello.apps.find((x) => x.role === 'files').id;
+  const files = hello.ids.files;
+  assert.ok(files && files !== library);
+  const alias = async (gardenId) =>
+    (await send('map', {
+      revision: (await get()).revision,
+      address: { cruxId: files, gardenId },
+    })).result.resolved;
+  assert.equal(await alias(apps), library);
+  assert.equal(await alias(root), null);
+  assert.ok(!hello.apps.some((x) => x.id === files || x.role === 'files'));
+  assert.ok(hello.apps.some((x) => x.role === 'migrate'));
   const page = async (gardenId) => (await send('open', { gardenId })).result;
-  assert.equal((await page(apps)).chain[0].id, root);
+  const catalog = await page(apps);
+  assert.equal(catalog.chain[0].id, root);
+  assert.ok(!catalog.items.some((x) => x.id === files));
   assert.equal((await send('open', { cruxId: files })).result.garden.id, apps);
   const state = await get();
   assert.deepEqual(
@@ -971,17 +983,35 @@ test('Home is a Garden with durable destinations, Gates, Grafts and marked Growt
       (e) => e.src === cruxId && e.dst === snapshotId && e.type === 'growth',
     ),
   );
-  assert.ok(
-    edges.find(
-      (e) => e.src === files && e.dst === library && e.type === 'graft',
-    ),
-  );
+  assert.ok(!nodes.some((n) => n.id === files));
+  assert.ok(!edges.some((e) => e.src === files || e.dst === files));
+  for (const [role, title, parent] of [
+    ['mood', 'Mood', root],
+    ['visit', 'Connect', apps],
+    ['migrate', 'Migrate', apps],
+  ]) {
+    const managed = nodes.find((n) => n.id === hello.ids[role]);
+    assert.equal(managed.title, title);
+    assert.equal(managed.modifiable, false);
+    assert.ok(edges.some((e) => e.src === parent && e.dst === managed.id && e.placement));
+    assert.equal((await send('open', { cruxId: managed.id })).result.role, role);
+  }
+  assert.equal(nodes.filter((n) => n.id === library).length, 1);
   assert.ok(
     edges.find((e) => e.src === library && e.dst === cruxId && e.placement),
   );
   const again = await restart();
   assert.deepEqual(await send('hello', {}, again.home), hello);
   const revision = (await again.get()).revision;
+  const address = { gardenId: library, cruxId, gateId: library, growthId: snapshotId };
+  assert.equal((await send('map', { address, revision }, again.home)).result.resolved, snapshotId);
+  for (const invalid of [
+    { ...address, cruxId: apps },
+    { ...address, growthId: cruxId },
+    { ...address, graftId: snapshotId },
+    { gardenId: library, cruxId: snapshotId },
+  ])
+    assert.equal((await send('map', { address: invalid, revision }, again.home)).result.resolved, null);
   assert.equal(
     (await send('version', { cruxId, snapshotId, revision }, again.home)).result
       .text,
@@ -1622,6 +1652,43 @@ test('Atlas resolves a saved identity after name reuse and denies it outside its
     cruxId: replacement.focus,
   });
   assert.equal(stillThere.teaser, 'New');
+});
+
+test('Atlas accepts a reachable Gate Crux, never an edge ID or an unrelated Crux', async (t) => {
+  const first = await session(t);
+  const library = (await first.get()).items[0].id;
+  const { randomUUID } = require('node:crypto');
+  const [cruxId, gateId, other] = [randomUUID(), randomUUID(), randomUUID()];
+  let edge;
+  const profile = await first.restart(async (db) => {
+    const { home_id: homeId, author_id: authorId } = await db.get(
+      'SELECT home_id,author_id FROM cruxes WHERE id=?',
+      [library],
+    );
+    for (const id of [cruxId, gateId, other])
+      await db.createCrux({
+        homeId, authorId, id, title: 'Same name', slug: id, gardenId: library, kind: 'page',
+      });
+    await db.createDimension({ sourceId: cruxId, targetId: gateId, type: 'gate', homeId });
+    await db.createDimension({ sourceId: other, targetId: cruxId, type: 'graft', homeId });
+    edge = (await db.get("SELECT id FROM dimensions WHERE source_id=? AND type='gate'", [cruxId])).id;
+  });
+  const { revision } = await profile.get();
+  let serial = 0;
+  async function resolve(address) {
+    return (await profile.home.navigate({ v: 1, id: ++serial, op: 'map', address, revision })).result.resolved;
+  }
+  const path = { gardenId: library, cruxId };
+  assert.equal(await resolve(path), cruxId);
+  assert.equal(await resolve({ ...path, gateId }), cruxId);
+  assert.equal(await resolve({ ...path, gateId: library }), cruxId);
+  for (const denied of [other, edge, randomUUID(), ''])
+    assert.equal(await resolve({ ...path, gateId: denied }), null);
+  assert.equal(await resolve({ ...path, gateId, graftId: other }), cruxId);
+  assert.equal(await resolve({ ...path, graftId: gateId }), null);
+  assert.equal(await resolve({ ...path, gateId, graftId: other, growthId: other }), null);
+  assert.equal(await resolve({ cruxId, gateId }), null);
+  assert.equal(await resolve({ ...path, cruxId: gateId, gateId: cruxId }), null);
 });
 
 test('Atlas inspects one reachable item without opening, mutating or disclosing source paths', async (t) => {
@@ -6188,14 +6255,14 @@ test(
     assert.equal((await next()).atlasBuilding, false);
     const first = (await next()).navigation;
     assert.equal(first.id, 1);
-    // The existing Files link follows the 13,000 membership rows.
-    assert.equal(first.result.window.total, 13001);
+    // Only the 13,000 personal rows belong to this Library.
+    assert.equal(first.result.window.total, 13000);
     assert.equal(first.result.window.ids[0], 'item-1');
     const last = (await next()).navigation;
     assert.equal(last.id, 5);
     assert.deepEqual(last.result.window.ids.slice(-2), [
+      'item-12999',
       'item-13000',
-      ids.files,
     ]);
   },
 );

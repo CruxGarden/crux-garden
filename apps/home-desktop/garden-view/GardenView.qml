@@ -21,14 +21,15 @@ Rectangle {
     readonly property bool immediate: systemStill || fixedClock
     component PaneMotion: RouteMotion { kind: RouteMotion.Pane; instant: win.immediate }
     property bool showPreview: false
-    PaneMotion { id: graphMotion; presented: win.layoutMode!==0 && !win.showPreview }
+    property bool showBrowse: false
+    PaneMotion { id: graphMotion; presented: win.layoutMode!==0 && !win.showPreview && !win.showBrowse }
     PaneMotion { id: browserMotion; presented: win.layoutMode!==2 }
     PaneMotion { id: sideMotion; presented: win.reversed }
     readonly property real graphReveal: graphMotion.progress
     readonly property real paneReveal: browserMotion.progress
     readonly property real paneSide: sideMotion.progress
     function goBack() { files.back() }
-    function showInFolder(id,origin) { return files.showInFolder(id,origin) }
+    function showInFolder(id,origin,libraryRoot=false) { return files.showInFolder(id,origin,libraryRoot) }
     function leaveFolder() { files.folderVisit=null; files.pendingReveal="" }
     function shelfOrigin() { return files.atlasReturn || files.shelfPosition() }
     function resumeFiles(entry) {
@@ -103,7 +104,8 @@ Rectangle {
     property int cursor: 0
     readonly property bool compactView:fileMode && width<910
     property bool mapOnly:false
-    property int wanted:1
+    // Atlas owns navigation. Embedded file actions only need the organizer.
+    property int wanted: embedded && !navigator ? 0 : 1
     property int layoutMode:navigator?2:compactView?(mapOnly?2:0):wanted
     property real fileWidth:0
     readonly property bool editing:fileMode && files.editing
@@ -179,7 +181,8 @@ Rectangle {
     }
     function switchView(d) {
         showPreview=navigator && d===0
-        if (showPreview) { releaseNode(); hot=-1; return }
+        showBrowse=navigator && d===1
+        if (showPreview || showBrowse) { releaseNode(); hot=-1; return }
         if (dimensions===d || (d!==2 && d!==3)) return
         const wasOverview=overview
         stopOrbit()

@@ -82,6 +82,20 @@ const auto key=[&](int code) {
     if (!wait([&]{return !view.property("filesOpen").toBool();})) return 122;
     qInfo()<<"Getting started, remote navigation, dismissal and reopening passed";
 }
+{
+    auto *moodPanel=window->findChild<QObject *>("homeMoodPanel");
+    if (!moodPanel || !wait([&]{return view.property("headerEnabled").toBool();}) ||
+        !call("openMood") || !wait([&]{return moodPanel->property("opened").toBool();},"open Mood")) return 154;
+    const auto light=window->property("lightChoice");
+    key(Qt::Key_Right);
+    if (light==window->property("lightChoice")) return 155;
+    key(Qt::Key_Left);
+    if (light!=window->property("lightChoice")) return 155;
+    capture("Mood.png");
+    key(Qt::Key_Escape);
+    if (!wait([&]{return !view.property("menuOpen").toBool();},"leave Mood")) return 156;
+    qInfo()<<"Mood changed and restored Home lighting with remote input";
+}
 auto *household=window->findChild<QObject *>("household");
 const auto houseReady=[&] {
     return household && household->property("opened").toBool() && !household->property("busy").toBool();

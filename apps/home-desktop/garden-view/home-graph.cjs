@@ -5,8 +5,9 @@ const catalog = [
   ['library', 'Library', 'home', true],
   ['apps', 'Apps', 'home', true],
   ['gyro', 'Gyro', 'home'],
+  ['mood', 'Mood', 'home'],
   ['settings', 'Settings', 'home'],
-  ['files', 'Files', 'apps'],
+  ['files', 'Library', 'apps'],
   ['photos', 'Photos', 'apps'],
   ['music', 'Music', 'apps'],
   ['films', 'Films', 'apps'],
@@ -15,6 +16,7 @@ const catalog = [
   ['books', 'Books', 'apps'],
   ['smartHome', 'Smart Home', 'apps'],
   ['migrate', 'Migrate', 'apps'],
+  ['visit', 'Connect', 'apps'],
 ];
 
 // Presentation filters only. An extension never grants permission to execute
@@ -46,10 +48,13 @@ async function installHome(db, scope, home, settings, existingRoot) {
   const { ids, filesRoot } = plan;
   if (ids.home !== home || ![home, ids.library].includes(filesRoot))
     throw Error('Unexpected Home root');
-  // The original catalog shipped with eight apps. Allocate the new
-  // identity once, before creating it, just as on first install.
-  if (!Object.hasOwn(ids, 'migrate')) {
-    ids.migrate = randomUUID();
+  // Persist new role identities together before creating their Cruxes.
+  // Existing identities, user-created names and membership stay untouched.
+  const additions = ['migrate', 'mood', 'visit'].filter(
+    (role) => !Object.hasOwn(ids, role),
+  );
+  if (additions.length) {
+    for (const role of additions) ids[role] = randomUUID();
     plan.ready = false;
     await db.putSetting(key, JSON.stringify(plan));
   }
@@ -119,9 +124,12 @@ async function installHome(db, scope, home, settings, existingRoot) {
 // never change placement. Omit hidden subtrees and foreign endpoints.
 async function mapHome(db, scope, shell, rows, hidden, indexed = false) {
   const { builtins } = shell;
+  // The service command remains addressable for shortcuts and old clients.
+  // Only Library is a destination in the map.
   const nodes = new Map(builtins);
+  nodes.delete(shell.ids.files);
   rows.forEach((r, i) => {
-    if (!hidden(i) && !nodes.has(r.id))
+    if (!hidden(i) && !builtins.has(r.id))
       nodes.set(r.id, {
         ...shell.capabilities(r.id, r.garden),
         id: r.id,

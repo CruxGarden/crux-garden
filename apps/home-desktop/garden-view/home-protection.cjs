@@ -61,7 +61,7 @@ function protection({
     };
   }
   async function checkedDrive(selected, recovery = false) {
-    rejectUnless(selected, 'Choose a backup folder in Files first.');
+    rejectUnless(selected, 'Choose a backup folder in Library first.');
     const current = await pick(directory, selected.target).catch(
       () => undefined,
     );

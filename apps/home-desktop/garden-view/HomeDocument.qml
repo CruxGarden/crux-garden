@@ -145,7 +145,7 @@ FocusScope {
         width:scroll.width; x:scroll.x; y:scroll.y; height:scroll.height
         horizontalAlignment:Text.AlignHCenter; wrapMode:Text.Wrap; maximumLineCount:3
         text:viewer.failed || canvas.status===Image.Error ?
-            "Can’t display this file here. Use Export copy in Files to open the original elsewhere." :
+            "Can’t display this file here. Use Export copy in Library to open the original elsewhere." :
             viewer.busy || canvas.status===Image.Loading ? "Opening…" : ""
     }
     Row {

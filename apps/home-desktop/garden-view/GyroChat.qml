@@ -716,13 +716,13 @@ Item {
     function changeStatus(packet) {
         if (packet.checkFailed)
             return (packet.undone ? "Undo saved" : "Change saved")+
-                ", but Atlas could not verify the result. Check Files before retrying."
+                ", but Atlas could not verify the result. Check Library before retrying."
         if (packet.error) return packet.error
         if (!packet.fileChanged && !packet.undone) return ""
         const checked=Number.isInteger(packet.checkedCount) && packet.checkedCount>0 ?
             " Atlas verified "+packet.checkedCount+(packet.checkedCount===1 ? " item." : " items.") : ""
-        return packet.undone ? "Change undone."+checked+" You can redo it in Files." :
-            "Change saved."+checked+" Ask Gyro to undo or use Undo in Files."
+        return packet.undone ? "Change undone."+checked+" You can redo it in Library." :
+            "Change saved."+checked+" Ask Gyro to undo or use Undo in Library."
     }
     function discardRequest() {
         cancel()
@@ -1039,7 +1039,7 @@ Item {
                             review.item.action==="rename" ? "New name · "+review.item.value :
                             ["move","duplicate"].includes(review.item.action) ? "To “"+review.item.value+"” in “"+review.item.destinationParent+"”" : review.item.value
                     }
-                    Note { visible:!!review.item && !review.batch; elide:Text.ElideNone; text:review.undoDetail || (review.item?.action==="editNote" ? "This replaces all text in the Note. You can undo it in Files." :
+                    Note { visible:!!review.item && !review.batch; elide:Text.ElideNone; text:review.undoDetail || (review.item?.action==="editNote" ? "This replaces all text in the Note. You can undo it in Library." :
                         review.item?.garden && review.item.action==="duplicate" ? "This copies the folder and its contents." :
                         review.item?.garden && review.item.action==="trash" ?
                         "This moves the folder and its contents to Trash." : "Only this Home will make the change.") }
@@ -1799,7 +1799,7 @@ Item {
                 visible:!chat.reader && !search.exit.running
                 width:parent.width; height:parent.height; spacing:10
                 Text {
-                    text:"Find in Files"; color:chat.host.ink
+                    text:"Find in Library"; color:chat.host.ink
                     font.family:outfitFamily; font.pixelSize:chat.host.sky.topicTitle
                 }
                 Text {
@@ -1997,7 +1997,7 @@ Item {
         visible:chat.active
         enabled:!chat.busy
         objectName:chat.createNext?"gyroCancelFiles":""
-        x:wikiButton.visible ? 188 : 276; width:144; text:chat.createNext?"Cancel files":"Find in Files"
+        x:wikiButton.visible ? 188 : 276; width:144; text:chat.createNext?"Cancel files":"Find in Library"
         onClicked:{
             if (chat.createNext) chat.createNext=false
             else chat.beginSearch("")

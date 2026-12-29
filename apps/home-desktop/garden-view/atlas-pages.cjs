@@ -42,7 +42,10 @@ async function atlasPages(
   const home = shell.ids.home;
   const { authorId, homeId } = scope;
   const run = (sql, args = []) => db.run(sql, args);
-  const builtins = [...shell.builtins.values()];
+  // Exclude the organizer command from both the built-in list and the
+  // membership walk. A personal item actually named Files remains visible.
+  const managed = [...shell.builtins.values()];
+  const builtins = managed.filter((node) => node.id !== shell.ids.files);
   const cache = await prepareCache(
     db,
     persistent,
@@ -86,7 +89,7 @@ async function atlasPages(
       AND c.id NOT IN (SELECT value->>'id' FROM json_each(?))
       ${range}
     ORDER BY c.rowid`,
-        [authorId, homeId, homeId, builtins, ...params],
+        [authorId, homeId, homeId, managed, ...params],
       );
     if (!persistent) await members('', []);
     else {
@@ -383,29 +386,46 @@ async function atlasPages(
       typeof address !== 'object' ||
       Array.isArray(address) ||
       Object.keys(address).some(
-        (key) => !['gardenId', 'cruxId'].includes(key),
+        (key) => !['gardenId', 'cruxId', 'gateId', 'graftId', 'growthId'].includes(key),
       ) ||
       Object.values(address).some(
         (value) => typeof value !== 'string' || !value || value.length > 128,
       )
     )
       return null;
-    const { cruxId, gardenId } = address;
-    const id = cruxId ?? gardenId ?? home;
+    const { cruxId, gardenId, gateId, graftId, growthId } = address;
+    // An earlier Home could copy an address for Apps > Files. Accept
+    // that one trusted command identity only in its original context.
+    const organizer = cruxId === shell.ids.files && !!cruxId;
+    if (organizer && gardenId && gardenId !== shell.ids.apps) return null;
+    const id = organizer ? shell.ids.library : (cruxId ?? gardenId ?? home);
     const row = await db.get(
-      'SELECT garden,parent FROM atlas_nodes WHERE id=?',
+      'SELECT garden,parent,version FROM atlas_nodes WHERE id=?',
       [id],
     );
     if (!row || (!cruxId && !row.garden)) return null;
-    if (
-      cruxId &&
-      gardenId &&
-      (row.parent !== gardenId ||
-        !(await db.get('SELECT 1 FROM atlas_nodes WHERE id=? AND garden=1', [
-          gardenId,
-        ])))
-    )
+    if (!organizer && cruxId && gardenId && (row.version || row.parent !== gardenId))
       return null;
+    if (gateId || graftId || growthId) {
+      if (!cruxId || !gardenId || organizer) return null;
+      // Membership provides an inverse Gate. Other origins and lateral
+      // connections must be visible relationships of this exact Crux.
+      if (gateId && gateId !== row.parent && !(await db.get(
+        "SELECT 1 FROM atlas_links WHERE src=? AND dst=? AND type='gate'",
+        [cruxId, gateId],
+      ))) return null;
+      if (graftId && !(await db.get(
+        `SELECT 1 FROM atlas_links WHERE src=? AND dst=? AND type='graft'
+         UNION ALL SELECT 1 FROM atlas_links WHERE src=? AND dst=? AND type='graft' LIMIT 1`,
+        [cruxId, graftId, graftId, cruxId],
+      ))) return null;
+      // Versions are addressed through their owning Crux. Resolve all
+      // other contexts on that owner before selecting the snapshot.
+      if (growthId) return (await db.get(
+        'SELECT id FROM atlas_nodes WHERE version=1 AND id=? AND parent=?',
+        [growthId, cruxId],
+      ))?.id ?? null;
+    }
     return id;
   }
   // Saved references are private to this Home profile. Resolve the names,

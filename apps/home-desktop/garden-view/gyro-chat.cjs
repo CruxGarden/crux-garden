@@ -30,10 +30,10 @@ function conversationStore(db, profile, scope, gyroId) {
 const { asksAboutFiles } = require('./GyroRequests.js');
 
 function fileHelp(mode) {
-  const settings = 'Check Files → More actions → Gyro in Files.';
+  const settings = 'Check Library → More actions → Gyro in Library.';
   if (mode === 'off')
     return (
-      'Gyro in Files is Off. I can navigate, but file searches and changes are disabled. ' +
+      'Gyro in Library is Off. I can navigate, but file searches and changes are disabled. ' +
       settings
     );
   if (mode === 'busy')
@@ -226,7 +226,7 @@ function chatSession(
     ) {
       check(
         selection?.model,
-        'Choose a model before asking Gyro to manage Files.',
+        'Choose a model before asking Gyro to manage your Library.',
       );
       const approve = op === 'confirmAction';
       const choosing = op === 'chooseAction';
@@ -305,7 +305,7 @@ function chatSession(
         valid(job);
         check(
           expected,
-          'Allow Search and drafts in Files and finish any import first.',
+          'Allow Search and drafts in Library and finish any import first.',
         );
         // No journal, listings, file bodies or transcript. Never emit model
         // output as chat, execute it or send it to another provider.
@@ -325,7 +325,7 @@ function chatSession(
         valid(job);
         check(
           intent,
-          'Could not suggest a single change. Include the exact names or use Files.',
+          'Could not suggest a single change. Include the exact names or use Library.',
         );
       } else {
         intent =
@@ -339,7 +339,7 @@ function chatSession(
         return serial(async () => {
           const hit = await files.locate(intent.name, picks);
           valid(job);
-          check(hit, 'Allow Search in Files and finish any import first.');
+          check(hit, 'Allow Search in Library and finish any import first.');
           const ambiguity = resolveMatch(hit);
           if (ambiguity) return ambiguity;
           check(!hit.error, hit.error);
@@ -356,7 +356,7 @@ function chatSession(
         valid(job);
         check(
           plan,
-          'Allow Search and drafts in Files and finish any import first.',
+          'Allow Search and drafts in Library and finish any import first.',
         );
         const ambiguity = resolveMatch(plan);
         if (ambiguity) return ambiguity;
@@ -391,7 +391,7 @@ function chatSession(
           );
           job.committing = true;
         });
-        check(change, 'Could not make this change. Check Files and try again.');
+        check(change, 'Could not make this change. Check Library and try again.');
         selected.lastChange = change.ticket;
         return {
           fileChanged: true,
@@ -414,7 +414,7 @@ function chatSession(
         valid(job);
         check(
           files.draftRevision(),
-          'Allow Search and drafts in Files and finish any import first.',
+          'Allow Search and drafts in Library and finish any import first.',
         );
         check(
           text?.trim() && topic.turns.length % 2 === 0 && text.length <= 12000,
@@ -461,7 +461,7 @@ function chatSession(
       valid(job);
       check(
         expected,
-        'Allow Search and drafts in Files and finish any import first.',
+        'Allow Search and drafts in Library and finish any import first.',
       );
       const text = topic.turns.at(-1);
       if (localExport) {
@@ -516,7 +516,7 @@ function chatSession(
         if (!job.committing) valid(job);
         throw new Notice(
           localExport
-            ? 'Could not export this answer. Check Files access and available space.'
+            ? 'Could not export this answer. Check Library access and available space.'
             : 'Could not save this file. Check the Library, permissions and connection. Generated files may expire.',
         );
       }
@@ -538,12 +538,12 @@ function chatSession(
       valid(job);
       check(
         result,
-        'Search is unavailable. Check Gyro in Files or finish the current import.',
+        'Search is unavailable. Check Gyro in Library or finish the current import.',
       );
       if (result.indexing) return { indexing: true };
       check(
         !result.ambiguous,
-        'I can’t tell these files apart. Choose one in Files.',
+        'I can’t tell these files apart. Choose one in Library.',
       );
       const matches = new Map();
       const choices = result.matches.slice(0, 6).map((row) => {
@@ -575,7 +575,7 @@ function chatSession(
       check(result, message);
       check(
         result.mediaKind || typeof result.text === 'string',
-        'Preview unavailable. Use Export copy in Files.',
+        'Preview unavailable. Use Export copy in Library.',
       );
       return { reader: result };
     }
@@ -953,7 +953,7 @@ function chatSession(
       );
       check(
         await serial(() => files.draftRevision()),
-        'Allow Search and drafts in Files first.',
+        'Allow Search and drafts in Library first.',
       );
     }
     if (selected.cloud) {

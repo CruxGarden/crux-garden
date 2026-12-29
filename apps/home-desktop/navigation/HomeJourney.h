@@ -127,7 +127,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (!panel || !wifi || !settings || !window->setProperty("customizing", true) ||
             !wait([&]{return settings->opacity()==1 && settings->height()>0;})) return 221;
         const int wifiRow=view.property("wifiRow").toInt();
-        if (wifiRow!=5) return 222;
+        if (wifiRow!=6) return 222;
         for (int i=0; i<wifiRow; ++i) if (!call("vertical", {1})) return 223;
         if (view.property("choiceRow").toInt()!=wifiRow) return 223;
         capture("DeviceSettings.png");
@@ -1017,13 +1017,13 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         });
         nav.header(2);
         nav.header(1);
-        if (!settled(1) || !at({},"Library") || !nav.canBack() || nav.canForward() ||
+        if (!settled(1) || !at("Home","Library") || !nav.canBack() || nav.canForward() ||
             !wait([&]{return !earlier.isEmpty();})) return 211;
         const auto page=nav.page();
         const auto route=nav.route();
         const QPointer<QQuickItem> focus=window->activeFocusItem();
         files.navigationReply(earlier);
-        if (!settled(1) || !at({},"Library") || nav.page()!=page || nav.route()!=route ||
+        if (!settled(1) || !at("Home","Library") || nav.page()!=page || nav.route()!=route ||
             window->activeFocusItem()!=focus || !nav.canBack() || nav.canForward()) return 212;
         nav.back();
         if (!settled(0) || !at({},"Home") || nav.canBack() || !nav.canForward()) return 213;
@@ -1036,7 +1036,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             !wait([&]{return !window->property("returning").toBool() &&
                 view.property("headerEnabled").toBool();}) || !at({},"Home")) return 241;
         sideClick(Qt::ForwardButton);
-        if (!settled(1) || !at({},"Library") || nav.canForward()) return 242;
+        if (!settled(1) || !at("Home","Library") || nav.canForward()) return 242;
         sideClick(Qt::BackButton);
         if (!settled(0) || !at({},"Home") || nav.canBack()) return 243;
     }
@@ -1067,8 +1067,80 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (!wait([&]{return locations->property("opened").toBool();})) return 138;
     capture("TrailMenu.png");
     auto chooser=engine.newQObject(trail);
+    const auto entries=chooser.property("locations");
+    const QStringList expectedEntries{"Home","Library","Apps","Gyro","Mood","Settings","Browse privately"};
+    for (int i=0;i<expectedEntries.size();++i)
+        if (entries.property(i).property("title").toString()!=expectedEntries[i]) return 151;
+    chooser.property("visit").callWithInstance(chooser,{4});
+    auto *moodPanel=window->findChild<QObject *>("homeMoodPanel");
+    if (!moodPanel || !wait([&]{return moodPanel->property("opened").toBool();},"Mood from Home") ||
+        !call("backHome") || !wait([&]{return trail->property("actionable").toBool();}) ||
+        !click(trail->findChild<QQuickItem *>("trailCurrent")) ||
+        !wait([&]{return locations->property("opened").toBool();})) return 152;
     chooser.property("visit").callWithInstance(chooser,{1});
-    if (!settled(1) || nav.count() || !at({},"Library")) return 51;
+    {
+        const auto names=nav.destinations()["ids"].toMap();
+        const auto homeId=names["home"].toString(), libraryId=names["library"].toString();
+        const auto rootPath="/garden/"+homeId;
+        const auto path=rootPath+"/crux/"+libraryId;
+        if (nav.route()!=rootPath || nav.parseAddress(rootPath)["gardenId"]!=homeId ||
+            nav.parseAddress(path+"?gate="+homeId)["gateId"]!=homeId) return 151;
+        for (const auto &bad : QStringList{"/garden/"+libraryId, rootPath+"?gate="+libraryId,
+                 path+"/",path+"?gate=",path+"?gate="+homeId+"&gate="+homeId,"/c/"+libraryId})
+            if (!nav.parseAddress(bad)["invalid"].toBool()) return 151;
+        const auto origin=names["apps"].toString(), version=names["gyro"].toString();
+        const auto options=nav.parseAddress(path+"?growth="+version+"&gate="+homeId+"&graft="+origin);
+        if (options.size()!=5 || nav.addressFor(libraryId,homeId,options)!=
+            path+"?gate="+homeId+"&graft="+origin+"&growth="+version) return 151;
+        auto *rootMap=window->findChild<QQuickItem *>("homeMap");
+        const auto ready=[&]{
+            return rootMap && view.property("mapOpen").toBool() && rootMap->property("canStep").toBool() &&
+                rootMap->property("routeProgress").toReal()==1 && rootMap->property("address").toString()==path;
+        };
+        if (!wait(ready,"opening Library inside Atlas") || !rootMap->property("showBrowse").toBool()) return 153;
+        const auto addressBar=rootMap->findChild<QQuickItem *>("atlasUrl");
+        const auto parentCrumb=rootMap->findChild<QQuickItem *>("atlasParent");
+        if (!addressBar || !parentCrumb || addressBar->isVisible() || !parentCrumb->isVisible()) return 153;
+        capture("LibraryRoot.png");
+        auto activePane=engine.newQObject(rootMap);
+        const auto visits=activePane.property("backTrail").property("length").toInt();
+        if (!call("choose",{5,1}) || !wait([&]{
+            return ready() && addressBar->isVisible() && !parentCrumb->isVisible() &&
+                addressBar->property("text").toString()==path;
+        },"URL only")) return 153;
+        capture("LibraryUrl.png");
+        if (!call("choose",{5,0}) || !wait([&]{
+            return ready() && !addressBar->isVisible() && parentCrumb->isVisible() &&
+                activePane.property("backTrail").property("length").toInt()==visits;
+        },"friendly names")) return 153;
+        for (auto name:{"atlasGraph","atlasMeta","atlasBrowse"}) {
+            if (!click(rootMap->findChild<QQuickItem *>(name)) || !wait([&]{
+                return ready() && rootMap->property("showBrowse").toBool()==(QString(name)=="atlasBrowse") &&
+                    rootMap->property("showPreview").toBool()==(QString(name)=="atlasMeta");
+            },"switching Library views")) return 154;
+        }
+        if (!click(rootMap->findChild<QQuickItem *>("atlasOpen")) ||
+            !wait([&]{return view.property("filesOpen").toBool() && !view.property("mapOpen").toBool();},
+                "organizing Library")) return 155;
+        auto *organizer=window->findChild<QObject *>("homeFiles");
+        if (!organizer || !wait([&]{return organizer->property("routeProgress").toReal()==1;}) ||
+            !QMetaObject::invokeMethod(organizer,"goBack") || !wait(ready,"return to Library") ||
+            !rootMap->property("showBrowse").toBool()) return 155;
+        auto *backButton=rootMap->findChild<QQuickItem *>("atlasBack");
+        if (!backButton || !click(parentCrumb) || !wait([&]{
+            // The history row gains its first button on this visit. Wait for
+            // the positioner to lay it out before sending the mouse event.
+            return rootMap->property("address").toString()==rootPath && backButton->isVisible() &&
+                backButton->isEnabled() && backButton->parentItem()->width()>=backButton->width()*2;
+
+        },"Library up to Home") || !click(backButton) ||
+            !wait(ready,"Back to Library") || !QMetaObject::invokeMethod(rootMap,"dismissed") ||
+            !wait([&]{return !view.property("mapOpen").toBool() && !view.property("filesOpen").toBool();}) ||
+            !settled(0)) return 51;
+    }
+    // Arrow navigation can cross the preview without launching the organizer.
+    if (!call("horizontal",{1}) || !settled(1) || nav.count() ||
+        !at("Home","Library") || view.property("filesOpen").toBool()) return 51;
     nav.change(false,"Observatory");
     if (!settled(1) || !nav.page()["breadcrumb"].toString().endsWith("Observatory")) return 52;
     const auto garden = nav.page()["garden"].toMap()["id"].toString();
@@ -1119,9 +1191,18 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (!click(trail->findChild<QQuickItem *>("trailCurrent")) ||
             !wait([&]{return locations->property("opened").toBool();})) return 221;
         const auto list=chooser.property("locations");
-        const int last=list.property("length").toInt()-1;
-        if (last<0 || !list.property(last).property("privateView").toBool()) return 222;
-        auto enter=chooser.property("visit").callWithInstance(chooser,{last});
+        int privateIndex=-1;
+        for (int i=0;i<list.property("length").toInt();++i)
+            if (list.property(i).property("privateView").toBool()) privateIndex=i;
+        if (privateIndex<0) return 222;
+        QPointer<QQuickItem> ordinary=window->findChild<QQuickItem *>("atlasWorkspace");
+        auto enter=chooser.property("visit").callWithInstance(chooser,{privateIndex});
+        // The ordinary workspace visited from Library is retired on entry.
+        // Wait for Loader's deferred deletion before finding private controls.
+        if (!wait([&]{
+            QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+            return !ordinary;
+        },"retire regular Atlas")) return 222;
         if (enter.isError()) qWarning()<<enter.toString();
         QPointer<QQuickItem> desk=window->findChild<QQuickItem *>("atlasWorkspace");
         QPointer<QQuickItem> left=window->findChild<QQuickItem *>("homeMap");
@@ -1524,12 +1605,26 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     map.property("openSelection").callWithInstance(map);
     if (!settled(2) || !wait([&]{return revealed(atlas)==0;})) return 62;
     const auto section=nav.page()["role"].toString();
-    if (!at({},"Apps")) return 143;
+    if (!at("Home","Apps")) return 143;
     capture("TrailApps.png");
     if (!call("backHome") || !wait([&] {
         return view.property("mapOpen").toBool() && revealed(atlas)==1 &&
                map.property("currentId").toString()==ids["apps"].toString() && nav.canForward();
     })) return 211;
+    // Reuse the same Atlas and shelf, and keep the caller's route.
+    const auto libraryId=ids["library"].toString();
+    if (!choose(libraryId)) return 157;
+    auto *organizer=window->findChild<QObject *>("homeFiles");
+    if (!organizer) return 158;
+    map.property("openSelection").callWithInstance(map);
+    if (!wait([&]{return view.property("filesOpen").toBool() && !view.property("mapOpen").toBool()
+            && organizer->property("currentId").toString()==libraryId && revealed(organizer)==1;},
+            "Atlas to Library")) return 158;
+    if (!QMetaObject::invokeMethod(organizer,"goBack") || !wait([&]{
+            return view.property("mapOpen").toBool() && !view.property("filesOpen").toBool()
+                && revealed(atlas)==1 && atlas->property("currentId").toString()==libraryId;
+        },"Library back to Atlas")) return 159;
+    qInfo()<<"Atlas opened Library and Back restored the selected node";
     map.property("dismissed").callWithInstance(map);
     if (!wait([&]{return revealed(atlas)==0;}) || !settled(1) ||
         nav.page()["cruxId"].toString()!=note || !call("openDestination")) return 61;
@@ -1542,6 +1637,10 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         {"return",QJsonArray{section,nav.page()["item"].toMap()["title"].toString(),
         window->findChild<QObject *>("homeFiles")->property("currentId").toString()==note}}};
     observed.insert("atlas",QJsonArray{atlasMatches,returnedToGraph});
+    QJsonArray homeActions;
+    for (int i=0;i<entries.property("length").toInt();++i)
+        homeActions.append(entries.property(i).property("title").toString());
+    observed.insert("home-actions",homeActions);
     auto *pane=window->findChild<QObject *>("homeFiles");
     if(!pane) return 63;
     auto *manager=pane->findChild<QObject *>("fileManager");
@@ -1641,13 +1740,16 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (!wait([&]{return atlas->property("available").toBool() &&
         map.property("selected").property("version").toBool();})) return 77;
     const auto versionId=atlas->property("currentId").toString();
+    const auto versionRoute=nav.parseAddress(atlas->property("address").toString());
+    if (versionRoute["cruxId"]!=note || versionRoute["growthId"]!=versionId ||
+        versionRoute["gardenId"].toString().isEmpty()) return 77;
     map.property("dismissed").callWithInstance(map);
     if (!mutate("edit","Afternoon in the Garden") || !call("openDestination") ||
         !wait([&]{return idle() && pane->property("currentId").toString()==note;})) return 78;
     filesView.property("showCrux").callWithInstance(filesView,{false});
     ui.property("menu").callWithInstance(ui,{"Crux",index});
-    if (!ui.property("actions").callWithInstance(ui).toVariant().toStringList().contains("Growth")) return 90;
-    ui.property("action").callWithInstance(ui,{"Growth"});
+    if (!ui.property("actions").callWithInstance(ui).toVariant().toStringList().contains("Versions")) return 90;
+    ui.property("action").callWithInstance(ui,{"Versions"});
     if (!wait([&]{return view.property("mapOpen").toBool() && atlas->property("available").toBool()
         && atlas->property("currentId").toString()==note;})) return 79;
     const auto links=map.property("neighbors").toVariant().toList();
@@ -1745,7 +1847,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     ui.property("closeDraft").callWithInstance(ui);
     if (!wait(idle)) return 165;
     capture("Files.png");
-    if (!checkMap(pane)) return 95;
+    ui.property("setMode").callWithInstance(ui,{1});
+    if (!wait([&]{return pane->property("graphReveal").toReal()==1;}) || !checkMap(pane)) return 95;
     const int noteChildren=focusCheck(filesView);
     if (noteChildren!=0) return 113;
     observed.insert("map-focus",QJsonArray{homeChildren,appChildren,noteChildren});
@@ -1835,8 +1938,11 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     filesView.property("dismissed").callWithInstance(filesView);
     const auto migration=ids["migrate"].toString();
     if(migration.isEmpty() || !call("showSection",{2}) || !settled(2)) return 160;
-    const int last=view.property("shelfCatalog").property("length").toInt()-1;
-    if(view.property("apps").property(last).property("id").toString()!=migration) return 161;
+    const auto shelfApps=view.property("apps");
+    int last=0;
+    while(last<shelfApps.property("length").toInt() &&
+          shelfApps.property(last).property("id").toString()!=migration) ++last;
+    if(last==shelfApps.property("length").toInt()) return 161;
     view.setProperty("appIndex",0);
     if(!call("vertical",{1})) return 162;
     const int steps=last-view.property("appIndex").toInt();

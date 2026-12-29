@@ -68,7 +68,7 @@ Rectangle {
     }
 
     readonly property string category: item.version ? "Saved version" : item.note ? "Note" :
-        item.garden ? (item.role ? "Collection" : "Folder") : item.role ? "App" : item.type || "Crux"
+        item.garden ? (item.role ? "Collection" : "Folder") : item.role ? "App" : item.type || "Item"
     function dateText(value) {
         if (value == null || value === "") return ""
         const dt=new Date(value)
@@ -116,7 +116,7 @@ Rectangle {
     Ink {
         visible: !pane.item.id
         anchors.centerIn:parent; width:parent.width-2*pane.pad; horizontalAlignment:Text.AlignHCenter
-        text: pane.host.previewFailed ? "Details unavailable" : !pane.host.previewId ? "Select a Crux" : ""
+        text: pane.host.previewFailed ? "Details unavailable" : !pane.host.previewId ? "Select an item" : ""
         color:pane.host.mood.secondary
     }
     Flickable {
@@ -180,6 +180,7 @@ Rectangle {
                 width:parent.width; spacing:8
                 Flow {
                     id:crumbs
+                    visible:!pane.host.urls
                     width:pane.small || !copyButton.visible || showFolder.visible ? parent.width : parent.width-copyButton.width-parent.spacing
                     spacing:6
                     Repeater {
@@ -207,8 +208,8 @@ Rectangle {
                 }
                 PathButton {
                     id:copyButton; objectName:"copyAtlasAddress"; visible:!host.privateView
-                    text:copied.running ? "Copied" : "Copy address"
-                    onClicked:if (pane.item.id && pane.host.navigation.copyAddress(pane.item.id,!!pane.item.garden))
+                    text:copied.running ? "Copied" : "Copy link"
+                    onClicked:if (pane.item.id && pane.host.copyLink(pane.item))
                         copied.restart()
                 }
             }
@@ -301,7 +302,7 @@ Rectangle {
                         Ink {width:parent.width-94; text:modelData.title; maximumLineCount:1; elide:Text.ElideRight}
                         Ink {width:94; horizontalAlignment:Text.AlignRight; color:host.mood.secondary
                             text:modelData.garden ? (pane.item.role==="home"?"Collection":"Folder") :
-                                modelData.note?"Note":modelData.version?"Version":pane.item.role==="apps"?"App":"Crux" }
+                                modelData.note?"Note":modelData.version?"Version":pane.item.role==="apps"?"App":"Item" }
                     }
                 }
             }

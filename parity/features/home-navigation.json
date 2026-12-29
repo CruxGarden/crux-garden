@@ -1,6 +1,6 @@
 {
   "title": "Navigate Home as a Garden",
-  "goal": "Use the same Crux identities from the shelf, the 3D map and Files.",
+  "goal": "Use the same Crux identities in Library, Atlas and Apps.",
   "criteria": [
     {
       "id": "AC-home-navigation-1",
@@ -14,6 +14,7 @@
         "Apps",
         "Gyro",
         "Library",
+        "Mood",
         "Settings"
       ]
     },
@@ -24,7 +25,7 @@
         "desktop"
       ],
       "test": "return",
-      "expect": "Open Apps from the map and go back to the same personal Crux in Library and Files.",
+      "expect": "Open Apps from the map and go back to the same personal Crux in Library.",
       "expected": [
         "apps",
         "First light",
@@ -49,7 +50,7 @@
       "level": "ui",
       "require": ["desktop"],
       "test": "growth",
-      "expect": "Mark a note, review and restore it from Files, then undo without changing its Garden.",
+      "expect": "Mark a note, review and restore it from Library, then undo without changing its Garden.",
       "expected": ["Morning in the Garden", "Afternoon in the Garden", true]
     },
     {
@@ -73,7 +74,7 @@
       "level": "ui",
       "require": ["desktop"],
       "test": "route-motion",
-      "expect": "Close Garden Map, expand and reverse Files, swap sides and return from map only to the same split and Crux.",
+      "expect": "Close Atlas and verify Library. Exercise the shared split layout, interrupted expansion, side swap and return to the same Crux.",
       "expected": [0, 1, true]
     },
     {
@@ -81,8 +82,8 @@
       "level": "ui",
       "require": ["desktop"],
       "test": "map-focus",
-      "expect": "Light the selected Crux and its direct children in Home, Apps and Files. Hover previews one distant pearl without moving the selection.",
-      "expected": [4, 9, 0]
+      "expect": "Light the selected Crux and its direct children in Home, Apps and Library. Hover previews one distant pearl without moving the selection.",
+      "expected": [5, 9, 0]
     },
     {
       "id": "AC-home-navigation-9",
@@ -155,6 +156,14 @@
       "test": "source-review",
       "expect": "Review an unavailable watched folder, find the prior success in Source checks and retry after the same folder returns.",
       "expected": true
+    },
+    {
+      "id": "AC-home-navigation-18",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "home-actions",
+      "expect": "Choose Mood from Home. Switch between Browse, Graph and Meta in Library and come back to the same Crux.",
+      "expected": ["Home", "Library", "Apps", "Gyro", "Mood", "Settings", "Browse privately"]
     }
   ]
 }

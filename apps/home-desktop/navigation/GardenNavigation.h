@@ -461,16 +461,56 @@ public:
         request(target,Push,origin);
     }
     // Browsing quickly may supersede an inspection, never a map operation.
+    // Addresses are public identities. The shell's internal lookup requests
+    // can omit a parent during discovery and must never appear on the clipboard.
     Q_INVOKABLE QVariantMap parseAddress(const QString &route) const {
-        QJsonObject fields;
-        if (!parse(route, fields)) return {{"invalid", true}};
-        return fields.toVariantMap();
+        static const QString uuid =
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+        static const QRegularExpression path(
+            "\\A/garden/(" + uuid + ")(?:/crux/(" + uuid + "))?\\z");
+        static const QRegularExpression option(
+            "\\A(gate|graft|growth)=(" + uuid + ")\\z");
+        const QVariantMap invalid{{"invalid",true}};
+        if (shortcuts.isEmpty() || route.size()>320) return invalid;
+        const auto parts=route.split('?');
+        const auto match=path.match(parts.first());
+        if (!match.hasMatch() || parts.size()>2) return invalid;
+        const auto garden=match.captured(1).toLower();
+        const auto item=match.captured(2).toLower();
+        const auto root=shortcuts[0].toString();
+        QVariantMap fields{{"gardenId",garden}};
+        if (item.isEmpty()) return garden==root && parts.size()==1 ? fields : invalid;
+        if (item==root) return invalid;
+        fields.insert("cruxId",item);
+        if (parts.size()==2) {
+            const auto parameters=parts.last().split('&');
+            for (const auto &parameter:parameters) {
+                const auto pair=option.match(parameter);
+                const auto key=pair.captured(1)+"Id";
+                if (!pair.hasMatch() || fields.contains(key)) return invalid;
+                fields.insert(key,pair.captured(2).toLower());
+            }
+        }
+        return fields;
     }
-    Q_INVOKABLE bool copyAddress(const QString &id, bool garden) const {
+    Q_INVOKABLE QString addressFor(const QString &id, const QString &parent, const QVariantMap &context) const {
+        if (shortcuts.isEmpty() || id.isEmpty()) return {};
+        const bool root=id==shortcuts[0].toString();
+        QString route=root ? "/garden/"+id : "/garden/"+parent+"/crux/"+id;
+        QVariantMap expected{{"gardenId",root?id:parent}};
+        if (!root) expected.insert("cruxId",id);
+        for (const QString key:{"gate","graft","growth"}) {
+            const auto value=context.value(key+"Id").toString();
+            if (value.isEmpty()) continue;
+            route+=(route.contains('?') ? "&" : "?")+key+"="+value;
+            expected.insert(key+"Id",value);
+        }
+        return parseAddress(route)==expected ? route : QString();
+    }
+    Q_INVOKABLE bool copyAddress(const QString &id, const QString &parent, const QVariantMap &context) const {
         if (privateBrowsing) return false;
-        const QString route = garden ? home(id) : "/c/" + id;
-        QJsonObject fields;
-        if (!parse(route, fields) || fields.size() != 1) return false;
+        const auto route = addressFor(id, parent, context);
+        if (route.isEmpty()) return false;
         auto *board = QGuiApplication::clipboard();
         if (!board) return false;
         board->setText(route);
@@ -522,7 +562,12 @@ public:
     QString error() const { return message; }
     bool canBack() const { return !past.empty(); }
     bool canForward() const { return !future.empty(); }
-    QString route() const { return current.route; }
+    QString route() const {
+        const auto chain = shown["chain"].toArray();
+        const auto parent = !shown["cruxId"].toString().isEmpty() ? shown["garden"].toObject() :
+            chain.size()>1 ? chain.at(chain.size()-2).toObject() : QJsonObject{};
+        return addressFor(shown["item"].toObject()["id"].toString(), parent["id"].toString(), {});
+    }
     Q_INVOKABLE int accept() {
         if (staged.isEmpty())
             return -1;

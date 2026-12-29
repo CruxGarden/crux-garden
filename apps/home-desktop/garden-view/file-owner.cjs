@@ -345,7 +345,7 @@ async function openFiles(
       const mode = access();
       if (mode === 'off')
         return {
-          error: 'Gyro is off in Files. You can still use Files directly.',
+          error: 'Gyro is off in Library. You can still use Library directly.',
         };
       if (expected !== revision || pending || staged)
         return { error: 'Finish the current Files action first.' };
@@ -365,7 +365,7 @@ async function openFiles(
       if (kind === 'find') return { action: 'find', title };
       if (mode !== 'drafts')
         return {
-          error: 'Gyro can only search. Review Gyro in Files under Options.',
+          error: 'Gyro can only search. Review Gyro in Library under Options.',
         };
       const garden = kind === 'create garden',
         token = randomUUID();
@@ -1378,7 +1378,7 @@ async function openFiles(
           return {
             revision,
             error:
-              'Could not update library access. Reopen Files and check the folder.',
+              'Could not update library access. Reopen Library and check the folder.',
           };
         }
       }
@@ -1675,7 +1675,7 @@ async function openFiles(
         }
         return {
           revision,
-          error: 'The folder changed. Reopen Files to try again.',
+          error: 'The folder changed. Reopen Library to try again.',
         };
       }
       if (
@@ -2560,7 +2560,9 @@ async function openFiles(
           tabs: [ids.home, ids.library, ids.apps].map(
             (id) => builtins.get(id).title,
           ),
-          apps: [...builtins.values()].filter((x) => x.parentId === ids.apps),
+          apps: [...builtins.values()].filter(
+            (x) => x.parentId === ids.apps && x.id !== ids.files,
+          ),
         };
       if (op === 'map' && packet.countOnly === true) {
         if (
@@ -2925,6 +2927,8 @@ async function openFiles(
       }
       const destination = builtins.get(page.item.id);
       if (destination) page.item.title = destination.title;
+      if (destination?.role === 'apps' && page.items)
+        page.items = page.items.filter((item) => item.id !== ids.files);
       let item = rowIds ? rows[byId(page.item.id)] : null;
       if (!rowIds && !destination) {
         item = await db.get(
@@ -3090,7 +3094,7 @@ async function openFiles(
             if (!change)
               return {
                 error:
-                  'No recent Gyro change to undo. Check Files for other changes.',
+                  'No recent Gyro change to undo. Check Library for other changes.',
               };
             return {
               review: change.review,
@@ -3251,7 +3255,7 @@ async function openFiles(
           if (!allowed()) return;
           return current
             ? { focusId: row.id, revision }
-            : { error: 'Check the full title in Files.' };
+            : { error: 'Check the full title in Library.' };
         },
         async find(query) {
           if (!canFind()) return;
