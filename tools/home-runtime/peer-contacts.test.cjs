@@ -7328,11 +7328,24 @@ test(
       /Fern would like to visit/,
     );
     await button('Accept visit').click();
+    // Both peers gather ICE candidates and verify the saved contact before
+    // showing digits. Wait for the same comparison step as the TV visit,
+    // without changing the shorter timeout for ordinary UI interactions.
     const digits = await Promise.all(
-      [page, visitor].map((p) => p.locator('.visit-number').innerText()),
+      [page, visitor].map(async (p, index) => {
+        await p
+          .getByRole('button', { name: 'Numbers match', exact: true })
+          .waitFor({ timeout: 32000 });
+        const expected = index === 0 ? 'Fern' : 'Owner';
+        await p
+          .getByText('Saved contact verified · ' + expected, { exact: true })
+          .waitFor();
+        return p.locator('.visit-number').innerText();
+      }),
     );
-    assert.match(digits[0], /^\d{4} \d{4}$/);
-    assert.equal(digits[0], digits[1]);
+    // Keep verification digits out of assertion diagnostics.
+    assert.ok(/^\d{4} \d{4}$/.test(digits[0]));
+    assert.ok(digits[0] === digits[1], 'Saved visit comparison mismatch');
     await button('Numbers match').click();
     await press('Numbers match');
     const message = page.getByRole('textbox', {
