@@ -21,9 +21,18 @@ C.Popup {
     enter: RouteTransition { entering:true }
     exit: RouteTransition { entering:false }
     closePolicy: C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
-    background: Rectangle { color: mood.host.finishColors.panel; radius: mood.host.sky.sheetRadius }
-    onOpened: { scroll.contentY=0; rows.itemAt(0).forceActiveFocus(Qt.TabFocusReason) }
+    background: Rectangle {
+        color: mood.host.finishColors.panel
+        radius: mood.host.sky.sheetRadius
+        ClassicBevel { visible:mood.host.classic; anchors.fill:parent }
+    }
+    onOpened: { scroll.contentY=0; rows.itemAt(host.custom?4:0).forceActiveFocus(Qt.TabFocusReason) }
 
+    MoodGallery {
+        id: gallery
+        host:mood.host
+        onChosen:key=>{ mood.host.setInterface(key); close(); mood.close() }
+    }
     contentItem: Flickable {
         id: scroll
         clip: true
@@ -45,18 +54,24 @@ C.Popup {
             }
             Repeater {
                 id: rows
-                model: ["Light","Weather","Icons","Garden sound","Done"]
+                model: ["Light","Weather","Icons","Garden sound","Interface","Templates","Done"]
                 delegate: C.Button {
                     id: row
                     required property string modelData
                     required property int index
-                    readonly property int category: [2,4,3,-1,-1][index]
+                    objectName:"mood"+modelData
+                    readonly property int category: [2,4,3,-1,-1,-1,-1][index]
+                    enabled: index===5 ? localMoodGallery.length>0 : !mood.host.custom || category<0
                     readonly property string value: category>=0 ?
                         mood.host.settingsRows[category][mood.host.settingsValues[category]] :
-                        index===3 ? (mood.host.muted ? "Off" : "On") : ""
+                        index===3 ? (mood.host.muted ? "Off" : "On") :
+                        index===4 ? (mood.host.art?.name || (mood.host.classic ? "Classic" : "Plasma")) :
+                        index===5 ? String(localMoodGallery.length) : ""
                     function step(direction) {
                         if (category<0) {
                             if (index===3) mood.host.muted=!mood.host.muted
+                            if (index===4) mood.host.setInterface(mood.host.custom ? "Plasma" : "Classic")
+                            if (index===5) gallery.open()
                             return
                         }
                         const count=mood.host.settingsRows[category].length
@@ -64,10 +79,13 @@ C.Popup {
                         mood.host.choose(category,next)
                     }
                     function move(delta) {
-                        rows.itemAt((index+delta+rows.count)%rows.count).forceActiveFocus(Qt.TabFocusReason)
+                        let cursor=index
+                        do { cursor=(cursor+delta+rows.count)%rows.count } while(!rows.itemAt(cursor).enabled)
+                        rows.itemAt(cursor).forceActiveFocus(Qt.TabFocusReason)
                     }
                     width: body.width
-                    height: 50
+                    height: visible ? 50 : 0
+                    visible:enabled
                     horizontalPadding: 14
                     text: modelData
                     Accessible.name: modelData+(value ? ", "+value : "")
@@ -80,9 +98,10 @@ C.Popup {
                     Keys.onDownPressed: move(1)
                     Keys.onLeftPressed: step(-1)
                     Keys.onRightPressed: step(1)
-                    Keys.onReturnPressed: click()
-                    Keys.onEnterPressed: click()
-                    onClicked: if (index===4) mood.close(); else step(1)
+                    Keys.onReturnPressed:event=>{if(!event.isAutoRepeat) click()}
+                    Keys.onEnterPressed:event=>{if(!event.isAutoRepeat) click()}
+                    Keys.onSelectPressed:event=>{if(!event.isAutoRepeat) click()}
+                    onClicked: if (index===6) mood.close(); else step(1)
                     background: ControlFrost {
                         id: surface
                         bright: false

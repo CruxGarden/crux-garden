@@ -16,6 +16,12 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 | `--weather-tour` | Preview a day and a passing storm in 24 seconds. Add `--home` to keep Home visible. |
 | `--eco` or `--hd` | Cap the forest texture at 800 or 1920 pixels wide. The default is 1280. The UI stays at window resolution. |
 
+## Change the interface
+
+Open **Mood → Interface** to switch between Plasma and Classic. Classic has a still teal desktop. Start opens destinations, the taskbar hides and restores the current window, and **Start → Mood** gets you back. Plasma keeps its own light, weather and icon choices. Changing the interface leaves your projects where they are.
+
+With a [local template collection](../../tools/home-moods/README.md), choose **Mood → Templates** and open a thumbnail. Arrow keys move between destinations. Enter opens one. Choose **Mood → Interface** to go back to Plasma. The template sets up the Home launcher, artwork, type and surfaces. Deeper workspaces keep their own controls. The choice is local to this installation.
+
 ## Find your way around Home
 
 Use the globe for **Atlas** or open the Home menu (Alt+Down) to choose a destination. The menu also follows the folders above your current item.

@@ -44,7 +44,7 @@ if(HOME_DEVICE)
 endif()
 set(scene "${CMAKE_CURRENT_BINARY_DIR}/scene")
 file(MAKE_DIRECTORY "${scene}")
-configure_file("${KIT}/apps/home-desktop/ControlFrost.qml" "${scene}/ControlFrost.qml" COPYONLY)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/ControlFrost.qml" "${scene}/ControlFrost.qml" COPYONLY)
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/navigation/RouteMotion.qml" "${scene}/RouteMotion.qml" COPYONLY)
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/navigation/RouteTransition.qml" "${scene}/RouteTransition.qml" COPYONLY)
 foreach(asset IN ITEMS Home.qml Orb.qml Presence.qml Gestures.qml Gimbal.js Palettes.js
@@ -158,7 +158,14 @@ if(HOME_GARDEN_VIEW)
       FILES_NODE="${FILES_NODE}" FILES_HOST="${view}/file-owner.cjs")
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
-    FILES "${view}/MediaLibrary.qml" "${view}/JellyfinExport.qml" "${view}/LocalCode.qml" "${view}/ServiceLabel.qml" "${view}/ServiceMarks.js"
+    FILES "${view}/MoodArt.qml" "${view}/ArtHome.qml" "${view}/MoodGallery.qml" "${view}/Classic.js" "${view}/ClassicDesktop.qml" "${view}/ClassicWindow.qml"
+          "${view}/ClassicBevel.qml" "${view}/ClassicTile.qml" "${view}/ClassicButton.qml"
+          "${view}/classic/wordmark.png" "${view}/classic/monitor.png" "${view}/classic/weave.png"
+          "${view}/classic/apps.png" "${view}/classic/atlas.png" "${view}/classic/builder.png"
+          "${view}/classic/gyro.png" "${view}/classic/home.png" "${view}/classic/library.png"
+          "${view}/classic/mood.png" "${view}/classic/settings.png" "${view}/classic/art.png"
+          "${view}/classic/file.png" "${view}/classic/music.png" "${view}/classic/quiz.png" "${view}/classic/website.png"
+          "${view}/MediaLibrary.qml" "${view}/JellyfinExport.qml" "${view}/LocalCode.qml" "${view}/ServiceLabel.qml" "${view}/ServiceMarks.js"
           "${view}/AtlasOrbit.qml" "${view}/Builder.qml" "${view}/BuilderPreview.qml" "${view}/BuilderFormat.js" "${view}/BuilderCanvas.qml"
           "${view}/GyroChat.qml" "${view}/HomeText.qml" "${view}/HomeMedia.qml" "${view}/HomeDocument.qml" "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasBrowse.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/MoodPanel.qml" "${view}/LocationUrl.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GyroRequests.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
   qt_add_shaders(crux-home garden_light PREFIX "/" BASE "${view}"

@@ -1,0 +1,290 @@
+{
+  "632ba2ac81da563e2d0c6cdeea2d1d19d89f27d27159f01b982877c277367374": {
+    "name": "River of Light",
+    "layout": "journal",
+    "base": "#102629",
+    "accent": "#9ce5e8",
+    "label": "Riverbank",
+    "number": "05.18"
+  },
+  "1753763380b4bebdec1e11378e87e90d8ee59052e9967daaad173d024a8ba9a4": {
+    "name": "Night Drive",
+    "layout": "radio",
+    "base": "#1d2624",
+    "accent": "#ffc58a",
+    "label": "Southbound",
+    "number": "98.7"
+  },
+  "a3c7f71997f542c9ec3f07c86fc1ff58dffead776c3dcb82c0fa755fa906ffeb": {
+    "name": "High Garden",
+    "layout": "cathedral",
+    "base": "#242421",
+    "accent": "#f3dba6",
+    "label": "The Citadel",
+    "number": "I"
+  },
+  "0028825d0a41f31b7be7756128c92746749f8d224e2cd4637e993ca140f4a2e8": {
+    "name": "Pelagic",
+    "layout": "chart",
+    "base": "#0c2631",
+    "accent": "#6ee8e3",
+    "label": "Coral shelf",
+    "number": "318"
+  },
+  "8bb53b58c0751a961856c2eab24bd01d1395d65f9f7c3a58455d905ac9b74ca8": {
+    "name": "Last Light",
+    "layout": "type",
+    "base": "#1c1728",
+    "accent": "#ff9368",
+    "label": "After hours",
+    "number": "18"
+  },
+  "c1d1b7d993223233ba378416b0c6dabd10cc8f7b6307bb49dba22f70a17f571f": {
+    "name": "Cloudburst",
+    "layout": "radio",
+    "base": "#290f22",
+    "accent": "#fc956f",
+    "label": "Weather band",
+    "number": "89.1"
+  },
+  "6e87e48b9c3a4470bd8a337634cb7247475caad081d13a30872457379c537b67": {
+    "name": "Pocket",
+    "layout": "pocket",
+    "base": "#172422",
+    "accent": "#c1df89",
+    "label": "Handheld",
+    "number": "01"
+  },
+  "5b8040c494e190f002c3d2b14295491fea2e31d71ebfa3588d8e5e5a9c22acd9": {
+    "name": "Tracking",
+    "layout": "signal",
+    "base": "#241232",
+    "accent": "#fface1",
+    "label": "Late night",
+    "number": "07"
+  },
+  "ce198f72d33e166d60e9616b172250a4baec98d3308bac9cf86b1c14a444fa36": {
+    "name": "Dream Channel",
+    "layout": "type",
+    "base": "#341d38",
+    "accent": "#ffd3a7",
+    "label": "Lucid rooms",
+    "number": "08"
+  },
+  "c1842c2d2a677d42dde626b821347a59893b7edd696ba613166d65c97776f32a": {
+    "name": "Rosewater",
+    "layout": "pop",
+    "base": "#45182a",
+    "accent": "#ffbccc",
+    "label": "Salon",
+    "number": "09"
+  },
+  "f5ae235343d65267ce331683b8c37305dc83a7e4e3f793256f8e0e73a403df76": {
+    "name": "Indoor Sea",
+    "layout": "chart",
+    "base": "#112e2e",
+    "accent": "#a0ffe3",
+    "label": "Bathhouse",
+    "number": "12"
+  },
+  "dd4e1250849b915fa51dc5f22f2c07baffec9c01383b46e6fb47dbeaa140f1fd": {
+    "name": "Hi-Fi",
+    "layout": "radio",
+    "base": "#26150e",
+    "accent": "#ffae4c",
+    "label": "Shortwave",
+    "number": "104.5"
+  },
+  "ef2af18af6341830bb73411d0e0d1a6b50d0a5c79c062a68d7893efaf64c8a09": {
+    "name": "After Hours",
+    "layout": "signal",
+    "base": "#201615",
+    "accent": "#ffac76",
+    "label": "Night service",
+    "number": "12"
+  },
+  "2f78fcd01de3a8aae59a95d9aeaae49ba6ae019b06200816cb7c722275271894": {
+    "name": "Observatory",
+    "layout": "chart",
+    "base": "#101a29",
+    "accent": "#fdd388",
+    "label": "Northern sky",
+    "number": "42"
+  },
+  "1fa82dd2b03ebb6967f7b14898e183229fcd1310fb97681ac01de531020715c1": {
+    "name": "Dead Air",
+    "layout": "map",
+    "base": "#202526",
+    "accent": "#ff8a66",
+    "label": "Relay station",
+    "number": "14"
+  },
+  "5c446782d6d6a935a293204719cb1df95fe138d4860e6be825617e0792c4b4a3": {
+    "name": "Field Notes",
+    "layout": "journal",
+    "base": "#292116",
+    "accent": "#ebce83",
+    "label": "Specimens",
+    "number": "15"
+  },
+  "2dc3e9a8f1f817bafb9f94f2dd8c5ce086837317c94617ac974595181f41ebe6": {
+    "name": "The Store",
+    "layout": "pocket",
+    "base": "#182923",
+    "accent": "#b7e6bd",
+    "label": "Inventory",
+    "number": "16"
+  },
+  "d35b14225dd246a6d2d46c45319fd311e14ab3d258cb7b2454f08c74e5cd962c": {
+    "name": "Firewatch",
+    "layout": "map",
+    "base": "#291c10",
+    "accent": "#ffc75f",
+    "label": "Lookout",
+    "number": "17"
+  },
+  "cf952ba98437d8ddd4f444b70eda2af121ad1bf5fdb3b49e01576bb1dbc64582": {
+    "name": "Grand Tour",
+    "layout": "cathedral",
+    "base": "#332219",
+    "accent": "#ffd588",
+    "label": "The Portico",
+    "number": "XVIII"
+  },
+  "0b1421da2f818736843e81aa474d538b8a4f4a214fe9c4694853d9cf19139dbe": {
+    "name": "Indigo",
+    "layout": "cathedral",
+    "base": "#151529",
+    "accent": "#bdcaff",
+    "label": "North court",
+    "number": "XIX"
+  },
+  "ee601d14c0c856f23d866a55cefdb0aa47c4b03730653cf823ba6139f198ff64": {
+    "name": "Pressed Flowers",
+    "layout": "journal",
+    "base": "#1e2a1d",
+    "accent": "#ffe092",
+    "label": "Botanical survey",
+    "number": "20"
+  },
+  "329721a21f2b1b741b4bfc62e4d6832d5ce373474cdd2840fba8cc11c5b2022a": {
+    "name": "Cut Paper",
+    "layout": "pop",
+    "base": "#210e25",
+    "accent": "#ffb54c",
+    "label": "Playroom",
+    "number": "21"
+  },
+  "89b712433cddcf1bc7fdc55e62234bc7cc2af1fb4097d1d3316ef9dbf578f90a": {
+    "name": "Daybreak",
+    "layout": "type",
+    "base": "#262136",
+    "accent": "#ffb882",
+    "label": "Sunrise",
+    "number": "22"
+  },
+  "2428fa067c84fe422c7d346a7d793000fcd25fdd4405f301e99a13f188367356": {
+    "name": "Bismuth",
+    "layout": "signal",
+    "base": "#140f29",
+    "accent": "#72efff",
+    "label": "Diffraction",
+    "number": "23"
+  },
+  "44d45864ec09884bfc7b28517447f9e2282fe5d62d9aa8a142e39a36e2984b59": {
+    "name": "Monument",
+    "layout": "type",
+    "base": "#181818",
+    "accent": "#faf6e7",
+    "label": "Edition",
+    "number": "24"
+  },
+  "66b2c7f50b9b9db509f982f2d875e9715f623c65dc3147f32f6fb9d5740a9138": {
+    "name": "Whiteout",
+    "layout": "map",
+    "base": "#181f25",
+    "accent": "#ff997b",
+    "label": "Summit pass",
+    "number": "25"
+  },
+  "15a73e624388b5aafd14f27f75987fc4ec9641194a674745746d60b399554fd3": {
+    "name": "Wild Ink",
+    "layout": "journal",
+    "base": "#291827",
+    "accent": "#ffb6bf",
+    "label": "Flower studies",
+    "number": "26"
+  },
+  "14b4564a233f7411953e4fc54e70b49be8ca99772598ca5df8cd893e79243996": {
+    "name": "Orrery",
+    "layout": "chart",
+    "base": "#160f09",
+    "accent": "#ffcb81",
+    "label": "Solar system",
+    "number": "28"
+  },
+  "7026e94d3ffe99b1dc019f382bf7d31a34040d7dff18fe75948fe0e13694972a": {
+    "name": "Base Camp",
+    "layout": "pocket",
+    "base": "#202f16",
+    "accent": "#ddffa2",
+    "label": "Outdoors",
+    "number": "29"
+  },
+  "2ea0408bcb802a0be23e78e87aaeee3793938ef28e946a9e1d17d7cc9807e62b": {
+    "name": "Signal Loss",
+    "layout": "signal",
+    "base": "#0a0c17",
+    "accent": "#5dfff2",
+    "label": "Interference",
+    "number": "30"
+  },
+  "b849e24d93b254d33333c92d05d30f13f35a728fc23cebd29897e7ae6d5cb82b": {
+    "name": "Prism",
+    "layout": "type",
+    "base": "#110d27",
+    "accent": "#ffafea",
+    "label": "Spectrum",
+    "number": "31"
+  },
+  "b06073627d3d637aab9b62ed724591a613b09d8758760f33d406d32f63901265": {
+    "name": "Redline",
+    "layout": "radio",
+    "base": "#200e15",
+    "accent": "#ff7663",
+    "label": "Longwave",
+    "number": "101.3"
+  },
+  "06e957134eec7febba3855f9af7f8f0af704cf0df0bc32ced43df180dee80e1d": {
+    "name": "Raster",
+    "layout": "pocket",
+    "base": "#130f2a",
+    "accent": "#64ebfd",
+    "label": "Color console",
+    "number": "33"
+  },
+  "4bc10bb2df3a2437b136dc8879445873c575a3eadc292ea23d0038320e2fa256": {
+    "name": "Sundae",
+    "layout": "pop",
+    "base": "#3c1b33",
+    "accent": "#ffd0b5",
+    "label": "Holiday",
+    "number": "34"
+  },
+  "cfa5e430a99f40a7f8a09aa9917a93aafb15bdecfaf37dfb9c074f3871c4a283": {
+    "name": "The Archive",
+    "layout": "cathedral",
+    "base": "#191717",
+    "accent": "#f8f1df",
+    "label": "The Vault",
+    "number": "XXXV"
+  },
+  "40f2d4ebcb28fb252f0f99f72daeae341d94ff80e228e6823a412629f3663b26": {
+    "name": "Ghost Frequency",
+    "layout": "signal",
+    "base": "#191517",
+    "accent": "#ffac96",
+    "label": "Echo chamber",
+    "number": "36"
+  }
+}

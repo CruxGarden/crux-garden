@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQmlExpression>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QScreen>
@@ -31,6 +32,7 @@
 #endif
 #endif
 #include "garden-view/HomeCheck.h"
+#include "garden-view/LocalMoods.h"
 #include "garden-view/AppHandoff.h"
 #include "garden-view/KiwixSearch.h"
 #if defined(HOME_DEVICE) && defined(Q_OS_LINUX)
@@ -418,6 +420,14 @@ int main(int argc, char **argv) {
         return runGardenView(app, engine, args, controls);
     const auto location=gardenDataLocation();
     const bool checkingNavigation=args.contains("--check-home-navigation");
+    const auto moodFolder=qEnvironmentVariable("CRUX_MOOD_FOLDER",
+        checkingNavigation || location.isEmpty() ? QString() : location+"/Moods");
+    auto templates=localMoods(moodFolder);
+#ifdef Q_OS_MACOS
+    if (templates.isEmpty() && !checkingNavigation && !qEnvironmentVariableIsSet("CRUX_MOOD_FOLDER"))
+        templates=localMoods(QDir(app.applicationDirPath()).absoluteFilePath("../Resources/Moods"));
+#endif
+    context->setContextProperty("localMoodGallery",templates);
     std::unique_ptr<QTemporaryDir> disposable;
     if (checkingNavigation) {
 #ifdef HOME_DEVICE
@@ -490,6 +500,22 @@ int main(int argc, char **argv) {
     if (engine.rootObjects().isEmpty()) return 2;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 2;
+#ifdef HOME_SERVICE
+    // The shared components already honor systemStill, including those that
+    // outlive a visit. Keep the platform preference intact across Mood changes.
+    const auto originalFace = context->contextProperty("outfitFamily");
+    const auto still = context->contextProperty("systemStill").toBool();
+    auto *appearance = new QQmlExpression(context, window, QStringLiteral("interfaceFace"), window);
+    appearance->setNotifyOnValueChanged(true);
+    const auto applyMood = [context, appearance, originalFace, still, window] {
+        const auto face = appearance->evaluate().toString();
+        const bool classic = window->property("classic").toBool();
+        context->setContextProperty("systemStill", still || classic);
+        context->setContextProperty("outfitFamily", face.isEmpty() ? originalFace : QVariant(face));
+    };
+    QObject::connect(appearance, &QQmlExpression::valueChanged, window, applyMood);
+    applyMood();
+#endif
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
     std::unique_ptr<HomeStartup> startup;
     if (navigation && (checkingStartup || (!checkingNavigation && qEnvironmentVariable("CRUX_OS_SESSION")=="1"))) {

@@ -105,6 +105,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         });
     };
     if (!settled(0)) return 51;
+    if (QCoreApplication::arguments().contains("--check-classic")) {
+#include "../tests/ClassicCheck.inc"
+    }
     if (QCoreApplication::arguments().contains("--check-builder")) {
 #include "../tests/BuilderCheck.inc"
     }

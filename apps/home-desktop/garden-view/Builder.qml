@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "Classic.js" as Style
 import QtQuick.Controls as C
 import QtQuick.Dialogs as Native
 
@@ -7,6 +8,7 @@ C.Popup {
     id: studio
     objectName:"homeBuilder"
     required property var host
+    readonly property bool classic:!!host.finishColors.classic
     required property Item panorama
     required property var navigation
     parent:C.Overlay.overlay
@@ -24,10 +26,12 @@ C.Popup {
     // Reuse Home's actual live texture. Grade only the forest, keeping
     // drawings, type and controls clear even in heavy weather.
     background:Rectangle {
-        color:studio.host.finishColors.inset
+        color:studio.classic ? Style.desktop : studio.host.finishColors.inset
         clip:true
+        MoodArt { anchors.fill:parent; art:studio.visible ? studio.host.finishColors.art || null : null }
         ShaderEffect {
             objectName:"builderAtmosphere"
+            visible:!studio.classic && !studio.host.finishColors.art
             anchors.centerIn:parent
             width:Math.max(parent.width,parent.height*16/9)
             height:width*9/16
@@ -38,6 +42,7 @@ C.Popup {
         Rectangle {
             anchors.fill:parent
             color:studio.host.finishColors.inset
+            visible:!studio.classic
             opacity:studio.kind ? studio.host.sky.conversationFrost : studio.host.sky.readingShade
         }
     }
@@ -209,7 +214,7 @@ C.Popup {
                 if (studio.seed) {
                     studio.create("file",studio.seed)
                     studio.seed=null
-                } else start.focusTool()
+                } else studio.focusTools()
                 return
             }
             studio.original=reply.project
@@ -236,6 +241,10 @@ C.Popup {
         textFormat:Text.PlainText
         elide:Text.ElideRight
     }
+    function focusTools() {
+        if (classic) tools95.itemAt(0)?.forceActiveFocus(Qt.TabFocusReason)
+        else start.focusTool()
+    }
     component Action:C.Button {
         id:button
         property bool chosen:false
@@ -255,11 +264,16 @@ C.Popup {
     onKindChanged:arrival.replay()
     contentItem:Item {
         Item {
-        width:Math.min(parent.width,1180)
+        width:Math.min(parent.width,studio.classic && !studio.kind ? 640 : 1180)
         anchors.horizontalCenter:parent.horizontalCenter
-        height:parent.height
+        height:studio.classic && !studio.kind && !recent.count ? Math.min(parent.height,230) : parent.height
+        ClassicBevel {
+            visible:studio.classic
+            anchors.fill:parent; anchors.margins:-9
+            Rectangle { x:3; y:3; width:parent.width-6; height:54; color:Style.title }
+        }
         opacity:arrival.progress
-        y:arrival.offset
+        y:arrival.offset+(parent.height-height)/2
         id:panel
         readonly property bool split:width>=720 && studio.editing && !studio.grid
         Keys.onEscapePressed:studio.back()
@@ -267,7 +281,7 @@ C.Popup {
         Row {
             id:top; width:parent.width; spacing:10
             Action {
-                id:backButton; Keys.onDownPressed:if (!studio.kind) start.focusTool()
+                id:backButton; Keys.onDownPressed:if (!studio.kind) studio.focusTools()
                 objectName:"builderBack"; enabled:!studio.pending
                 text:studio.kind ? "Projects" : "Close"
                 onClicked:studio.back()
@@ -276,9 +290,10 @@ C.Popup {
                 width:Math.max(0,top.width-backButton.width-origin.width-top.spacing*(origin.visible?2:1)); height:42
                 Caption {
                     anchors.fill:parent; verticalAlignment:Text.AlignVCenter
-                    visible:!studio.host.nerdMode && !!studio.kind
+                    visible:!studio.host.nerdMode && (studio.classic || !!studio.kind)
+                    color:studio.classic ? Style.paper : studio.host.ink
                     font.pixelSize:studio.host.sky.topicTitle
-                    text:name.text.trim() || studio.tools.find(t=>t.kind===studio.kind)?.label || "Builder"
+                    text:!studio.kind ? "Builder" : name.text.trim() || studio.tools.find(t=>t.kind===studio.kind)?.label || "Builder"
                 }
                 LocationUrl {
                     anchors.fill:parent; finish:studio.host.finishColors
@@ -292,6 +307,7 @@ C.Popup {
                 width:visible?Math.min(implicitWidth,top.width*.42):0
                 height:42; verticalAlignment:Text.AlignVCenter
                 text:"From Connect"
+                color:studio.classic ? Style.paper : studio.host.ink
             }
         }
         AtlasOrbit {
@@ -299,16 +315,42 @@ C.Popup {
             objectName:"builderOrbit"
             prefix:"builderNew_"; initial:1
             heading:studio.host.nerdMode?"":"Builder"
-            visible:!studio.kind
+            visible:!studio.kind && !studio.classic
             enabled:!!studio.revision && !studio.pending
             choices:studio.tools; finish:studio.host.finishColors
             seconds:studio.host.fieldTime
             compact:studio.projects.length>0
             width:parent.width
-            height:Math.max(180,parent.height*(compact?.63:.95))
+            height:studio.classic ? Math.min(parent.height*.58,174) : Math.max(180,parent.height*(compact?.63:.95))
             onOpened:index=>studio.create(studio.tools[index].kind)
             onUp:backButton.forceActiveFocus(Qt.TabFocusReason)
             onDown:if (recent.count) recent.forceActiveFocus(Qt.TabFocusReason)
+        }
+        ClassicBevel {
+            id:flat
+            visible:studio.classic && !studio.kind
+            enabled:!!studio.revision && !studio.pending
+            y:62; width:parent.width; height:Math.max(76,start.height-y)
+            inset:true
+            Row {
+                anchors.centerIn:parent
+                Repeater {
+                    id:tools95
+                    model:studio.classic ? studio.tools : []
+                    ClassicTile {
+                        required property int index
+                        required property var modelData
+                        width:(flat.width-12)/tools95.count
+                        role:modelData.kind; text:modelData.label
+                        objectName:"builderNew_"+role
+                        Keys.onLeftPressed:tools95.itemAt((index+4)%5).forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onRightPressed:tools95.itemAt((index+1)%5).forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onUpPressed:backButton.forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onDownPressed:if(recent.count)recent.forceActiveFocus(Qt.TabFocusReason)
+                        onClicked:studio.create(role)
+                    }
+                }
+            }
         }
         ListView {
             id:recent
@@ -318,7 +360,7 @@ C.Popup {
             model:studio.projects
             C.ScrollBar.vertical:C.ScrollBar {}
             keyNavigationWraps:false
-            Keys.onUpPressed:if (currentIndex>0) decrementCurrentIndex(); else start.focusTool()
+            Keys.onUpPressed:if (currentIndex>0) decrementCurrentIndex(); else studio.focusTools()
             Keys.onReturnPressed:currentItem?.click()
             Keys.onEnterPressed:currentItem?.click()
             delegate:Action {
@@ -359,7 +401,7 @@ C.Popup {
                 placeholderText:"Name"; Accessible.name:"Name"
                 maximumLength:120; color:studio.host.ink; placeholderTextColor:studio.host.quietInk
                 font.family:outfitFamily; font.pixelSize:studio.host.sky.chatText
-                background:Rectangle { radius:height/2; color:studio.host.finishColors.inset }
+                background:Rectangle { radius:studio.classic ? 0 : height/2; color:studio.host.finishColors.inset }
                 onAccepted:if (studio.grid) canvas.takeFocus(); else source.forceActiveFocus()
             }
             Caption {

@@ -1,4 +1,5 @@
 import QtQuick
+import "Classic.js" as Classic
 import Crux.Map 1.0
 import QtQuick.Controls as C
 import "Map.js" as Graph
@@ -60,7 +61,7 @@ Rectangle {
         hover:finishColors.controlNightHover, selected:finishColors.nightSelection,
         focus:finishColors.nightAccent, link:"#fae3ad",
         rule:embedded ? homeScene.rule : Qt.alpha(finishColors.nightSelectedInk,.22),
-        radius:Palette.daylight.sheetRadius,
+        radius:finishColors.classic ? 0 : finishColors.art ? homeScene.sky.sheetRadius : Palette.daylight.sheetRadius,
         graph: {
             selected:1, child:.94, context:.39,
             branch:.84, thread:.32, reference:.44,
@@ -626,7 +627,7 @@ Rectangle {
         // Atlas shares the forest behind transparent panes. Files owns an
         // opaque fallback Rectangle, so paint over it before the controls.
         z:win.backdropParent ? -1 : 0
-        anchors.fill:parent; visible:win.paintsBackdrop
+        anchors.fill:parent; visible:win.paintsBackdrop && !win.finishColors.classic && !win.finishColors.art
         Forest { id:deep; rear:1 }
         ShaderEffectSource {
             id: distant
@@ -655,6 +656,17 @@ Rectangle {
             color:win.mood.well
             opacity:win.mood.graph.veil*win.graphReveal
         }
+    }
+    Rectangle {
+        anchors.fill:parent; parent:win.backdropParent || win
+        z:win.backdropParent ? -1 : 0
+        visible:win.paintsBackdrop && !!win.finishColors.classic
+        color:Classic.desktop
+    }
+    MoodArt {
+        anchors.fill:parent; parent:win.backdropParent || win
+        z:win.backdropParent ? -1 : 0
+        art:win.paintsBackdrop ? win.finishColors.art || null : null
     }
     component Label: Text {
         color:win.mood.ink; font.family:win.mood.family; font.pixelSize:16

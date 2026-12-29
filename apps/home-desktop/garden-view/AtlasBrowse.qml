@@ -1,4 +1,5 @@
 import QtQuick
+import "Classic.js" as Classic
 import Crux.Map 1.0
 import QtQuick.Controls as C
 
@@ -33,10 +34,10 @@ Rectangle {
         if (first>=0) grid.positionViewAtIndex(first,GridView.Beginning)
     }
     property int offset:0
-    readonly property bool spatial:orbitView && width>=350 && height>=230 && entries.length>0
+    readonly property bool spatial:!host.finishColors.classic && orbitView && width>=350 && height>=230 && entries.length>0
     readonly property var entries:visible ? host.results.filter(item=>host.finding || item.group==="Contents") : []
     onEntriesChanged:offset=0
-    color:spatial ? "transparent" : Qt.alpha(host.mood.panel,unfold*.76); radius: host.mood.radius; border.color: host.mood.rule; border.width:spatial?0:1
+    color:spatial ? "transparent" : host.finishColors.classic ? Classic.paper : Qt.alpha(host.mood.panel,unfold*.76); radius: host.mood.radius; border.color: host.mood.rule; border.width:spatial?0:1
     visible: opacity>0; enabled: host.showBrowse && host.available
     opacity: motion.progress
     transform: Translate { y:motion.offset+pane.host.routeOffset }
@@ -58,7 +59,7 @@ Rectangle {
         visible:pane.width>=160 && pane.height>=140 && pane.entries.length>0
         Toggle {
             objectName:"atlasOrbitToggle"
-            visible:pane.width>=350 && pane.height>=230
+            visible:!pane.host.finishColors.classic && pane.width>=350 && pane.height>=230
             text:pane.spatial?(pane.listView?"List":"Grid"):"Orbit"
             onClicked:{ pane.orbitView=!pane.orbitView; if(pane.spatial) ring.focusTool() }
             Keys.onDownPressed:if(pane.spatial) ring.focusTool(); else grid.forceActiveFocus()
@@ -130,6 +131,7 @@ Rectangle {
             contentItem:Item {
                 AtlasSculpture {
                     id:glyph
+                    visible:!pane.host.finishColors.classic
                     width:64-24*pane.compact; height:width
                     x:10*pane.compact+(parent.width-width)/2*(1-pane.compact)
                     y:(parent.height-height)/2*pane.compact
@@ -141,6 +143,13 @@ Rectangle {
                     Component.onCompleted:refresh()
                     onKindChanged:refresh()
                     Connections { target:pane.host; function onTonesChanged() { glyph.refresh() } }
+                }
+                Image {
+                    visible:!glyph.visible && !!pane.host.finishColors.classic
+                    width:32; height:32
+                    x:glyph.x+(glyph.width-width)/2; y:glyph.y+(glyph.height-height)/2
+                    source:visible ? Classic.icon(glyph.kind) : ""
+                    smooth:false
                 }
                 Text {
                     opacity:pane.captionReveal
