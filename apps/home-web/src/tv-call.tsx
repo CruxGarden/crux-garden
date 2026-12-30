@@ -575,6 +575,9 @@ function connect(
   return {
     direct: !!direct && !saved,
     contact: !!meeting?.contact,
+    get wasConnected() {
+      return connected;
+    },
     get canRecover() {
       // An incoming answer belongs to one caller. Never convert it, a
       // comparison or a live call into an invitation to someone else.
@@ -2134,11 +2137,6 @@ function TVCall() {
               interruption={notice}
             />
             {session.current?.direct && !full && <SaveDirect peer={peer} />}
-            {typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__ && (
-              <ArchiveContext.Provider value={exchange}>
-                <MobileVisit peer={peer} visitor={visitor} />
-              </ArchiveContext.Provider>
-            )}
           </>
         )}
         {view.state === 'failed' && (
@@ -2147,6 +2145,15 @@ function TVCall() {
             <p role="alert">{view.message}</p>
           </>
         )}
+        {/* Keep the same local review open after transport teardown. Only
+            a verified pair can reach it. Closing the visit drops its state. */}
+        {typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__ &&
+          peer && session.current?.wasConnected && !session.current.contact &&
+          (view.state === 'connected' || view.state === 'failed') && (
+            <ArchiveContext.Provider value={exchange}>
+              <MobileVisit peer={peer} visitor={visitor} ended={view.state === 'failed'} />
+            </ArchiveContext.Provider>
+          )}
         {(waitingDirect || view.state === 'failed') && session.current?.canRecover && (
           <div className="visit-choices">
             <button onClick={() => void recover('direct')}>

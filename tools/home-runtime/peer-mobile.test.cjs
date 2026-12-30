@@ -219,9 +219,11 @@ test(
             const { op, name, snapshot } = req.postDataJSON();
             if (op === 'save')
               copies.set(id, { id, name, snapshot, saved: Date.now() });
-            else if (op === 'list')
+            else if (op === 'list' || op === 'drafts')
               json = {
-                items: [...copies.values()].map(({ id, name, saved }) => ({
+                items: [...copies.values()]
+                  .filter(({ snapshot }) => op === 'list' || snapshot.creation)
+                  .map(({ id, name, saved }) => ({
                   id,
                   name,
                   saved,
@@ -380,6 +382,14 @@ test(
       .waitFor();
     assert.equal(copies.size, 2);
     await click(caller, 'End session');
+    await click(caller, 'Saved drafts');
+    const picker = caller.getByRole('region', { name: 'Choose a saved draft' });
+    assert.equal(await picker.getByText(/Conversation/).count(), 0);
+    await picker.getByRole('button', { name: /Our project ·/ }).click();
+    await picker.getByText('Opening together', { exact: true }).waitFor();
+    await picker.getByText('Willow', { exact: true }).waitFor();
+    await click(picker, 'Cancel');
+    assert.equal(await receiver.getByText(/Join a shared/).count(), 0);
     await click(caller, 'Music');
     await click(receiver, 'Join music');
     await click(receiver, 'Pluck');
@@ -390,7 +400,22 @@ test(
     await click(caller, 'Write');
     await click(receiver, 'Block Builder for this visit');
     await receiver.getByText(/Builder is off/).waitFor();
+    // A failed send must leave the text editable without a phantom message.
+    await caller.evaluate(() => {
+      const send = RTCDataChannel.prototype.send;
+      RTCDataChannel.prototype.send = function (value) {
+        if (this.label === 'messages' && String(value).startsWith('m:')) {
+          RTCDataChannel.prototype.send = send;
+          throw new Error('Channel temporarily unavailable');
+        }
+        return send.call(this, value);
+      };
+    });
     await textbox(caller).fill('Still connected');
+    await click(caller, 'Send');
+    await caller.getByText('Message not sent. Try again.').waitFor();
+    assert.equal(await textbox(caller).inputValue(), 'Still connected');
+    assert.equal(await caller.getByRole('log').getByText('Still connected').count(), 0);
     await click(caller, 'Send');
     await receiver.getByText('Still connected', { exact: true }).waitFor();
     await caller
@@ -405,10 +430,48 @@ test(
         true,
       );
     }
-    await caller.close();
+    // Lose the receipt, then the visit. Keep local review possible without
+    // turning an uncertain delivery or unsent text into a saved message.
+    await receiver.evaluate(() => {
+      const send = RTCDataChannel.prototype.send;
+      RTCDataChannel.prototype.send = function (value) {
+        if (this.label === 'messages' && String(value).startsWith('a:')) {
+          window.dropVisit = () => this.close();
+          return;
+        }
+        return send.call(this, value);
+      };
+    });
+    await textbox(caller).fill('Did this arrive?');
+    await click(caller, 'Send');
+    await receiver.getByText('Did this arrive?', { exact: true }).waitFor();
+    await textbox(caller).fill('Local only 🌱');
+    await receiver.evaluate(() => window.dropVisit());
+    await caller.getByText('Visit ended', { exact: true }).waitFor();
+    await caller.getByText('You · Delivery unknown').waitFor();
+    assert.equal(await caller.getByLabel('Unsent draft').inputValue(), 'Local only 🌱');
+    assert.equal(await textbox(caller).count(), 0);
+    assert.equal(await caller.getByText('Send', { exact: true }).count(), 0);
+    assert.equal(copies.size, 2);
+    await click(caller, 'Keep messages');
+    await caller.getByRole('log', { name: 'Saved messages' }).getByText('Still connected').waitFor();
+    await caller.getByLabel('Saved copy name').fill('After disconnect');
+    await click(caller, 'Save on this device');
+    await caller.waitForFunction(() => document.querySelector('.builder-copy[data-review]') === null);
+    assert.deepEqual([...copies.values()][2].snapshot.messages, [
+      { mine: true, text: 'A visit\nagain' },
+      { mine: false, text: 'After review' },
+      { mine: true, text: 'Still connected' },
+    ]);
     await receiver.close();
+    await caller.close();
     const fresh = await open(false);
+    assert.equal(await fresh.getByLabel('Unsent draft').count(), 0);
     await click(fresh, 'Saved visits');
+    await fresh.getByRole('button', { name: /After disconnect ·/ }).click();
+    await fresh.getByText('Still connected').waitFor();
+    await click(fresh, 'Delete copy');
+    await click(fresh, 'Delete permanently');
     await fresh.getByRole('button', { name: /Conversation ·/ }).click();
     await fresh.getByText('A visit again').waitFor();
     assert.equal(await fresh.getByText('After review').count(), 0);
@@ -420,11 +483,45 @@ test(
     await fresh.getByRole('button', { name: /Our project ·/ }).click();
     await fresh.getByText('Opening together').waitFor();
     assert.equal(copies.size, 1);
+    // Reopen in a new visit. No connection, draft or consent carries over.
+    offer = reply = undefined;
+    const next = await open(true);
+    await click(next, 'Open visit');
+    await next.getByText('Waiting for your saved TV').waitFor();
     await click(fresh, 'Direct visit');
-    await click(fresh, 'Add another TV');
-    await click(fresh, 'Enter direct code');
-    const paste = fresh.getByLabel('Type or paste code');
-    const dial = fresh.getByRole('button', { name: 'Connect', exact: true });
+    await click(fresh, 'Willow · Ringing on');
+    await click(fresh, 'Connect to saved TV');
+    await click(fresh, 'Build together');
+    await click(fresh, 'Saved drafts');
+    const choices = fresh.getByRole('region', { name: 'Choose a saved draft' });
+    await choices.getByRole('button', { name: /Our project ·/ }).click();
+    await click(choices, 'Send invitation');
+    await next.getByText(/Join a shared/).waitFor();
+    assert.equal(await content(next).count(), 0);
+    assert.equal(await next.getByText('Opening together').count(), 0);
+    await click(next, 'Join Builder');
+    await content(next).waitFor();
+    assert.equal(await content(next).inputValue(), 'Opening together');
+    await content(next).fill('Another chapter');
+    await fresh.waitForFunction(
+      () => document.querySelector('textarea[aria-label="Project content"]')?.value === 'Another chapter',
+    );
+    await click(next, 'Leave visit');
+    await fresh.getByText('Visit ended', { exact: true }).waitFor();
+    await fresh.getByText('Last shared draft').click();
+    await click(fresh, 'Keep draft');
+    await fresh.getByText('Another chapter', { exact: true }).waitFor();
+    await click(fresh, 'Cancel');
+    assert.equal(copies.size, 1);
+    assert.equal([...copies.values()][0].snapshot.creation.body, 'Opening together');
+    await fresh.close();
+    await next.close();
+    const dialer = await open(false);
+    await click(dialer, 'Direct visit');
+    await click(dialer, 'Add another TV');
+    await click(dialer, 'Enter direct code');
+    const paste = dialer.getByLabel('Type or paste code');
+    const dial = dialer.getByRole('button', { name: 'Connect', exact: true });
     for (const size of [18, 48]) {
       const prefix = (size === 18 ? '4' : '6') + '1'.repeat(size - 3);
       const check = String(BigInt(prefix) % 97n).padStart(2, '0');

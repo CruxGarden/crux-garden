@@ -55,6 +55,11 @@ struct VisitExchangeCheck {
     try await call(draft, 409)
     draft["snapshot"] = ["creation": ["kind": "file", "title": "Our draft", "body": "Together"]]
     try await call(draft)
+    var chat = copy
+    chat["id"] = UUID().uuidString.lowercased()
+    try await call(chat)
+    let choices = try await call(["op": "drafts"])["items"] as! [Body]
+    precondition(choices.count == 1 && choices[0]["id"] as? String == id && choices[0]["snapshot"] == nil)
   }
   static func main() async throws {
     try await checkArchive()

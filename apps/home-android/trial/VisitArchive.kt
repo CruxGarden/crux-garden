@@ -47,9 +47,13 @@ internal object VisitArchive {
             require(file.length() in 1..64000L)
             return JSONObject(file.readText()).also { require(it.getString("id") == file.name) }
         }
-        if (op == "list") {
+        if (op == "list" || op == "drafts") {
             val entries = JSONArray()
-            for (file in files()) entries.put(read(file).apply { remove("snapshot") })
+            for (file in files()) {
+                val item = read(file)
+                val snapshot = item.remove("snapshot") as JSONObject
+                if (op == "list" || snapshot.has("creation")) entries.put(item)
+            }
             return 200 to JSONObject().put("items", entries)
         }
         val id = request.getString("id")

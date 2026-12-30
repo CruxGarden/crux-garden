@@ -28,6 +28,12 @@ fun main() {
         deny(save().put("snapshot", JSONObject("""{"creation":{"kind":"script","title":"","body":""}}""")))
         val draft = JSONObject("""{"creation":{"kind":"file","title":"My draft","body":"Together"}}""")
         check(handle(save().put("snapshot", draft)).first == 200)
+        val chat = UUID.randomUUID().toString()
+        check(handle(save(chat)).first == 200)
+        val choices = handle(request("drafts")).second.getJSONArray("items")
+        check(choices.length() == 1 && choices.getJSONObject(0).getString("id") == id)
+        check(!choices.getJSONObject(0).has("snapshot"))
+        check(handle(request("delete", chat)).first == 200)
         check(handle(request("delete")).first == 200)
         repeat(50) { check(handle(save(UUID.randomUUID().toString())).first == 200) }
         check(handle(save()).first == 507)

@@ -10,7 +10,7 @@ type Snapshot = { messages: Line[] } | { creation: Creation };
 // addresses, peer tokens, file attachments or active content are archived.
 type Saved = Copy & { snapshot: Snapshot };
 type ArchiveOperation =
-  | { op: 'list' }
+  | { op: 'list' | 'drafts' }
   | { op: 'open' | 'delete'; id: string }
   | { op: 'save'; id: string; name: string; snapshot: Snapshot };
 export const ArchiveContext = createContext<
@@ -142,7 +142,12 @@ export function MobileCopy(
   );
 }
 
-export function MobileHistory() {
+type DraftInvitation = {
+  recipient: string;
+  invite: (draft: Creation) => boolean;
+};
+
+export function MobileHistory({ share }: { share?: DraftInvitation }) {
   const [items, show] = useState<Copy[]>();
   const [opened, open] = useState<Saved>();
   const [confirm, ask] = useState(false);
@@ -155,10 +160,16 @@ export function MobileHistory() {
     fail('');
     try {
       if (op === 'list') {
-        const { items } = await archive<{ items: Copy[] }>({ op });
+        const { items } = await archive<{ items: Copy[] }>({
+          op: share ? 'drafts' : 'list',
+        });
         show(items.sort((a, b) => b.saved - a.saved));
-      } else if (op === 'open' && id) open(await archive<Saved>({ op, id }));
-      else if (op === 'delete' && id) {
+      } else if (op === 'open' && id) {
+        const saved = await archive<Saved>({ op, id });
+        if (saved.id !== id || (share && !('creation' in saved.snapshot)))
+          throw Error('Couldn’t open this draft.');
+        open(saved);
+      } else if (op === 'delete' && id) {
         await archive({ op, id });
         show(items?.filter((item) => item.id !== id));
         open(undefined);
@@ -170,26 +181,54 @@ export function MobileHistory() {
       busy(false);
     }
   }
+  function close() {
+    show(undefined);
+    open(undefined);
+    ask(false);
+    fail('');
+  }
+  const draft = opened && 'creation' in opened.snapshot
+    ? opened.snapshot.creation
+    : undefined;
   return (
-    <section aria-label="Visit history">
+    <section aria-label={share ? 'Choose a saved draft' : 'Visit history'}>
       <button
         disabled={pending}
         aria-expanded={!!items}
         onClick={() => {
           if (!items) return void run('list');
-          show(undefined);
-          open(undefined);
-          ask(false);
-          fail('');
+          close();
         }}
       >
-        Saved visits
+        {share ? 'Saved drafts' : 'Saved visits'}
       </button>
       {opened ? (
         <>
           <h3 dir="auto">{opened.name}</h3>
+          {share && draft && (
+            <p>
+              Invite <bdi>{share.recipient}</bdi> to edit this {draft.kind}?
+              They can keep a copy after joining. Your saved draft stays unchanged.
+              {draft.kind !== 'music' && draft.title && (
+                <> Shared title · <bdi>{draft.title}</bdi></>
+              )}
+            </p>
+          )}
           <SnapshotView value={opened.snapshot} />
-          {confirm ? (
+          {share && draft ? (
+            <>
+              <button
+                disabled={pending}
+                onClick={() => {
+                  if (share.invite(draft)) close();
+                  else fail('Couldn’t start this draft. Check the visit and try again.');
+                }}
+              >
+                Send invitation
+              </button>
+              <button onClick={close}>Cancel</button>
+            </>
+          ) : confirm ? (
             <>
               <p>Permanently delete this copy from this device?</p>
               <button disabled={pending} onClick={() => ask(false)}>
@@ -214,7 +253,7 @@ export function MobileHistory() {
       ) : (
         items &&
         (!items.length ? (
-          <p>No saved visits on this device.</p>
+          <p>{share ? 'No saved drafts on this device.' : 'No saved visits on this device.'}</p>
         ) : (
           items.map((item) => (
             <button

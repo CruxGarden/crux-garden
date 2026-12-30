@@ -16,6 +16,12 @@ Saving is independent of editing. Review freezes the proposed content. Only the 
 
 An App invitation shares the editable design after acceptance. Preview parses the same page grammar as desktop. A link can refer only to a named page in this design. Each participant has an independent, short-lived play session. Names, counters and text are inert UI content. The owner reviews a frozen snapshot before saving changes to an original. That approval preserves an existing shortcut. Keeping a guest copy records its Connect origin. The owner refuses to create an Apps shortcut for a guest copy.
 
+### Resuming a visit on a phone
+
+A phone may start a new invitation from a reviewed draft saved on that device. Its picker lists draft names and dates without chat entries or bodies. Opening one shows its contents and the current recipient locally. The same project and music channels handle fresh acceptance. Keep the archive ID, private copy name, contacts, previous conversation and owner grants off the wire. Editing starts a new session and cannot change the saved snapshot. The isolated visit page has no route to the paired Library.
+
+After a peer disconnects, stop sharing and retain the local review until dismissal. Unsent text and messages lacking a receipt cannot enter saved conversations. A subsequent visit starts empty.
+
 ## Trade-offs and checks
 
 Taking turns prevents simultaneous creation. Granting a visitor write access to Library would bypass local review. A persistent shared database would require membership, revocation, offline reconciliation and history policies. Keep this version bounded to one live pair and built-in project formats. A disconnected draft can diverge. Save a local copy before leaving and invite again to resume work.

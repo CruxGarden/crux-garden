@@ -1047,7 +1047,7 @@ Choose **Files & navigation** for direct instructions. Try “Open Library”, �
 
 #### Search Wikipedia
 
-With an indexed Wikipedia edition running in Kiwix Serve on Home, use **Offline Wikipedia** under Gyro or Books. Choose **Share Wikipedia** in Devices to enable this separately for a phone. Enter a search, choose an edition if needed, and select an article for a text view. Search again if a result expires. Large articles show an excerpt.
+With an indexed Wikipedia edition running in Kiwix Serve on Home, use **Offline Wikipedia** under Gyro or Books. Choose **Share Wikipedia** in Devices to enable this separately for a phone. Enter a search, choose an edition if needed, and select an article for a text view. Use **Next page** and **Previous page** to read a long article. **Back to results** keeps the search. Search again if a result expires. Home checks sharing on each page.
 
 #### Import and find favorites
 
@@ -1058,6 +1058,10 @@ Choose **Favorite** on an editable Library item to mark it across clients. Open 
 #### Visit and build together
 
 Two compatible phones can paste a direct or local invitation, connect and agree to work together in Builder. Blocking Builder leaves the call and messages open. On a phone, choose **Keep messages** or **Keep draft**, review the copy, name it, then choose **Save on this device**. Open **Saved visits** on that device to read or delete it. Copies stay on this device. Anyone using the app there can see them. Each device can keep 50 copies. The review shows up to 200 recent messages within the 48,000-byte limit. Use a separate copy for a draft.
+
+To continue in another visit, choose **Build together → Saved drafts**. Select a copy, check the draft and the recipient, then choose **Send invitation**. The other person sees the project type first. The draft is shared when they join. Your saved copy stays unchanged. To keep the next revision, save a new copy.
+
+If the other person leaves or the connection drops, review the conversation and **Last shared draft** before closing. Copy any **Unsent draft** you want to keep. **Delivery unknown** means the other person might have received the message. Neither kind of message goes into a saved conversation. Closing the visit clears unsaved work.
 
 Keep Home open on the phone to receive a saved direct call. Android also offers a short notification-backed wait. Do not rely on ringing with the app closed or the phone locked.
 

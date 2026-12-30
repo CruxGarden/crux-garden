@@ -630,10 +630,11 @@ actor VisitArchive {
       else { throw VisitFailure.denied }
       return item
     }
-    if op == "list" {
-      let entries = try files().map { url in
+    if op == "list" || op == "drafts" {
+      let entries = try files().compactMap { url -> Object? in
         var item = try read(url)
-        item.removeValue(forKey: "snapshot")
+        let snapshot = item.removeValue(forKey: "snapshot") as? Object
+        if op == "drafts" && snapshot?["creation"] == nil { return nil }
         return item
       }
       return (200, try JSONSerialization.data(withJSONObject: ["items": entries]))

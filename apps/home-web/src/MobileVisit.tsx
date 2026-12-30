@@ -25,9 +25,11 @@ const ready = 'mobile-share-v1:ready';
 export function MobileVisit({
   peer,
   visitor = 'Visitor',
+  ended = false,
 }: {
   peer: GardenPeer;
   visitor?: string;
+  ended?: boolean;
 }) {
   const [available, enable] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
@@ -46,6 +48,7 @@ export function MobileVisit({
     setLines((previous) => [...previous.slice(-199), line]);
   }
   useLayoutEffect(() => {
+    if (ended) return;
     const { files } = peer;
     let answered = false;
     let confirmed = false;
@@ -78,7 +81,7 @@ export function MobileVisit({
       files.removeEventListener('message', receive);
       receivers.delete(peer);
     };
-  }, [peer]);
+  }, [peer, ended]);
   useLayoutEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [lines]);
@@ -90,8 +93,14 @@ export function MobileVisit({
       aria-label="Messages and files"
     >
       <div className="visit-messages">
+        {ended && (
+          <p>
+            Visit with <bdi>{visitor}</bdi>. Keep a copy before closing.
+            Only delivered messages can be saved.
+          </p>
+        )}
         <div ref={log} role="log" aria-label="Visit messages">
-          {!lines.length && (
+          {!ended && !lines.length && (
             <p>
               Messages stay here during this visit. The other person can keep a
               copy.
@@ -102,42 +111,61 @@ export function MobileVisit({
               <small>
                 {mine ? 'You' : <bdi>{visitor}</bdi>}
                 {sequence !== undefined &&
-                  (sequence <= delivered ? ' · Delivered' : ' · Sending…')}
+                  (sequence <= delivered
+                    ? ' · Delivered'
+                    : ended
+                      ? ' · Delivery unknown'
+                      : ' · Sending…')}
               </small>
               <div dir="auto">{text}</div>
             </div>
           ))}
         </div>
-        <form
-          className="visit-compose"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!available || !peer.send(draft)) {
-              fail(true);
-              return;
-            }
-            append({ text: draft, mine: true, sequence: peer.lastSent });
-            edit('');
-            fail(false);
-          }}
-        >
-          <textarea
-            aria-label="Visit message"
-            rows={2}
-            maxLength={messageLimit}
-            placeholder="Message"
-            value={draft}
-            onChange={(event) => edit(event.target.value)}
-          />
-          <button type="submit" disabled={!draft.trim()}>
-            Send
-          </button>
-        </form>
-        {failed && <p role="alert">Message not sent. Try again.</p>}
+        {ended && draft.trim() && (
+          <label>
+            Unsent draft
+            <textarea
+              aria-label="Unsent draft"
+              readOnly
+              rows={2}
+              value={draft}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            Copy this before closing. It stays out of saved conversations.
+          </label>
+        )}
+        {!ended && (
+          <form
+            className="visit-compose"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!available || !peer.send(draft)) {
+                fail(true);
+                return;
+              }
+              append({ text: draft, mine: true, sequence: peer.lastSent });
+              edit('');
+              fail(false);
+            }}
+          >
+            <textarea
+              aria-label="Visit message"
+              rows={2}
+              maxLength={messageLimit}
+              placeholder="Message"
+              value={draft}
+              onChange={(event) => edit(event.target.value)}
+            />
+            <button type="submit" disabled={!draft.trim()}>
+              Send
+            </button>
+          </form>
+        )}
+        {!ended && failed && <p role="alert">Message not sent. Try again.</p>}
         {lines.length > 0 && <MobileCopy lines={lines} delivered={delivered} />}
-        <PeerFiles channel={peer.files} />
+        <PeerFiles recipient={visitor} channel={peer.files} ended={ended} />
       </div>
-      {(peer.project || peer.jam) &&
+      {!ended && (peer.project || peer.jam) &&
         (blocked ? (
           <p role="status">
             Builder is off for this visit. Chat and calls are still available.
@@ -153,7 +181,7 @@ export function MobileVisit({
             <button onClick={block}>Turn off Builder for this visit</button>
           </details>
         ))}
-      {available && !blocked && (
+      {available && !ended && !blocked && (
         <SessionBuilder
           music={peer.jam}
           project={peer.project}

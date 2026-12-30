@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAtlasInvitation } from './AtlasInvitation';
+import { MobileHistory } from './MobileArchive';
+import { inviteDraft, useAtlasInvitation } from './AtlasInvitation';
 import type { Creation } from './SaveProject';
 import type { Jam } from './jam';
 import type { SharedProject } from './sharedProject';
 import { PeerJam } from './PeerJam';
 import { BuilderTogether } from './BuilderTogether';
+
+declare const __MOBILE_VISIT__: boolean;
 
 export function SessionBuilder({
   music,
@@ -72,6 +75,15 @@ export function SessionBuilder({
           )}
         </div>
       )}
+      {typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__ &&
+        choosing && available && (
+          <MobileHistory
+            share={{
+              recipient,
+              invite: (draft) => inviteDraft(draft, editor.current, jam.current),
+            }}
+          />
+        )}
       {project && (
         <BuilderTogether
           channel={project}

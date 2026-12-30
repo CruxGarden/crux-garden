@@ -6,6 +6,7 @@ import {
   type RefObject,
 } from 'react';
 import { validLane, type Lane, type Jam } from './jam';
+import type { Creation } from './SaveProject';
 import type { Project, SharedProject } from './sharedProject';
 
 type Source = Project | ({ kind: 'music'; title: string } & Lane);
@@ -27,6 +28,26 @@ export function ownerRequest(token: string, input: object, keepalive = false) {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(input),
+  });
+}
+
+// Never spread a local selection, archive name or grant into a peer message.
+// Both channels send an invitation first and wait for acceptance.
+export function inviteDraft(
+  draft: Creation,
+  project: SharedProject | null,
+  music: Jam | null,
+) {
+  if (draft.kind === 'music') {
+    if (!music || music.state.phase !== 'idle' || music.busy || !draft.voice)
+      return false;
+    music.join({ body: draft.body, voice: draft.voice });
+    return music.inviting;
+  }
+  return !!project?.invite({
+    kind: draft.kind,
+    title: draft.title,
+    body: draft.body,
   });
 }
 
@@ -108,19 +129,7 @@ export function useAtlasInvitation(
   function invite() {
     if (!selection || current.current !== selection || sent) return;
     const draft = selection.project;
-    // Never spread a local API result into a peer message.
-    if (draft.kind === 'music') {
-      const jam = music.current;
-      if (!jam || jam.state.phase !== 'idle' || jam.busy) return;
-      jam.join({ body: draft.body, voice: draft.voice });
-      if (!jam.inviting) return discard();
-    } else if (
-      !project.current?.invite({
-        kind: draft.kind,
-        title: draft.title,
-        body: draft.body,
-      })
-    ) {
+    if (!inviteDraft(draft, project.current, music.current)) {
       discard();
       notify('Unable to invite. Check this Crux in Atlas.');
       return;
