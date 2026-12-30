@@ -235,3 +235,21 @@ test('Compact Atlas sends known artwork names without assigning tools by title',
   assert.equal(copy.symbol, undefined);
   assert.equal(copy.openable, true);
 });
+
+test('A saved Builder project keeps its mark when moving between Files and Atlas', async (t) => {
+  const { home, pair } = await fixture(t);
+  const { send } = await pair('Reader', false);
+  const { revision } = await send('/api/shelf?view=files');
+  const { result } = await home.navigate({
+    v: 1, op: 'builder', id: 1, revision,
+    value: { action: 'save', kind: 'app', title: 'Photos', body: '# Game\n= Stars' },
+  });
+  assert.ifError(result.error);
+  const id = result.project.id;
+  for (const url of ['/api/atlas?compact=1&id=' + id, '/api/shelf?view=files']) {
+    const item = (await send(url)).items.find(row => row.id === id);
+    assert.equal(item.title, 'Photos');
+    assert.equal(item.symbol, 'app', url.split('?')[0]);
+    assert.equal(item.builder, undefined);
+  }
+});

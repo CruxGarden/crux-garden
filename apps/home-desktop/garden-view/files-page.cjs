@@ -360,6 +360,7 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
         description,
         trashed: !!r.trashed,
         file: info.file,
+        ...(info.file === 'note.txt' && info.builder ? { builder: info.builder } : {}),
         type: info.type,
         art: info.art,
         size:
