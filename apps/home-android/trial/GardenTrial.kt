@@ -2184,14 +2184,18 @@ class GardenTrial : Activity() {
                     // Draw the glow on the map itself so it can extend beyond the hit area.
                     node.addView(Space(context), full, dp(62))
                     if (!active) {
-                        val caption = label(item.title,14).apply {
+                        // Fit the backing to the name while keeping the whole column tappable.
+                        val caption = label(item.title, 14).apply {
                             gravity = Gravity.CENTER
                             background = Plasma.fill(style.field, dp(8).toFloat())
+                            setPadding(dp(5), 0, dp(5), 0)
+                            maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.END
                         }
-                        caption.maxLines = 2
-                        caption.ellipsize = android.text.TextUtils.TruncateAt.END
-                        node.addView(caption,
-                            LinearLayout.LayoutParams(full,wrap))
+                        node.addView(caption, LinearLayout.LayoutParams(wrap, wrap).apply {
+                            gravity = Gravity.CENTER_HORIZONTAL
+                            setMargins(dp(4), 0, dp(4), 0)
+                        })
                     }
                     node.action(item.title, graphNode = true) {
                         if(tap!=null)tap(item) else if (active) { state.map=false; render() } else select(item)
