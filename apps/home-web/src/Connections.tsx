@@ -18,6 +18,7 @@ type Devices = {
     calendar?: boolean;
     previews?: boolean;
     noteVersions?: boolean;
+    buildApps?: boolean;
     appliances?: { ids: string[]; until: number };
   }[];
 };
@@ -41,7 +42,7 @@ export function Connections({
   const [edit, allow] = useState(false);
   const [review, setReview] = useState<{
     id: string;
-    area: 'calendar' | 'appliances' | 'previews' | 'noteVersions';
+    area: 'calendar' | 'appliances' | 'previews' | 'noteVersions' | 'buildApps';
   }>();
   function open() {
     if (!panel.current || panel.current.open) return;
@@ -126,7 +127,7 @@ export function Connections({
       if (!res.ok) throw Error();
       const data: Devices = await res.json();
       if (!panel.current?.open) return;
-      if (body?.op === 'calendar' || body?.op === 'previews' || body?.op === 'noteVersions') {
+      if (body?.op === 'calendar' || body?.op === 'previews' || body?.op === 'noteVersions' || body?.op === 'buildApps') {
         const device = data.devices.find((d) => d.id === body.id);
         if (!device || (device[body.op] === true) !== body.enabled)
           throw Error();
@@ -147,13 +148,15 @@ export function Connections({
       if (
         body?.op === 'calendar' ||
         body?.op === 'appliances' ||
-        body?.op === 'previews' || body?.op === 'noteVersions'
+        body?.op === 'previews' || body?.op === 'noteVersions' || body?.op === 'buildApps'
       ) {
         // A dropped response may still mean access changed. Read it back
         // before offering another action, without resending the change.
         set(undefined);
         report(
-          body.op === 'noteVersions'
+          body.op === 'buildApps'
+            ? 'Couldn’t confirm Builder access. Reconnect to check.'
+            : body.op === 'noteVersions'
             ? 'Couldn’t confirm note history access. Reconnect to check.'
             : body.op === 'previews'
             ? 'Couldn’t confirm preview access. Reconnect to check.'
@@ -212,6 +215,7 @@ export function Connections({
               const name = duplicate
                 ? d.name + ' · ' + d.id.slice(0, 8)
                 : d.name;
+              const offersBuilder = d.edit && d.buildApps !== undefined;
               return (
                 <section
                   key={d.id}
@@ -225,6 +229,7 @@ export function Connections({
                     <br />
                     Previews · {d.previews ? 'Shared' : 'Private'}
                     <br />
+                    {offersBuilder && <>Builder · {d.buildApps ? 'Allowed' : 'Off'}<br /></>}
                     Note versions · {d.noteVersions ? 'Shared' : 'Private'}
                     <br />
                     Calendar · {d.calendar ? 'Shared' : 'Private'}
@@ -266,6 +271,19 @@ export function Connections({
                       }
                       cancel={() => setReview(undefined)}
                     />
+                  ) : review?.id === d.id &&
+                    review.area === 'buildApps' && offersBuilder && !d.buildApps ? (
+                    <>
+                      <p>
+                        Allow anyone using {name} to read and edit your personal
+                        app projects, create new ones and add or remove shortcuts
+                        in Apps? Changes affect this Home.
+                      </p>
+                      <button className="primary" onClick={() =>
+                        request({ op: 'buildApps', id: d.id, enabled: true })
+                      }>Allow Builder</button>{' '}
+                      <button onClick={() => setReview(undefined)}>Cancel</button>
+                    </>
                   ) : review?.id === d.id &&
                     review.area === 'noteVersions' && !d.noteVersions ? (
                     <>
@@ -324,6 +342,15 @@ export function Connections({
                     </>
                   ) : (
                     <>
+                      {offersBuilder && (d.buildApps ? (
+                        <button onClick={() =>
+                          request({ op: 'buildApps', id: d.id, enabled: false })
+                        }>Turn off Builder</button>
+                      ) : (
+                        <button onClick={() => setReview({ id: d.id, area: 'buildApps' })}>
+                          Share Builder
+                        </button>
+                      ))}
                       {d.noteVersions ? (
                         <button onClick={() =>
                           request({ op: 'noteVersions', id: d.id, enabled: false })

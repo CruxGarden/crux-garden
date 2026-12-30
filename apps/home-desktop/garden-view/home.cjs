@@ -572,7 +572,11 @@ async function startHome(
     const controls = phone && path === '/api/lights';
     const preview = phone && path === '/api/preview';
     const versions = path === '/api/note-version';
-    const allowed = phone && versions ? phone.versionsAllowed : preview ? phone.previewsAllowed : controls ? () => phone.allowed() && phone.appliances?.allowed()
+    const localApp = path === '/api/atlas-app';
+    const allowed = localApp ? phone?.builderAllowed
+      : versions ? phone?.versionsAllowed
+      : preview ? phone.previewsAllowed
+      : controls ? () => phone.allowed() && phone.appliances?.allowed()
       : calendar ? phone.calendarAllowed : phone?.allowed;
     function send(status, body = '', type = 'text/plain') {
       // A grant may have changed while the owner was resolving a shelf,
@@ -620,7 +624,7 @@ async function startHome(
           (phone.manage && ['/api/trash', '/api/destinations'].includes(path)));
       const previewRead = preview && (req.method === 'GET' || req.method === 'HEAD');
       const householdPost = (calendar || controls) && req.method === 'POST';
-      if (!allowed() || (path !== '/api/shelf' && !read && !previewRead && !householdPost && !versions))
+      if (!allowed() || (path !== '/api/shelf' && !read && !previewRead && !householdPost && !versions && !localApp))
         return send(403);
     }
     if (
@@ -853,7 +857,9 @@ async function startHome(
         if (address !== null && (result.unavailable || !result.place)) return send(404);
         const compact = path === '/api/atlas' && params.get('compact') === '1';
         const data = compact ? compactAtlas(result, !!phone) : result;
-        if (!phone && !compact && personal && !tv && data.place)
+        if (personal && !tv && data.place && (!phone ? !compact :
+            compact && phone.builderAllowed() && (data.focus === data.place.library ||
+              data.detail.role === 'builder' || data.place.app)))
           data.canBuildApps = true;
         if (phone && compact && phone.versionsAllowed() && (data.detail.note || data.detail.version))
           data.noteVersions = phone.edit ? 'edit' : 'read';
@@ -867,9 +873,8 @@ async function startHome(
       }
     }
     const jamming = path === '/api/jam';
-    const localApp = path === '/api/atlas-app';
     if (localApp) {
-      if (phone || !personal || tv || req.headers.origin !== origin) return send(403);
+      if (!personal || tv || (!phone && req.headers.origin !== origin)) return send(403);
       if (req.method !== 'POST') return send(405);
       if (req.url !== path) return send(400);
     }
@@ -941,9 +946,17 @@ async function startHome(
         return send(200, JSON.stringify(reply), 'application/json');
       }
       if (localApp) {
-        // Only the authenticated local browser can author a personal app. No
-        // invitation, visitor-supplied ID, external renderer or native command.
+        // Paired authoring has a separate grant. The same closed format is
+        // parsed by Home for preview and save. No client supplies a command.
         const { action, revision, id, title, body } = input;
+        if (action === 'preview') {
+          if (Object.keys(input).length !== 3 || typeof body !== 'string' ||
+              typeof revision !== 'string' || !revision || revision.length > 128) return send(400);
+          if (revision !== owner.currentRevision()) return send(409);
+          if (!require('./builder-projects.cjs').validSource('app', body)) return send(422);
+          const { pages } = require('./BuilderFormat.js').appPages(body);
+          return send(200, JSON.stringify({ pages }), 'application/json');
+        }
         const create = action === 'create', save = action === 'save';
         if (!['create', 'read', 'save', 'addToApps', 'removeFromApps'].includes(action) ||
             typeof revision !== 'string' || !revision || revision.length > 128 ||
@@ -952,8 +965,8 @@ async function startHome(
             ((create || save) && typeof body !== 'string') ||
             (create && typeof title !== 'string')) return send(400);
         if (uploading || queue) return send(409);
-        const result = await run(async () => {
-          if (revision !== owner.currentRevision()) return;
+        const apply = async () => {
+          if ((phone && !allowed()) || revision !== owner.currentRevision()) return;
           const invoke = async value => (await owner.navigate({
             v: 1, id: 0, op: 'builder', value, revision,
           })).result?.project;
@@ -975,7 +988,10 @@ async function startHome(
           if (!project) return;
           changed();
           return { id: project.id, pinned: project.pinned };
-        });
+        };
+        // Order matches shelf and version writes. Recheck the original grant
+        // under the lock. A revoked read is discarded by send() above.
+        const result = await run(phone && action !== 'read' ? () => grants.run(apply) : apply);
         if (!result) return send(409);
         if (result.invalid) return send(422);
         return send(200, JSON.stringify(result), 'application/json');
@@ -1144,6 +1160,7 @@ async function startHome(
     loopbackPairing,
     devicesChanged,
     browserLights?.appliances,
+    !!personal && !tv,
   );
   const server = createServer(
     { requestTimeout: 300000, headersTimeout: 10000 },

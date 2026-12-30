@@ -2206,6 +2206,37 @@ function householdOwner(t, dir) {
     : startHome(process.env.HOME_RUNTIME, dir, { loopbackPairing: true });
 }
 
+test('Share Builder requires review and removing access immediately blocks the phone', async t => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-builder-pair-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir, { loopbackPairing: true });
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ ...interactive, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(10000);
+  const press = name => page.getByRole('button', { name, exact: true }).click();
+  await page.goto(home.url);
+  await press('Devices');
+  await page.getByLabel('Allow new notes and folders, edits and tags').check();
+  const { phone, token } = await pairPhone(page);
+  const { revision } = JSON.parse((await phone('/api/shelf', token)).body);
+  const preview = async () => (await phone('/api/atlas-app', token, {
+    action: 'preview', body: '# Watch\n= Stars', revision,
+  })).status;
+  await press('Share Builder');
+  await press('Cancel');
+  assert.equal(await preview(), 403);
+  await press('Share Builder');
+  await press('Allow Builder');
+  await page.getByText(/Builder · Allowed/).waitFor();
+  assert.equal(await preview(), 200);
+  await press('Turn off Builder');
+  await page.getByText(/Builder · Off/).waitFor();
+  assert.equal(await preview(), 403);
+  assert.equal((await phone('/api/shelf', token)).status, 200);
+});
+
 test('Calendar permission is separate from Files, revocable and confirmed by Home', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-calendar-pair-'));
   let home, browser;

@@ -1035,7 +1035,11 @@ Meta shows a thumbnail and the source pixel dimensions for supported small PNG a
 
 ### Tools on a paired phone
 
-From **Apps**, open **Migrate** and choose **Browse Library** to find files already imported by Home. In **Builder**, choose **Browse Apps** to run a saved app added to Apps. Builder editing is available in the personal Home browser or the desktop app. Installed games run on the Home computer.
+From **Apps**, open **Migrate** and choose **Browse Library** to find files already imported by Home. In **Builder**, choose **Browse Apps** to run a saved app added to Apps. Installed games run on the Home computer.
+
+To make an app on an iPhone or Android phone, pair it with a personal Home with editing enabled. In the Home browser, go to **Devices**, find the phone and choose **Share Builder → Allow Builder**. This lets anyone using that phone create and edit personal app projects and manage their Apps shortcuts. Each phone needs its own permission. **Turn off Builder** withdraws it while leaving file access intact.
+
+Open **Library** in Atlas on the phone, choose **New app**, name it and change the starter pages. Use **Add line** for a page, counter, task or page link. **Preview** tries the draft without saving. **Save to Library** opens the saved app. Use **Edit app** to change it or **Add to Apps** to create a shortcut. **Remove from Apps** leaves your original in Library. Opening a link only shows details until you choose **Run app**. The desktop editor also supports other kinds of projects.
 
 ### Browse media in Library
 

@@ -81,6 +81,14 @@
       "test": "linked-gyro-review",
       "expect": "Find Gyro by name, recheck its exact location on Forward, cancel a timer request and review a shared light change without changing the light.",
       "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-11",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "linked-app-author",
+      "expect": "With separate Builder permission, preview a draft, create one Library app, edit it, pin and play it through Apps, then remove the shortcut. Home verifies the saved edit and the surviving original.",
+      "expected": true
     }
   ]
 }

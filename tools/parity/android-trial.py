@@ -734,7 +734,43 @@ def connected(runtime, screen):
             nodes = screen('app-player', 'Stars', '1')
             action('Done',nodes)
             action('Run app',wait_for_text('Via Apps'))
-            wait_for_text('0')
+            action('Done', wait_for_text('0'))
+            for name in ('Via Apps', 'Library', 'New app'):
+                action(name, wait_for_text(name))
+
+            def unchanged_draft(label):
+                rows = wait_for_text(label)
+                if not any(n['text'] == 'SAVE TO LIBRARY' and n['enabled'] == 'false' for n in rows):
+                    raise ValueError('Save must be unavailable for an unnamed or unchanged app')
+                return rows
+
+            action('App name', unchanged_draft('App name'))
+            call('shell','input','text','Lanterns')
+            action('Preview')
+            action('Increase Stars',wait_for_text('Stars'))
+            action('Done',wait_for_text('1'))
+            action('Save to Library')
+            action('Edit app', wait_for_text('Edit app'))
+            action('Add line', unchanged_draft('Add line'))
+            action('Task', wait_for_text('Task'))
+            action('Line text', wait_for_text('Line text'))
+            call('shell','input','text','Pack%sbinoculars')
+            action('Insert')
+            nodes = screen('app-author', 'Add line', 'SAVE TO LIBRARY')
+            if not any('[ ] Pack binoculars' in node['text'] for node in nodes):
+                raise ValueError('Task missing from the app draft')
+            action('Save to Library', nodes)
+            action('Add to Apps', wait_for_text('Add to Apps'))
+            action('Go to', wait_for_text('Remove from Apps'))
+            action('Apps', wait_for_text('Apps'))
+            time.sleep(.6)
+            action('Go to', wait_for_text('Go to'))
+            action('Lanterns', wait_for_text('Lanterns'))
+            action('Run app', wait_for_text('Via Apps'))
+            action('Field guide  →', wait_for_text('Stars'))
+            action('Done', wait_for_text('Pack binoculars'))
+            action('Remove from Apps', wait_for_text('Remove from Apps'))
+            wait_for_screen('kept-in-library', 'Go to', 'Add to Apps')
             return
         if PREVIEW_ONLY:
             denied = 'On Home, open Devices → Share previews → Allow previews.'

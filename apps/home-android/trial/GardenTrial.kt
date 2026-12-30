@@ -64,6 +64,7 @@ class GardenTrial : Activity() {
     private var noteCopy: NoteCopy? = null
     private var filePreview: PhonePreview? = null
     private var versionDialog: android.app.AlertDialog? = null
+    private var builderDialog: android.app.AlertDialog? = null
     private fun closePreview() {
         versionDialog?.dismiss()
         versionDialog = null
@@ -100,6 +101,7 @@ class GardenTrial : Activity() {
         super.onStop()
     }
     override fun onDestroy() {
+        builderDialog?.dismiss()
         familyVisits.destroy()
         super.onDestroy()
     }
@@ -638,6 +640,192 @@ class GardenTrial : Activity() {
     private var directory:JSONObject?=null
     private var bin:JSONObject?=null
     private val visits = HomeHistory()
+    private fun buildApp(id:String?, revision:String, heading:String) {
+        val owner=link ?: return
+        if(pending || builderDialog?.isShowing==true)return
+        val fields=column().apply {setPadding(dp(18),dp(8),dp(18),dp(8))}
+        val name=EditText(this).apply {
+            isSingleLine=true
+            isSaveEnabled=false
+            hint="App name"
+            filters=arrayOf(android.text.InputFilter.LengthFilter(120))
+        }
+        if(id==null)fields.addView(name)
+        val body=EditText(this).apply {
+            isSaveEnabled=false
+            hint="App pages"
+            typeface=Typeface.MONOSPACE
+            gravity=Gravity.TOP
+            minLines=5
+            textSize=15f
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        var original="# Stargazing\n= Stars\n[ ] Spotted the moon\n> Field guide\n# Field guide\nCount the stars you can see.\n> Stargazing"
+        if(id==null)body.setText(original)
+        val extra=pill("Add line"){}
+        fields.addView(extra,full,dp(48))
+        fields.addView(body)
+        val warning=label("",15).apply {accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE}
+        fields.addView(warning)
+        val dialog=android.app.AlertDialog.Builder(this).setTitle(heading)
+            .setView(ScrollView(this).apply{addView(fields)})
+            .setPositiveButton("Save to Library",null).setNeutralButton("Preview",null)
+            .setNegativeButton("Cancel",null).showStyled(style)
+        builderDialog=dialog
+        dialog.setOnDismissListener { if(builderDialog===dialog)builderDialog=null }
+        val save=dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+        val preview=dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL)
+        val cancel=dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)
+        var busy=false
+        var blocked=false
+        var loaded=id==null
+        fun dirty()=loaded && (body.text.toString()!=original || name.text.isNotEmpty())
+        fun refreshButtons() {
+            val valid=loaded && !blocked && !busy && body.length()<=12000 && body.text.isNotBlank()
+            preview.isEnabled=valid
+            save.isEnabled=valid && dirty() && (id!=null || name.text.isNotBlank())
+        }
+        val watcher=object:android.text.TextWatcher {
+            override fun onTextChanged(text:CharSequence?, start:Int, before:Int, count:Int)=refreshButtons()
+            override fun beforeTextChanged(text:CharSequence?, start:Int, count:Int, after:Int) {}
+            override fun afterTextChanged(text:android.text.Editable?) {}
+        }
+        name.addTextChangedListener(watcher)
+        body.addTextChangedListener(watcher)
+        fun freeze(value:Boolean) {
+            busy=value
+            cancel.isEnabled=!value
+            for(view in listOf(name,body,extra))view.isEnabled=!busy && loaded
+            refreshButtons()
+        }
+        freeze(false)
+        dialog.setCancelable(false)
+        fun close() {
+            if(busy)return
+            if(!dirty())dialog.dismiss()
+            else android.app.AlertDialog.Builder(this).setTitle("Discard changes?")
+                .setNegativeButton("Keep editing",null)
+                .setPositiveButton("Discard"){_,_->dialog.dismiss()}.showStyled(style)
+        }
+        cancel.setOnClickListener{close()}
+        dialog.setOnKeyListener { _,key,event ->
+            if(key!=KeyEvent.KEYCODE_BACK)false else {
+                if(event.action==KeyEvent.ACTION_UP)close()
+                true
+            }
+        }
+        extra.setOnClickListener {
+            val options=mapOf("Page" to "# ","Counter" to "= ","Task" to "[ ] ","Page link" to "> ")
+            PopupMenu(this,extra).apply {
+                for((label,prefix) in options)menu.add(label).setOnMenuItemClickListener {
+                    val text=EditText(this@GardenTrial).apply {hint="Line text";isSingleLine=true;isSaveEnabled=false}
+                    android.app.AlertDialog.Builder(this@GardenTrial).setTitle(label)
+                        .setView(text).setNegativeButton("Cancel",null).setPositiveButton("Insert"){_,_->
+                            val line=text.text.toString().trim()
+                            if(line.isNotEmpty() && dialog.isShowing && !busy){
+                                if(body.length()>0 && !body.text.endsWith("\n"))body.append("\n")
+                                body.append(prefix+line)
+                                body.setSelection(body.length())
+                            }
+                        }.showStyled(style)
+                    true
+                }
+                show()
+            }
+        }
+        fun submit(action:String) {
+            if(busy || owner!==link)return
+            val title=if(id==null)name.text.toString().trim() else heading
+            val design=body.text.toString()
+            if(action=="create" && title.isBlank()){warning.text="Give your app a name.";return}
+            if(action!="read" && (design.isBlank() || design.length>12000)){
+                warning.text="Use between 1 and 12,000 characters.";return
+            }
+            if(action=="save" && design==original){dialog.dismiss();return}
+            val request=JSONObject().put("revision",revision).put("action",action)
+            if(action=="create")request.put("title",title)
+            if(action!="read")request.put("body",design)
+            if(action=="read" || action=="save")request.put("id",id)
+            freeze(true)
+            warning.text=if(action=="read")"Opening…" else "Checking with Home…"
+            Thread {
+                val result=runCatching {
+                    owner.call("/api/atlas-app",request).also { response ->
+                        when(action) {
+                            "preview" -> check(response.getJSONArray("pages").length() in 1..24)
+                            "read" -> {
+                                check(response.getString("id")==id)
+                                response.getString("body")
+                            }
+                            "save" -> check(response.getString("id")==id)
+                            else -> check(response.getString("id").isNotBlank())
+                        }
+                    }
+                }
+                runOnUiThread {
+                    if(!dialog.isShowing || owner!==link || isDestroyed || isFinishing)return@runOnUiThread
+                    val reply=result.getOrNull()
+                    freeze(false)
+                    if(reply==null) {
+                        val status=(result.exceptionOrNull() as? HomeLink.Failure)?.status
+                        if(status==401 || status==403) {
+                            dialog.dismiss()
+                            Toast.makeText(this,"Check Builder access on Home.",Toast.LENGTH_LONG).show()
+                            exchange {readLive(liveId,mode=liveMode)}
+                            return@runOnUiThread
+                        }
+                        warning.text=when(status) {
+                            409 -> "Home changed. Copy your draft and reopen the app."
+                            422 -> "Check the name, page headings, controls and page links."
+                            else -> "Couldn’t confirm with Home. Check Library before saving again."
+                        }
+                        // Never replay an ambiguous write, even after a successful preview.
+                        blocked=status==409 || (status!=422 && action!="preview")
+                        refreshButtons()
+                        return@runOnUiThread
+                    }
+                    warning.text=""
+                    when(action) {
+                        "read" -> {
+                            original=reply.getString("body")
+                            loaded=true
+                            body.setText(original)
+                            freeze(false)
+                        }
+                        "preview" -> playApp(title.ifBlank{"Preview"},reply)
+                        else -> {
+                            val saved=reply.getString("id")
+                            dialog.dismiss()
+                            owner.history.clear()
+                            exchange {readLive(saved,mode="Meta",follow=id==null)}
+                        }
+                    }
+                }
+            }.start()
+        }
+        save.setOnClickListener{submit(if(id==null)"create" else "save")}
+        preview.setOnClickListener{submit("preview")}
+        if(id!=null)submit("read")
+    }
+
+    private fun appShortcut(id:String, revision:String, pinned:Boolean, address:String) {
+        val owner=link ?: return
+        val request=JSONObject().put("revision",revision).put("id",id)
+            .put("action",if(pinned)"removeFromApps" else "addToApps")
+        exchange {
+            try {
+                owner.call("/api/atlas-app",request)
+                owner.history.clear()
+                readLive(id,mode="Meta",linkedAddress=if(pinned)address.substringBefore("?") else null)
+            } catch(error:HomeLink.Failure) {
+                if(error.status!=403 && error.status!=409)throw error
+                runOnUiThread{Toast.makeText(this,"App or access changed. Review Home.",Toast.LENGTH_LONG).show()}
+                readLive(id,mode="Meta",linkedAddress=address.substringBefore("?"))
+            }
+        }
+    }
+
     // Only Home's closed, literal control vocabulary is rendered. The dialog
     // owns every value, so playing never mutates a Library Crux.
     private fun playApp(title:String, app:JSONObject) {
@@ -1137,6 +1325,7 @@ class GardenTrial : Activity() {
     }
     private val exploring get() = interruption == null && directory == null && bin == null
     private fun showLive(retheme: Boolean = false) {
+        if(!retheme)builderDialog?.dismiss()
         closePreview()
         if (!exploring) hideDueCount()
         countBadge = null
@@ -1418,6 +1607,21 @@ class GardenTrial : Activity() {
                 }
                 page.addView(actions)
                 gap()
+                if(data.optBoolean("canBuildApps")){
+                    val app=place.optJSONObject("app")
+                    if(app==null){
+                        control("New app"){buildApp(null,revision,"New app")}
+                        gap()
+                    } else {
+                        val pinned=app.optBoolean("pinned")
+                        actions("Edit app" to {buildApp(item.id,revision,item.title)},
+                            (if(pinned)"Remove from Apps" else "Add to Apps") to {
+                                appShortcut(item.id,revision,pinned,place.getString("address"))
+                            })
+                    }
+                } else if(data.optJSONObject("detail")?.optString("role")=="builder"){
+                    page.addView(label("To build apps, ask the owner to share Builder in Devices on Home.",16))
+                }
             }
             if(liveMode=="Orbit" || liveMode=="Browse"){
                 val visible = children.drop(group).take(6)
@@ -1502,7 +1706,7 @@ class GardenTrial : Activity() {
                             control("Browse Library") { exchange { readLive(place.getString("library"), mode="Files", follow=true) } }
                         }
                         "builder" -> {
-                            page.addView(label("Create apps on your Home computer. You can run saved apps here.", 16, style.quiet))
+                            page.addView(label("Run apps saved in Library or added to Apps.", 16, style.quiet))
                             control("Browse Apps") { exchange { readLive(place.getString("apps"), mode="Browse", follow=true) } }
                         }
                         "gyro" -> {

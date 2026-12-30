@@ -16,7 +16,7 @@ def observe(work, target):
                      '--test-name-pattern=^(Atlas app drafts|Web Atlas |Web note links|Atlas app commands)',
                      'tools/home-runtime/atlas-builder.test.cjs', HOME_RUNTIME=runtime)
         report += '\n' + run('node', '--test', '--test-reporter=tap',
-                            '--test-name-pattern=^Atlas saves, compares',
+                            '--test-name-pattern=^(Atlas saves, compares|Share Builder requires)',
                             'tools/home-runtime/browser.test.cjs', HOME_RUNTIME=runtime)
         passed = [line for line in report.splitlines() if line.startswith('ok ') and '# SKIP' not in line]
         return {'app-graft': all(any(name in line for line in passed) for name in
@@ -25,7 +25,7 @@ def observe(work, target):
                                    ('Web Atlas keeps', 'Web Atlas shows a file on page two',
                                     'Web Atlas centers a tag')),
                 'app-author': all(any(name in line for line in passed) for name in
-                                  ('Web Atlas builds', 'Atlas app commands')),
+                                  ('Web Atlas builds', 'Atlas app commands', 'Share Builder requires')),
                 'note-links': any('Web note links' in line for line in passed),
                 'atlas-tools': all(any(name in line for line in passed) for name in
                                    ('Web Atlas opens tools', 'Web Atlas rechecks a named result')),
@@ -41,6 +41,7 @@ def observe(work, target):
     except (RuntimeError, subprocess.TimeoutExpired):
         raise RuntimeError(f'{client} paired app check failed') from None
     return {'app-player': (folder / 'app-player.png').is_file(),
+            'linked-app-author': (folder / 'app-author.png').is_file(),
             'linked-gyro-review': (folder / 'gyro-review.png').is_file(),
             'linked-note-history': (folder / 'note-history.png').is_file()}
 

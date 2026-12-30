@@ -186,6 +186,57 @@ final class NavigationTests: XCTestCase {
       try tap("Run app")
       XCTAssertTrue(counter.waitForExistence(timeout: 5))
       XCTAssertEqual(counter.label, "0")
+      try tap("Done")
+
+      // Author a separate project, then follow its shortcut and remove only
+      // that shortcut. Home checks the retained source independently.
+      try tap("Via Apps")
+      try tap("atlas-library")
+      XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 8))
+      try tap("New app")
+      let name = app.textFields["App name"]
+      XCTAssertTrue(name.waitForExistence(timeout: 8))
+      let saveApp = app.buttons["Save to Library"].firstMatch
+      XCTAssertTrue(saveApp.waitForExistence(timeout: 8))
+      XCTAssertFalse(saveApp.isEnabled)
+      name.tap()
+      name.typeText("Lanterns")
+      try tap("Preview")
+      try tap("Increase Stars")
+      XCTAssertEqual(counter.label, "1")
+      try tap("Done")
+      try tap("Save to Library")
+      try tap("Edit app")
+      XCTAssertTrue(saveApp.waitForExistence(timeout: 8))
+      XCTAssertFalse(saveApp.isEnabled)
+      try tap("Add line")
+      try tap("Task")
+      let task = app.alerts.textFields.firstMatch
+      XCTAssertTrue(task.waitForExistence(timeout: 8))
+      task.tap()
+      task.typeText("Pack binoculars")
+      app.alerts.buttons["Insert"].tap()
+      let author = XCTAttachment(screenshot: app.screenshot())
+      author.name = "app-author"
+      author.lifetime = .keepAlways
+      add(author)
+      try tap("Save to Library")
+      try tap("Add to Apps")
+      XCTAssertTrue(app.buttons["Remove from Apps"].waitForExistence(timeout: 8))
+      try tap("Go to")
+      try tap("Apps")
+      XCTAssertTrue(app.staticTexts["Apps"].waitForExistence(timeout: 8))
+      try tap("Go to")
+      try tap("Lanterns")
+      XCTAssertTrue(app.buttons["Via Apps"].waitForExistence(timeout: 8))
+      try tap("Run app")
+      try tap("Field guide")
+      XCTAssertTrue(app.switches["Pack binoculars"].firstMatch.waitForExistence(timeout: 8))
+      try tap("Done")
+      try tap("Remove from Apps")
+      XCTAssertTrue(app.buttons["Add to Apps"].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.buttons["Via Apps"].exists)
+      XCTAssertTrue(app.buttons["Run app"].exists)
       return
     }
     if "FIXTURE_PREVIEW" == "1" {

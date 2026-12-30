@@ -8346,3 +8346,67 @@ test('Note versions require separate phone permission and restore only the revie
   assert.equal((await shelf()).items.find(item => item.id === cruxId).text, note);
   assert.equal((await call('/api/atlas-app', token, { action: 'read', id: cruxId, revision })).status, 403);
 });
+
+test('Paired Builder requires an explicit grant, previews privately and edits the same Library app', async t => {
+  const profile = await phoneSession(t);
+  const { devices, call, code, host } = profile;
+  const { token } = await call('/api/pair', code, {});
+  const { id: device } = (await devices()).devices[0];
+  const grant = enabled => devices({ op: 'buildApps', id: device, enabled });
+  const send = (body, key = token) => call('/api/atlas-app', key, body);
+  const shelf = () => call('/api/shelf', token);
+  const first = await shelf();
+  const library = first.items[0].id;
+  const atlas = (id, key = token) => call('/api/atlas?compact=1&place=1&id=' + id, key);
+  const revision = first.revision;
+  const body = '# Daylight\n= Sunflowers';
+  const create = { action: 'create', title: 'Field journal', body, revision };
+  assert.equal((await atlas(library)).canBuildApps, undefined);
+  assert.equal((await send(create)).status, 403);
+  assert.equal((await grant(true)).devices[0].buildApps, true);
+  assert.equal((await atlas(library)).canBuildApps, true);
+  assert.equal((await send({ action: 'preview', revision, body: '<script>' })).status, 422);
+  const preview = await send({ action: 'preview', revision, body });
+  assert.equal(preview.pages[0].title, 'Daylight');
+  assert.equal((await shelf()).revision, revision);
+  assert.equal((await send({ ...create, fromConnect: false })).status, 400);
+  const app = await send(create);
+  assert.equal(app.status, 200);
+  const id = app.id;
+  assert.equal((await send(create)).status, 409);
+  const act = async (action, extra = {}, key = token) =>
+    send({ action, id, revision: (await shelf()).revision, ...extra }, key);
+  assert.equal((await act('read')).body, body);
+  assert.equal((await act('addToApps')).pinned, true);
+  const next = '# Night\n= Stars';
+  assert.equal((await act('save', { body: next })).id, id);
+  const saved = await atlas(id);
+  assert.equal(saved.place.app.pinned, true);
+  assert.equal(saved.place.app.pages[0].title, 'Night');
+  assert.equal((await act('removeFromApps')).pinned, false);
+  assert.equal((await act('read')).body, next);
+  const byName = await call('/api/note-targets?query=Field%20journal', token);
+  assert.deepEqual(byName.items.map(item => item.id), [id]);
+  await profile.restart();
+  assert.equal((await atlas(id)).canBuildApps, true);
+  assert.equal((await act('read')).body, next);
+  const invitation = await devices({ op: 'invite', host, name: 'Reader', edit: false });
+  const other = await call('/api/pair', invitation.code.split(':').pop(), {});
+  const reader = (await devices()).devices.find(d => d.name === 'Reader');
+  const url = new URL(profile.home.url);
+  const forbidden = await fetch(url.origin + '/api/devices', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + url.hash.slice(1), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'buildApps', id: reader.id, enabled: true }),
+  });
+  assert.equal(forbidden.status, 400);
+  assert.equal((await atlas(id, other.token)).canBuildApps, undefined);
+  assert.equal((await act('read', {}, other.token)).status, 403);
+  await grant(false);
+  for (const action of ['read','addToApps','save','removeFromApps'])
+    assert.equal((await act(action)).status, 403);
+  await profile.restart();
+  const player = await atlas(id);
+  assert.equal(player.canBuildApps, undefined);
+  assert.equal(player.place.app.pages[0].title, 'Night');
+});

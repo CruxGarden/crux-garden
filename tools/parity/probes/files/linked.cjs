@@ -793,6 +793,8 @@ async function main() {
       const [device] = (await api('devices')).devices;
       assert.ok(device.edit && !device.noteVersions && !device.appliances);
       await grantStudy(device);
+      assert.ok(!device.buildApps);
+      await api('devices', { op: 'buildApps', id: device.id, enabled: true });
       await api('devices', { op: 'noteVersions', id: device.id, enabled: true });
       await api('devices', { op: 'calendar', id: device.id, enabled: true });
       gyro = (await api('note-targets?query=Gyro')).items.find(item => item.title === 'Gyro');
@@ -857,6 +859,13 @@ async function main() {
           const saved = (await api('shelf?id=' + note.focus)).items.find(item => item.id === note.focus);
           assert.equal(saved.text, 'Silver\n[[' + settings.path + ']]');
           assert.equal(saved.links[0].id, settings.id);
+          const matches = await api('note-targets?query=Lanterns');
+          const lanterns = matches.items.filter(item => item.title === 'Lanterns');
+          assert.equal(lanterns.length, 1, 'One saved Library app survives removing its shortcut');
+          revision = (await api('shelf')).revision;
+          const authored = await builder({ action: 'read', id: lanterns[0].id });
+          assert.equal(authored.pinned, false);
+          assert.ok(authored.body.includes('[ ] Pack binoculars'));
           assert.deepEqual(await builder({ action:'launch', id: original.id }),original);
           return;
         }

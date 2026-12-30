@@ -87,6 +87,9 @@ private struct Link: Codable {
       }
       switch (response as? HTTPURLResponse)?.statusCode {
       case 200: return try JSONDecoder().decode(T.self, from: bytes)
+      case 422 where path == "/api/atlas-app": throw BuilderIssue.invalid
+      case 409 where path == "/api/atlas-app": throw BuilderIssue.conflict
+      case 403 where path == "/api/atlas-app": throw BuilderIssue.permission
       case 400 where path == "/api/agenda", 409 where path == "/api/agenda",
            422 where path == "/api/agenda":
         throw (try? JSONDecoder().decode(CalendarIssue.self, from: bytes))
@@ -162,7 +165,7 @@ private final class HomeTrust: NSObject, URLSessionTaskDelegate {
   ) { completionHandler(nil) }
 }
 
-private struct AtlasPlace: Decodable {
+struct AtlasPlace: Decodable {
   struct App: Decodable {
     struct Page: Decodable {
       struct Block: Decodable {
@@ -173,6 +176,7 @@ private struct AtlasPlace: Decodable {
       let blocks: [Block]
     }
     let pages: [Page]
+    let pinned: Bool?
   }
   let home, library, apps, address: String
   let graft: String?
@@ -182,7 +186,7 @@ private struct AtlasPlace: Decodable {
 }
 
 // A sheet owns one play session. A page link never changes the Atlas location.
-private struct AppPlayer: View {
+struct AppPlayer: View {
   let app: AtlasPlace.App
   let title: String
   let style: LightingStyle
@@ -289,6 +293,7 @@ private struct Shelf: Decodable {
   let items: [Row]
   let shelf: Page?
   let noteVersions: String?
+  let canBuildApps: Bool?
   let detail: AtlasDetail?
   let place: AtlasPlace?
   var current: Row? { items.first { $0.id == focus } ?? items.first }
@@ -1096,7 +1101,9 @@ struct LinkedHome: View {
         Button("Browse Library", systemImage: "folder") { browse(place.library, 0, "", 0, follow: true) }
       }
     case "builder":
-      Text("Create apps on your Home computer. You can run saved apps here.").foregroundStyle(quiet)
+      if data?.canBuildApps != true {
+        Text("Pair with editing enabled, then choose Share Builder in Devices on Home.").foregroundStyle(quiet)
+      }
       if let place = data?.place {
         Button("Browse Apps", systemImage: "square.grid.2x2") { browse(place.apps, 0, "", 4, follow: true) }
       }
@@ -1370,6 +1377,38 @@ struct LinkedHome: View {
     }
   }
 
+  @ViewBuilder private func builder(_ data: Shelf, _ item: Shelf.Row, _ place: AtlasPlace) -> some View {
+    if data.canBuildApps == true, let link, link.edit, query.isEmpty,
+       place.app != nil || data.detail?.role == "builder" || item.id == place.library || item.id == place.apps {
+      PairedBuilder(appID: place.app == nil ? nil : item.id, pinned: place.app?.pinned == true,
+                    revision: data.revision, style: style) { packet in
+        try await link.call("/api/atlas-app", body: packet)
+      } changed: { id, action in
+        let previous = location
+        perform {
+          lastSave = nil
+          let target = id ?? item.id
+          // Removing an Apps shortcut invalidates that exact URL. Reopen
+          // the same project from Library, without retaining a stale Graft.
+          var restore = previous
+          if action == .removeFromApps {
+            restore?.address = nil
+            restore?.graft = nil
+          }
+          let created = action == .create && id != nil
+          try await read(link, target, 0, "", created ? 2 : mode, restoring: created ? nil : restore)
+          if created { history.follow(from: previous, to: location) }
+          if id == nil {
+            notice = "Check this device’s Builder access and the latest copy in Library."
+          } else {
+            notice = action.receipt
+          }
+        }
+      }
+      .id(data.revision)
+    }
+  }
+
   @ViewBuilder private func files(_ data: Shelf, _ item: Shelf.Row) -> some View {
     if let bin {
       recovery(bin)
@@ -1455,6 +1494,7 @@ struct LinkedHome: View {
               .sheet(isPresented: $playing) { AppPlayer(app: app, title: item.title, style: style) }
           }
         }
+        builder(data, item, place)
       }
       if mode == 0, !searching, query.isEmpty, let changes = fileHistory(at: data.revision) {
         ViewThatFits(in: .horizontal) {

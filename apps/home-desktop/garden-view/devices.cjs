@@ -69,6 +69,7 @@ async function devices(
   localOnly = false,
   devicesChanged = () => {},
   appliances,
+  allowBuilder = false,
 ) {
   const file = join(directory, 'paired-devices.json');
   const hosts = () => (localOnly ? ['127.0.0.1'] : addresses());
@@ -99,6 +100,7 @@ async function devices(
             typeof d.name === 'string' &&
             typeof d.edit === 'boolean' &&
             (d.manage === undefined || typeof d.manage === 'boolean') &&
+            (d.buildApps === undefined || typeof d.buildApps === 'boolean') &&
             (d.noteVersions === undefined || typeof d.noteVersions === 'boolean') &&
             (d.previews === undefined || typeof d.previews === 'boolean') &&
             (d.calendar === undefined || typeof d.calendar === 'boolean') &&
@@ -206,8 +208,13 @@ async function devices(
           filesDevice: device.id,
           allowed,
           appliances: appliances?.lookup(device.id),
-          // Replacing the grant invalidates pending preview and Calendar reads even
+          // Replacing the grant invalidates pending reads even
           // if the same phone is granted access again immediately.
+          builderAllowed: () =>
+            live === server &&
+            device.edit === true &&
+            allowBuilder && device.buildApps === true &&
+            state?.devices.includes(device),
           versionsAllowed: () =>
             live === server &&
             device.noteVersions === true &&
@@ -289,9 +296,10 @@ async function devices(
       )
         throw Error();
       appliances.share(input);
-    } else if (['calendar', 'previews', 'noteVersions'].includes(input?.op)) {
+    } else if (['calendar', 'previews', 'noteVersions', 'buildApps'].includes(input?.op)) {
       const device = state?.devices.find((d) => d.id === input.id);
       if (!device || typeof input.enabled !== 'boolean') throw Error();
+      if (input.op === 'buildApps' && input.enabled && (!allowBuilder || !device.edit)) throw Error();
       if ((device[input.op] === true) !== input.enabled) {
         persist({
           ...state,
@@ -327,11 +335,12 @@ async function devices(
       ...(pairAgain ? { pairAgain: true } : {}),
       code,
       devices:
-        state?.devices.map(({ id, name, edit, manage, calendar, previews, noteVersions }) => ({
+        state?.devices.map(({ id, name, edit, manage, calendar, previews, noteVersions, buildApps }) => ({
           id,
           name,
           edit,
           manage,
+          ...(allowBuilder && edit ? { buildApps: buildApps === true } : {}),
           ...(noteVersions === true ? { noteVersions: true } : {}),
           ...(previews === true ? { previews: true } : {}),
           ...(calendar === true ? { calendar: true } : {}),
