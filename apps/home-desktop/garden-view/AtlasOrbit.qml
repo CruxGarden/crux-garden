@@ -39,9 +39,29 @@ Item {
     // drive exactly the same pose. Never advance a hidden pane.
     required property real seconds
     readonly property real pulse:visible && !systemStill ? seconds*(2*Math.PI/18) : 0
-    readonly property real frontY:.47+.136/(1-.36)
+    // Center the settled silhouette and caption bounds. The farthest card
+    // depends on the page size, never on the turn or the breathing animation.
+    readonly property real topInset:heading ? title.y+title.height : 0
+    readonly property real room:Math.max(0,height-topInset)
+    readonly property real captionHeight:Math.min(44,Math.max(30,height*.09))
+    readonly property real captionDrop:captionHeight-5
+    readonly property real rear:Math.cos(Math.floor(count/2)*2*Math.PI/count)
+    function lensAt(z) { return 1/(1-.36*z) }
+    function sizeAt(z) { return diameter*.64*lensAt(z) }
+    // Keep both captions readable when the front and back line up. Leave
+    // six percent above and below and a small gap between the two cards.
+    readonly property real gap:room*.025
+    readonly property real fit:Math.max(0,(room*.88-gap-2*captionDrop)/(1+.64*lensAt(rear)))
+    readonly property real diameter:Math.min(width*.29,room*.53,310,count>1 ? fit : room)
+    readonly property real range:lensAt(1)-rear*lensAt(rear)
+    readonly property real separation:(diameter+sizeAt(rear))/2+captionDrop+gap
+    readonly property real pitch:count>1 ? Math.max(room*.136,separation/range) : 0
+    readonly property real upper:pitch*rear*lensAt(rear)-sizeAt(rear)/2
+    readonly property real lower:pitch*lensAt(1)+diameter/2+captionDrop
+    readonly property real centerY:topInset+(room-upper-lower)/2
+    function projectedY(z) { return centerY+pitch*z*lensAt(z) }
+    readonly property real frontY:height>0 ? projectedY(1)/height : .5
     readonly property real horizon:width<530 ? .345 : .37
-    readonly property real diameter:Math.min(width*.29,height*.53,310)
     readonly property real stride:Math.max(85,width*.25)
     function focusTool() { tools.itemAt(current)?.forceActiveFocus(Qt.TabFocusReason) }
     function land(position) {
@@ -60,6 +80,7 @@ Item {
     }
     NumberAnimation { id:glide; target:start; property:"turn"; duration:arrival.enterSeconds*1000; easing.type:Easing.OutCubic }
     Caption {
+        id:title
         visible:!!start.heading
         anchors.horizontalCenter:parent.horizontalCenter
         y:start.compact ? 2 : start.height*.055
@@ -92,7 +113,12 @@ Item {
     }
     // The projected footprint of the orbit falls just under each tool.
     Canvas {
+        id:track
         anchors.fill:parent; visible:start.count>1
+        Connections {
+            target:start
+            function onCenterYChanged() { track.requestPaint() }
+        }
         onWidthChanged:requestPaint()
         onHeightChanged:requestPaint()
         onVisibleChanged:if (visible) requestPaint()
@@ -104,9 +130,9 @@ Item {
             for (let lane=0;lane<3;lane++) {
                 ctx.beginPath()
                 for (let i=0;i<=240;i++) {
-                    const a=i*Math.PI/120, z=Math.cos(a), k=1/(1-.36*z)
+                    const a=i*Math.PI/120, z=Math.cos(a), k=start.lensAt(z)
                     const x=width*(.5+start.horizon*Math.sin(a)*k*(1-.023*lane))
-                    const y=height*(.47+.136*z*k)+start.diameter*.64*k*(.43-.017*lane)
+                    const y=start.projectedY(z)+start.sizeAt(z)*(.43-.017*lane)
                     if (i===0) ctx.moveTo(x,y)
                     else ctx.lineTo(x,y)
                 }
@@ -127,14 +153,14 @@ Item {
             text:modelData.label; padding:0
             readonly property real angle:(index-start.turn)*Math.PI*2/start.count
             readonly property real depth:Math.cos(angle)
-            readonly property real lens:1/(1-.36*depth)
-            readonly property real size:start.diameter*.64*lens
+            readonly property real lens:start.lensAt(depth)
+            readonly property real size:start.sizeAt(depth)
             readonly property bool front:start.current===index
             readonly property real clock:start.pulse+index*1.72
             readonly property real cx:start.width*(.5+start.horizon*Math.sin(angle)*lens)
-            readonly property real cy:start.height*(.47+.136*depth*lens)
+            readonly property real cy:start.projectedY(depth)
             x:cx-width/2; y:cy-size/2
-            width:Math.max(74,size); height:size+label.height-5
+            width:Math.max(74,size); height:size+start.captionDrop
             z:depth+2
 
             focusPolicy:Qt.StrongFocus
@@ -170,7 +196,7 @@ Item {
                 ControlFrost {
                     id:label
                     width:Math.min(Math.max(66,start.width*.21),toolName.implicitWidth+(tool.front?38:16))
-                    height:Math.min(44,Math.max(30,start.height*.09))
+                    height:start.captionHeight
                     anchors.bottom:parent.bottom; anchors.horizontalCenter:parent.horizontalCenter
                     bright:false; mood:start.finish
                     keyboard:tool.visualFocus; hovered:tool.hovered; pressed:tool.pressed

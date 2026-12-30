@@ -529,6 +529,17 @@ test(
     await click(atlas, 'Orbit');
     const orbit = atlas.getByRole('group', { name: 'Orbit', exact: true });
     const front = orbit.locator('button[aria-current="true"]');
+    const centered = async () => {
+      await front.waitFor();
+      const gaps = await orbit.locator('.orbit-track').evaluate((track) => {
+        const area = track.getBoundingClientRect();
+        const cards = Array.from(track.querySelectorAll('button'), (b) => b.getBoundingClientRect());
+        return [Math.min(...cards.map((b) => b.top)) - area.top,
+          area.bottom - Math.max(...cards.map((b) => b.bottom))];
+      });
+      assert.ok(Math.min(...gaps) >= 0 && Math.abs(gaps[0] - gaps[1]) < 2, 'Orbit margins ' + gaps);
+    };
+    await centered();
     if (
       (await button(orbit, 'Library').getAttribute('aria-current')) !== 'true'
     )
@@ -538,6 +549,7 @@ test(
       .getByRole('heading', { name: 'Library', exact: true })
       .waitFor();
     await front.waitFor();
+    await centered();
     const first = await front.textContent();
     await front.press('ArrowRight');
     const second = await front.textContent();
@@ -567,7 +579,9 @@ test(
     await click(atlas, 'Next');
     await front.waitFor();
     assert.equal(await orbit.locator('button[aria-current]').count(), 1);
+    await centered();
     await page.setViewportSize({ width: 360, height: 760 });
+    await centered();
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

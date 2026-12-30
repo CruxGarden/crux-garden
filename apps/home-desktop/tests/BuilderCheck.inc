@@ -301,7 +301,36 @@ if (!press("atlasOrbitToggle") || !wait([&]{return item("atlasOrbit_1");},"Libra
     address()!=place || history()!=trail || !atlas->property("showOrbit").toBool()) return 231;
 if (!press("atlasOrbit_1") || item("atlasOrbit")->property("current").toInt()!=1 ||
     address()!=place || history()!=trail) return 232;
+// Measure the full projected group, including the front caption. Resizing
+// must leave the same project at the focus used by the detail transition.
+auto *ring=item("atlasOrbit");
+if (!wait([&]{return std::abs(ring->property("turn").toReal()-1)<.001;},"Orbit at rest")) return 232;
+const auto centeredOrbit=[&]{
+    qreal top=ring->height(), bottom=0;
+    for (int i=0;i<ring->property("count").toInt();++i) {
+        auto *card=item(QString("atlasOrbit_%1").arg(i));
+        if (!card) return false;
+        top=qMin(top,card->y());
+        bottom=qMax(bottom,card->y()+card->height());
+    }
+    const auto *frontCard=item("atlasOrbit_1");
+    const auto focus=frontCard->y()+frontCard->property("size").toReal()/2;
+    const auto below=ring->height()-bottom;
+    qInfo()<<"Orbit margins"<<ring->size()<<top<<below;
+    return top>=0 && below>=0 && std::abs(top-below)<2 &&
+        std::abs(focus-ring->height()*ring->property("frontY").toReal())<1;
+};
 capture("LibraryOrbit.png",60);
+if (!centeredOrbit()) return 232;
+if (QGuiApplication::platformName()=="offscreen") {
+    const auto original=window->size();
+    for (const auto &size:{QSize(680,720),QSize(1366,500),QSize(1440,960),original}) {
+        window->resize(size);
+        QCoreApplication::processEvents();
+        if (!centeredOrbit()) return 232;
+        capture(QString("LibraryOrbit-%1.png").arg(size.width()),5);
+    }
+}
 if (!press("atlasOrbit_1") || !wait([&]{
     return atlas->property("canStep").toBool() && atlas->property("showPreview").toBool() &&
         item("atlasBack") && address()!=place && !item("atlasOrbitToggle");

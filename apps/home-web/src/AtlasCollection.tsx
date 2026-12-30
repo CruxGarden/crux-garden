@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { type CSSProperties, useRef } from 'react';
 import { PlasmaIcon, type PlasmaItem } from './PlasmaIcon';
 import type { Projection } from './navigation';
 
@@ -50,6 +50,16 @@ export function AtlasCollection({ entries, graph, project, go }: Props) {
       </>
     );
   const count = entries.length;
+  // Center the occupied span, from the smallest back card to the full-size
+  // front caption. A partial page has a different back angle.
+  const slots = Math.min(5, count);
+  const stepAngle = (2 * Math.PI) / slots;
+  const back = Math.cos(Math.floor(slots / 2) * stepAngle);
+  const lensAt = (depth: number) => 1 / (1 - 0.36 * depth);
+  const offset = (depth: number) => 18 * depth * lensAt(depth);
+  const middle = 50 - (offset(1) + offset(back)) / 2;
+  const lift = (1 - 0.64 * lensAt(back)) / 4;
+
   function turn(delta: number) {
     const next = (current + count + delta) % count;
     project({ front: entries[next]!.id });
@@ -76,6 +86,9 @@ export function AtlasCollection({ entries, graph, project, go }: Props) {
     >
       <div
         className="orbit-track"
+        style={{
+          '--orbit-center': `calc(${middle}% - var(--orbit-card) * ${lift})`,
+        } as CSSProperties}
         ref={row}
         onPointerDown={(e) => {
           if (!e.isPrimary || e.button !== 0) return;
@@ -107,9 +120,9 @@ export function AtlasCollection({ entries, graph, project, go }: Props) {
           const delta = (k - current + count) % count;
           const step = delta > count / 2 ? delta - count : delta;
           if (Math.abs(step) > 2) return null;
-          const angle = (step * 2 * Math.PI) / Math.min(5, count);
+          const angle = step * stepAngle;
           const depth = Math.cos(angle);
-          const lens = 1 / (1 - 0.36 * depth);
+          const lens = lensAt(depth);
           return (
             <button
               key={e.id}
@@ -117,7 +130,7 @@ export function AtlasCollection({ entries, graph, project, go }: Props) {
               data-index={k}
               style={{
                 left: 50 + 31 * Math.sin(angle) * lens + '%',
-                top: 43 + 18 * depth * lens + '%',
+                top: `calc(var(--orbit-center) + ${offset(depth)}%)`,
                 transform: 'translate(-50%,-50%) scale(' + 0.64 * lens + ')',
                 zIndex: Math.round(100 + depth * 50),
               }}
