@@ -603,6 +603,20 @@
         "-B",
         "tools/parity/files.py"
       ]
+    },
+    {
+      "feature": "phone-files",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift playback and import models on macOS",
+      "command": ["python3", "-B", "tools/parity/files.py"]
+    },
+    {
+      "feature": "phone-files",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin playback and import models on JVM",
+      "command": ["python3", "-B", "tools/parity/files.py"]
     }
   ]
 }

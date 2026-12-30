@@ -98,22 +98,6 @@
       "test": "tags",
       "expect": "Assign #Dawn and field-notes, then find the selected item once with #dawn.",
       "expected": 1
-    },
-    {
-      "id": "AC-personal-files-12",
-      "level": "logic",
-      "require": ["ios", "android"],
-      "test": "playback-positions",
-      "expect": "Retain 12 seconds for one original in the current paired session. A different revision, completed playback and cleared access each start at zero. Ignore stale readers and bound the number of positions.",
-      "expected": [12, 0, 0, 0]
-    },
-    {
-      "id": "AC-personal-files-13",
-      "level": "logic",
-      "require": ["ios", "android"],
-      "test": "import-batch",
-      "expect": "Finish empty and multi-buffer selections. Prevent a complete upload if a file grew, shrank, grew from empty or changed after a preceding file matched its size.",
-      "expected": [true, true, false, false, false, false]
     }
   ]
 }

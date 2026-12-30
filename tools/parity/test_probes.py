@@ -1,10 +1,27 @@
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from probes import observation, observe, solar
+from visit_contacts import qt_environment
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class VisitEnvironmentTests(unittest.TestCase):
+    @patch('visit_contacts.sys.platform', 'darwin')
+    def test_meeting_child_can_restore_the_linked_openssl_after_bash(self):
+        for prefix in (None, '/opt/local/test-ssl'):
+            env = {'QT_HOST': '/test/qt'}
+            if prefix:
+                env['OPENSSL_ROOT_DIR'] = prefix
+            with patch.dict('os.environ', env, clear=True):
+                flags, child = qt_environment()
+            root = prefix or '/opt/homebrew/opt/openssl@3'
+            self.assertEqual(child['OPENSSL_ROOT_DIR'], root)
+            self.assertEqual(child['DYLD_LIBRARY_PATH'], root + '/lib')
+            self.assertIn(Path(root, 'lib'), flags)
 
 
 class LightingTests(unittest.TestCase):

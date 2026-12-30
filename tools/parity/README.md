@@ -358,7 +358,7 @@ and find the same item once by a case-insensitive tag query. The shared
 checks cover these five outcomes. They leave gesture design and rendering
 to each client.
 
-The two web UI checks also exercise original previews and local Undo and Redo. AC-personal-files-7 verifies the note text in both directions, its identity after undoing creation and the disappearance of replay controls after a desktop change. The [owner checks](../home-runtime/home.test.cjs) reject stale, cross-tab and cross-device replay attempts.
+The web UI checks also exercise original previews and local Undo and Redo. AC-personal-files-7 verifies the note text in both directions, its identity after undoing creation and the disappearance of replay controls after a desktop change. The [owner checks](../home-runtime/home.test.cjs) reject stale, cross-tab and cross-device replay attempts.
 
 For AC-personal-files-8, run the commands below separately on a prepared simulator or emulator host. Each test uses a disposable Home and a fresh pairing. A conflicting draft must survive. Save the edit, undo it, redo it and restart the phone app. The phone checks the controls and visible text. The owner independently checks the four responses (409, 200, 200, 200), stable note identity, location and final text. No ticket or note contents belong in the report.
 
@@ -398,7 +398,8 @@ owner suite. Avoid overlapping dependency installs in the same checkout.
 ```sh
 npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
 node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
-npm run parity -- check --feature personal-files --strict
+npm run parity -- check --feature personal-files --level logic --strict
+npm run parity -- check --feature phone-files --target ios --target android --level logic --strict
 npm run parity -- check --feature personal-files --level ui --target web --strict
 npm run --silent parity -- check --target desktop --target web --target ios --target android --json > /tmp/home-parity.json
 ```
@@ -770,12 +771,15 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ### Files and previews
 
-AC-personal-files-9 reopens a 17 MiB silent WAV at its last position in the local browser with a fresh stream URL. It verifies paused playback, Start over, completion and stream cleanup. AC-personal-files-12 runs the position model used by each phone reader. Check that the same item resumes at 12 seconds, a new revision starts at zero, completion clears the entry and access withdrawal invalidates a late close. These logic checks do not exercise the device decoder.
+The CLI runs every check with an expected result for the same feature, level and client, even when only another client requires it. Keep the five shared Files checks in `personal-files`. The `phone-files` runners exercise only the two native models and need no Home service.
 
-AC-personal-files-13 checks the bytes prepared for an authorized Library import. The [iPhone staging check](../../apps/home-ios/tests/ImportBatchCheck.swift) and [Android stream check](../../apps/home-android/tests/ImportBatchCheck.kt) accept empty and multi-buffer inputs. Both reject a file that grows or shrinks, including a changed final empty file. Android also withholds the final byte on bad provider reads or close failures. A device picker and a large real import still need physical testing.
+AC-personal-files-9 reopens a 17 MiB silent WAV at its last position in the local browser with a fresh stream URL. It verifies paused playback, Start over, completion and stream cleanup. [AC-phone-files-1](../../parity/features/phone-files.json) runs the position model used by each phone reader. Check that the same item resumes at 12 seconds, a new revision starts at zero, completion clears the entry and access withdrawal invalidates a late close. These logic checks do not exercise the device decoder.
+
+AC-phone-files-2 checks the bytes prepared for an authorized Library import. The [iPhone staging check](../../apps/home-ios/tests/ImportBatchCheck.swift) and [Android stream check](../../apps/home-android/tests/ImportBatchCheck.kt) accept empty and multi-buffer inputs. Both reject a file that grows or shrinks, including a changed final empty file. Android also withholds the final byte on bad provider reads or close failures. A device picker and a large real import still need physical testing.
 
 ```sh
-npm run --silent parity -- check --feature personal-files --level logic --target ios --target android --strict
+npm run --silent parity -- check --feature personal-files --level logic --target web --target ios --target android --strict
+npm run --silent parity -- check --feature phone-files --level logic --target ios --target android --strict
 ```
 
 Run `npm run parity -- check --feature personal-files --target web --level ui --strict` to cover saved Note copies and on-demand Office text and silent media through the local browser. Run `npm run parity -- check --feature files-preview --target 'ios->desktop' --level pair --strict` on a simulator host or substitute `'android->desktop'` for the emulator. Use one mobile trial at a time. The phone must show the refusal, display approved text and image content, and clear the preview after withdrawal. From Apps, the phone opens Music, Films, Books and Photos separately. Searching Music for a movie title must return no matches. Back and Forward must restore the filtered list and the tool. The movie and book filenames exercise discovery only. The text and PNG exercise actual preview access.
@@ -786,7 +790,7 @@ In Music, preview permission alone must leave the original unavailable. After Ho
 
 The [mobile browser checks](../home-runtime/peer-mobile.test.cjs) exercise explicit approval, invitation review, a private relay and three-person route selection with synthetic media. Set `CG_TV_RELAY_BIN` to the built family relay for the loopback TURN check. A temporary phone listener needs a separate device check for app suspension and notification behavior.
 
-AC-garden-visits-22 observes contact counts before and after per-contact permission changes in Qt, Swift and Kotlin. Set `QT_HOST` to Qt 6 with its OpenSSL backend and `OPENSSL_ROOT_DIR` to the OpenSSL 3 prefix on macOS. Use a JDK with `JAVA_HOME` and Kotlin on PATH or point `KOTLINC` to its script. Install the pinned Home runtime dependencies and Playwright Chromium as in the browser checks.
+AC-garden-visits-22 observes contact counts before and after per-contact permission changes in Qt, Swift and Kotlin. Set `QT_HOST` to Qt 6 with its OpenSSL backend. On macOS the meeting checks pass the OpenSSL 3 prefix through the shell to the Qt child process. Set `OPENSSL_ROOT_DIR` if it differs from `/opt/homebrew/opt/openssl@3`. Use a JDK with `JAVA_HOME` and Kotlin on PATH or point `KOTLINC` to its script. Install the pinned Home runtime dependencies and Playwright Chromium as in the browser checks.
 
 ```sh
 npm run --silent parity -- check --feature garden-visits --level logic --target desktop --target ios --target android --strict

@@ -54,9 +54,13 @@ if __name__ == '__main__':
     request = json.load(sys.stdin)
     with tempfile.TemporaryDirectory() as scratch:
         work = Path(scratch)
-        data = observe(work, request['target'])
-        if 'playback-positions' in request['tests']:
-            data['playback-positions'] = phone_check(work, request['target'], 'PlaybackPositions', 'PLAYBACK_POSITIONS ')
-        if 'import-batch' in request['tests']:
-            data['import-batch'] = phone_check(work, request['target'], 'ImportBatch', 'IMPORT_BATCH ')
+        if request['feature'] == 'phone-files':
+            checks = {
+                'playback-positions': ('PlaybackPositions', 'PLAYBACK_POSITIONS '),
+                'import-batch': ('ImportBatch', 'IMPORT_BATCH '),
+            }
+            data = {name: phone_check(work, request['target'], *checks[name])
+                    for name in request['tests']}
+        else:
+            data = observe(work, request['target'])
         print(json.dumps({name: data[name] for name in request['tests']}))

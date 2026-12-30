@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 30 · Files checks by client.** The pinned Parity CLI sent two phone models to the desktop and web Files runners. The web run failed before reporting any shared results. Keep the five common Files checks on all clients and run playback positions and import batches under `phone-files` on iOS and Android. All 248 assignments retain their original workflow, client and test level. The Mac call fixture also passes the OpenSSL path through Bash to Qt.
+
 **December 30 · Orbit lighting.** Daniel chose the darker and softer live forest. Only the Orbit background changes, to 74% brightness with blur scaled to 0.75% of screen width. Qt applies it to each Atlas pane and to Builder while choosing a tool. Web and both phone clients keep controls sharp. Other views restore the original light.
 
 **December 30 · Keep a phone review through a disconnect.** In Connect on iPhone and Android, **Keep draft** now holds the chosen version and its private name until the person saves, cancels or closes the visit. If a collaborator changes the shared text and leaves, finish the review first. **Last shared draft** then offers the later edit separately. No automatic save, invitation or Library access. Registered in the existing phone continuity check AC-atlas-apps-18. The required count stays at 248.
@@ -1502,6 +1504,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 ## Home MVP completion plan
 
 ### December 30 cross-platform review
+
+**Files checks.** [Shared actions](parity/features/personal-files.json) run on every client. [Phone playback and imports](parity/features/phone-files.json) exercise both native implementations. Use the [Files commands](tools/parity/README.md#files-and-previews) to check each group. The reviewed baseline retains 77 logic, 111 interface, 59 paired and one physical TV assignment.
 
 **Interruption checks.** [Phone import sizes](parity/features/personal-files.json) and [Connect recovery](parity/features/atlas-apps.json) cover changing source files, a missed save reply during live edits, an invitation arriving before the greeting and unconfirmed chat. The branch has local implementation and targeted automated coverage for the workflows below. Keep the remaining physical trials separate from this result.
 

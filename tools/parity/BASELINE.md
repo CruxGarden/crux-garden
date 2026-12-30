@@ -239,8 +239,6 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-personal-files-1 · find | logic | yes | yes | yes | yes | – |
 | AC-personal-files-10 · local-copy | ui | – | yes | – | – | – |
 | AC-personal-files-11 · local-trail | ui | – | yes | – | – | – |
-| AC-personal-files-12 · playback-positions | logic | – | – | yes | yes | – |
-| AC-personal-files-13 · import-batch | logic | – | – | yes | yes | – |
 | AC-personal-files-2 · placement | logic | yes | yes | yes | yes | – |
 | AC-personal-files-3 · recovery | logic | yes | yes | yes | yes | – |
 | AC-personal-files-4 · atlas | logic | yes | yes | yes | yes | – |
@@ -249,6 +247,13 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-personal-files-7 · local-history | ui | – | yes | – | – | – |
 | AC-personal-files-8 · paired-history | pair | – | – | – | – | android->desktop, ios->desktop |
 | AC-personal-files-9 · local-playback | ui | – | yes | – | – | – |
+
+## [Resume playback and prepare imports on paired phones](../../parity/features/phone-files.json)
+
+| Check | Level | Desktop | Web | iOS | Android | Paired checks |
+| --- | --- | --- | --- | --- | --- | --- |
+| AC-phone-files-1 · playback-positions | logic | – | – | yes | yes | – |
+| AC-phone-files-2 · import-batch | logic | – | – | yes | yes | – |
 
 ## [Change the weather after starting in Clear](../../parity/features/weather.json)
 

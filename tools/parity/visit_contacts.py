@@ -15,6 +15,9 @@ def qt_environment():
     env = {'QT_PLUGIN_PATH': str(qt / 'plugins')}
     if sys.platform == 'darwin':
         openssl = Path(os.environ.get('OPENSSL_ROOT_DIR', '/opt/homebrew/opt/openssl@3'))
+        # macOS clears DYLD_* when the Swift check runs through /bin/bash.
+        # The meeting fixtures use this root to restore Qt's OpenSSL backend.
+        env['OPENSSL_ROOT_DIR'] = str(openssl)
         env['DYLD_LIBRARY_PATH'] = str(openssl / 'lib')
         flags = ['-F', qt / 'lib', '-Wl,-rpath,' + str(qt / 'lib'),
                  '-isystem', qt / 'lib/QtCore.framework/Headers',
