@@ -7225,8 +7225,11 @@ test(
 
     const browser = await visitBrowser(t);
     t.after(() => closeVisitBrowser(browser));
+    // Both Homes draw Plasma. Keep their CSS viewports but use the same
+    // software-rendering budget as the other two-Home visit checks.
+    const display = { reducedMotion: 'reduce', deviceScaleFactor: 0.35 };
     const page = await browser.newPage({
-      reducedMotion: 'reduce',
+      ...display,
       viewport: { width: 900, height: 600 },
     });
     page.setDefaultTimeout(7000);
@@ -7248,6 +7251,7 @@ test(
     await limitRequests(page, new URL(home.url).origin, false, errors);
     await page.goto(home.url.replace('#', '#visit:'));
     const button = (name) => page.getByRole('button', { name, exact: true });
+    await button('Saved contacts').waitFor({ timeout: 30000 });
     await button('Saved contacts').click();
     await button('Listen for several people').click();
     const begin = button('Listen for five minutes');
@@ -7312,12 +7316,13 @@ test(
       await page.getByRole('checkbox', { name }).check();
     await begin.click();
     await button('Keep listening in Home').click();
-    const visitor = await browser.newPage({ reducedMotion: 'reduce' });
+    const visitor = await browser.newPage(display);
     visitor.setDefaultTimeout(9000);
     await limitRequests(visitor, new URL(fern.url).origin, false, errors);
     await visitor.goto(fern.url.replace('#', '#visit:'));
     const press = (name) =>
       visitor.getByRole('button', { name, exact: true }).click();
+    await visitor.getByRole('button', { name: 'Saved contacts', exact: true }).waitFor({ timeout: 30000 });
     await press('Saved contacts');
     await press('Owner');
     await press('Ask to visit');
@@ -7327,8 +7332,12 @@ test(
       /Fern would like to visit/,
     );
     await button('Accept visit').click();
+    // Allow the same connection deadline as a direct visit. Keep both
+    // identities unconfirmed until the two actual numbers agree.
     const digits = await Promise.all(
-      [page, visitor].map((p) => p.locator('.visit-number').innerText()),
+      [page, visitor].map((p) =>
+        p.locator('dialog.visit .visit-number').innerText({ timeout: 32000 }),
+      ),
     );
     assert.match(digits[0], /^\d{4} \d{4}$/);
     assert.equal(digits[0], digits[1]);
