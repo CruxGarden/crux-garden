@@ -195,6 +195,26 @@ function GroupPager({
     </div>
   );
 }
+function AtlasAddress({ path }: { path: string }) {
+  const [message, report] = useState('');
+  async function copy() {
+    try {
+      // The owner provides a local Crux path. The browser URL can contain a session token.
+      await navigator.clipboard.writeText(path);
+      report('Address copied');
+    } catch {
+      report('Select the address above and copy it manually.');
+    }
+  }
+  return (
+    <>
+      <code className="atlas-address">{path}</code>
+      <button onClick={copy}>Copy address</button>
+      <span role="status">{message}</span>
+    </>
+  );
+}
+
 type Props = {
   trail: HTMLElement | null;
   neighbors: HTMLElement | null;
@@ -394,7 +414,7 @@ export function Atlas({
           <button aria-expanded={address} onClick={() => showAddress(!address)}>
             Address
           </button>
-          {address && <code className="atlas-address">{place.address}</code>}
+          {address && <AtlasAddress key={place.address} path={place.address} />}
         </div>
       )}
       {!!place?.shortcuts.length && (
@@ -454,6 +474,9 @@ export function Atlas({
             Browse in Library
           </button>
         )}
+        {place && role === 'migrate' && (
+          <button className="primary" onClick={() => open(place.library)}>Open Library to import</button>
+        )}
         {actions.map(tool => (
           <button key={tool.label} className="primary" onClick={tool.open}>{tool.label}</button>
         ))}
@@ -471,6 +494,8 @@ export function Atlas({
           </button>
         )}
       </div>
+      {role === 'migrate' && <p>Choose a folder in Library, then select Import files. For cloud accounts, open Migrate on your Home computer.</p>}
+      {role === 'games' && <p>Launch installed games on your Home computer.</p>}
       {branch?.canBuildApps && branch.revision && place && !matches && !playing &&
         (place.app || item.role === "builder" || item.id === place.apps || item.id === place.library) && (
           <AtlasAppEditor key={item.id} token={token} revision={branch.revision}

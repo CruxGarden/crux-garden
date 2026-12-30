@@ -24,8 +24,8 @@ def observe(work, target):
                 'atlas-views': any('Web Atlas keeps' in line for line in passed),
                 'app-author': all(any(name in line for line in passed) for name in
                                   ('Web Atlas builds', 'Atlas app commands')),
-                'note-links': all(any(name in line for line in passed) for name in
-                                  ('Web note links', 'Web Atlas opens tools')),
+                'note-links': any('Web note links' in line for line in passed),
+                'atlas-tools': any('Web Atlas opens tools' in line for line in passed),
                 'note-history': any('Atlas saves, compares' in line for line in passed),
                 'saved-versions': any('Web Atlas separates' in line for line in passed)}
     client = {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]
@@ -38,6 +38,7 @@ def observe(work, target):
     except (RuntimeError, subprocess.TimeoutExpired):
         raise RuntimeError(f'{client} paired app check failed') from None
     return {'app-player': (folder / 'app-player.png').is_file(),
+            'linked-gyro-review': (folder / 'gyro-review.png').is_file(),
             'linked-note-history': (folder / 'note-history.png').is_file()}
 
 

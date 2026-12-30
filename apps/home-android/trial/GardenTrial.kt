@@ -752,12 +752,23 @@ class GardenTrial : Activity() {
         if(follow)visits.follow(previous,location())
     }
 
+    private val mediaTitle: String?
+        get() = listOf("Photos", "Music", "Films", "Books").firstOrNull {
+            "media:" + it.lowercase() == filter.substringBefore(' ')
+        }
+
     private fun search(){
-        val field=EditText(this).apply { hint="Name, note or #tag";setText(filter);selectAll() }
-        android.app.AlertDialog.Builder(this).setTitle("Search files").setView(field)
+        val category = mediaTitle
+        val field=EditText(this).apply {
+            hint = if(category == null) "Name, note or #tag" else "Name or #tag"
+            setText(if(category == null) filter else filter.substringAfter(' ', ""))
+            selectAll()
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Search " + (category ?: "files")).setView(field)
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Search"){_,_->val term=field.text.toString().trim()
-                exchange{readLive(liveId,0,term,follow=true)}
+                val query = category?.let { ("media:" + it.lowercase() + " " + term).trimEnd() } ?: term
+                exchange{readLive(liveId,0,query,follow=true)}
             }.showStyled(style)
     }
 
@@ -1257,8 +1268,12 @@ class GardenTrial : Activity() {
                 heading.addView(up,dp(48),dp(48))
                 heading.addView(Space(this),dp(12),1)
             }
-            val category = listOf("Photos","Music","Films","Books").firstOrNull { "media:" + it.lowercase() == filter }
-            heading.addView(label(category ?: filter.ifEmpty{item.title},28).apply {
+            val category = mediaTitle
+            val title = category?.let {
+                val search = filter.substringAfter(' ', "")
+                if (search.isBlank()) it else "$it · $search"
+            } ?: filter.ifEmpty{item.title}
+            heading.addView(label(title,28).apply {
                 maxLines=2
                 ellipsize=android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0,wrap,1f))
@@ -1346,7 +1361,12 @@ class GardenTrial : Activity() {
                 val near=if(parent!=null && parent !in visible) listOf(parent)+visible else visible
                 page.addView(neighborhood(center,near){next->
                     if(!pending && next!=center) exchange{readLive(next.id,mode="Graph",follow=true)}
-                    else if(!pending && detail!=null){liveMode="Meta";showLive()}
+                    else if(!pending && filter.isNotEmpty()){
+                        // A search center represents this shelf, not a Crux with its own Meta page.
+                        liveMode = "Files"
+                        lastFile = liveId
+                        showLive()
+                    } else if(!pending && detail!=null){liveMode="Meta";showLive()}
                 },full,dp(436))
                 data.optJSONObject("shelf")?.let { shelf ->
                     val total=shelf.getInt("total")
@@ -1384,6 +1404,15 @@ class GardenTrial : Activity() {
                     if (place != null) when (meta.optString("role")) {
                         "photos", "music", "films", "books" -> control("Browse in Library") {
                             exchange { readLive(place.getString("library"), 0, "media:" + meta.getString("role"), follow=true) }
+                        }
+                        "games" -> page.addView(label("Launch installed games on your Home computer.", 16, style.quiet))
+                        "migrate" -> {
+                            page.addView(label("Import files on your Home computer, then browse them in Library here.", 16, style.quiet))
+                            control("Browse Library") { exchange { readLive(place.getString("library"), mode="Files", follow=true) } }
+                        }
+                        "builder" -> {
+                            page.addView(label("Create apps on your Home computer. You can run saved apps here.", 16, style.quiet))
+                            control("Browse Apps") { exchange { readLive(place.getString("apps"), mode="Browse", follow=true) } }
                         }
                         "gyro" -> {
                             control("Ask about a timer") { openCalendar(ask = true) }

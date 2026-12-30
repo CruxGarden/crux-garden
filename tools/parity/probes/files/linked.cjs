@@ -135,6 +135,8 @@ async function main() {
       try {
         const samples = [
           ['Cloud.txt', 'Garden field notes'],
+          // Synthetic category markers. Only the PNG and text are ever previewed.
+          ['Sky.flac', Buffer.of(1)], ['Lake.mp4', Buffer.of(2)], ['Fern.pdf', Buffer.of(3)],
           ['Leaf.png', Buffer.from(
             'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
             'base64',
@@ -743,9 +745,14 @@ async function main() {
       steps.splice(1, steps.length - 1, ...reviews);
     }
     const previewReads = [];
+    const categories = new Set();
     const successfulReads = () =>
       previewReads.filter(([method, status]) => method === 'GET' && status === 200).length;
     function observePreview({request, response}) {
+      if (request.socket.encrypted && request.url.startsWith('/api/shelf?') && response.statusCode === 200) {
+        const query = new URL(request.url, 'https://home.invalid').searchParams.get('query');
+        if (query?.startsWith('media:')) categories.add(query);
+      }
       if (request.socket.encrypted && request.url.startsWith('/api/preview?'))
         previewReads.push([request.method, response.statusCode]);
     }
@@ -758,6 +765,9 @@ async function main() {
       }
       steps.splice(1, steps.length - 1, ['allow-previews', () => authorize(true)],
         ['at-meta', () => {
+          assert.deepEqual([...categories].sort(), [
+            'media:books', 'media:films', 'media:music', 'media:music Lake', 'media:photos',
+          ]);
           assert.equal(successfulReads(), 2);
         }],
         ['stop-previews', () => {
@@ -767,7 +777,8 @@ async function main() {
     }
     if (appsOnly) steps.splice(1, steps.length - 1, ['allow-versions', async () => {
       const [device] = (await api('devices')).devices;
-      assert.ok(device.edit && !device.noteVersions);
+      assert.ok(device.edit && !device.noteVersions && !device.appliances);
+      await grantStudy(device);
       await api('devices', { op: 'noteVersions', id: device.id, enabled: true });
       await api('devices', { op: 'calendar', id: device.id, enabled: true });
     }]);
@@ -814,6 +825,7 @@ async function main() {
           ['Trial'],
         );
         if (appsOnly) {
+          assert.deepEqual(writes, [], 'Review and Cancel must leave the Study light alone');
           const versions = await api('atlas?compact=1&id=' + note.focus);
           const later = versions.items.find(item => item.title === 'Morning');
           assert.ok(later);

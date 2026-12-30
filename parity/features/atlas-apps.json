@@ -65,6 +65,22 @@
       "test": "linked-note-history",
       "expect": "After the owner shares note versions, save and restore from the phone, insert a Settings link and follow it. Home verifies both contents by ID.",
       "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-9",
+      "level": "ui",
+      "require": ["web"],
+      "test": "atlas-tools",
+      "expect": "Open tools by role. Review a Gyro request without sending it, search within media categories, and confirm an import into a chosen Library folder.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-10",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "linked-gyro-review",
+      "expect": "Open Gyro from Atlas, cancel a timer request, review a shared light change and return to Gyro without changing the light.",
+      "expected": true
     }
   ]
 }

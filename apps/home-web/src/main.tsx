@@ -233,6 +233,7 @@ function App() {
   const [over, drag] = useState(false);
   const [dropStatus, noteDrop] = useState('');
   const [uploading, setUploading] = useState(false);
+  const pickerInput = useRef<HTMLInputElement>(null);
   const [reload, bump] = useState(0);
   const [mode, setMode] = useState<Lighting>('Local time');
   const [trail, setTrail] = useState<HTMLElement | null>(null);
@@ -357,8 +358,9 @@ function App() {
   }
   const term = query.trim().toLowerCase();
   const mediaTitle = ['Photos', 'Music', 'Films', 'Books'].find(
-    title => 'media:' + title.toLowerCase() === term,
+    title => 'media:' + title.toLowerCase() === query.split(' ', 1)[0],
   );
+  const mediaPrefix = mediaTitle ? 'media:' + mediaTitle.toLowerCase() + ' ' : '';
   const shelf = garden?.shelf;
   const children = shelf
     ? shelf.ids.flatMap((id) => byId.get(id) ?? [])
@@ -477,6 +479,39 @@ function App() {
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
   });
+  async function importFiles(prepare: () => ReturnType<typeof dropped>) {
+    if (
+      !folder?.canCreate ||
+      !garden ||
+      editing ||
+      saving ||
+      uploading ||
+      atlas
+    )
+      return;
+    setUploading(true);
+    noteDrop('Preparing files…');
+    try {
+      const parts = await prepare();
+      noteDrop('Importing into ' + folder.title + '…');
+      if (
+        await upload(key, folder.id, folder.title, garden.revision, parts)
+      ) {
+        noteDrop(
+          'Imported ' +
+            parts.length +
+            (parts.length === 1 ? ' file' : ' files') +
+            ' into ' +
+            folder.title,
+        );
+        bump((n) => n + 1);
+      } else noteDrop('');
+    } catch (e) {
+      noteDrop(message(e));
+    } finally {
+      setUploading(false);
+    }
+  }
   return (
     <main
       data-light={light.nearest}
@@ -499,37 +534,7 @@ function App() {
       onDrop={async (e) => {
         e.preventDefault();
         drag(false);
-        if (
-          !folder?.canCreate ||
-          !garden ||
-          editing ||
-          saving ||
-          uploading ||
-          atlas
-        )
-          return;
-        setUploading(true);
-        noteDrop('Preparing files…');
-        try {
-          const parts = await dropped(e.dataTransfer);
-          noteDrop('Importing into ' + folder.title + '…');
-          if (
-            await upload(key, folder.id, folder.title, garden.revision, parts)
-          ) {
-            noteDrop(
-              'Imported ' +
-                parts.length +
-                (parts.length === 1 ? ' file' : ' files') +
-                ' into ' +
-                folder.title,
-            );
-            bump((n) => n + 1);
-          } else noteDrop('');
-        } catch (e) {
-          noteDrop(message(e));
-        } finally {
-          setUploading(false);
-        }
+        await importFiles(() => dropped(e.dataTransfer));
       }}
     >
       <Plasma light={light.scene} weather={weather} />
@@ -699,6 +704,26 @@ function App() {
                     New Crux
                   </button>
                   <button onClick={() => create(true)}>New Garden</button>
+                  {!atlas && !term && folder?.canCreate && (
+                    <>
+                      <input
+                        hidden
+                        key={folder.id + ':' + garden.revision}
+                        ref={pickerInput}
+                        type="file"
+                        multiple
+                        onChange={e => {
+                          const files = Array.from(e.currentTarget.files ?? []);
+                          e.currentTarget.value = '';
+                          if (files.length)
+                            void importFiles(async () => files.map(file => ({ file, path: file.name })));
+                        }}
+                      />
+                      <button disabled={saving || uploading} onClick={() => pickerInput.current?.click()}>
+                        Import files
+                      </button>
+                    </>
+                  )}
                   <Trash
                     token={key}
                     revision={garden.revision}
@@ -733,18 +758,15 @@ function App() {
                   <strong>{mediaTitle}</strong>
                   <button onClick={() => search('')}>Clear filter</button>
                 </div>
-              ) : (
-                <input
-                  type="search"
-                  aria-label="Search Files"
-                  placeholder="Search Files"
-                  value={query}
-                  maxLength={256}
-                  onChange={(e) => {
-                    search(e.target.value);
-                  }}
-                />
-              )}
+              ) : null}
+              <input
+                type="search"
+                aria-label={mediaTitle ? 'Search ' + mediaTitle : 'Search Files'}
+                placeholder={mediaTitle ? 'Search ' + mediaTitle : 'Search Files'}
+                value={query.slice(mediaPrefix.length)}
+                maxLength={256 - mediaPrefix.length}
+                onChange={e => search(mediaPrefix + e.target.value)}
+              />
               {exploring ? (
                 <div ref={setNeighbors} />
               ) : (

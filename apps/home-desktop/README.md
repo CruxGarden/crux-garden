@@ -1029,11 +1029,19 @@ A collection or folder shows its item count and the first five entries. Apps hav
 
 Meta shows a thumbnail and the source pixel dimensions for supported small PNG and JPEG files. The [owner](garden-view/atlas-image.cjs) checks the file structure before sending an image to Qt. A thumbnail requires an original within 128 KiB, 4,096 pixels per side and 4,194,304 pixels total. For larger PNG and JPEG files, **Pixels** shows the dimensions declared in a verified header within the first 16 KiB. Long JPEG metadata can put the frame outside that range. Other file details remain available. The original stays unchanged. A single step starts on the next tick. Scrolling rapidly lets the last selection settle before another image is requested.
 
+### Tools on a paired phone
+
+From **Apps**, open **Migrate** and choose **Browse Library** to find files already imported by Home. In **Builder**, choose **Browse Apps** to run a saved app added to Apps. Builder editing is available in the personal Home browser or the desktop app. Installed games run on the Home computer.
+
 ### Browse media in Library
 
-In the Home browser or a paired phone, go to **Atlas → Apps**, select **Photos**, **Music**, **Films** or **Books** and choose **Meta → Browse in Library**. This finds original files across folders using their filename extensions. Select a result for its usual preview options. Choose **Clear filter** for all files or **Back** to return to the tool. A matching extension does not guarantee playback support.
+In the Home browser or a paired phone, go to **Atlas → Apps**, select **Photos**, **Music**, **Films** or **Books** and choose **Meta → Browse in Library**. This finds original files across folders using their filename extensions. In the browser, use the search field above the results. On a phone choose **Find** or **Search**. Enter a name or tag to narrow just that category. For example, searching for “Lake” in Music leaves out the movie Lake.mp4.
+
+Select a result for its usual preview options. **Back** returns to your filtered results. **Clear filter** shows the whole Library. A matching extension does not guarantee playback support. Phones need separate approval to preview small PNG or JPEG images and plain text. Music, films and books can be located on the phone. Open them on Home for playback or reading.
 
 ### Local Atlas addresses
+
+In the local browser, choose **Address → Copy address**. If the browser blocks copying, select the displayed address and copy it manually. On a paired phone, use **Go to → Copy address**. In a note, choose **Add link** and paste the address. This local path identifies the current item, including a selected version or Apps shortcut. It gives the recipient no additional access.
 
 In Easy Mode the location shows names. For example, select **Trip** in **Trip › Birch.jpg** to open the folder, then **Library** to go up again. **Back** retraces the places you visited, even when you arrived directly from a link.
 
@@ -1143,7 +1151,7 @@ In the local browser choose **Atlas**. Select a pearl to explore connections, sw
 
 In the browser, search titles and note text, create Gardens, write notes, rename personal items or move them to another Garden. Back and Forward follow your visits. Open **Trash** to restore a deleted item, even after a reload. Restore a deleted parent before restoring items inside it.
 
-Drop files into a writable folder in the local browser and confirm the import. You can organize imported files in the browser. Open the desktop app to read the originals, export a verified copy or run Migrate. For large or interrupted transfers, use the [desktop workflow](#migrate-on-desktop).
+In the local browser, open **Atlas → Apps → Migrate → Open Library to import**. Choose a writable folder, then **Import files** or drop files into it. Check the count and folder name before confirming. You can organize imported files in the browser. Open the desktop app to export a verified copy or connect cloud accounts. For large or interrupted transfers, use the [desktop workflow](#migrate-on-desktop).
 
 The rest of the Home tour still uses examples. The personal profile lives in the app's local data directory under `Home-v1`. A new Library starts empty. Existing top-level work stays in place and remains accessible through the map and Files. The [installation decision](../../docs/adr/0104-home-installation.md) explains the local API and client permissions.
 
@@ -1217,7 +1225,7 @@ Revoking a phone also blocks an Atlas preview that Home is still preparing for i
 ## Drop files into Home
 
 - **Desktop** — Open Library and drop either files from one directory or one folder onto the current folder view. Check the destination and review the import before copying. Normal migration limits and recovery apply.
-- **Local browser** — Open the destination in Files, drop files or a folder and confirm the count and name. Keep the tab open. Empty folders are skipped. The browser checks for duplicate paths, files that collide with a folder and unreadable or hidden items before upload. Rename conflicting items or drop them separately. If Home cannot confirm an import, check Files before retrying. The browser never resends the selection on its own.
+- **Local browser** — Open the destination in Files. Choose **Import files** to select individual files, or drop files or a folder. Confirm the count and destination name. Keep the tab open. Empty folders are skipped. The browser checks for duplicate paths, files that collide with a folder and unreadable or hidden items before upload. Rename conflicting items or drop them separately. If Home cannot confirm an import, check Files before retrying. The browser never resends the selection on its own.
 - **Larger jobs** — Use desktop review and resume. Web drops stage bytes locally and need additional free space. Per drop the browser accepts up to 500 files, 4 GiB total, a 64 KiB manifest and a five-minute HTTP request. No cloud account is involved.
 
 ## Shared device build

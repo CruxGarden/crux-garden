@@ -623,6 +623,14 @@ def connected(runtime, screen):
         screen('live','Library','Dewdrop')
         if APPS_ONLY:
             owner.step('allow-versions')
+            action('Search', wait_for_text('Search'))
+            action('Name, note or #tag', wait_for_text('Search files'))
+            call('shell', 'input', 'text', 'Dew')
+            action('Search', wait_for_text('Dew'))
+            action('Graph', wait_for_text('Clear'))
+            center = [n for n in wait_for_text('2D') if n['content-desc'] == 'Dew' and n['selected'] == 'true']
+            action('Dew', center)
+            action('Clear', wait_for_text('Clear'))
             action('Orbit', wait_for_text('Orbit'))
             action('Browse', wait_for_text('Browse'))
             action('Dewdrop', wait_for_text('Dewdrop'))
@@ -667,6 +675,14 @@ def connected(runtime, screen):
                 time.sleep(.5)
             action('Cancel', wait_for_text('Timer request'))
             action('Close', wait_for_text('Close'))
+            action('Ask about Smart Home', wait_for_text('Ask about Smart Home'))
+            action('Light request', wait_for_text('Light request'))
+            call('shell','input','text','Turn%son%sthe%sStudy%slight')
+            action('Review')
+            wait_for_text('Turn on Study?')
+            action('Cancel', screen('gyro-review', 'Review light', 'Turn on Study?'))
+            action('Close', wait_for_text('Close'))
+            wait_for_text('Ask about Smart Home')
             for name in ('Graph', 'Go to', 'Apps', 'Go to', 'Night sky', 'Meta', 'Run app'):
                 action(name,wait_for_text(name))
                 time.sleep(.5)
@@ -687,6 +703,30 @@ def connected(runtime, screen):
             action('Preview', wait_for_text('Preview'))
             action('Close', wait_for_text('Garden field notes'))
             action('Up', wait_for_text('Preview'))
+            for name in ('Orbit', 'Go to', 'Apps', 'Browse'):
+                action(name,wait_for_text(name))
+                time.sleep(.5)
+            categories = [('Music', 'Sky.flac'), ('Films', 'Lake.mp4'), ('Books', 'Fern.pdf'), ('Photos', 'Leaf.png')]
+            for section, filename in categories:
+                action(section, wait_for_text(section))
+                action('Browse in Library', wait_for_text('Browse in Library'))
+                wait_for_text('Clear filter')
+                rows = wait_for_text(filename)
+                if any(n['text'] in {f for _, f in categories if f != filename} for n in rows):
+                    raise ValueError('Mixed media types in ' + section)
+                if section == 'Music':
+                    action('Search', rows)
+                    action('Name or #tag', wait_for_text('Search Music'))
+                    call('shell', 'input', 'text', 'Lake')
+                    action('Search', wait_for_text('Lake'))
+                    empty = wait_for_text('No matches')
+                    if any(n['text'] == 'Lake.mp4' for n in empty):
+                        raise ValueError('Music search left its category')
+                    action('Back', empty)
+                    rows = wait_for_text(filename)
+                if section != 'Photos':
+                    action('Back', rows)
+                    action('Back', wait_for_text('Browse in Library'))
             action('Leaf.png', wait_for_text('Leaf.png'))
             action('Preview', wait_for_text('Preview'))
 
@@ -714,7 +754,11 @@ def connected(runtime, screen):
                 raise ValueError('Photo remained after revoking access')
             action('Close', cleared)
             action('Files', wait_for_text('Files'))
-            action('Up', wait_for_text('Preview'))
+            action('Back', wait_for_text('Preview'))
+            wait_for_text('Clear filter')
+            action('Back', wait_for_text('Leaf.png'))
+            action('Forward', wait_for_text('Browse in Library'))
+            action('Clear filter', wait_for_text('Clear filter'))
             wait_for_text('Dewdrop')
             print('FILE_PREVIEW_UI [true,true,true,true]')
             return

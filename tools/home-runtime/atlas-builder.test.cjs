@@ -405,6 +405,19 @@ test(
     const address = '/garden/' + original.parentId + '/crux/' + original.id;
     const route = await page.locator('.atlas-address').textContent();
     assert.ok(route.startsWith(address + '?graft='));
+    // Never touch the machine's clipboard during a browser check.
+    await page.evaluate(() => {
+      window.copies = [];
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        async writeText(text) {
+          if (window.copies.length) throw Error('Denied');
+          window.copies.push(text);
+        },
+      } });
+    });
+    await click(places, 'Copy address');
+    await places.getByText('Address copied').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.copies), [route]);
     await click(page, 'Run app');
     await click(page, 'Increase Stars');
     await click(page, 'Meta');
@@ -412,6 +425,9 @@ test(
     await click(places, 'Library');
     await click(page.getByRole('region', { name: 'Atlas' }), 'Back');
     await click(places, 'Address');
+    assert.equal(await page.locator('.atlas-address').textContent(), route);
+    await click(places, 'Copy address');
+    await places.getByText(/copy it manually/).waitFor();
     assert.equal(await page.locator('.atlas-address').textContent(), route);
     assert.equal(await page.locator('.app-page').count(), 0);
     assert.equal(new URL(page.url()).search, '');
@@ -730,7 +746,7 @@ test('Web Atlas opens tools only by installed role and explicit user action', { 
   const address = role => '[[/garden/' + (role === 'gyro' ? ids.home : ids.apps) + '/crux/' + ids[role] + ']]';
   const shortcuts = await home.request({
     op: 'create', id: ids.library, revision,
-    value: { title: 'Calendar', description: ['My shortcuts', ...['calendar','smartHome','visit','gyro','photos','music','films','books'].map(address)].join('\n') },
+    value: { title: 'Calendar', description: ['My shortcuts', ...['calendar','smartHome','visit','gyro','migrate','games','photos','music','films','books'].map(address)].join('\n') },
   });
   assert.ifError(shortcuts.error);
   const categories = [
@@ -758,8 +774,17 @@ test('Web Atlas opens tools only by installed role and explicit user action', { 
   await atlas.getByRole('heading', { name: 'Calendar', exact: true }).waitFor();
   assert.equal(await button(atlas, 'Open Calendar').count(), 0);
   await click(atlas, 'Open in Files');
+  const lightRequests = [];
+  await page.route('**/api/lights', route => {
+    lightRequests.push(route.request().postDataJSON().op);
+    return route.fulfill({ json: {
+      connected: true, revision: 1, thermostats: [], failedIds: [], applied: 0,
+      lights: [{ id: 'light.study', name: 'Study', state: 'off', failed: false }],
+    } });
+  });
   for (const [target, action, title] of [
     ['Gyro', 'Ask about a timer', 'Calendar'],
+    ['Gyro', 'Ask about Smart Home', 'Smart Home'],
     ['Calendar', 'Open Calendar', 'Calendar'],
     ['Smart Home', 'Open Smart Home', 'Smart Home'],
     ['Connect', 'Visit family', 'Visit another Garden'],
@@ -771,10 +796,19 @@ test('Web Atlas opens tools only by installed role and explicit user action', { 
     const tool = page.getByRole('dialog', { name: title, exact: true });
     await tool.waitFor();
     if (target === 'Gyro') {
-      const timer = tool.getByRole('textbox', { name: 'Timer request' });
-      await timer.waitFor();
-      assert.equal(await timer.inputValue(), '');
-      assert.ok(await timer.evaluate(input => document.activeElement === input));
+      const prompt = title === 'Calendar' ? 'Timer request' : 'Smart Home request';
+      const field = tool.getByRole('textbox', { name: prompt });
+      await field.waitFor();
+      assert.equal(await field.inputValue(), '');
+      assert.ok(await field.evaluate(input => document.activeElement === input));
+      if (title === 'Smart Home') {
+        await field.fill('Turn on the Study light');
+        await click(tool, 'Review');
+        await button(tool, 'Turn on Study').waitFor();
+      }
+    } else if (title === 'Smart Home') {
+      await tool.getByRole('switch', { name: 'Study' }).waitFor();
+      assert.equal(await tool.getByRole('textbox', { name: 'Smart Home request' }).count(), 0);
     }
     await page.keyboard.press('Escape');
     await tool.waitFor({ state: 'hidden' });
@@ -782,15 +816,64 @@ test('Web Atlas opens tools only by installed role and explicit user action', { 
     await click(atlas, 'Back');
     await links.waitFor();
   }
+  assert.deepEqual(lightRequests, ['status', 'status']);
   for (const [role, name] of categories) {
     await click(links, role);
     await click(atlas, 'Browse in Library');
     await files.getByText(name, { exact: true }).waitFor();
     await button(files, 'Clear filter').waitFor();
     assert.equal(await files.locator('.match-title').count(), 1);
+    const search = files.getByRole('searchbox', { name: 'Search ' + role, exact: true });
+    assert.equal(await search.inputValue(), '');
+    // There is a match for this word elsewhere in Library, outside this category.
+    await search.fill(role === 'Photos' ? 'wind' : 'lake');
+    await files.getByText('No results', { exact: true }).waitFor();
+    const term = name.split('.')[0];
+    await search.fill(term);
+    await files.getByText(name, { exact: true }).waitFor();
+    await files.getByText(name, { exact: true }).click();
+    await page.goBack();
+    await files.getByText(name, { exact: true }).waitFor();
+    assert.equal(await search.inputValue(), term);
+    await search.fill('');
     await page.goBack();
     await button(atlas, 'Browse in Library').waitFor();
     await click(atlas, 'Back');
     await links.waitFor();
   }
+  await click(links, 'Games');
+  await atlas.getByText('Launch installed games on your Home computer.').waitFor();
+  await click(atlas, 'Back');
+  await click(links, 'Migrate');
+  await click(atlas, 'Open Library to import');
+  await click(files, 'Imports');
+  const uploads = [];
+  page.on('request', request => {
+    if (request.url().endsWith('/api/drop')) uploads.push(request.method());
+  });
+  const prompts = [];
+  page.on('dialog', dialog => {
+    prompts.push(dialog.message());
+    return prompts.length === 1 ? dialog.dismiss() : dialog.accept();
+  });
+  const pick = async name => {
+    const chooser = page.waitForEvent('filechooser');
+    await click(files, 'Import files');
+    await (await chooser).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('Green') });
+  };
+  await pick('.private');
+  await page.getByText(/Remove hidden items/).waitFor();
+  assert.equal(prompts.length, 0);
+  await pick('Spring.txt');
+  await page.getByText(/Preparing files|Importing into/).waitFor({ state: 'hidden' });
+  assert.deepEqual(uploads, []);
+  await pick('Spring.txt');
+  await button(files, 'Spring.txt').waitFor();
+  assert.equal(prompts.length, 2);
+  for (const prompt of prompts) assert.match(prompt, /Import 1 file into Imports/);
+  assert.deepEqual(uploads, ['POST']);
+  await click(files, 'Back');
+  await button(files, 'Imports').waitFor();
+  await click(files, 'Back');
+  await button(atlas, 'Open Library to import').waitFor();
 });

@@ -100,6 +100,21 @@ final class NavigationTests: XCTestCase {
       XCTAssertTrue(app.textFields["Timer request"].waitForExistence(timeout: 8))
       try tap("Cancel")
       try tap("Done")
+      try tap("Ask about Smart Home")
+      let light = app.textFields["Smart Home request"]
+      XCTAssertTrue(light.waitForExistence(timeout: 8))
+      light.tap()
+      light.typeText("Turn on the Study light\n")
+      try tap("Review")
+      XCTAssertTrue(app.staticTexts["Turn Study on?"].waitForExistence(timeout: 8))
+      let review = XCTAttachment(screenshot: app.screenshot())
+      review.name = "gyro-review"
+      review.lifetime = .keepAlways
+      add(review)
+      try tap("Cancel")
+      XCTAssertTrue(app.buttons["Turn on Study"].waitForExistence(timeout: 8))
+      try tap("Done")
+      XCTAssertTrue(app.buttons["Ask about Smart Home"].waitForExistence(timeout: 8))
       try tap("Graph")
       try tap("Go to")
       try tap("Apps")
@@ -140,6 +155,37 @@ final class NavigationTests: XCTestCase {
       let text = excerpt.waitForExistence(timeout: 8)
       XCTAssertTrue(text)
       try tap("linkedBack")
+      try tap("Orbit")
+      try tap("Go to")
+      try tap("Apps")
+      try tap("collection-toggle")
+      let categories = [("Music", "Sky.flac"), ("Films", "Lake.mp4"), ("Books", "Fern.pdf"), ("Photos", "Leaf.png")]
+      for (section, file) in categories {
+        try tap(section)
+        try tap("Browse in Library")
+        XCTAssertTrue(app.buttons["Clear filter"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons[file].waitForExistence(timeout: 8))
+        for (_, other) in categories where other != file {
+          XCTAssertFalse(app.buttons[other].exists)
+        }
+        if section == "Music" {
+          try tap("Find")
+          let field = app.textFields["Search Music"]
+          XCTAssertTrue(field.waitForExistence(timeout: 8))
+          field.tap()
+          field.typeText("Lake")
+          try tap("Search")
+          XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 8))
+          XCTAssertFalse(app.buttons["Lake.mp4"].exists)
+          try tap("linkedBack")
+          XCTAssertTrue(app.buttons[file].waitForExistence(timeout: 8))
+        }
+        if section != "Photos" {
+          try tap("linkedBack")
+          XCTAssertTrue(app.buttons["Browse in Library"].waitForExistence(timeout: 8))
+          try tap("linkedBack")
+        }
+      }
       try tap("Leaf.png")
       try tap("Preview")
       let photo = app.images["Photo preview"]
@@ -157,6 +203,12 @@ final class NavigationTests: XCTestCase {
       XCTAssertTrue(withdrawn)
       try tap("Files")
       try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Clear filter"].waitForExistence(timeout: 8))
+      XCTAssertTrue(app.buttons["Leaf.png"].exists)
+      try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Browse in Library"].waitForExistence(timeout: 8))
+      try tap("linkedForward")
+      try tap("Clear filter")
       XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
       let evidence = XCTAttachment(string: "[\(text),\(image),\(withdrawn),\(metaImage)]")
       evidence.name = "file-preview"

@@ -201,7 +201,7 @@ test('mixed drops stop before conflicts and verify a retry even if Home loses th
     });
   });
   await drop();
-  await page.getByText(/Check Files before dropping/).waitFor();
+  await page.getByText(/Check Files before importing/).waitFor();
   await dismiss.click();
   await page.getByRole('button', { name: 'Photos', exact: true }).waitFor();
   assert.deepEqual(statuses, [201]);

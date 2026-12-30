@@ -7,7 +7,7 @@
       "level": "pair",
       "require": ["ios->desktop", "android->desktop"],
       "test": "meta-preview",
-      "expect": "Entering Atlas Meta leaves a photo closed. Preview requests it once from Home. Withdrawing the grant clears Meta and Home refuses the recheck.",
+      "expect": "Find originals through the four media categories. Search stays within Music. Entering Meta leaves the photo closed. Preview requests it once. Withdrawal clears Meta and Home refuses the recheck. Back and Forward restore the filtered view.",
       "expected": [true, true, true, true]
     },
     {

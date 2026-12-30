@@ -617,7 +617,13 @@ struct LinkedHome: View {
   @State private var term = ""
   @State private var query = ""
   private var mediaTitle: String? {
-    ["Photos", "Music", "Films", "Books"].first { "media:" + $0.lowercased() == query }
+    let first = query.prefix { $0 != " " }
+    return ["Photos", "Music", "Films", "Books"].first { "media:" + $0.lowercased() == first }
+  }
+  private func findFiles(in id: String) {
+    let text = term.trimmingCharacters(in: .whitespacesAndNewlines)
+    let prefix = mediaTitle.map { "media:" + $0.lowercased() + (text.isEmpty ? "" : " ") } ?? ""
+    browse(id, 0, prefix + text, follow: true)
   }
   @State private var destination: Folders.Directory?
   @State private var bin: Bin?
@@ -705,8 +711,8 @@ struct LinkedHome: View {
     graphStart =
       next.focus == id && (next.shelf?.start ?? 0) == start && group < next.results.count
       ? group : 0
-    term = filter
     query = filter
+    term = mediaTitle == nil ? filter : String(filter.drop(while: { $0 != " " }).dropFirst())
     // Restore the selected pearl by identity. A stale visit can resolve to a different place.
     let groupRows = next.results.dropFirst(graphStart).prefix(6)
     let preferred = restoring?.front ?? (samePlace ? front : nil)
@@ -1020,6 +1026,18 @@ struct LinkedHome: View {
           browse(library, 0, "media:" + role, follow: true)
         }
       }
+    case "games":
+      Text("Launch installed games on your Home computer.").foregroundStyle(quiet)
+    case "migrate":
+      Text("Import files on your Home computer, then browse them in Library here.").foregroundStyle(quiet)
+      if let place = data?.place {
+        Button("Browse Library", systemImage: "folder") { browse(place.library, 0, "", 0, follow: true) }
+      }
+    case "builder":
+      Text("Create apps on your Home computer. You can run saved apps here.").foregroundStyle(quiet)
+      if let place = data?.place {
+        Button("Browse Apps", systemImage: "square.grid.2x2") { browse(place.apps, 0, "", 4, follow: true) }
+      }
     case "gyro":
       Button("Ask about a timer", systemImage: "timer") { household = .gyroTimer }
       Button("Ask about Smart Home", systemImage: "house") { household = .gyroDevices }
@@ -1139,14 +1157,15 @@ struct LinkedHome: View {
     }
     if mode == 0 {
       if link?.edit == true && query.isEmpty { organize(item, data) }
-      if mediaTitle != nil && !searching {
-        Button("Clear filter") { browse(item.id) }
-      } else if searching || !query.isEmpty {
+      if mediaTitle != nil {
+        Button("Clear filter") { searching = false; browse(item.id) }
+      }
+      if searching || (!query.isEmpty && (mediaTitle == nil || query.contains(" "))) {
         HStack {
-          PlasmaInput("Search files or #tags", text: $term, style: style)
-          .onSubmit { browse(item.id, 0, term, follow: true) }
-          Button("Search") { browse(item.id, 0, term, follow: true) }
-          if !query.isEmpty {
+          PlasmaInput(mediaTitle.map { "Search " + $0 } ?? "Search files or #tags", text: $term, style: style)
+            .onSubmit { findFiles(in: item.id) }
+          Button("Search") { findFiles(in: item.id) }
+          if !query.isEmpty && mediaTitle == nil {
             Button("Clear") {
               searching = false
               browse(item.id)

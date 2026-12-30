@@ -58,7 +58,7 @@ A note’s **Meta** view groups marked Growth Cruxes under **Versions**. Each sa
 
 ### Locations on paired clients
 
-An authenticated client can request `place=1` with its normal Atlas neighborhood read. The owner resolves the current identity, parent, version and any Apps shortcut against the visible projection. A stale Apps link loses its shortcut context and offers no playback. Switching between Graph and Meta preserves the location. Address display and copying are explicit actions.
+An authenticated client can request `place=1` with its normal Atlas neighborhood read. The owner resolves the current identity, parent, version and any Apps shortcut against the visible projection. A stale Apps link loses its shortcut context and offers no playback. Switching between Graph and Meta preserves the location. Address display and copying are explicit actions. Copy only the path supplied by Home. A browser session URL can include an access token.
 
 For a local App visible in Library the owner projects the current page labels and closed set of controls. The compact response and web client share that model. A client never receives a command channel or a filesystem path through this projection. Desktop Home owns shortcut writes. See [collaboration](0117-atlas-collaboration.md) for visitor permissions.
 
@@ -74,7 +74,9 @@ In the local browser and on paired phones, a location with a Home-assigned tool 
 
 **Gyro** can enter an existing timer or Smart Home request after an explicit choice. It uses the grant and confirmation for the selected area. An Atlas visit never starts listening, submits a command or exposes a conversation.
 
-**Photos, Music, Films and Books** offer a Library view of existing originals. The owner applies the same extension lists used by desktop to the authorized, paged results. A filter such as `media:photos` belongs to view history. Selecting a result opens its usual file identity and requires the usual preview access.
+**Photos, Music, Films and Books** offer a Library view of existing originals. The owner applies the same extension lists used by desktop to the authorized, paged results. A filter such as `media:photos` belongs to view history. Selecting a result opens its usual file identity and requires the usual preview access. Searching within a category keeps its filter until the user clears it or leaves. Back restores the category and search.
+
+**Migrate** in the local browser leads to Library. Choosing files uses the same confirmation, revision and limits as dropping files into a folder. Merely following a link never starts an import or opens a file picker. The Home computer retains cloud account setup and game launch. On phones, Migrate points to Library and Builder leads to Apps where saved shortcuts can run.
 
 A personal Home browser also offers a local App editor. Home validates the closed page format, authorizes the current Library project and checks the revision on each write. Only the local owner can change the Apps shortcut. Removing a shortcut while visiting through it clears the Graft context and retains the same underlying Crux. The Connect copy endpoint remains separate and all visitor copies retain their provenance.
 

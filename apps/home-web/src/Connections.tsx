@@ -581,6 +581,7 @@ export async function upload(
   parts: Part[],
   source: 'drop' | 'confirmedVisit' = 'drop',
 ) {
+  if (parts.length > 500) throw Error('Use desktop import for more than 500 files.');
   const files = parts.map(({ path, file }) => ({ path, size: file.size }));
   const head = JSON.stringify({ id, revision, files }) + '\n';
   if (!files.length)
@@ -627,7 +628,7 @@ export async function upload(
     body: new Blob([head, ...parts.map((p) => p.file)]),
   }).catch(() => {
     throw Error(
-      'Home could not confirm the import. Check Files before dropping these items again.',
+      'Home could not confirm the import. Check Files before importing these items again.',
     );
   });
   if (res.status === 401) throw Error(expiredMessage);
