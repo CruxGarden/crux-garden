@@ -63,6 +63,7 @@ class GardenTrial : Activity() {
     private var resumed = false
     private var noteCopy: NoteCopy? = null
     private var originalReader: OriginalReader? = null
+    private val playbackPositions = PlaybackPositions()
     private var filePreview: PhonePreview? = null
     private var versionDialog: android.app.AlertDialog? = null
     private var builderDialog: android.app.AlertDialog? = null
@@ -624,6 +625,7 @@ class GardenTrial : Activity() {
     }
 
     private fun forget() {
+        playbackPositions.clear()
         noteCopy = null
         filesDue.forget()
         hideDueCount()
@@ -658,6 +660,7 @@ class GardenTrial : Activity() {
                     }
                     link?.history?.clear()
                     val revoked=status==401 || status==403
+                    if (revoked) playbackPositions.clear()
                     val interrupted=link!=null && (revoked || error is java.io.IOException)
                     val message=when(status){
                         401,403->"Access expired or revoked. Pair again from Home."
@@ -1752,7 +1755,7 @@ class GardenTrial : Activity() {
                         val home = link
                         if (home != null && !pending && resumed) {
                             closePreview()
-                            val reader = OriginalReader(this, style, home, item, revision) {
+                            val reader = OriginalReader(this, style, home, item, revision, playbackPositions) {
                                 connected && resumed && !isFinishing && !isDestroyed && !pending &&
                                     home === link && liveId == item.id && liveMode == previewMode && data === snapshot
                             }

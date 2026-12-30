@@ -23,8 +23,8 @@
       "level": "ui",
       "require": ["web"],
       "test": "local-playback",
-      "expect": "Read document text without interpreting markup, decline a mislabeled MP4, load a silent WAV on demand from Files and decode a WebM in Atlas Meta. Revoke the previous source and never read the original on selection.",
-      "expected": [1, 64, true, 2]
+      "expect": "Read document text without interpreting markup, decline a mislabeled MP4, load a silent WAV on demand from Files and decode a WebM in Atlas Meta. Revoke the previous source, reopen a stream paused at the retained position with a fresh URL, start over, clear the position at completion and never read the original on selection.",
+      "expected": [1, 64, true, 2, true]
     },
     {
       "id": "AC-personal-files-8",
@@ -98,6 +98,14 @@
       "test": "tags",
       "expect": "Assign #Dawn and field-notes, then find the selected item once with #dawn.",
       "expected": 1
+    },
+    {
+      "id": "AC-personal-files-12",
+      "level": "logic",
+      "require": ["ios", "android"],
+      "test": "playback-positions",
+      "expect": "Retain 12 seconds for one original in the current paired session. A different revision, completed playback and cleared access each start at zero. Ignore stale readers and bound the number of positions.",
+      "expected": [12, 0, 0, 0]
     }
   ]
 }

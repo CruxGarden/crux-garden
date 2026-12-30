@@ -897,7 +897,7 @@ test('Files and Atlas follow the right parent of same-name matches and restore t
     viewport: { width: 375, height: 735 },
   });
   page.setDefaultTimeout(7000);
-  await page.goto(home.url);
+  await openFiles(page, home);
   const files = page.getByRole('region', { name: 'Files' });
   const search = page.getByRole('searchbox');
   await search.fill('Estuary');
@@ -3319,6 +3319,30 @@ test('Files preview plays verified local audio and video only on request', async
   );
   await press('Close player');
   assert.equal((await closing).status(), 204);
+  await press('Invalid.mp4');
+  await page.getByText('Open this file in the desktop app.').waitFor();
+  await press('Stream.wav');
+  await press('Load audio');
+  const reset = page.getByRole('button', { name: 'Start over', exact: true });
+  await reset.waitFor();
+  const resumed = await audio.evaluate((node, previous) =>
+    node.paused && Math.abs(node.duration - 1 - node.currentTime) < 0.1 &&
+      new URL(node.src).pathname !== previous, streamPath);
+  assert.equal(resumed, true);
+  await press('Start over');
+  await page.waitForFunction(() => document.querySelector('article audio')?.currentTime === 0);
+  await press('Close player');
+  await press('Load audio');
+  await page.waitForFunction(() => document.querySelector('article audio')?.readyState >= 2);
+  assert.equal(await audio.evaluate(node => node.currentTime), 0);
+  assert.equal(await reset.count(), 0);
+  await audio.evaluate(node => { node.currentTime = node.duration - 0.2; return node.play(); });
+  await page.waitForFunction(() => document.querySelector('article audio')?.ended);
+  await press('Close player');
+  await press('Load audio');
+  await page.waitForFunction(() => document.querySelector('article audio')?.readyState >= 2);
+  assert.equal(await audio.evaluate(node => node.currentTime), 0);
+  await press('Close player');
   await press('Frame.webm');
   await press('Atlas');
   await press('Meta');
@@ -3345,7 +3369,7 @@ test('Files preview plays verified local audio and video only on request', async
   t.diagnostic(
     'FILES_UI ' +
       JSON.stringify({
-        'local-playback': [seconds, width, revoked, reads.length],
+        'local-playback': [seconds, width, revoked, reads.length, resumed],
       }),
   );
 });

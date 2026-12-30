@@ -609,6 +609,7 @@ struct LinkedHome: View {
   static var paired: Bool { Link.load() != nil }
   @Environment(\.dismiss) private var dismiss
   @State private var link = Link.load()
+  @State private var playbackPositions = PlaybackPositions()
   @State private var code = ""
   @State private var data: Shelf?
   @State private var mode = 0
@@ -689,6 +690,7 @@ struct LinkedHome: View {
         if link != nil && (error is URLError || error as? LinkError == .access) {
           let rejected = error as? LinkError == .access
           if rejected {
+            playbackPositions.clear()
             due.enabled = false
             history = HomeHistory()
             graphStart = 0
@@ -1266,7 +1268,8 @@ struct LinkedHome: View {
     if query.isEmpty, item.original == true, item.openable != false, let link {
       if OriginalReader.supports(item.title) {
         OriginalReader(title: item.title, id: item.id, revision: data.revision, address: link.address,
-          token: link.token, trust: HomeTrust(link.pin, applianceExpiry: nil), style: style)
+          token: link.token, trust: HomeTrust(link.pin, applianceExpiry: nil), style: style,
+          positions: playbackPositions)
           .id("original-\(mode)-\(item.id)-\(data.revision)")
       }
       FilePreview(style: style) { recheck in
@@ -1589,6 +1592,7 @@ struct LinkedHome: View {
     }
   }
   private func forget() {
+    playbackPositions.clear()
     due.enabled = false
     lastSave = nil
     guard Link.remove() else {
@@ -1721,6 +1725,7 @@ struct LinkedHome: View {
                     let grant: Grant = try await invitation.call("/api/pair", body: [:])
                     let home = Link(invitation, grant)
                     try home.store()
+                    playbackPositions = PlaybackPositions()
                     link = home
                     code = ""
                     try await read(home, "")

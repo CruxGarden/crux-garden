@@ -1,4 +1,5 @@
 import AVKit
+import Combine
 import ImageIO
 import PDFKit
 import SwiftUI
@@ -81,6 +82,7 @@ private final class OriginalAsset: NSObject, AVAssetResourceLoaderDelegate {
   private let type: String
   private var jobs = [ObjectIdentifier: Task<Void, Never>]()
   let player: AVPlayer
+  let item: AVPlayerItem
 
   init(connection: OriginalConnection, size: Int64, mime: String) throws {
     guard size > 0, size <= 9_007_199_254_740_991,
@@ -91,11 +93,12 @@ private final class OriginalAsset: NSObject, AVAssetResourceLoaderDelegate {
     self.size = size
     self.type = type.identifier
     let asset = AVURLAsset(url: url)
+    item = AVPlayerItem(asset: asset)
     player = AVPlayer()
     super.init()
     asset.resourceLoader.setDelegate(self, queue: .main)
     player.allowsExternalPlayback = false
-    player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+    player.replaceCurrentItem(with: item)
   }
 
   func stop() {
@@ -148,6 +151,7 @@ struct OriginalReader: View {
   let title, id, revision, address, token: String
   let trust: URLSessionTaskDelegate
   let style: LightingStyle
+  let positions: PlaybackPositions
   @Environment(\.scenePhase) private var phase
   @State private var open = false
   @State private var session: OriginalConnection?
@@ -157,6 +161,9 @@ struct OriginalReader: View {
   @State private var message: String?
   @State private var image: UIImage?
   @State private var media: OriginalAsset?
+  @State private var prepared = false
+  @State private var restoring = false
+  @State private var resumed = false
   @State private var expiry: Task<Void, Never>?
 
   static func supports(_ title: String) -> Bool {
@@ -165,7 +172,29 @@ struct OriginalReader: View {
       .contains((title as NSString).pathExtension.lowercased())
   }
 
+  private func seek(_ asset: OriginalAsset, to seconds: Double) {
+    restoring = true
+    resumed = false
+    // Keep checking permission while the decoder seeks. Never start playback.
+    Task { @MainActor in
+      guard media === asset else { return }
+      let finished = await asset.player.seek(to: CMTime(seconds: seconds, preferredTimescale: 1000),
+                                             toleranceBefore: .zero, toleranceAfter: .zero)
+      guard media === asset else { return }
+      restoring = false
+      resumed = finished && seconds > 0
+    }
+  }
+
   private func close(_ error: PreviewIssue? = nil) {
+    if error != nil || media?.player.currentItem?.status == .failed {
+      positions.clear()
+    } else if prepared, !restoring, let item = media?.item, item.status == .readyToPlay {
+      positions.close(id, revision, seconds: item.currentTime().seconds, duration: item.duration.seconds)
+    }
+    prepared = false
+    restoring = false
+    resumed = false
     expiry?.cancel()
     expiry = nil
     session?.session.invalidateAndCancel()
@@ -236,6 +265,28 @@ struct OriginalReader: View {
               Text(issue == .permission ? "On Home, open Devices → Share originals → Allow originals." : issue.message)
             } else if let media {
               VideoPlayer(player: media.player)
+                .onReceive(media.item.publisher(for: \.status).receive(on: RunLoop.main)) { status in
+                  guard self.media === media else { return }
+                  if status == .failed { close(.unavailable); return }
+                  guard status == .readyToPlay, !prepared else { return }
+                  prepared = true
+                  let seconds = positions.open(id, revision)
+                  if media.player.rate == 0, seconds > 0, seconds < media.item.duration.seconds {
+                    seek(media, to: seconds)
+                  }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification,
+                                                               object: media.item)) { _ in
+                  resumed = false
+                  positions.close(id, revision, seconds: 0, duration: media.item.duration.seconds)
+                }
+              if resumed {
+                Button("Start over") {
+                  media.player.pause()
+                  positions.close(id, revision, seconds: 0, duration: media.item.duration.seconds)
+                  seek(media, to: 0)
+                }
+              }
             } else if let message {
               ScrollView { Text(verbatim: message) }
             } else if let image {

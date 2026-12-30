@@ -7,6 +7,25 @@ import tempfile
 from probes import PROBES, run
 
 
+def playback_positions(work, target):
+    if target == 'ios':
+        base = Path('apps/home-ios')
+        run('swiftc', base / 'trial/PlaybackPositions.swift', base / 'tests/PlaybackPositionsCheck.swift',
+            '-o', work / 'positions')
+        output = run(work / 'positions')
+    elif target == 'android':
+        base = Path('apps/home-android')
+        compiler = ['bash', os.environ['KOTLINC']] if 'KOTLINC' in os.environ else ['kotlinc']
+        run(*compiler, base / 'trial/PlaybackPositions.kt', base / 'tests/PlaybackPositionsCheck.kt',
+            '-include-runtime', '-d', work / 'positions.jar')
+        output = run('java', '-jar', work / 'positions.jar')
+    else:
+        raise ValueError('Unknown phone client')
+    marker = 'PLAYBACK_POSITIONS '
+    result, = [json.loads(line[len(marker):]) for line in output.splitlines() if line.startswith(marker)]
+    return result
+
+
 def observe(work, target):
     args = []
     if target == 'ios':
@@ -34,5 +53,8 @@ def observe(work, target):
 if __name__ == '__main__':
     request = json.load(sys.stdin)
     with tempfile.TemporaryDirectory() as scratch:
-        data = observe(Path(scratch), request['target'])
+        work = Path(scratch)
+        data = observe(work, request['target'])
+        if 'playback-positions' in request['tests']:
+            data['playback-positions'] = playback_positions(work, request['target'])
         print(json.dumps({name: data[name] for name in request['tests']}))

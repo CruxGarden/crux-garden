@@ -51,13 +51,16 @@ private class OriginalSource(private val length: Long,
 }
 
 internal class OriginalReader(private val owner: Activity, private val style: LightingStyle,
-    private val home: HomeLink, item: GardenItem, revision: String, private val current: () -> Boolean) {
+    private val home: HomeLink, item: GardenItem, private val revision: String,
+    private val positions: PlaybackPositions, private val current: () -> Boolean) {
+    private val id = item.id
     private val path = "/api/original?id=" + Uri.encode(item.id) + "&revision=" + Uri.encode(revision)
     private val ui = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val connections = ConcurrentHashMap.newKeySet<HttpsURLConnection>()
     @Volatile private var stopped = false
     private var player: MediaPlayer? = null
+    private var canRemember = false
     private var source: OriginalSource? = null
     private var pdf: PdfRenderer? = null // worker only
     private val content = LinearLayout(owner).apply { orientation = LinearLayout.VERTICAL }
@@ -91,9 +94,13 @@ internal class OriginalReader(private val owner: Activity, private val style: Li
         content.addView(view, -1, h)
     }
 
-    private fun stop() {
+    private fun stop(failed: Boolean = false) {
         if (stopped) return
         stopped = true
+        if (failed) positions.clear()
+        else if (canRemember) player?.let { av ->
+            runCatching { positions.close(id, revision, av.currentPosition, av.duration) }
+        }
         ui.removeCallbacksAndMessages(null)
         source?.close()
         Thread { connections.forEach { it.disconnect() } }.start()
@@ -111,7 +118,7 @@ internal class OriginalReader(private val owner: Activity, private val style: Li
 
     private fun fail(message: String) {
         if (stopped) return
-        stop()
+        stop(failed = true)
         show(label(message))
     }
 
@@ -260,9 +267,18 @@ internal class OriginalReader(private val owner: Activity, private val style: Li
         val av = MediaPlayer()
         player = av
         val toggle = button("Play") {
-            if (av.isPlaying) av.pause() else av.start()
+            if (av.isPlaying) av.pause() else {
+                canRemember = true
+                av.start()
+            }
         }
         toggle.isEnabled = false
+        val restart = button("Start over") {
+            if (av.isPlaying) av.pause()
+            positions.close(id, revision, 0, av.duration)
+            canRemember = false
+            av.seekTo(0L, MediaPlayer.SEEK_CLOSEST)
+        }.apply { visibility = View.GONE }
         val seek = SeekBar(owner).apply {
             contentDescription = "Seek"
             isEnabled = false
@@ -290,16 +306,31 @@ internal class OriginalReader(private val owner: Activity, private val style: Li
             }
         }
         content.addView(seek)
-        content.addView(toggle)
+        content.addView(LinearLayout(owner).apply {
+            addView(toggle, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(restart, LinearLayout.LayoutParams(0, -2, 1f))
+        })
+        av.setOnSeekCompleteListener { if (!stopped) canRemember = true }
+        av.setOnCompletionListener {
+            if (!stopped) {
+                canRemember = false
+                positions.close(id, revision, 0, av.duration)
+            }
+        }
         av.setOnPreparedListener {
             if (!stopped) {
                 toggle.isEnabled = true
                 seek.max = av.duration.coerceAtLeast(0)
                 seek.isEnabled = seek.max > 0
+                val saved = positions.open(id, revision)
+                if (saved in 1 until seek.max) av.seekTo(saved.toLong(), MediaPlayer.SEEK_CLOSEST)
                 fun update() {
                     if (stopped) return
-                    toggle.text = if (av.isPlaying) "Pause" else "Play"
-                    if (!seek.isPressed) seek.progress = av.currentPosition
+                    val at = av.currentPosition
+                    val paused = at in 1 until seek.max && !av.isPlaying
+                    toggle.text = if (av.isPlaying) "Pause" else if (paused) "Resume" else "Play"
+                    restart.visibility = if (paused) View.VISIBLE else View.GONE
+                    if (!seek.isPressed) seek.progress = at
                     ui.postDelayed(::update, 300)
                 }
                 update()

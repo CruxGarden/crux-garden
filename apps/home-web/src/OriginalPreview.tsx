@@ -200,6 +200,20 @@ function DocumentText({ token, url }: { token: string; url: string }) {
   );
 }
 
+// The local owner page has one session for its lifetime. Keep only a position
+// in memory, never a URL, credential or media bytes. A new revision starts fresh.
+const positions = new Map<string, number>();
+
+function rememberPosition(key: string, player: HTMLMediaElement) {
+  if (player.error || !Number.isFinite(player.duration) || player.seeking) return;
+  positions.delete(key);
+  const seconds = player.currentTime;
+  if (!player.ended && seconds > 0 && seconds < player.duration) {
+    positions.set(key, seconds);
+    if (positions.size > 32) positions.delete(positions.keys().next().value!);
+  }
+}
+
 // The same authenticated, revision-bound read is used by the owner's
 // file picker. No bearer URL, permanent copy, auto-play or peer connection.
 function Playback({
@@ -217,6 +231,8 @@ function Playback({
   const [failed, fail] = useState(false);
   const [source, setSource] = useState<string>();
   const element = useRef<HTMLVideoElement>(null);
+  const positionKey = JSON.stringify([item.id, revision]);
+  const [resumed, setResumed] = useState(false);
   useLayoutEffect(() => {
     if (!loading) return;
     const controller = new AbortController();
@@ -276,6 +292,7 @@ function Playback({
     });
     return () => {
       controller.abort();
+      if (player && url) rememberPosition(positionKey, player);
       player?.pause();
       player?.removeAttribute('src');
       player?.load();
@@ -283,7 +300,7 @@ function Playback({
         void fetch(url, { method: 'DELETE', keepalive: true }).catch(() => {});
       else if (url) URL.revokeObjectURL(url);
     };
-  }, [loading, item.id, item.title, token, revision, media]);
+  }, [loading, item.id, item.title, token, revision, media, positionKey]);
   const Player = media.kind;
   return (
     <>
@@ -296,6 +313,7 @@ function Playback({
         <button
           onClick={() => {
             fail(false);
+            setResumed(false);
             load(true);
           }}
         >
@@ -311,6 +329,17 @@ function Playback({
             hidden={!source}
             controls
             src={source}
+            onLoadedMetadata={({ currentTarget: player }) => {
+              const seconds = positions.get(positionKey);
+              if (seconds && player.paused && seconds < player.duration) {
+                player.currentTime = seconds;
+                setResumed(true);
+              }
+            }}
+            onEnded={() => {
+              positions.delete(positionKey);
+              setResumed(false);
+            }}
             onError={() => {
               if (source) {
                 setSource(undefined);
@@ -319,6 +348,17 @@ function Playback({
               }
             }}
           />
+          {resumed && (
+            <button
+              onClick={() => {
+                positions.delete(positionKey);
+                if (element.current) element.current.currentTime = 0;
+                setResumed(false);
+              }}
+            >
+              Start over
+            </button>
+          )}
           <button
             onClick={() => {
               setSource(undefined);

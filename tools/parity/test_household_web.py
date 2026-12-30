@@ -44,3 +44,12 @@ class BrowserHandoffTests(unittest.TestCase):
             observe(Path('/isolated'), 'household', 'web')
         self.assertEqual(str(error.exception), 'web browser trial failed at browser.test.cjs line 123')
         self.assertEqual(run.call_args.kwargs['GARDEN_QT_OWNER_PROBE'], '')
+
+    @patch('household_web.run')
+    def test_browser_error_prefers_action_over_test_declaration(self, run):
+        run.side_effect = ['', '', RuntimeError(
+            "location: 'browser.test.cjs:869:1'\n  error: private invitation\n"
+            "  stack: |\n    TestContext.<anonymous> (/src/browser.test.cjs:903:16)")]
+        with self.assertRaises(RuntimeError) as error:
+            observe(Path('/isolated'), 'personal-files', 'web')
+        self.assertEqual(str(error.exception), 'web browser trial failed at browser.test.cjs line 903')
