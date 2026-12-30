@@ -116,9 +116,12 @@ def observe(work, target, *, kit=None, repeated_hour=False, review_only=False,
     if preview:
         ui = single(output, 'FILE_PREVIEW_UI ')
         owner = single(output, 'FILE_PREVIEW_OWNER ')
-        if len(ui) != 4 or len(owner) != 4 or any(type(v) is not bool for v in ui + owner):
+        player = single(output, 'FILE_PLAYBACK_UI ')
+        stream = single(output, 'FILE_PLAYBACK_OWNER ')
+        if any(len(row) != 4 or any(type(v) is not bool for v in row) for row in (ui, owner, player, stream)):
             raise ValueError('Invalid paired preview observation')
-        return {'preview-grant': ui[:3] + owner[:3], 'meta-preview': [ui[3], owner[3], ui[2], owner[2]]}
+        return {'preview-grant': ui[:3] + owner[:3], 'meta-preview': [ui[3], owner[3], ui[2], owner[2]],
+                'playback-grant': player + stream}
     if access:
         ui = single(output, 'FILE_ACCESS_UI ')
         owner = single(output, 'FILE_ACCESS_OWNER ')

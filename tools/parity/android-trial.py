@@ -830,7 +830,7 @@ def connected(runtime, screen):
             for name in ('Orbit', 'Go to', 'Apps', 'Browse'):
                 action(name,wait_for_text(name))
                 time.sleep(.5)
-            categories = [('Music', 'Sky.flac'), ('Films', 'Lake.mp4'), ('Books', 'Fern.pdf'), ('Photos', 'Leaf.png')]
+            categories = [('Music', 'Sky.wav'), ('Films', 'Lake.mp4'), ('Books', 'Fern.pdf'), ('Photos', 'Leaf.png')]
             for section, filename in categories:
                 action(section, wait_for_text(section))
                 action('Browse in Library', wait_for_text('Browse in Library'))
@@ -847,7 +847,45 @@ def connected(runtime, screen):
                     if any(n['text'] == 'Lake.mp4' for n in empty):
                         raise ValueError('Music search left its category')
                     action('Back', empty)
+                    action(filename, wait_for_text(filename))
+
+                    def media_controls(nodes):
+                        return {n['text'].lower() for n in nodes} & {'play', 'pause', 'resume', 'start over'}
+
+                    def require_closed_player(message):
+                        nodes = wait_for_text(message)
+                        if media_controls(nodes) or any(n['class'] == 'android.widget.SeekBar' for n in nodes):
+                            raise ValueError('Music controls visible without original access')
+                        action('Close', nodes)
+
+                    def ready_player(*expected):
+                        deadline = time.monotonic() + 35
+                        while time.monotonic() < deadline:
+                            nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+                            controls = media_controls(nodes)
+                            if 'pause' in controls:
+                                raise ValueError('Opening or seeking started music without Play')
+                            if controls == set(expected) and any(n['class'] == 'android.widget.SeekBar' and
+                                    n['content-desc'] == 'Seek' and n['enabled'] == 'true' for n in nodes):
+                                return nodes
+                            time.sleep(.4)
+                        raise ValueError('Music player did not show ' + ' and '.join(expected))
+
+                    action('Open original', wait_for_text('Open original'))
+                    require_closed_player('On Home, open Devices → Share originals → Allow originals.')
+                    owner.step('allow-originals')
+                    action('Open original', wait_for_text('Open original'))
+                    # Tap the middle of the native seek bar without starting playback.
+                    action('Seek', ready_player('play'))
+                    action('Close', ready_player('resume', 'start over'))
+                    action('Open original', wait_for_text('Open original'))
+                    ready_player('resume', 'start over')
+                    owner.step('stop-originals')
+                    require_closed_player('Couldn’t confirm access. Open the file again to retry.')
+                    action('Back', wait_for_text('Open original'))
+                    wait_for_text('Clear filter')
                     rows = wait_for_text(filename)
+                    print('FILE_PLAYBACK_UI [true,true,true,true]')
                 if section != 'Photos':
                     action('Back', rows)
                     action('Back', wait_for_text('Browse in Library'))

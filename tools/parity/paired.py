@@ -40,7 +40,7 @@ def paired_owner(runtime, *, repeated_hour=False, calendar_only=False, review_on
                         if host.returncode:
                             raise RuntimeError('Home could not verify the paired trial')
                         for result in output.splitlines():
-                            if result.startswith(('FILE_PREVIEW_OWNER ', 'CALENDAR_HOUR ', 'FILE_ACCESS_OWNER ', 'FILE_REPLAY_OWNER ', 'HOUSEHOLD_PAIR ', 'CALENDAR_RETRY ', 'CALENDAR_SNOOZE ', 'REVIEW_OWNER ')):
+                            if result.startswith(('FILE_PREVIEW_OWNER ', 'FILE_PLAYBACK_OWNER ', 'CALENDAR_HOUR ', 'FILE_ACCESS_OWNER ', 'FILE_REPLAY_OWNER ', 'HOUSEHOLD_PAIR ', 'CALENDAR_RETRY ', 'CALENDAR_SNOOZE ', 'REVIEW_OWNER ')):
                                 print(result)
                         return
                 raise RuntimeError('Missing owner')

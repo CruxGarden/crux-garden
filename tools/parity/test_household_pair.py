@@ -16,9 +16,15 @@ class HouseholdPairTests(unittest.TestCase):
                 return observe(Path('/fresh'), target, kit=Path('/kit'), preview=True)
             ui = 'FILE_PREVIEW_UI [true,true,true,true]\n'
             owner = 'FILE_PREVIEW_OWNER [true,true,true,true]\n'
-            self.assertEqual(check(ui + owner), {'preview-grant': [True] * 6, 'meta-preview': [True] * 4})
+            playback = ui.replace('PREVIEW', 'PLAYBACK') + owner.replace('PREVIEW', 'PLAYBACK')
+            observed = check(ui + owner + playback)
+            self.assertEqual(observed, {'preview-grant': [True] * 6, 'meta-preview': [True] * 4,
+                                        'playback-grant': [True] * 8})
+            self.assertFalse(check(ui + owner + playback.replace('true', 'false', 1))['playback-grant'][0])
             self.assertEqual(run.call_args.kwargs['GARDEN_FILES_PREVIEW_ONLY'], '1')
-            for invalid in [ui, owner, ui + ui + owner, ui + owner.replace('true', '1')]:
+            for invalid in [ui + playback, owner + playback, ui + owner, ui + ui + owner + playback,
+                            ui + owner + playback * 2, ui + owner + playback.replace('true', '1'),
+                            ui + owner.replace('true', '1') + playback]:
                 with self.assertRaises(ValueError):
                     check(invalid)
 
@@ -225,7 +231,7 @@ class HouseholdPairTests(unittest.TestCase):
         directions = {'ios->desktop', 'android->desktop'}
         for name, tests in [
             ('personal-files', {'paired-history'}),
-            ('files-preview', {'preview-grant', 'meta-preview'}),
+            ('files-preview', {'preview-grant', 'meta-preview', 'playback-grant'}),
             ('files-access', {'withdrawal'}),
             ('lighting', {'paired-surfaces', 'paired-calendar-colors', 'paired-smart-colors'}),
             ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped', 'paired-due', 'paired-count', 'paired-repeated-hour'}),

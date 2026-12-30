@@ -137,7 +137,7 @@ def main():
     if runtime and apps_only:
         pending = {"app-player", "app-author", "note-history", "gyro-review", "gyro-chat", "gyro-note", "offline-reading"}
     elif runtime and preview_only:
-        pending = {"file-preview"}
+        pending = {"file-preview", "file-playback", "media-resume"}
     elif runtime and access_only:
         pending = {"file-access"}
     elif runtime and replay_only:
@@ -159,6 +159,8 @@ def main():
                 source = screens / attachment["exportedFileName"]
                 if name == "review-access":
                     print("REVIEW_UI " + json.dumps(json.loads(source.read_text())))
+                elif name == "file-playback":
+                    print("FILE_PLAYBACK_UI " + json.dumps(json.loads(source.read_text())))
                 elif name == "file-preview":
                     print("FILE_PREVIEW_UI " + json.dumps(json.loads(source.read_text())))
                 elif name == "file-access":

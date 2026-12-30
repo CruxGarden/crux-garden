@@ -8,6 +8,24 @@ const assert = require('node:assert/strict');
 const { kiwix, shores } = require('../../../home-runtime/kiwix-fixture.cjs');
 const { startHome } = require(join(process.argv[2], 'home.cjs'));
 
+// One minute of silent, mono 8 kHz PCM. Long enough to reopen mid-track.
+function silentTrack() {
+  const audio = Buffer.alloc(44 + 60 * 8000 * 2);
+  audio.write('RIFF');
+  audio.writeUInt32LE(audio.length - 8, 4);
+  audio.write('WAVEfmt ', 8);
+  audio.writeUInt32LE(16, 16);
+  audio.writeUInt16LE(1, 20);
+  audio.writeUInt16LE(1, 22);
+  audio.writeUInt32LE(8000, 24);
+  audio.writeUInt32LE(16000, 28);
+  audio.writeUInt16LE(2, 32);
+  audio.writeUInt16LE(16, 34);
+  audio.write('data', 36);
+  audio.writeUInt32LE(audio.length - 44, 40);
+  return audio;
+}
+
 async function main() {
   const householdOnly = process.argv[4] === '--household-only';
   const accessOnly = process.argv[4] === '--access-only';
@@ -144,6 +162,7 @@ async function main() {
       title: 'Observatory',
       text: '',
     });
+    let trackId;
     let revision = folder.revision;
     if (previewOnly) {
       const fs = require('node:fs');
@@ -151,8 +170,7 @@ async function main() {
       try {
         const samples = [
           ['Cloud.txt', 'Garden field notes'],
-          // Synthetic category markers. Only the PNG and text are ever previewed.
-          ['Sky.flac', Buffer.of(1)], ['Lake.mp4', Buffer.of(2)], ['Fern.pdf', Buffer.of(3)],
+          ['Sky.wav', silentTrack()], ['Lake.mp4', Buffer.of(2)], ['Fern.pdf', Buffer.of(3)],
           ['Leaf.png', Buffer.from(
             'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
             'base64',
@@ -168,6 +186,7 @@ async function main() {
         const saved = await home.request({ op: 'migrate', id, revision: plan.revision });
         assert.ifError(saved.error);
         revision = saved.revision;
+        trackId = saved.rows.find(row => row.title === 'Sky.wav').id;
         for (const [name] of samples)
           assert.ok(saved.rows.some(row => row.title === name && saved.rows[row.parent]?.id === id));
       } finally {
@@ -767,6 +786,13 @@ async function main() {
       steps.splice(1, steps.length - 1, ...reviews);
     }
     const previewReads = [];
+    const originalReads = [];
+    const playback = () => [
+      originalReads.includes('describe 403'),
+      originalReads.filter(read => read === 'describe 200').length >= 2,
+      originalReads.includes('GET 206'),
+      originalReads.includes('HEAD 403'),
+    ];
     const categories = new Set();
     const successfulReads = () =>
       previewReads.filter(([method, status]) => method === 'GET' && status === 200).length;
@@ -775,17 +801,32 @@ async function main() {
         const query = new URL(request.url, 'https://home.invalid').searchParams.get('query');
         if (query?.startsWith('media:')) categories.add(query);
       }
+      if (request.socket.encrypted && request.url.startsWith('/api/original?')) {
+        const params = new URL(request.url, 'https://home.invalid').searchParams;
+        if (params.get('id') === trackId) {
+          const operation = params.get('describe') === '1' ? 'describe' : request.method;
+          originalReads.push(operation + ' ' + response.statusCode);
+        }
+      }
       if (request.socket.encrypted && request.url.startsWith('/api/preview?'))
         previewReads.push([request.method, response.statusCode]);
     }
     if (previewOnly) {
       finished.subscribe(observePreview);
-      async function authorize(enabled) {
+      async function authorize(op, enabled) {
         const {devices: [phone]} = await api('devices');
-        assert.equal(!!phone.previews, !enabled);
-        await api('devices', { op: 'previews', id: phone.id, enabled });
+        assert.equal(!!phone[op], !enabled);
+        await api('devices', { op, id: phone.id, enabled });
       }
-      steps.splice(1, steps.length - 1, ['allow-previews', () => authorize(true)],
+      steps.splice(1, steps.length - 1, ['allow-previews', () => authorize('previews', true)],
+        ['allow-originals', () => {
+          assert.deepEqual(playback(), [true, false, false, false]);
+          return authorize('originals', true);
+        }],
+        ['stop-originals', () => {
+          assert.deepEqual(playback(), [true, true, true, false]);
+          return authorize('originals', false);
+        }],
         ['at-meta', () => {
           assert.deepEqual([...categories].sort(), [
             'media:books', 'media:films', 'media:music', 'media:music Lake', 'media:photos',
@@ -794,7 +835,7 @@ async function main() {
         }],
         ['stop-previews', () => {
           assert.equal(successfulReads(), 3);
-          return authorize(false);
+          return authorize('previews', false);
         }]);
     }
     let addressReads = 0, nameReads = 0, gyro;
@@ -905,6 +946,9 @@ async function main() {
         if (previewOnly) {
           finished.unsubscribe(observePreview);
           assert.equal(!!devices[0].previews, false);
+          assert.equal(!!devices[0].originals, false);
+          assert.deepEqual(playback(), [true, true, true, true]);
+          console.log('FILE_PLAYBACK_OWNER ' + JSON.stringify(playback()));
           const restricted = previewReads.some(([method, status]) => method === 'GET' && status === 403);
           const seen = successfulReads() >= 2;
           const revoked = previewReads.some(([method, status]) => method === 'HEAD' && status === 403);

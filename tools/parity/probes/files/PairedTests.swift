@@ -321,7 +321,7 @@ final class NavigationTests: XCTestCase {
       try tap("Go to")
       try tap("Apps")
       try tap("collection-toggle")
-      let categories = [("Music", "Sky.flac"), ("Films", "Lake.mp4"), ("Books", "Fern.pdf"), ("Photos", "Leaf.png")]
+      let categories = [("Music", "Sky.wav"), ("Films", "Lake.mp4"), ("Books", "Fern.pdf"), ("Photos", "Leaf.png")]
       for (section, file) in categories {
         try tap(section)
         try tap("Browse in Library")
@@ -339,6 +339,73 @@ final class NavigationTests: XCTestCase {
           try tap("Search")
           XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 8))
           XCTAssertFalse(app.buttons["Lake.mp4"].exists)
+          try tap("linkedBack")
+          XCTAssertTrue(app.buttons[file].waitForExistence(timeout: 8))
+
+          // Preview permission alone must not unlock playback. Each open
+          // below goes through the paired reader and a fresh Home check.
+          try tap(file)
+          let denied = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Allow originals")).firstMatch
+          let done = app.navigationBars.buttons["Done"].firstMatch
+          func closeOriginal() throws {
+            guard done.waitForExistence(timeout: 8) else { throw NSError(domain: "Original reader", code: 1) }
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 8))
+          }
+          try tap("Open original")
+          guard denied.waitForExistence(timeout: 8) else { throw NSError(domain: "Original access prompt", code: 1) }
+          let refused = denied.exists
+          try closeOriginal()
+          _ = try await step("allow-originals")
+          try tap("Open original")
+          let audio = app.otherElements["Audio"].firstMatch
+          let play = app.buttons["Play"].firstMatch
+          let pause = app.buttons["Pause"].firstMatch
+          let restart = app.buttons["Start over"].firstMatch
+          func capturePlayer(_ name: String) {
+            let frame = XCTAttachment(screenshot: app.screenshot())
+            frame.name = name
+            frame.lifetime = .keepAlways
+            add(frame)
+          }
+          guard audio.waitForExistence(timeout: 15) else { throw NSError(domain: "AVKit audio", code: 1) }
+          XCTAssertFalse(restart.exists || pause.exists)
+          // When AVKit hides the transport, activating Audio starts playback.
+          // Tapping it a second time can immediately pause it again.
+          if play.exists { play.tap() } else { audio.tap() }
+          try await Task.sleep(for: .seconds(1))
+          capturePlayer("media-playing")
+          try closeOriginal()
+          try tap("Open original")
+          // Start over appears only after a new, successful nonzero seek.
+          let playing = restart.waitForExistence(timeout: 15)
+          guard playing, audio.waitForExistence(timeout: 8) else {
+            throw NSError(domain: "Playback position missing", code: 1)
+          }
+          if !play.exists && !pause.exists {
+            // Reveal the transport on the artwork, away from the center
+            // Play button. Never activate Audio on the resumed player.
+            audio.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+          }
+          // AVKit lists its volume slider before the timeline.
+          let progress = app.sliders.matching(NSPredicate(format: "NOT (label CONTAINS[c] 'volume')")).firstMatch
+          let canPlay = play.waitForExistence(timeout: 2)
+          let initial = progress.exists ? progress.value as? String : nil
+          capturePlayer("media-resume")
+          try await Task.sleep(for: .seconds(1.5))
+          capturePlayer("media-held")
+          let held = progress.exists ? progress.value as? String : nil
+          let paused = restart.exists && canPlay && play.exists && !pause.exists && initial == held
+          XCTAssertTrue(paused, "The resumed player must remain paused")
+          _ = try await step("stop-originals")
+          XCTAssertTrue(denied.waitForExistence(timeout: 18))
+          XCTAssertFalse(restart.exists || play.exists || pause.exists || audio.exists)
+          let cleared = denied.exists && !restart.exists && !play.exists && !pause.exists && !audio.exists
+          let playback = XCTAttachment(string: "[\(refused),\(playing),\(paused),\(cleared)]")
+          playback.name = "file-playback"
+          playback.lifetime = .keepAlways
+          add(playback)
+          try closeOriginal()
           try tap("linkedBack")
           XCTAssertTrue(app.buttons[file].waitForExistence(timeout: 8))
         }

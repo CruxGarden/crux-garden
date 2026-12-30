@@ -4,16 +4,16 @@ This table records **required checks**. See the [run guide](README.md) for evide
 A dash means there is no assignment here. A phone-to-Home test runs separately from a phone-only check.
 Unassigned proposals are listed for review. They contribute no passes.
 
-## 244 required checks
+## 246 required checks
 
 | Client or connection | Required |
 | --- | ---: |
 | Android | 21 |
-| Android → Desktop | 28 |
+| Android → Desktop | 29 |
 | Desktop | 72 |
 | iOS | 21 |
 | iOS → Android | 1 |
-| iOS → Desktop | 28 |
+| iOS → Desktop | 29 |
 | Web | 73 |
 
 ## [Join a TV visit from a phone](../../parity/features/assisted-visits.json)
@@ -90,12 +90,13 @@ Unassigned proposals are listed for review. They contribute no passes.
 | --- | --- | --- | --- | --- | --- | --- |
 | AC-files-access-1 · withdrawal | pair | – | – | – | – | android->desktop, ios->desktop |
 
-## [Read a preview with permission from Home](../../parity/features/files-preview.json)
+## [Read previews and play originals with permission from Home](../../parity/features/files-preview.json)
 
 | Check | Level | Desktop | Web | iOS | Android | Paired checks |
 | --- | --- | --- | --- | --- | --- | --- |
 | AC-files-preview-1 · preview-grant | pair | – | – | – | – | android->desktop, ios->desktop |
 | AC-files-preview-2 · meta-preview | pair | – | – | – | – | android->desktop, ios->desktop |
+| AC-files-preview-3 · playback-grant | pair | – | – | – | – | android->desktop, ios->desktop |
 
 ## [Find a Crux through the tree or its connections](../../parity/features/garden-view.json)
 
