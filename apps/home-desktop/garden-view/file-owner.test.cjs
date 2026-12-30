@@ -7186,7 +7186,7 @@ test('Note links resolve by identity, follow moves and hide unavailable names', 
   const other = await create('First light', 'Different note');
   const matches = await find('First light');
   assert.deepEqual(new Set(matches.map(item => item.id)), new Set([id, other]));
-  assert.equal(matches.find(item => item.id === id).location, 'Research');
+  assert.equal(matches.find(item => item.id === id).location, 'Library › Research');
   assert.equal(matches.find(item => item.id === other).location, 'Library');
   for (let index = 1; index <= 8; index++) await create('Workshop ' + index, 'Draft');
   const first = (await call('noteTargets', { query: 'Workshop' })).targets;
