@@ -727,12 +727,24 @@ test('Web Atlas opens tools only by installed role and explicit user action', { 
   const { home } = await profile(t);
   const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
   const { revision } = await home.request({ op: 'read' });
-  const address = role => '[[/garden/' + ids.apps + '/crux/' + ids[role] + ']]';
+  const address = role => '[[/garden/' + (role === 'gyro' ? ids.home : ids.apps) + '/crux/' + ids[role] + ']]';
   const shortcuts = await home.request({
     op: 'create', id: ids.library, revision,
-    value: { title: 'Calendar', description: ['My shortcuts', ...['calendar','smartHome','visit'].map(address)].join('\n') },
+    value: { title: 'Calendar', description: ['My shortcuts', ...['calendar','smartHome','visit','gyro','photos','music','films','books'].map(address)].join('\n') },
   });
   assert.ifError(shortcuts.error);
+  const categories = [
+    ['Photos', 'lake.JPEG'], ['Music', 'wind.flac'], ['Films', 'snow.MP4'], ['Books', 'sky.pdf'],
+  ];
+  const url = new URL(home.url);
+  const rows = categories.map(([, name]) => ({ path: 'Imports/' + name, size: 1 }));
+  const drop = await fetch(url.origin + '/api/drop', {
+    method: 'POST',
+    headers: { Origin: url.origin, Authorization: 'Bearer ' + url.hash.slice(1),
+      'Content-Type': 'application/octet-stream' },
+    body: JSON.stringify({ id: ids.library, revision: shortcuts.revision, files: rows }) + '\n1234',
+  });
+  assert.ok(drop.ok, String(drop.status));
   const browser = await visitBrowser(t);
   t.after(() => closeVisitBrowser(browser));
   const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 0.5 });
@@ -747,6 +759,7 @@ test('Web Atlas opens tools only by installed role and explicit user action', { 
   assert.equal(await button(atlas, 'Open Calendar').count(), 0);
   await click(atlas, 'Open in Files');
   for (const [target, action, title] of [
+    ['Gyro', 'Ask about a timer', 'Calendar'],
     ['Calendar', 'Open Calendar', 'Calendar'],
     ['Smart Home', 'Open Smart Home', 'Smart Home'],
     ['Connect', 'Visit family', 'Visit another Garden'],
@@ -757,9 +770,26 @@ test('Web Atlas opens tools only by installed role and explicit user action', { 
     await click(atlas, action);
     const tool = page.getByRole('dialog', { name: title, exact: true });
     await tool.waitFor();
+    if (target === 'Gyro') {
+      const timer = tool.getByRole('textbox', { name: 'Timer request' });
+      await timer.waitFor();
+      assert.equal(await timer.inputValue(), '');
+      assert.ok(await timer.evaluate(input => document.activeElement === input));
+    }
     await page.keyboard.press('Escape');
     await tool.waitFor({ state: 'hidden' });
     await atlas.getByRole('heading', { name: target, exact: true }).waitFor();
+    await click(atlas, 'Back');
+    await links.waitFor();
+  }
+  for (const [role, name] of categories) {
+    await click(links, role);
+    await click(atlas, 'Browse in Library');
+    await files.getByText(name, { exact: true }).waitFor();
+    await button(files, 'Clear filter').waitFor();
+    assert.equal(await files.locator('.match-title').count(), 1);
+    await page.goBack();
+    await button(atlas, 'Browse in Library').waitFor();
     await click(atlas, 'Back');
     await links.waitFor();
   }

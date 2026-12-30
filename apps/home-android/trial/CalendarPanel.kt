@@ -27,7 +27,8 @@ internal class CalendarPanel(
     owner: HomeLink,
     style: LightingStyle,
     close: () -> Unit,
-    private val filesDue: FilesDueCount<HomeLink>
+    private val filesDue: FilesDueCount<HomeLink>,
+    private var startWithGyro: Boolean = false
 ) : HouseholdPanel(host, owner, style, "Calendar", close) {
     private val ask = control("Ask Gyro") { askTimer() }
     private val newItem = control("New") { compose() }
@@ -383,6 +384,10 @@ internal class CalendarPanel(
                     }
                     if (afterRejection) notice.text = "Home didn’t apply that change. ${notice.text}".trimEnd()
                     schedulePoll(requestStartedAt)
+                    if (startWithGyro) {
+                        startWithGyro = false
+                        if (active && agenda != null && !writing) askTimer()
+                    }
                 }.onFailure { error ->
                     fun failed() {
                         val status = (error as? HomeLink.Failure)?.status

@@ -2140,6 +2140,22 @@ test('Atlas type pages agree with Files without replacing either pane’s result
   assert.ok(await atlas.update([{ op: 'trash', id: csv[0] }], shell.filesRoot));
   assert.equal((await page('type:wav')).total, 0);
   assert.equal((await page('type:file', 0, [], undefined, true)).total, 111);
+
+  // Interleave multiple suffixes across two folders and the 96-row boundary.
+  const pictures = [];
+  for (let i = 0; i < 101; i++) {
+    const name = 'Frame ' + i + (i % 2 ? '.JPEG' : '.webp');
+    pictures.push(await add(name, 'original', i % 2 ? album : shell.filesRoot));
+  }
+  const fresh = await atlasPages(db, scope, shell);
+  const library = filesPage(db, scope, shell, {}, null, fresh);
+  const media = { query: 'media:photos' };
+  const firstPhotos = (await library(media)).shelf;
+  assert.equal(firstPhotos.total, 101);
+  assert.deepEqual(firstPhotos.ids, pictures.slice(0, 96));
+  assert.deepEqual((await library({ ...media, start: 96 })).shelf.ids, pictures.slice(96));
+  assert.deepEqual((await library({ ...media, anchors: [pictures[99]] })).shelf.ids, pictures.slice(96));
+  assert.equal((await fresh.searchWindow('media:music', 0)).total, 0);
 });
 
 test('calendar pages and Files anchors agree with an ordered scan across gaps, growth and removals', async (t) => {
@@ -2285,6 +2301,10 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
   const special = await add('岩.℗.A_B', boundary);
   await add('Other.axb', boundary, String(boundary));
   await add('Not an original.a_b');
+  await add('A note named photo.jpg');
+  await add('Compound.jpeg.txt', boundary);
+  const clip = await add('Sample.mKv', boundary);
+  const sound = await add('Sample.FLAC', boundary);
   await add('Compound.a_b.txt', boundary);
   await add('Missing dotA_B', boundary);
   const note = await add('Journal');
@@ -2299,6 +2319,17 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
   const ids = (page) => page.items.map((row) => row.id);
   assert.deepEqual(await atlas.shelfCount(' YEAR:1986 '), { total: 2 });
   assert.deepEqual(await find('captured:1987'), [photo]);
+  assert.deepEqual(await find('media:photos'), [photo, first]);
+  assert.deepEqual(await find('last media:photos'), [photo]);
+  assert.equal((await atlas.shelfFilter('media:photos')).total, 2);
+  assert.deepEqual(ids(await calendar('media:photos')), [photo, first]);
+  assert.deepEqual(ids(await calendar('media:books')), []);
+  assert.deepEqual(ids(await calendar('media:music')), [sound]);
+  assert.deepEqual(ids(await calendar('media:films')), [clip]);
+  assert.deepEqual(await find('media:films year:1987'), [clip]);
+  assert.deepEqual(await find('media:music type:mkv'), []);
+  assert.deepEqual(ids(await calendar('media:photos', true, randomUUID())), []);
+  assert.match((await calendar('media:constructor')).hint, /media:photos/);
   assert.deepEqual(await find('captured:1986 captured:1987'), []);
   assert.deepEqual(await find('captured:1986 after:1987-01-01'), [first]);
   assert.deepEqual(await find('captured:1987 before:1987-01-01'), [photo]);

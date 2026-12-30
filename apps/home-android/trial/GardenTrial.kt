@@ -177,8 +177,11 @@ class GardenTrial : Activity() {
     override fun onBackPressed() = back()
 
     private var household: HouseholdPanel? = null
-    private fun openCalendar() = openPanel { host, owner, colors, close ->
-        CalendarPanel(host, owner, colors, close, filesDue)
+    private fun openCalendar(ask: Boolean = false) = openPanel { host, owner, colors, close ->
+        CalendarPanel(host, owner, colors, close, filesDue, ask)
+    }
+    private fun openDevices(ask: Boolean = false) = openPanel { host, owner, colors, close ->
+        SmartHomePanel(host, owner, colors, close, ask)
     }
     private fun openPanel(factory: (Activity,HomeLink,LightingStyle,() -> Unit) -> HouseholdPanel) {
         val owner = link ?: return
@@ -1112,7 +1115,7 @@ class GardenTrial : Activity() {
                         item("Calendar") { openCalendar() }
                         item("Visit family") { familyVisits.open() }
                         item(familyVisits.assistedLabel) { familyVisits.chooseMeeting() }
-                        item("Smart Home") { openPanel(::SmartHomePanel) }
+                        item("Smart Home") { openDevices() }
                         item("Lighting") {
                             style.choices(options) {
                                 for (choice in GardenLighting.entries) item(choice.label, choice == lighting) {
@@ -1254,7 +1257,8 @@ class GardenTrial : Activity() {
                 heading.addView(up,dp(48),dp(48))
                 heading.addView(Space(this),dp(12),1)
             }
-            heading.addView(label(filter.ifEmpty{item.title},28).apply {
+            val category = listOf("Photos","Music","Films","Books").firstOrNull { "media:" + it.lowercase() == filter }
+            heading.addView(label(category ?: filter.ifEmpty{item.title},28).apply {
                 maxLines=2
                 ellipsize=android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0,wrap,1f))
@@ -1336,7 +1340,7 @@ class GardenTrial : Activity() {
                     }
                 }
             } else if(liveMode=="Graph"){
-                val center=if(filter.isEmpty())item else GardenItem("search",filter,null,true,emptyList())
+                val center=if(filter.isEmpty())item else GardenItem("search",category ?: filter,null,true,emptyList())
                 val visible=children.drop(group).take(6)
                 val parent=if(detail!=null) item.parent?.let{byId[it]} else null
                 val near=if(parent!=null && parent !in visible) listOf(parent)+visible else visible
@@ -1378,8 +1382,15 @@ class GardenTrial : Activity() {
                         control("View current"){exchange{readLive(item.parent,mode="Meta",follow=true)}}
                     }
                     if (place != null) when (meta.optString("role")) {
+                        "photos", "music", "films", "books" -> control("Browse in Library") {
+                            exchange { readLive(place.getString("library"), 0, "media:" + meta.getString("role"), follow=true) }
+                        }
+                        "gyro" -> {
+                            control("Ask about a timer") { openCalendar(ask = true) }
+                            control("Ask about Smart Home") { openDevices(ask = true) }
+                        }
                         "calendar" -> control("Open Calendar") { openCalendar() }
-                        "smartHome" -> control("Open Smart Home") { openPanel(::SmartHomePanel) }
+                        "smartHome" -> control("Open Smart Home") { openDevices() }
                         "visit" -> control("Visit family") { familyVisits.open() }
                         "settings" -> control("Phone settings") { homeOptions?.performClick() }
                         "mood" -> control("Lighting and weather") { homeOptions?.performClick() }
@@ -1487,7 +1498,7 @@ class GardenTrial : Activity() {
                         }
                     }
                     if(filter.isNotEmpty()){
-                        actions("Clear" to {exchange{readLive(item.id)}})
+                        actions((if(category == null) "Clear" else "Clear filter") to {exchange{readLive(item.id)}})
                         if(children.isEmpty())page.addView(label("No matches",17))
                     }
                 }

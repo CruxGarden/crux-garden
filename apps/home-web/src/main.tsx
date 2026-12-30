@@ -227,7 +227,7 @@ function SaveNoteCopy({
 
 function App() {
   const launchVisit = useRef<(() => void) | null>(null);
-  const launchHousehold = useRef<((area: 'agenda' | 'lights') => void) | null>(null);
+  const launchHousehold = useRef<((area: 'agenda' | 'lights', ask?: boolean) => void) | null>(null);
   const lightingControl = useRef<HTMLDivElement>(null);
   const [visitDevices, setVisitDevices] = useState(!!devicesLink);
   const [over, drag] = useState(false);
@@ -245,6 +245,7 @@ function App() {
     query,
     select,
     search,
+    browseMedia,
     setAtlas,
     followLink,
     page,
@@ -355,6 +356,9 @@ function App() {
     return parts;
   }
   const term = query.trim().toLowerCase();
+  const mediaTitle = ['Photos', 'Music', 'Films', 'Books'].find(
+    title => 'media:' + title.toLowerCase() === term,
+  );
   const shelf = garden?.shelf;
   const children = shelf
     ? shelf.ids.flatMap((id) => byId.get(id) ?? [])
@@ -724,16 +728,23 @@ function App() {
                   })}
                 </div>
               )}
-              <input
-                type="search"
-                aria-label="Search Files"
-                placeholder="Search Files"
-                value={query}
-                maxLength={256}
-                onChange={(e) => {
-                  search(e.target.value);
-                }}
-              />
+              {mediaTitle ? (
+                <div className="actions">
+                  <strong>{mediaTitle}</strong>
+                  <button onClick={() => search('')}>Clear filter</button>
+                </div>
+              ) : (
+                <input
+                  type="search"
+                  aria-label="Search Files"
+                  placeholder="Search Files"
+                  value={query}
+                  maxLength={256}
+                  onChange={(e) => {
+                    search(e.target.value);
+                  }}
+                />
+              )}
               {exploring ? (
                 <div ref={setNeighbors} />
               ) : (
@@ -817,22 +828,27 @@ function App() {
                   ])}
                   results={
                     term
-                      ? { title: term, items: children, shelf, page }
+                      ? { title: mediaTitle ?? term, items: children, shelf, page }
                       : undefined
                   }
                   token={key!}
                   revision={garden.revision}
                   selected={current.id}
+                  browseMedia={browseMedia}
                   tools={{
-                    calendar: { label: 'Open Calendar', open: () => launchHousehold.current?.('agenda') },
-                    smartHome: { label: 'Open Smart Home', open: () => launchHousehold.current?.('lights') },
-                    visit: { label: 'Visit family', open: () => launchVisit.current?.() },
-                    settings: { label: 'Manage devices', open: () => setVisitDevices(true) },
-                    mood: { label: 'Choose lighting', open: () => {
+                    gyro: [
+                      { label: 'Ask about a timer', open: () => launchHousehold.current?.('agenda', true) },
+                      { label: 'Ask about Smart Home', open: () => launchHousehold.current?.('lights', true) },
+                    ],
+                    calendar: [{ label: 'Open Calendar', open: () => launchHousehold.current?.('agenda') }],
+                    smartHome: [{ label: 'Open Smart Home', open: () => launchHousehold.current?.('lights') }],
+                    visit: [{ label: 'Visit family', open: () => launchVisit.current?.() }],
+                    settings: [{ label: 'Manage devices', open: () => setVisitDevices(true) }],
+                    mood: [{ label: 'Choose lighting', open: () => {
                       const select = lightingControl.current?.querySelector('select');
                       select?.focus();
                       try { select?.showPicker?.(); } catch { /* Keyboard controls retain focus. */ }
-                    } },
+                    } }],
                   }}
                   trail={exploring ? trail : null}
                   neighbors={exploring ? neighbors : null}

@@ -288,6 +288,8 @@ import SwiftUI
 
 struct PairedSmartHome: View {
   let style: LightingStyle
+  var startWithGyro = false
+  @State private var didChooseStart = false
   let request: ([String: Any], Date?) async throws -> SharedDevices?
   let review: (String, String, Date) async throws -> ApplianceReview?
   @StateObject private var speech = GyroSpeech()
@@ -406,6 +408,10 @@ struct PairedSmartHome: View {
           }
         }
         devices = response
+        if startWithGyro && !didChooseStart {
+          didChooseStart = true
+          asking = response.canAsk
+        }
       } catch {
         guard !Task.isCancelled else { return }
         if error is SmartHomeIssue {

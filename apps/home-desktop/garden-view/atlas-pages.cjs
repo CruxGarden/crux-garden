@@ -6,6 +6,7 @@ const {
   removeDates,
   datePages,
 } = require('./atlas-calendar.cjs');
+const { mediaSuffixes } = require('./home-graph.cjs');
 const { prepareCache } = require('./atlas-cache.cjs');
 const {
   advanced,
@@ -719,10 +720,13 @@ async function atlasPages(
   // Builtins, Notes and versions are excluded by the original file role.
   async function originalFilter(q, firstRows = false) {
     const kind = q.startsWith('type:') && fileKind(q.slice(5));
-    if (!kind || kind === 'folder' || kind === 'note') return;
+    const group = q.startsWith('media:') && mediaSuffixes(q.slice(6));
+    if (!group && (!kind || kind === 'folder' || kind === 'note')) return;
     const all = kind === 'file';
-    const args = all ? [] : ['.' + kind];
-    const where = all ? originals : `${originals} AND ${suffix}=?`;
+    const args = group || (all ? [] : ['.' + kind]);
+    const where = group
+      ? `${originals} AND ${suffix} IN (${group.map(() => '?').join(',')})`
+      : all ? originals : `${originals} AND ${suffix}=?`;
     const source = all
       ? 'atlas_nodes INDEXED BY atlas_original_seq'
       : 'atlas_nodes INDEXED BY atlas_suffix';

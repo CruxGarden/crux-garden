@@ -208,7 +208,8 @@ type Props = {
   forward?: () => void;
   token: string;
   selected: string;
-  tools: Record<string, { label: string; open: () => void }>;
+  browseMedia: (library: string, category: string) => void;
+  tools: Record<string, { label: string; open: () => void }[]>;
   results?: {
     title: string;
     items: Node[];
@@ -230,6 +231,7 @@ export function Atlas({
   token,
   selected,
   tools,
+  browseMedia,
   revision,
   open,
   search,
@@ -283,7 +285,8 @@ export function Atlas({
   const place = source.place;
   // Dispatch only a built-in role resolved by Home. A note title or link
   // can select a location but never launches a tool on its own.
-  const tool = place && item.role && Object.hasOwn(tools, item.role) ? tools[item.role] : undefined;
+  const role = place && item.role;
+  const actions = role && Object.hasOwn(tools, role) ? tools[role] ?? [] : [];
   const views: Projection['view'][] =
     item.garden && !matches
       ? ['Graph', 'Orbit', 'Browse', 'Meta']
@@ -446,7 +449,14 @@ export function Atlas({
         )}
       <div className="atlas-title">
         <h1>{item.title}</h1>
-        {tool && <button className="primary" onClick={tool.open}>{tool.label}</button>}
+        {place && role && ['photos', 'music', 'films', 'books'].includes(role) && (
+          <button className="primary" onClick={() => browseMedia(place.library, role)}>
+            Browse in Library
+          </button>
+        )}
+        {actions.map(tool => (
+          <button key={tool.label} className="primary" onClick={tool.open}>{tool.label}</button>
+        ))}
         {item.version && parent && (
           <button onClick={() => go(parent.id)}>View current</button>
         )}

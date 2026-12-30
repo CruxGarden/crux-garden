@@ -335,7 +335,7 @@ type TimerStart = {
 
 export function Household({ token, launcher }: {
   token: string;
-  launcher?: React.Ref<(target: Area) => void>;
+  launcher?: React.Ref<(target: Area, ask?: boolean) => void>;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const [visible, setVisible] = useState(false);
@@ -687,7 +687,9 @@ export function Household({ token, launcher }: {
     );
     return () => window.clearTimeout(timeout);
   }, [token, visible, area, agenda]);
-  function open(target: Area) {
+  const askOnOpen = useRef(false);
+  function open(target: Area, ask = false) {
+    askOnOpen.current = ask;
     setVisible(true);
     show(target);
     focusMonth.current = false;
@@ -696,8 +698,8 @@ export function Household({ token, launcher }: {
     if (!panel.current?.open) panel.current?.showModal();
     void run(target, { op: target === 'agenda' ? 'list' : 'status' });
   }
-  useImperativeHandle(launcher, () => (target) => {
-    if (!pending) open(target);
+  useImperativeHandle(launcher, () => (target, ask) => {
+    if (!pending) open(target, ask);
   });
   function act(op: string, item: Entry) {
     void run('agenda', {
@@ -920,6 +922,7 @@ export function Household({ token, launcher }: {
               )}
               {visible && !pending && agenda && view === 'agenda' && !editing && !timerRetry && (
                 <GyroRequest
+                  askOnOpen={askOnOpen}
                   startTimer={(seconds, label) =>
                     void startTimer({
                       label,
@@ -1207,6 +1210,7 @@ export function Household({ token, launcher }: {
                 !pending &&
                 (thermostats.length > 0 || lights.lights.length > 0) && (
                   <GyroRequest
+                    askOnOpen={askOnOpen}
                     devices={thermostats}
                     lamps={lights.lights}
                     label={label}

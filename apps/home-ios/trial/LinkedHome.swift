@@ -574,7 +574,7 @@ struct LinkedHome: View {
   private var ink: Color { style.color(\.ink) }
   @State private var searching = false
   private enum Household: String, Identifiable {
-    case calendar, appliances
+    case calendar, appliances, gyroTimer, gyroDevices
     var id: String { rawValue }
   }
   @State private var household: Household?
@@ -616,6 +616,9 @@ struct LinkedHome: View {
   @State private var front: String?
   @State private var term = ""
   @State private var query = ""
+  private var mediaTitle: String? {
+    ["Photos", "Music", "Films", "Books"].first { "media:" + $0.lowercased() == query }
+  }
   @State private var destination: Folders.Directory?
   @State private var bin: Bin?
   @State private var confirming = false
@@ -1011,6 +1014,15 @@ struct LinkedHome: View {
 
   @ViewBuilder private func openTool(_ role: String?) -> some View {
     switch role {
+    case "photos", "music", "films", "books":
+      if let role, let library = data?.place?.library {
+        Button("Browse in Library", systemImage: "folder") {
+          browse(library, 0, "media:" + role, follow: true)
+        }
+      }
+    case "gyro":
+      Button("Ask about a timer", systemImage: "timer") { household = .gyroTimer }
+      Button("Ask about Smart Home", systemImage: "house") { household = .gyroDevices }
     case "calendar":
       Button("Open Calendar", systemImage: "calendar") { household = .calendar }
     case "smartHome":
@@ -1127,7 +1139,9 @@ struct LinkedHome: View {
     }
     if mode == 0 {
       if link?.edit == true && query.isEmpty { organize(item, data) }
-      if searching || !query.isEmpty {
+      if mediaTitle != nil && !searching {
+        Button("Clear filter") { browse(item.id) }
+      } else if searching || !query.isEmpty {
         HStack {
           PlasmaInput("Search files or #tags", text: $term, style: style)
           .onSubmit { browse(item.id, 0, term, follow: true) }
@@ -1277,7 +1291,7 @@ struct LinkedHome: View {
           }
           .accessibilityLabel("Up").buttonStyle(PlasmaButton(style: style, compact: true))
         }
-        Text(query.isEmpty ? item.title : query).font(.title.weight(.medium)).lineLimit(2)
+        Text(query.isEmpty ? item.title : (mediaTitle ?? query)).font(.title.weight(.medium)).lineLimit(2)
         Spacer()
         if mode == 0 {
           Button {
@@ -1312,6 +1326,7 @@ struct LinkedHome: View {
         HStack {
           Menu {
             Button("Home") { browse(place.home, 0, "", mode, follow: true) }
+              .accessibilityIdentifier("atlas-home")
             Button("Library") { browse(place.library, 0, "", mode, follow: true) }
               .accessibilityIdentifier("atlas-library")
             Button("Apps") { browse(place.apps, 0, "", mode, follow: true) }
@@ -1348,7 +1363,7 @@ struct LinkedHome: View {
         let center =
           query.isEmpty
           ? item.pearl
-          : GardenItem(id: "search", title: query, parent: nil, garden: true, links: [])
+          : GardenItem(id: "search", title: mediaTitle ?? query, parent: nil, garden: true, links: [])
         PearlGraph(
           current: center, neighbors: near.map(\.pearl),
           select: { browse($0, 0, "", 1, follow: true) },
@@ -1543,8 +1558,8 @@ struct LinkedHome: View {
         if let link, interruption == nil {
           // Each area has its own grant. A denial here never unpairs Files.
           switch area {
-          case .calendar:
-            PairedCalendar(style: style, filesDue: due) { packet in
+          case .calendar, .gyroTimer:
+            PairedCalendar(style: style, filesDue: due, startWithGyro: area == .gyroTimer) { packet in
               do {
                 let response: HomeAgenda = try await link.call("/api/agenda", body: packet)
                 return response
@@ -1556,8 +1571,8 @@ struct LinkedHome: View {
                 return response
               } catch LinkError.access { return nil }
             }
-          case .appliances:
-            PairedSmartHome(style: style) { packet, expiry in
+          case .appliances, .gyroDevices:
+            PairedSmartHome(style: style, startWithGyro: area == .gyroDevices) { packet, expiry in
               do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry) }
               catch LinkError.access { return nil }
             } review: { text, revision, expiry in

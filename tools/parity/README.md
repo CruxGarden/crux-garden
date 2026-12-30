@@ -17,7 +17,7 @@ npm run --silent parity -- check --feature atlas-apps --target 'ios->desktop' --
 npm run --silent parity -- check --feature atlas-apps --target 'android->desktop' --strict
 ```
 
-For a focused run with screenshots, use `GARDEN_APPS_TRIAL=1` alongside the normal paired runtime and output settings. The paired fixture checks that the original is unchanged after play. It explicitly grants note versions after pairing, saves the current text as Morning, restores Early light and inserts a Settings link through the phone picker. The owner verifies the saved text and the link by ID. The web checks include the standalone Builder editor and its shortcut, plus note linking, version comparison and restore.
+For a focused run with screenshots, use `GARDEN_APPS_TRIAL=1` alongside the normal paired runtime and output settings. The paired fixture checks that the original is unchanged after play. It explicitly grants note versions after pairing, saves the current text as Morning, restores Early light and inserts a Settings link through the phone picker. The owner verifies the saved text and the link by ID. The paired clients also open Gyro from Home, reach the Calendar request with a separate grant and cancel without starting a timer. The web checks include the standalone Builder editor and its shortcut, note linking and restore, a blank Gyro request and four media views across a nested import. Those files exercise category membership and navigation only. Playback uses separate fixtures.
 
 ### Environment
 

@@ -90,6 +90,9 @@ export function useHomeNavigation() {
     setAtlas: (atlas: boolean) => navigate({ ...current, atlas }),
     page: (start: number, group = 0) =>
       navigate({ ...current, start, graph: { ...graph, group } }),
+    browseMedia: (library: string, category: string) =>
+      navigate({ ...current, selected: library, atlas: false, query: 'media:' + category,
+        start: 0, graph }, true),
     search: (query: string, follow = false) =>
       navigate({ ...current, query, start: 0, graph }, follow),
     project: (change: Partial<Projection>, follow = false, front?: string) =>

@@ -1,8 +1,9 @@
 // Both desktop search boxes use the same, literal query grammar. Dates are
 // local calendar days. Only the part after text: searches file contents.
+const { mediaSuffixes } = require('./home-graph.cjs');
 const advanced = (text) =>
   typeof text === 'string' &&
-  /(?:^|\s)(?:type:|year:|captured:|before:|after:|text:|#[a-z0-9-]+(?=\s))|\s#[a-z0-9-]+$/i.test(
+  /(?:^|\s)(?:type:|media:|year:|captured:|before:|after:|text:|#[a-z0-9-]+(?=\s))|\s#[a-z0-9-]+$/i.test(
     text.trim(),
   );
 
@@ -53,6 +54,13 @@ function filters(query, { countOnly = false } = {}) {
       conditions.push('n.seq IN (SELECT seq FROM atlas_tags WHERE label=?)');
       args.push(part.slice(1));
       fields.add('tag');
+    } else if (part.startsWith('media:')) {
+      const suffixes = mediaSuffixes(part.slice(6));
+      if (!suffixes) return { hint: 'Try media:photos, media:music, media:films or media:books' };
+      fields.add('type');
+      originals = true;
+      conditions.push("n.original=1", fileSuffix('n.title') + ' IN (' + suffixes.map(() => '?').join(',') + ')');
+      args.push(...suffixes);
     } else if (part.startsWith('type:')) {
       const kind = fileKind(part.slice(5));
       fields.add('type');

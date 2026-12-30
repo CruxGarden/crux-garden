@@ -72,6 +72,10 @@ Builder saves a typed Library item. Its kind selects a built-in editor and previ
 
 In the local browser and on paired phones, a location with a Home-assigned tool role can offer an explicit action to open the existing Calendar, Smart Home, Connect, device or appearance controls. Opening a link only navigates. A user-created note with the same name has no tool role.
 
+**Gyro** can enter an existing timer or Smart Home request after an explicit choice. It uses the grant and confirmation for the selected area. An Atlas visit never starts listening, submits a command or exposes a conversation.
+
+**Photos, Music, Films and Books** offer a Library view of existing originals. The owner applies the same extension lists used by desktop to the authorized, paged results. A filter such as `media:photos` belongs to view history. Selecting a result opens its usual file identity and requires the usual preview access.
+
 A personal Home browser also offers a local App editor. Home validates the closed page format, authorizes the current Library project and checks the revision on each write. Only the local owner can change the Apps shortcut. Removing a shortcut while visiting through it clears the Graft context and retains the same underlying Crux. The Connect copy endpoint remains separate and all visitor copies retain their provenance.
 
 In desktop Home the visible tool participates in the same location model. The local owner supplies a bounded catalog of installed Cruxes and their parents. Only an accepted owner lookup can dispatch a tool. The hidden Files command has no separate public location. A collection is an Apps Crux, and a saved project is its own Library Crux even while Builder edits it. Drafts, ordinary dialogs, hover and camera changes do not create new addresses.

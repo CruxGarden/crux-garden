@@ -23,15 +23,25 @@ const catalog = [
 // Presentation filters only. An extension never grants permission to execute
 // or decode an imported file.
 const media = {
-  photos: /\.(avif|bmp|gif|heic|jpe?g|png|tiff?|webp)$/i,
-  music:
-    /\.(aac|aif|aiff|alac|caf|flac|m4a|m4b|mp3|oga|ogg|opus|wav|wave|wma)$/i,
-  films: /\.(avi|m4v|mkv|mov|mp4|webm)$/i,
-  books: /\.(epub|mobi|pdf)$/i,
-  calendar: /\.ics$/i,
+  photos: 'avif bmp gif heic jpeg jpg png tif tiff webp',
+  music: 'aac aif aiff alac caf flac m4a m4b mp3 oga ogg opus wav wave wma',
+  films: 'avi m4v mkv mov mp4 webm',
+  books: 'epub mobi pdf',
+  calendar: 'ics',
 };
+const bySuffix = new Map();
+for (const [role, kinds] of Object.entries(media)) {
+  media[role] = Object.freeze(kinds.split(' ').map(kind => '.' + kind));
+  for (const suffix of media[role]) bySuffix.set(suffix, role);
+}
+
+function mediaSuffixes(role) {
+  return Object.hasOwn(media, role) ? media[role] : undefined;
+}
+
 function collectionFor(title) {
-  return Object.keys(media).find((role) => media[role].test(title));
+  const start = title.lastIndexOf('.');
+  if (start >= 0) return bySuffix.get(title.slice(start).toLowerCase());
 }
 
 async function installHome(db, scope, home, settings, existingRoot) {
@@ -174,4 +184,4 @@ async function mapHome(db, scope, shell, rows, hidden, indexed = false) {
   }
   return { nodes: [...nodes.values()], edges };
 }
-module.exports = { installHome, mapHome, collectionFor };
+module.exports = { installHome, mapHome, collectionFor, mediaSuffixes };

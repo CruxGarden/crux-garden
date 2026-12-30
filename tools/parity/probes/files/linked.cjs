@@ -769,6 +769,7 @@ async function main() {
       const [device] = (await api('devices')).devices;
       assert.ok(device.edit && !device.noteVersions);
       await api('devices', { op: 'noteVersions', id: device.id, enabled: true });
+      await api('devices', { op: 'calendar', id: device.id, enabled: true });
     }]);
     let pending = false;
     control.on('request', async (req, res) => {

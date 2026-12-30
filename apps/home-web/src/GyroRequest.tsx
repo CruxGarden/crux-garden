@@ -93,7 +93,14 @@ type LocalRequest =
       set: (id: string, target: number) => void;
     };
 
-export function GyroRequest(props: LocalRequest) {
+export function GyroRequest(props: LocalRequest & { askOnOpen: React.RefObject<boolean> }) {
+  const form = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!props.askOnOpen.current || !form.current) return;
+    props.askOnOpen.current = false;
+    form.current.open = true;
+    form.current.querySelector('input')?.focus();
+  }, [props.askOnOpen]);
   const timerMode = 'startTimer' in props;
   const [text, draft] = useState('');
   const [message, tell] = useState('');
@@ -153,6 +160,7 @@ export function GyroRequest(props: LocalRequest) {
       : [];
   return (
     <details
+      ref={form}
       onToggle={(event) => {
         if (!event.currentTarget.open) reset();
       }}

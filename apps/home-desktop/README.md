@@ -943,6 +943,8 @@ On iPhone, use **+** or **−** for one step. For a larger change, choose **Ente
 
 ## Gyro timers and voice
 
+From **Atlas → Home → Gyro → Meta** in the Home browser or a paired phone, choose **Ask about a timer** or **Ask about Smart Home**. The request opens in Calendar or Smart Home. Type or choose **Speak**, review the action and confirm. Opening a link leaves the microphone off. Each panel still needs its own access. Personal Gyro conversations stay on the host.
+
 In **Message Gyro**, send “Gyro, set a one-hour timer” and confirm **Start timer · 1 hour**. In the local browser, open **Calendar → Ask Gyro to set a timer**, enter the request, choose **Review** and confirm. Use a single whole number of seconds, minutes or hours, from one second to 24 hours. This works with AI off.
 
 Home saves the deadline when you confirm. Retrying the same confirmation after a delay keeps the original timer. To set a different duration, start a new timer. Check the countdown or stop it in [Calendar](#calendar). By default, keep Home running and the computer awake for alerts. Reopening it restores the countdown or shows the missed reminder.
@@ -1026,6 +1028,10 @@ A collection or folder shows its item count and the first five entries. Apps hav
 **Excerpt** marks a shortened preview. For larger text and code files such as Markdown, TypeScript and Python, Meta shows up to 4,096 UTF-16 units from the first 16 KiB. Markup stays literal. Binary data, unsupported encodings and older copies without a verified prefix keep their file details. For an older copy, try **Check copies** on a linked source or export a verified copy. Neither action requires reimporting the original. The limits for Open and content search stay the same.
 
 Meta shows a thumbnail and the source pixel dimensions for supported small PNG and JPEG files. The [owner](garden-view/atlas-image.cjs) checks the file structure before sending an image to Qt. A thumbnail requires an original within 128 KiB, 4,096 pixels per side and 4,194,304 pixels total. For larger PNG and JPEG files, **Pixels** shows the dimensions declared in a verified header within the first 16 KiB. Long JPEG metadata can put the frame outside that range. Other file details remain available. The original stays unchanged. A single step starts on the next tick. Scrolling rapidly lets the last selection settle before another image is requested.
+
+### Browse media in Library
+
+In the Home browser or a paired phone, go to **Atlas → Apps**, select **Photos**, **Music**, **Films** or **Books** and choose **Meta → Browse in Library**. This finds original files across folders using their filename extensions. Select a result for its usual preview options. Choose **Clear filter** for all files or **Back** to return to the tool. A matching extension does not guarantee playback support.
 
 ### Local Atlas addresses
 

@@ -662,6 +662,11 @@ def connected(runtime, screen):
             screen('note-history', 'Dewdrop', 'Settings')
             action('Settings', wait_for_text('Settings'))
             wait_for_text('Phone settings')
+            for name in ('Graph', 'Go to', 'Home', 'Gyro', 'Meta', 'Ask about a timer'):
+                action(name, wait_for_text(name))
+                time.sleep(.5)
+            action('Cancel', wait_for_text('Timer request'))
+            action('Close', wait_for_text('Close'))
             for name in ('Graph', 'Go to', 'Apps', 'Go to', 'Night sky', 'Meta', 'Run app'):
                 action(name,wait_for_text(name))
                 time.sleep(.5)

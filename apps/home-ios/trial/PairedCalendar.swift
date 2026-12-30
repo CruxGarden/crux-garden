@@ -95,6 +95,8 @@ private struct ScheduleDraft {
 struct PairedCalendar: View {
   let style: LightingStyle
   @ObservedObject var filesDue: CalendarDueCount
+  var startWithGyro = false
+  @State private var didChooseStart = false
   let request: ([String: Any]) async throws -> HomeAgenda?
   let review: (String) async throws -> TimerReview?
   @StateObject private var speech = GyroSpeech()
@@ -241,6 +243,10 @@ struct PairedCalendar: View {
           return
         }
         agenda = response
+        if startWithGyro && !didChooseStart {
+          didChooseStart = true
+          screen = .gyro
+        }
         deadlineRetryUsed = false
         nextDeadline = response.nextDeadline(started: started, now: Int64(Date().timeIntervalSince1970 * 1000))
         if let cancellation, !response.items.contains(cancellation) { self.cancellation = nil }
