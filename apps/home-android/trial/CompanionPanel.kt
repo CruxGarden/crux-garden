@@ -102,10 +102,16 @@ internal class CompanionPanel(
         body.removeAllViews()
         scroll.scrollTo(0,0)
         if (wiki) {
-            reply.optJSONObject("article")?.let {
+            reply.optJSONObject("article")?.let { article ->
+                val page = article.optInt("page", 1)
+                val pages = article.optInt("pages", 1)
+                fun turn(to: Int) = send("article", "token" to article.getString("token"), "page" to to)
                 button("Back to results") { draw() }
-                line(it.getString("title"))
-                line(it.getString("text"))
+                line(article.getString("title"))
+                if (pages > 1) line("Page $page of $pages")
+                if (page > 1) button("Previous page") { turn(page - 1) }
+                line(article.getString("text"))
+                if (page < pages) button("Next page") { turn(page + 1) }
                 return
             }
             val query = field()

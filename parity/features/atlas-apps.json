@@ -95,7 +95,7 @@
       "level": "ui",
       "require": ["web"],
       "test": "gyro-chat",
-      "expect": "Continue a saved Home conversation. Cancel and confirm saving just the last reply as a note. Open that note in Atlas by ID, return to Gyro and run a reviewed Library command. Verify separate copies with the same title open by distinct IDs. Reject stale messages, approval from another client and cross-client article requests.",
+      "expect": "Continue a saved Home conversation. Cancel and confirm saving just the last reply as a note. Open that note in Atlas by ID, return to Gyro and run a reviewed Library command. Verify separate copies with the same title open by distinct IDs. Reject stale messages and approval from another client.",
       "expected": true
     },
     {
@@ -112,6 +112,14 @@
       "require": ["ios->desktop", "android->desktop"],
       "test": "linked-gyro-chat",
       "expect": "With explicit permission, ask Home a question from Gyro and reopen the saved answer by title. Review and save the reply as a note. Home checks the conversation and verifies that only the answer appears in the Library.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-15",
+      "level": "ui",
+      "require": ["web"],
+      "test": "offline-reading",
+      "expect": "Turn pages of a long offline Wikipedia article in both directions and return to the search. Read past 90,000 characters without splitting Unicode pairs. Reject invalid pages, cross-device access and withdrawn permission.",
       "expected": true
     }
   ]

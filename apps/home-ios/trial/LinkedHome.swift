@@ -1833,7 +1833,11 @@ private struct CompanionReply: Decodable {
   }
   struct Edition: Decodable, Identifiable { let id, title: String }
   struct Hit: Decodable { let title, token, detail: String }
-  struct Article: Decodable { let title, text: String }
+  struct Article: Decodable {
+    let title, text: String
+    let token: String?
+    let page, pages: Int?
+  }
   let session, provider, model, message, destination, createdId, error, edition: String?
   let cloud: Bool?
   let topics: [Topic]?
@@ -1920,7 +1924,16 @@ private struct PairedReader: View {
     if let article {
       Button("Back to results") { self.article = nil }
       Text(article.title).font(.title2)
+      if let token = article.token, let page = article.page, let pages = article.pages {
+        Text("Page \(page) of \(pages)")
+        if page > 1 {
+          Button("Previous page") { send("article", ["token": token, "page": page - 1]) }
+        }
+      }
       Text(article.text).textSelection(.enabled)
+      if let token = article.token, let page = article.page, let pages = article.pages, page < pages {
+        Button("Next page") { send("article", ["token": token, "page": page + 1]) }
+      }
     } else {
       TextField("Search Wikipedia", text: $text).textFieldStyle(.roundedBorder)
       if let editions = results?.editions {
@@ -2014,7 +2027,7 @@ private struct PairedReader: View {
         LazyVStack(alignment: .leading, spacing: 14) {
           if wiki { encyclopedia } else { conversation }
         }.disabled(pending != nil)
-      }.scrollDismissesKeyboard(.interactively)
+      }.id(article.map { $0.page ?? 1 }).scrollDismissesKeyboard(.interactively)
     }.padding().foregroundStyle(style.color(\.ink)).background(style.color(\.panel))
       .buttonStyle(PlasmaButton(style: style))
       .onAppear { if !wiki { send("list") } }

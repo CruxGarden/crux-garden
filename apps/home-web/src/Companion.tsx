@@ -18,7 +18,13 @@ type Reply = {
   edition?: string;
   editions?: { id: string; title: string }[];
   hits?: { title: string; detail: string; token: string }[];
-  article?: { title: string; text: string };
+  article?: {
+    title: string;
+    text: string;
+    token?: string;
+    page?: number;
+    pages?: number;
+  };
 };
 
 export function Companion({
@@ -71,6 +77,10 @@ function Reader({
   const [edition, select] = useState('');
   const [article, display] = useState<Reply['article']>();
   const [share, consent] = useState(false);
+  const page = article?.page ?? 1;
+  const pages = article?.pages ?? 1;
+  const turnPage = (number: number) =>
+    request('article', { token: article?.token, page: number });
 
   async function request(op: string, data: Record<string, unknown> = {}) {
     if (active.current) return;
@@ -92,6 +102,20 @@ function Reader({
         },
         body: JSON.stringify({ op, ...data }),
       });
+      if (controller.signal.aborted) return;
+      if (res.status === 401 || res.status === 403) {
+        display(undefined);
+        list({});
+        setHistory({});
+        read(undefined);
+        edit('');
+        select('');
+        return report(
+          wiki
+            ? 'Ask the owner to share Wikipedia in Devices on Home.'
+            : 'Ask the owner to share Gyro in Devices on Home.',
+        );
+      }
       if (!res.ok) throw Error();
       const reply: Reply = await res.json();
       if (controller.signal.aborted) return;
@@ -137,7 +161,10 @@ function Reader({
     }
   }
   useEffect(() => {
-    if (wiki) return;
+    if (wiki) {
+      if (!busy && (article || notice)) panel.current?.scrollTo(0, 0);
+      return;
+    }
     const panelRoot = panel.current;
     if (notice || busy)
       panelRoot
@@ -147,7 +174,7 @@ function Reader({
       const targets = panelRoot?.querySelectorAll('.companion-turn');
       targets?.[targets.length - 1]?.scrollIntoView({ block: 'start' });
     }
-  }, [wiki, topic, pending, notice, busy]);
+  }, [wiki, topic, pending, notice, busy, article]);
   useEffect(() => {
     panel.current?.showModal();
     if (!wiki) void request('list');
@@ -187,9 +214,24 @@ function Reader({
                 Back to results
               </button>
               <h2>{article.title}</h2>
+              {pages > 1 && (
+                <>
+                  <p aria-live="polite">
+                    Page {page} of {pages}
+                  </p>
+                  {page > 1 && (
+                    <button onClick={() => turnPage(page - 1)}>
+                      Previous page
+                    </button>
+                  )}
+                </>
+              )}
               {article.text.split('\n\n').map((p, i) => (
                 <p key={i}>{p}</p>
               ))}
+              {page < pages && (
+                <button onClick={() => turnPage(page + 1)}>Next page</button>
+              )}
             </>
           ) : (
             <>

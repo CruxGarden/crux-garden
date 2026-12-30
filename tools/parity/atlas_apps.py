@@ -30,7 +30,9 @@ def observe(work, target):
                 'app-author': all(any(name in line for line in passed) for name in
                                   ('Web Atlas builds', 'Atlas app commands', 'Share Builder requires')),
                 'gyro-chat': all(any(name in line for line in passed) for name in
-                                 ('Web Gyro continues', 'A paired phone continues', 'Offline Wikipedia binds')),
+                                 ('Web Gyro continues', 'A paired phone continues')),
+                'offline-reading': all(any(name in line for line in passed) for name in
+                                       ('Offline Wikipedia binds', 'Offline Wikipedia pages', 'Web Wikipedia turns')),
                 'library-access': all(any(name in line for line in passed) for name in
                                       ('Phone imports require', 'Desktop, web and phone', 'Home reviews phone')),
                 'note-links': any('Web note links' in line for line in passed),

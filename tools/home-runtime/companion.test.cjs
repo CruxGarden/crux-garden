@@ -340,3 +340,123 @@ test('Revoking Gyro mid-answer prevents saving a late response or granting acces
   await result;
   assert.deepEqual((await phone.send('/api/gyro', { op: 'list' })).topics, []);
 });
+function encyclopedia(content) {
+  const {
+    reader,
+  } = require('../../apps/home-desktop/garden-view/offline-reader.cjs');
+  return reader(async (path) => {
+    if (path.startsWith('/catalog/'))
+      return '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>urn:uuid:01234567-89ab-cdef-0123-456789abcdef</id><title>English</title><category>wikipedia</category><tags>_ftindex:yes</tags><link type="text/html" href="/content/encyclopedia" /></entry></feed>';
+    if (path.startsWith('/search?'))
+      return '<rss><channel><item><title>Lake</title><link>/content/encyclopedia/Lake</link></item></channel></rss>';
+    assert.equal(path, '/raw/encyclopedia/content/Lake');
+    return content();
+  });
+}
+
+test('Offline Wikipedia pages past the excerpt, validates every turn and keeps Unicode intact', async () => {
+  const body = 'x'.repeat(11999) + '🌊'.repeat(90000) + ' the end';
+  let allowed = true;
+  let revokeOnRead = false;
+  const lookup = encyclopedia(() => {
+    if (revokeOnRead) allowed = false;
+    return '<p>' + body + '</p>';
+  });
+  const read = (packet, client = 'phone') =>
+    lookup(packet, client, () => allowed);
+  const { hits } = await read({ op: 'search', text: 'Lake' });
+  const request = { op: 'article', token: hits[0].token };
+  const { article } = await read(request);
+  assert.equal(article.page, 1);
+  assert.ok(article.pages > 1);
+  assert.equal(article.token, request.token);
+  let text = '';
+  for (let page = 1; page <= article.pages; page++) {
+    const part = (await read({ ...request, page })).article;
+    assert.equal(part.page, page);
+    assert.ok(part.text.length > 0 && part.text.length <= 12000);
+    assert.ok(part.text.isWellFormed());
+    text += part.text;
+  }
+  assert.equal(text, body);
+  for (const page of [null, 0, -1, 1.5, '1', article.pages + 1])
+    assert.ok((await read({ ...request, page })).error);
+  assert.ok((await read({ ...request, page: 2 }, 'second')).error);
+  revokeOnRead = true;
+  assert.ok((await read({ ...request, page: 2 })).error);
+});
+
+test(
+  'Web Wikipedia turns pages in both directions and returns to the same results',
+  { timeout: 45000 },
+  async (t) => {
+    const { visitBrowser, closeVisitBrowser } = require('./visit-fixtures.cjs');
+    const { home } = await fixture(t, { access: () => 'drafts' });
+    const browser = await visitBrowser(t);
+    t.after(() => closeVisitBrowser(browser));
+    const page = await browser.newPage({
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 0.35,
+    });
+    page.setDefaultTimeout(8500);
+    const read = encyclopedia(
+      () =>
+        '<p>First shore</p><p>' +
+        'lake '.repeat(2397) +
+        '</p><p>Second shore</p><p>' +
+        'water '.repeat(500) +
+        '</p>',
+    );
+    let revoked = false;
+    await page.route('**/api/offline', async (route) => {
+      if (revoked) return route.fulfill({ status: 403 });
+      const json = await read(
+        route.request().postDataJSON(),
+        'browser',
+        () => true,
+      );
+      await route.fulfill({ json });
+    });
+    const button = (name) =>
+      page.getByRole('button', { name, exact: true }).first();
+    await page.goto(home.url);
+    await button('Atlas').click({ timeout: 20000 });
+    await page
+      .getByRole('group', { name: 'Places' })
+      .getByRole('button', { name: 'Home', exact: true })
+      .click();
+    await button('Gyro').click();
+    await button('Offline Wikipedia').click();
+    await page.getByLabel('Search Wikipedia').fill('Lake');
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Search', exact: true })
+      .click();
+    await button('Lake').click();
+    await page.getByText('First shore', { exact: true }).waitFor();
+    await button('Next page').click();
+    await page.getByText('Page 2 of 2', { exact: true }).waitFor();
+    await page.getByText('Second shore', { exact: true }).waitFor();
+    await button('Previous page').click();
+    await page.getByText('Page 1 of 2', { exact: true }).waitFor();
+    await button('Back to results').click();
+    await button('Lake').waitFor();
+    assert.equal(
+      await page.getByLabel('Search Wikipedia').inputValue(),
+      'Lake',
+    );
+    await button('Lake').click();
+    await page.getByText('First shore', { exact: true }).waitFor();
+    revoked = true;
+    await button('Next page').click();
+    await page
+      .getByText('Ask the owner to share Wikipedia in Devices on Home.')
+      .waitFor();
+    assert.equal(
+      await page.getByText('First shore', { exact: true }).count(),
+      0,
+    );
+    assert.equal(await button('Lake').count(), 0);
+    assert.equal(await page.getByLabel('Search Wikipedia').inputValue(), '');
+  },
+);

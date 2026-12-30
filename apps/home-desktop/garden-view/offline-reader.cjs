@@ -96,6 +96,29 @@ function editions(xml) {
         b.date.localeCompare(a.date),
     );
 }
+// Derive pages from the current local edition. Keep only the existing selection
+// on Home, never a cache of the article for each paired device.
+function paginate(text) {
+  const pages = [];
+  const size = 12000;
+  let start = 0;
+  while (text.length - start > size) {
+    const window = text.slice(start, start + size);
+    const paragraph = window.lastIndexOf('\n\n');
+    const space = window.lastIndexOf(' ');
+    let length =
+      paragraph >= size / 2
+        ? paragraph + 2
+        : space >= size / 2
+          ? space + 1
+          : size;
+    if (/[\uD800-\uDBFF]/.test(window[length - 1])) length--;
+    pages.push(window.slice(0, length));
+    start += length;
+  }
+  pages.push(text.slice(start));
+  return pages;
+}
 function reader(get = local) {
   const offered = new Map();
   return async function lookup(input, client, valid) {
@@ -109,6 +132,8 @@ function reader(get = local) {
       );
       if (!valid()) throw Error();
       if (op === 'article') {
+        const { page = 1 } = input;
+        if (!Number.isSafeInteger(page) || page < 1) throw Error();
         const item = offered.get(token);
         if (
           !item ||
@@ -131,14 +156,21 @@ function reader(get = local) {
           .map(plain)
           .filter(Boolean)
           .join('\n\n');
-        if (!text || !valid()) throw Error();
+        if (
+          !text ||
+          !valid() ||
+          offered.get(token) !== item ||
+          item.until <= performance.now()
+        )
+          throw Error();
+        const pages = paginate(text);
+        if (page > pages.length) throw Error();
+        item.until = performance.now() + 600000;
         return {
           article: {
             title: item.title,
-            text:
-              text.length > 90000
-                ? text.slice(0, 90000) + '\n\nExcerpt ends here.'
-                : text,
+            text: pages[page - 1],
+            ...(pages.length > 1 ? { token, page, pages: pages.length } : {}),
           },
         };
       }
