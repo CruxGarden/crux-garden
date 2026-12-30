@@ -36,14 +36,8 @@ export function NoteEditor({ text, links, edit, token, revision, focus }: {
   text: string; links: Link[]; edit: (text: string) => void; token: string;
   revision: string; focus: boolean;
 }) {
-  const [query, search] = useState<string>();
-  const [request, find] = useState<{query: string; start: number}>();
+  const [choosing, choose] = useState(false);
   const [added, remember] = useState<Link[]>([]);
-  const { data, recovery } = useHomeRead<Results>(
-    request && '/api/note-targets?' + new URLSearchParams({
-      query: request.query, start: String(request.start),
-    }), token, revision,
-  );
   // Only fold a verified, trailing reference. Preserve the rest byte-for-byte.
   const rows: Link[] = [];
   let body = text;
@@ -54,15 +48,11 @@ export function NoteEditor({ text, links, edit, token, revision, focus }: {
     body = body.slice(0,-link.raw.length-1);
   }
   const footer = rows.map(item => '\n' + item.raw).join('');
-  function reset(value?: string) {
-    search(value);
-    find(undefined);
-  }
   function add(item: Target) {
     const raw = '[[' + item.path + ']]';
     remember([...added, { ...item, raw }]);
     edit(text + '\n' + raw);
-    reset();
+    choose(false);
   }
   return <>
     <label>Note<textarea autoFocus={focus} maxLength={12000-footer.length} value={body}
@@ -73,24 +63,57 @@ export function NoteEditor({ text, links, edit, token, revision, focus }: {
         onClick={() => edit(body + rows.filter((_,i)=>i!==index).map(r=>'\n'+r.raw).join(''))}>
         <LinkName item={item}/> <span aria-hidden="true">×</span>
       </button>)}
-      <button type="button" onClick={()=>reset(query === undefined ? '' : undefined)}>
-        {query === undefined ? 'Add link' : 'Cancel link'}
+      <button type="button" aria-expanded={choosing} onClick={() => choose(!choosing)}>
+        {choosing ? 'Cancel link' : 'Add link'}
       </button>
     </div>
-    {query !== undefined && <div role="region" aria-label="Choose a link" className="link-picker">
-      <label>Find in Atlas or paste an address<input autoFocus value={query} maxLength={256}
-        onChange={e=>reset(e.target.value)}
-        onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault(); if(query.trim()) find({query:query.trim(),start:0});}}}/></label>
-      <button type="button" disabled={!query.trim()} onClick={()=>find({query:query.trim(),start:0})}>Find</button>
-      {recovery}
-      {data && request && <div className="actions link-results">
-        {data.items.map(item=><button type="button" key={item.id}
-          disabled={rows.length>=64 || rows.some(r=>!r.unavailable && r.path===item.path) || text.length+item.path.length+5>12000}
-          onClick={()=>add(item)}><LinkName item={item}/>{item.location && ' · '+item.location}</button>)}
-        {!data.items.length && <p role="status">{data.indexing ? 'Atlas is indexing. Try again shortly.' : 'No matching items.'}</p>}
-        {request.start>0 && <button type="button" onClick={()=>find({...request,start:request.start-6})}>Previous</button>}
-        {data.more && <button type="button" onClick={()=>find({...request,start:request.start+6})}>Next</button>}
-      </div>}
-    </div>}
+    {choosing && <DestinationPicker label="Choose a link" token={token} revision={revision}
+      select={add}
+      disabled={item => rows.length >= 64 || rows.some(r => !r.unavailable && r.path === item.path)
+        || text.length + item.path.length + 5 > 12000} />}
   </>;
+}
+
+// The same bounded, authorized results support both visiting an item and
+// attaching a reference. Each caller owns the effect of selecting a result.
+export function DestinationPicker({ label, token, revision, select, disabled }: {
+  label: string;
+  token: string;
+  revision: string;
+  select: (item: Target) => void;
+  disabled?: (item: Target) => boolean;
+}) {
+  const [draft, change] = useState('');
+  const [request, search] = useState<{ query: string; start: number; attempt: number }>();
+  const query = draft.trim();
+  function find(start: number) {
+    if (query) search(previous => ({ query, start, attempt: (previous?.attempt ?? 0) + 1 }));
+  }
+  const { data, recovery } = useHomeRead<Results>(
+    request && '/api/note-targets?' + new URLSearchParams({
+      query: request.query, start: String(request.start),
+    }), token, revision + '/' + request?.attempt,
+  );
+  return <div role="region" aria-label={label} className="link-picker">
+    <label>Find in Atlas or paste an address<input autoFocus autoComplete="off" autoCapitalize="none"
+      spellCheck={false} value={draft} maxLength={256}
+      onChange={event => { change(event.target.value); search(undefined); }}
+      onKeyDown={event => {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          find(0);
+        }
+      }} /></label>
+    <button type="button" disabled={!query} onClick={() => find(0)}>Find</button>
+    {recovery}
+    {data && request && <div className="actions link-results">
+      {data.items.map(item => <button type="button" key={item.id}
+        disabled={disabled?.(item)} onClick={() => select(item)}>
+        <LinkName item={item} />{item.location && ' · ' + item.location}
+      </button>)}
+      {!data.items.length && <p role="status">{data.indexing ? 'Atlas is indexing. Try again shortly.' : 'No matching items.'}</p>}
+      {request.start > 0 && <button type="button" onClick={() => find(request.start - 6)}>Previous</button>}
+      {data.more && <button type="button" onClick={() => find(request.start + 6)}>Next</button>}
+    </div>}
+  </div>;
 }

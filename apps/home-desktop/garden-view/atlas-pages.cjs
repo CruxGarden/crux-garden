@@ -487,6 +487,20 @@ async function atlasPages(
     if (address.growthId) params.set('growth', address.growthId);
     return { ...item, path: item.path.split('?')[0] + '?' + params, context };
   }
+  async function nearestAncestors(parent) {
+    // Keep the nearest three ancestors. Each crumb is clickable and comes
+    // from the same authorized projection as the selected record.
+    return parent
+      ? await db.all(
+          `WITH RECURSIVE path(id,title,parent,depth) AS (
+         SELECT id,title,parent,1 FROM atlas_nodes WHERE id=?
+         UNION ALL SELECT n.id,n.title,n.parent,p.depth+1 FROM path p
+         JOIN atlas_nodes n ON n.id=p.parent WHERE p.depth<3)
+       SELECT id,title FROM path ORDER BY depth DESC`,
+          [parent],
+        )
+      : [];
+  }
   async function noteTargets(query, start) {
     if (query.startsWith('/')) {
       const match = await resolveLink(query);
@@ -497,7 +511,14 @@ async function atlasPages(
     const items = [];
     for (const hit of page.items.slice(0, 6)) {
       const entry = await target(hit.id);
-      if (entry) items.push(entry);
+      if (!entry) continue;
+      // Two folders called Notes can hold identically named files. Reuse
+      // Meta’s authorized crumbs for just these six results, never a disk path.
+      if (entry.parent && entry.parent !== home && !shell.builtins.has(entry.parent)) {
+        const trail = await nearestAncestors(entry.parent);
+        entry.location = trail.filter(node => node.id !== home).map(node => node.title).join(' › ');
+      }
+      items.push(entry);
     }
     return { items, more: page.start + items.length < page.total };
   }
@@ -1252,18 +1273,7 @@ async function atlasPages(
     );
     if (!row) return;
     const role = shell.builtins.get(id)?.role;
-    // Keep the nearest three ancestors. Each crumb is clickable and comes
-    // from the same authorized projection as the selected record.
-    const ancestors = row.parent
-      ? await db.all(
-          `WITH RECURSIVE path(id,title,parent,depth) AS (
-         SELECT id,title,parent,1 FROM atlas_nodes WHERE id=?
-         UNION ALL SELECT n.id,n.title,n.parent,p.depth+1 FROM path p
-         JOIN atlas_nodes n ON n.id=p.parent WHERE p.depth<3)
-       SELECT id,title FROM path ORDER BY depth DESC`,
-          [row.parent],
-        )
-      : [];
+    const ancestors = await nearestAncestors(row.parent);
     const items = row.children
       ? await db.all(
           'SELECT title,garden,note,version FROM atlas_nodes WHERE parent=? ORDER BY seq LIMIT 5',

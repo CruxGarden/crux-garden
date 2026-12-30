@@ -3025,7 +3025,8 @@ test('paired Atlas keeps the nearest three authorized folders and no note conten
   const matches = await call('/api/note-targets?query=Herons', reader.token);
   assert.equal(matches.status, 200);
   assert.equal(matches.items[0].id, id);
-  assert.doesNotMatch(JSON.stringify(matches), /Private body/);
+  assert.equal(matches.items[0].location, 'Books › Field › Notes');
+  assert.doesNotMatch(JSON.stringify(matches), /Hidden by depth|Private body/);
   const leaf = await read(id);
   assert.equal(leaf.status, 200);
   assert.deepEqual(leaf.detail.ancestors, folders.slice(-3));

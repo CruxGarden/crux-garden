@@ -23,7 +23,7 @@
       "level": "ui",
       "require": ["web"],
       "test": "atlas-views",
-      "expect": "Navigate Home and Library in Orbit, switch to Browse and Meta, open a Crux and return to it by ID across paged views.",
+      "expect": "Find a Crux on the next page by name. Navigate Home and Library in Orbit, switch to Browse and Meta, open a Crux and return to it by ID.",
       "expected": true
     },
     {
@@ -71,7 +71,7 @@
       "level": "ui",
       "require": ["web"],
       "test": "atlas-tools",
-      "expect": "Open tools by role. Review a Gyro request without sending it, search within media categories, and confirm an import into a chosen Library folder.",
+      "expect": "Find tools and notes by name and location. Recheck a moved result, open tools only by explicit action, review a Gyro request, search media and confirm an import.",
       "expected": true
     },
     {
@@ -79,7 +79,7 @@
       "level": "pair",
       "require": ["ios->desktop", "android->desktop"],
       "test": "linked-gyro-review",
-      "expect": "Open Gyro from Atlas, cancel a timer request, review a shared light change and return to Gyro without changing the light.",
+      "expect": "Find Gyro by name, recheck its exact location on Forward, cancel a timer request and review a shared light change without changing the light.",
       "expected": true
     }
   ]

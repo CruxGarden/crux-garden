@@ -671,6 +671,15 @@ def connected(runtime, screen):
             screen('note-history', 'Dewdrop', 'Settings')
             action('Settings', wait_for_text('Settings'))
             wait_for_text('Phone settings')
+            for name in ('Go to', 'Find in Atlas', 'Find in Atlas or paste an address'):
+                action(name, wait_for_text(name))
+            call('shell', 'input', 'text', 'Gyro')
+            action('Find')
+            action('Gyro · Home', wait_for_text('Gyro · Home'))
+            action('Back', wait_for_text('Ask about a timer'))
+            action('Forward', wait_for_text('Phone settings'))
+            action('Back', wait_for_text('Ask about a timer'))
+            wait_for_text('Phone settings')
             for name in ('Graph', 'Go to', 'Home', 'Gyro', 'Meta', 'Ask about a timer'):
                 action(name, wait_for_text(name))
                 time.sleep(.5)

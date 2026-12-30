@@ -1039,6 +1039,12 @@ In the Home browser or a paired phone, go to **Atlas → Apps**, select **Photos
 
 Select a result for its usual preview options. **Back** returns to your filtered results. **Clear filter** shows the whole Library. A matching extension does not guarantee playback support. Phones need separate approval to preview small PNG or JPEG images and plain text. Music, films and books can be located on the phone. Open them on Home for playback or reading.
 
+### Find in Atlas
+
+In the Home browser, open **Atlas → Find in Atlas**. On a paired phone, choose **Home options → Find in Atlas** or **Go to → Find in Atlas**. Type a name and choose **Find**. Use **Next** and **Previous** for longer lists. An icon shows the type and the names beside the result show where it lives. For example, **Calendar · Apps** is the installed tool. **Calendar · Library** might be your own note.
+
+Choose a result to see it in Atlas. Opening the tool takes a separate step. If someone moved an item after your search, go back and search again. **Search Files** and searches within Photos, Music, Films and Books keep their own scope.
+
 ### Local Atlas addresses
 
 In the local browser, choose **Address → Copy address**. If the browser blocks copying, select the displayed address and copy it manually. On a paired phone, use **Go to → Copy address**.

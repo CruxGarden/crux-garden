@@ -499,6 +499,26 @@ test(
     const atlas = page.getByRole('region', { name: 'Atlas' });
     const places = atlas.getByRole('group', { name: 'Places', exact: true });
     await click(places, 'Home');
+    await click(atlas, 'Find in Atlas');
+    const finder = page.getByRole('region', { name: 'Find in Atlas', exact: true });
+    const field = finder.getByRole('textbox');
+    await field.fill('Constellation');
+    await field.press('Enter');
+    await click(finder, 'Next');
+    await button(finder, 'Previous').waitFor();
+    const choice = finder.getByRole('button', { name: /^Constellation [1-7] · Library$/ });
+    const title = await choice.locator('.note-link').innerText();
+    const chosen = games.find(game => game.title === title.trim());
+    assert.ok(chosen);
+    await click(finder, 'Previous');
+    await click(finder, 'Next');
+    await choice.click();
+    await click(places, 'Address');
+    assert.equal(await page.locator('.atlas-address').textContent(),
+      '/garden/' + chosen.parentId + '/crux/' + chosen.id);
+    assert.equal(await page.locator('.app-page').count(), 0);
+    await click(atlas, 'Back');
+    await atlas.getByRole('heading', { name: 'Home', exact: true }).waitFor();
     const trail = page.getByRole('navigation', { name: 'Location' });
     const sidebar = page.getByRole('region', { name: 'Files', exact: true });
     await button(sidebar, 'Apps').waitFor();
@@ -784,6 +804,57 @@ test('Atlas app commands reject stale writes, pasted visitor IDs and other origi
   assert.equal((await owner.read(id)).body, '# Sky\n= Clouds');
 });
 
+test('Web Atlas rechecks a named result after a move without opening a namesake', { timeout: 45000 }, async t => {
+  const { home } = await profile(t);
+  const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
+  let { revision } = await home.request({ op: 'read' });
+  async function create(id, title, garden) {
+    const item = await home.request({ op: 'create', id, revision, value: { title, garden } });
+    assert.ifError(item.error);
+    revision = item.revision;
+    return item.focus;
+  }
+  const lab = await create(ids.library, 'Lab', true);
+  const notes = await create(lab, 'Notes', true);
+  const subject = await create(notes, 'Workshop', false);
+  const studio = await create(ids.library, 'Studio', true);
+  await create(await create(studio, 'Notes', true), 'Workshop', false);
+  const browser = await visitBrowser(t);
+  t.after(() => closeVisitBrowser(browser));
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  page.setDefaultTimeout(8000);
+  await page.goto(home.url);
+  await button(page, 'Atlas').waitFor({ timeout: 30000 });
+  await click(page, 'Atlas');
+  const atlas = page.getByRole('region', { name: 'Atlas', exact: true });
+  await click(atlas, 'Find in Atlas');
+  const finder = atlas.getByRole('region', { name: 'Find in Atlas', exact: true });
+  await finder.getByRole('textbox').fill('Workshop');
+  await click(finder, 'Find');
+  await button(finder, 'Workshop · Library › Studio › Notes').waitFor();
+  // Change the real placement between choosing a result and resolving it.
+  let moved;
+  await page.route('**/api/atlas?**', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (!moved && params.get('id') === subject &&
+        params.get('address') === '/garden/' + notes + '/crux/' + subject) {
+      moved = await home.request({ op: 'move', id: subject, expectedParent: notes, value: lab, revision });
+    }
+    await route.continue();
+  });
+  await click(finder, 'Workshop · Library › Lab › Notes');
+  await atlas.getByRole('alert').filter({ hasText: /unavailable on this Home/ }).waitFor();
+  assert.ifError(moved.error);
+  assert.equal(await button(atlas, 'Open in Files').count(), 0);
+  await click(atlas, 'Back');
+  await click(atlas, 'Find in Atlas');
+  await finder.getByRole('textbox').fill('Workshop');
+  await click(finder, 'Find');
+  await click(finder, 'Workshop · Library › Lab');
+  await click(atlas, 'Address');
+  assert.equal(await atlas.locator('.atlas-address').textContent(), '/garden/' + lab + '/crux/' + subject);
+});
+
 test('Web Atlas opens tools only by installed role and explicit user action', { timeout: 45000 }, async (t) => {
   const { home } = await profile(t);
   const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
@@ -818,6 +889,35 @@ test('Web Atlas opens tools only by installed role and explicit user action', { 
   await click(page, 'Atlas');
   await atlas.getByRole('heading', { name: 'Calendar', exact: true }).waitFor();
   assert.equal(await button(atlas, 'Open Calendar').count(), 0);
+  await click(atlas, 'Find in Atlas');
+  const finder = atlas.getByRole('region', { name: 'Find in Atlas', exact: true });
+  const find = finder.getByRole('textbox');
+  await find.fill('Calendar');
+  await click(finder, 'Find');
+  const personal = button(finder, 'Calendar · Library');
+  const installed = button(finder, 'Calendar · Apps');
+  await installed.waitFor();
+  await personal.waitFor();
+  assert.notEqual(await personal.locator('svg path').getAttribute('d'),
+    await installed.locator('svg path').getAttribute('d'));
+  await find.fill('Moonless');
+  assert.equal(await installed.count(), 0);
+  await find.press('Enter');
+  await finder.getByText('No matching items.').waitFor();
+  await find.fill('Calendar');
+  await find.press('Enter');
+  await installed.click();
+  await button(atlas, 'Open Calendar').waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await click(atlas, 'Address');
+  assert.equal(await atlas.locator('.atlas-address').textContent(), address('calendar').slice(2, -2));
+  await click(atlas, 'Back');
+  await button(atlas, 'Open in Files').waitFor();
+  assert.equal(await button(atlas, 'Open Calendar').count(), 0);
+  await click(atlas, 'Forward');
+  await button(atlas, 'Open Calendar').waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await click(atlas, 'Back');
   await click(atlas, 'Open in Files');
   const lightRequests = [];
   await page.route('**/api/lights', route => {

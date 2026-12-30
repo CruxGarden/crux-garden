@@ -587,9 +587,10 @@ struct LinkedHome: View {
     due.enabled && phase == .active && household == nil && browsing &&
       link != nil && data != nil && interruption == nil
   }
-  private var browsing: Bool { op.isEmpty && destination == nil && bin == nil }
+  private var browsing: Bool { !findingInAtlas && op.isEmpty && destination == nil && bin == nil }
   private var route: String {
     if let interruption { return interruption == .offline ? "offline" : "revoked" }
+    if findingInAtlas { return "find-in-atlas" }
     if bin != nil { return "trash" }
     if let destination { return "move-" + destination.id }
     return op.isEmpty ? "view-\(mode)-\(data?.focus ?? "")-\(query)-\(data?.shelf?.start ?? 0)" : op
@@ -606,6 +607,7 @@ struct LinkedHome: View {
   @State private var draft = ""
   @State private var attachments: [NoteDestination] = []
   @State private var pickingLink = false
+  @State private var findingInAtlas = false
   @State private var lookup = ""
   @State private var choices: NoteChoices?
   @State private var choiceStart = 0
@@ -688,6 +690,9 @@ struct LinkedHome: View {
             due.hide()
             if let location { retryVisit = location }
           }
+          findingInAtlas = false
+          choices = nil
+          lookup = ""
           interruption = rejected ? .revoked : .offline
           destination = nil
           bin = nil
@@ -838,10 +843,17 @@ struct LinkedHome: View {
       draft.removeLast(1 + entry.token.count)
     }
   }
-  private func findLink(_ start: Int) {
-    guard let link, let term = lookup.trimmingCharacters(in: .whitespacesAndNewlines)
+  private func showFinder(_ visible: Bool) {
+    lookup = ""
+    choices = nil
+    notice = ""
+    findingInAtlas = visible
+  }
+  private func findDestinations(_ start: Int) {
+    guard let link, lookup.utf16.count <= 256, let term = lookup.trimmingCharacters(in: .whitespacesAndNewlines)
       .addingPercentEncoding(withAllowedCharacters: .alphanumerics), !term.isEmpty else { return }
     perform {
+      choices = nil
       let page: NoteChoices = try await link.call("/api/note-targets?query=\(term)&start=\(start)")
       choices = page
       choiceStart = start
@@ -863,26 +875,38 @@ struct LinkedHome: View {
       choices = nil
       notice = ""
     }.buttonStyle(PlasmaButton(style: style))
-    if pickingLink {
-      PlasmaInput("Find in Atlas or paste an address", text: $lookup, style: style)
-        .onChange(of: lookup) { choices = nil }
-      Button("Find") { findLink(0) }.buttonStyle(PlasmaButton(style: style))
-        .disabled(lookup.isEmpty || lookup.utf16.count > 256)
-      if let choices {
-        ForEach(choices.items, id: \.id) { entry in
-          Button {
+    if pickingLink { destinationPicker(addingLink: true) }
+  }
+  private func canSelect(_ entry: NoteDestination, addingLink: Bool) -> Bool {
+    guard entry.id != nil, entry.path != nil else { return false }
+    if !addingLink { return true }
+    return attachments.count < 64 && !attachments.contains { $0.token == entry.token }
+      && linkedText.utf16.count + entry.token.utf16.count + 1 <= 12000
+  }
+  @ViewBuilder private func destinationPicker(addingLink: Bool) -> some View {
+    PlasmaInput("Find in Atlas or paste an address", text: $lookup, style: style)
+      .onChange(of: lookup) { choices = nil; notice = "" }
+      .onSubmit { findDestinations(0) }
+    Button("Find") { findDestinations(0) }.buttonStyle(PlasmaButton(style: style))
+      .disabled(lookup.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || lookup.utf16.count > 256)
+    if let choices {
+      ForEach(choices.items, id: \.id) { entry in
+        Button {
+          if addingLink {
             attachments.append(entry)
             pickingLink = false
-          } label: {
-            Label(entry.label + (entry.location.map { " · " + $0 } ?? ""), systemImage: entry.icon)
-          }.buttonStyle(PlasmaButton(style: style))
-            .disabled(entry.id == nil || attachments.contains { $0.token == entry.token } ||
-              attachments.count >= 64 || linkedText.utf16.count + entry.token.utf16.count + 1 > 12000)
-        }
-        HStack {
-          if choiceStart > 0 { Button("Previous") { findLink(choiceStart - 6) } }
-          if choices.more == true { Button("Next") { findLink(choiceStart + 6) } }
-        }
+          } else if let id = entry.id, let path = entry.path {
+            showFinder(false)
+            browse(id, 0, "", 2, follow: true, linkedAddress: path)
+          }
+        } label: {
+          Label(entry.label + (entry.location.map { " · " + $0 } ?? ""), systemImage: entry.icon)
+        }.buttonStyle(PlasmaButton(style: style))
+          .disabled(!canSelect(entry, addingLink: addingLink))
+      }
+      HStack {
+        if choiceStart > 0 { Button("Previous") { findDestinations(choiceStart - 6) } }
+        if choices.more == true { Button("Next") { findDestinations(choiceStart + 6) } }
       }
     }
   }
@@ -1031,6 +1055,7 @@ struct LinkedHome: View {
   }
 
   @ViewBuilder private var phoneOptions: some View {
+    Button("Find in Atlas", systemImage: "magnifyingglass") { showFinder(true) }
     visitOptions
     Button("Smart Home", systemImage: "house") { household = .appliances }
     moodOptions
@@ -1379,6 +1404,7 @@ struct LinkedHome: View {
                 }
               }
             }
+            Button("Find in Atlas", systemImage: "magnifyingglass") { showFinder(true) }
             Button("Open address") { addressText = ""; openingAddress = true }
             Button("Copy address") { UIPasteboard.general.string = place.address }
           } label: {
@@ -1514,7 +1540,7 @@ struct LinkedHome: View {
       } label: {
         Label("Home", systemImage: "chevron.left")
       }
-      .accessibilityLabel("Close").disabled(!op.isEmpty || busy)
+      .accessibilityLabel("Close").disabled(!op.isEmpty || busy || findingInAtlas)
       if interruption == nil && browsing {
         if history.back != nil {
           Button { revisit(forward: false) } label: {
@@ -1584,6 +1610,13 @@ struct LinkedHome: View {
                   try await read(home, "")
                 }
               }.buttonStyle(PlasmaButton(style: style))
+            } else if findingInAtlas {
+              HStack {
+                Text("Find in Atlas").font(.title2.weight(.medium))
+                Spacer()
+                Button("Cancel") { showFinder(false) }
+              }
+              destinationPicker(addingLink: false)
             } else {
               if let data, let item = data.current { files(data, item) }
             }

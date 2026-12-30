@@ -1,4 +1,4 @@
-import { LinkName, type Target } from './NoteLinks';
+import { DestinationPicker, LinkName, type Target } from './NoteLinks';
 import { AtlasAppEditor } from './AtlasAppEditor';
 import { createPortal } from 'react-dom';
 import { AtlasCollection } from './AtlasCollection';
@@ -294,6 +294,13 @@ export function Atlas({
   const [playing, play] = useState(false);
   const [refresh, refreshBranch] = useState(0);
   const [address, showAddress] = useState(false);
+  const [finding, showFinder] = useState(false);
+  function visitDestination(id: string, path: string) {
+    showAddress(false);
+    showFinder(false);
+    play(false);
+    project({ focus: id, address: path, graft: undefined, group: 0, front: undefined, view: 'Meta' }, true);
+  }
   const focus = graph.focus ?? selected;
   const setSpatial = (spatial: boolean) => project({ spatial });
   // A filter is a temporary center. Clicking through follows the real
@@ -431,7 +438,13 @@ export function Atlas({
             </button>
           ))}
         </div>
+        <button type="button" aria-expanded={finding}
+          onClick={() => { showAddress(false); showFinder(!finding); }}>
+          {finding ? 'Cancel search' : 'Find in Atlas'}
+        </button>
       </div>
+      {finding && <DestinationPicker label="Find in Atlas" token={token} revision={revision}
+        select={item => visitDestination(item.id, item.path)} />}
       {place && (
         <div className="actions" role="group" aria-label="Places">
           <button
@@ -452,16 +465,12 @@ export function Atlas({
           >
             {place.graft ? 'Via Apps' : 'Apps'}
           </button>
-          <button aria-expanded={address} onClick={() => showAddress(!address)}>
+          <button aria-expanded={address} onClick={() => { showFinder(false); showAddress(!address); }}>
             Address
           </button>
           {address && (
             <AtlasAddress key={place.address} path={place.address} token={token} revision={revision}
-              visit={(id, path) => {
-                showAddress(false);
-                play(false);
-                project({ focus: id, address: path, graft: undefined, group: 0, front: undefined, view: 'Meta' }, true);
-              }} />
+              visit={visitDestination} />
           )}
         </div>
       )}

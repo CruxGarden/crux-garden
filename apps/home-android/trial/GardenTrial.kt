@@ -986,7 +986,16 @@ class GardenTrial : Activity() {
             }
         }.start()
     }
-    private fun pickLink(add: (JSONObject) -> Unit) {
+    private fun findInAtlas() {
+        pickDestination("Find in Atlas") { entry ->
+            val path = entry.optString("path")
+            val id = entry.optString("id")
+            if (!pending && path.isNotEmpty() && id.isNotEmpty()) {
+                exchange { readLive(id, mode="Meta", follow=true, linkedAddress=path) }
+            }
+        }
+    }
+    private fun pickDestination(title: String, select: (JSONObject) -> Unit) {
         val owner = link ?: return
         val form = column()
         val term = EditText(this).apply {
@@ -997,7 +1006,7 @@ class GardenTrial : Activity() {
         }
         form.addView(term)
         val options=column()
-        val dialog=android.app.AlertDialog.Builder(this).setTitle("Add link")
+        val dialog=android.app.AlertDialog.Builder(this).setTitle(title)
             .setView(ScrollView(this).apply {addView(form)}).setNegativeButton("Cancel",null).showStyled(style)
         fun find(start:Int) {
             val query=term.text.toString().trim()
@@ -1007,6 +1016,9 @@ class GardenTrial : Activity() {
             exchange {
                 val page=try {
                     owner.call("/api/note-targets?query="+android.net.Uri.encode(query)+"&start="+start)
+                } catch (failure: HomeLink.Failure) {
+                    if (failure.status == 401 || failure.status == 403) runOnUiThread { dialog.dismiss() }
+                    throw failure
                 } finally {
                     runOnUiThread { term.isEnabled=true }
                 }
@@ -1018,7 +1030,12 @@ class GardenTrial : Activity() {
                     for (i in 0 until items.length()) {
                         val entry=items.getJSONObject(i)
                         val location=if(entry.isNull("location")) "" else " · "+entry.getString("location")
-                        options.addView(noteButton(entry,location){dialog.dismiss();add(entry)},full,dp(52))
+                        options.addView(noteButton(entry,location){
+                            if (!pending && link === owner && interruption == null) {
+                                dialog.dismiss()
+                                select(entry)
+                            }
+                        },full,dp(52))
                     }
                     if(start>0)options.addView(pill("Previous"){ find(start-6) },full,dp(48))
                     if(page.optBoolean("more"))options.addView(pill("Next"){ find(start+6) },full,dp(48))
@@ -1087,7 +1104,7 @@ class GardenTrial : Activity() {
             render()
             form.addView(rows)
             form.addView(pill("Add link",true){
-                pickLink{target->
+                pickDestination("Add link"){target->
                     val raw="[["+target.getString("path")+"]]"
                     val error=when {
                         attachments.any{it.optString("raw")==raw}->"Already linked."
@@ -1174,6 +1191,7 @@ class GardenTrial : Activity() {
                                 }
                             }
                         }
+                        item("Find in Atlas") { findInAtlas() }
                         item("Calendar") { openCalendar() }
                         item("Visit family") { familyVisits.open() }
                         item(familyVisits.assistedLabel) { familyVisits.chooseMeeting() }
@@ -1366,6 +1384,7 @@ class GardenTrial : Activity() {
                     place.optJSONArray("shortcuts")?.let { pins ->
                         for(i in 0 until pins.length())byId[pins.getString(i)]?.let { destination(it.title,it.id) }
                     }
+                    menu.menu.add("Find in Atlas").setOnMenuItemClickListener { findInAtlas(); true }
                     menu.menu.add("Open address").setOnMenuItemClickListener { openAddress(); true }
                     menu.menu.add("Copy address").setOnMenuItemClickListener {
                         getSystemService(android.content.ClipboardManager::class.java)

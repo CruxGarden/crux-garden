@@ -25,7 +25,8 @@ def observe(work, target):
                 'app-author': all(any(name in line for line in passed) for name in
                                   ('Web Atlas builds', 'Atlas app commands')),
                 'note-links': any('Web note links' in line for line in passed),
-                'atlas-tools': any('Web Atlas opens tools' in line for line in passed),
+                'atlas-tools': all(any(name in line for line in passed) for name in
+                                   ('Web Atlas opens tools', 'Web Atlas rechecks a named result')),
                 'note-history': any('Atlas saves, compares' in line for line in passed),
                 'saved-versions': any('Web Atlas separates' in line for line in passed)}
     client = {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]

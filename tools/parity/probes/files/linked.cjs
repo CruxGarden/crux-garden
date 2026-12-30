@@ -776,10 +776,11 @@ async function main() {
           return authorize(false);
         }]);
     }
-    let addressReads = 0;
+    let addressReads = 0, nameReads = 0, gyro;
     function observeAddress({ request, response }) {
       if (!request.socket.encrypted || !request.url.startsWith('/api/atlas?') || response.statusCode !== 200) return;
       const params = new URL(request.url, 'https://home.invalid').searchParams;
+      if (params.get('address') === gyro.path && params.get('id') === gyro.id) nameReads++;
       if (params.get('address') === appPath && (!params.get('id') || params.get('id') === original.id))
         addressReads++;
     }
@@ -789,6 +790,8 @@ async function main() {
       await grantStudy(device);
       await api('devices', { op: 'noteVersions', id: device.id, enabled: true });
       await api('devices', { op: 'calendar', id: device.id, enabled: true });
+      gyro = (await api('note-targets?query=Gyro')).items.find(item => item.title === 'Gyro');
+      assert.equal(gyro.location, 'Home');
       finished.subscribe(observeAddress);
       return appPath;
     }]);
@@ -836,6 +839,7 @@ async function main() {
         );
         if (appsOnly) {
           finished.unsubscribe(observeAddress);
+          assert.ok(nameReads >= 2, 'Recheck the selected Gyro identity and path on open and Forward');
           assert.ok(addressReads >= 2, 'Resolve the same Gate and Graft on initial open and Forward');
           assert.deepEqual(writes, [], 'Review and Cancel must leave the Study light alone');
           const versions = await api('atlas?compact=1&id=' + note.focus);
