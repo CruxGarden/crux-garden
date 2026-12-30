@@ -8,6 +8,19 @@ const {
   bundleVisit,
 } = require('./visit-fixtures.cjs');
 
+// Exercise the phone's fallback while Chromium runs live WebRTC peers.
+// Software shader compilation can stall the invitation before its dialog.
+function useMobileFallback(page) {
+  return page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      return type.startsWith('webgl')
+        ? null
+        : getContext.call(this, type, ...args);
+    };
+  });
+}
+
 // Exercise the shared companion UI over two real local GardenPeer connections.
 // No owner API, native bridge, external service, device access or real files.
 test(
@@ -26,20 +39,45 @@ test(
         window.matches = [];
         const peers = ['one','two'].map((name, index) => {
           const peer = new GardenPeer(event => {
-            if (event.state === 'invite') peers[1].start(event.value);
+            if (event.state === 'invite') {
+              if (!window.plainText) peers[1].start(event.value);
+              else {
+                // A compatible peer can offer plain chat without receipts.
+                const prefix = 'crux-visit-1.';
+                const invite = JSON.parse(atob(event.value.slice(prefix.length)));
+                delete invite.receipts;
+                peers[1].start(prefix + btoa(JSON.stringify(invite)));
+              }
+            }
             if (event.state === 'reply') peers[0].finish(event.value);
             if (event.state === 'compare') window.matches[index] = event.value;
             if (event.state === 'connected') {
               const mount = () => createRoot(document.getElementById(name)).render(<MobileVisit peer={peer}/>);
               // A call-only device ignores the hello. Later mount the other
               // companion to test mixed-capability and staggered joins.
-              if (index) window.mountOther = mount;
-              else mount();
+              if (index) {
+                peer.project.addEventListener('message', () => { window.sawInvitation = true; }, {once: true});
+                window.mountOther = mount;
+              } else {
+                if (!window.plainText) {
+                  // RTC ordering is per channel. Hold back the capability
+                  // frames while the first chat travels in the other lane.
+                  const files = peer.files;
+                  const send = files.send.bind(files);
+                  const held = [];
+                  files.send = value => held.push(value);
+                  window.releaseHello = () => {
+                    files.send = send;
+                    held.forEach(send);
+                  };
+                }
+                mount();
+              }
             }
             if (event.state === 'message' || event.state === 'receipt')
               deliverMobile(peer, event);
             if (event.state === 'error') throw Error('Companion handshake failed');
-          });
+          }, undefined, undefined, undefined, false, '', false, true);
           return peer;
         });
         window.accept = () => peers.forEach(peer => peer.confirm());
@@ -75,19 +113,25 @@ test(
       errors.push('unexpected network access');
       return route.abort();
     });
-    await page.goto('https://visit.invalid/');
-    await page.addScriptTag({ content: code });
-    await page.waitForFunction(
-      () => window.matches[0] && window.matches[0] === window.matches[1],
-    );
-    assert.equal(await page.locator('textarea').count(), 0);
-    await page.evaluate(() => window.accept());
-    await page.waitForFunction(() => !!window.mountOther);
     const a = page.locator('#one');
     const b = page.locator('#two');
-    await a.locator('section').waitFor({ state: 'attached' });
-    assert.equal(await a.locator('section').isVisible(), false);
-    await page.evaluate(() => window.mountOther());
+    async function connect(plainText = false) {
+      await page.goto('https://visit.invalid/');
+      await page.evaluate((plain) => {
+        window.plainText = plain;
+      }, plainText);
+      await page.addScriptTag({ content: code });
+      await page.waitForFunction(
+        () => window.matches[0] && window.matches[0] === window.matches[1],
+      );
+      assert.equal(await page.locator('textarea').count(), 0);
+      await page.evaluate(() => window.accept());
+      await page.waitForFunction(() => !!window.mountOther);
+      await a.locator('section').waitFor({ state: 'attached' });
+      assert.equal(await a.locator('section').isVisible(), false);
+      await page.evaluate(() => window.mountOther());
+    }
+    await connect();
     const button = (side, name) =>
       side.getByRole('button', { name, exact: true });
     for (const [from, to, text] of [
@@ -96,8 +140,19 @@ test(
     ]) {
       await from.getByLabel('Visit message', { exact: true }).fill(text);
       await button(from, 'Send').click();
-      await to.getByText(text).waitFor();
       await from.getByText('You · Delivered').waitFor();
+      if (from === a) {
+        await button(a, 'Build together').click();
+        await button(a, 'Write').click();
+        await page.waitForFunction(() => window.sawInvitation);
+        assert.equal(await b.locator('section').isVisible(), false);
+        await page.evaluate(() => window.releaseHello());
+        await button(b, 'Join Builder').waitFor();
+        assert.equal(await b.getByLabel('Project content').count(), 0);
+        await button(b, 'Decline').click();
+        await a.getByText('Invitation declined.').waitFor();
+      }
+      await to.getByText(text).waitFor();
       assert.equal(
         await from
           .locator('input[type=file]')
@@ -147,6 +202,22 @@ test(
     );
     assert.deepEqual(errors, []);
     await page.evaluate(() => window.disconnect());
+
+    // A plain-text connection has no positive evidence for outbound lines.
+    await connect(true);
+    await a.getByLabel('Visit message', { exact: true }).fill('No receipt');
+    await button(a, 'Send').click();
+    await b.getByText('No receipt', { exact: true }).waitFor();
+    await button(a, 'Keep messages').click();
+    await a.getByText(/Only received messages can be saved/).waitFor();
+    assert.equal(await button(a, 'Save on this device').count(), 0);
+    await button(b, 'Keep messages').click();
+    await b
+      .getByRole('log', { name: 'Saved messages' })
+      .getByText('No receipt')
+      .waitFor();
+    await page.evaluate(() => window.disconnect());
+    assert.deepEqual(errors, []);
   },
 );
 
@@ -177,15 +248,8 @@ test(
       });
       page.setDefaultTimeout(7500);
       page.on('pageerror', (e) => errors.push(e.name));
+      await useMobileFallback(page);
       await page.addInitScript(() => {
-        // Exercise the phone's low-power fallback while Chromium runs
-        // two live WebRTC editors under software rendering.
-        const getContext = HTMLCanvasElement.prototype.getContext;
-        HTMLCanvasElement.prototype.getContext = function (type, ...args) {
-          return type.startsWith('webgl')
-            ? null
-            : getContext.call(this, type, ...args);
-        };
         window.captures = 0;
         navigator.mediaDevices.getUserMedia = async () => {
           window.captures++;
@@ -584,6 +648,7 @@ for (const scenario of [
           actions.push('pass');
           await dialog.accept(JSON.stringify(grant));
         });
+        await useMobileFallback(page);
         await page.addInitScript(() => {
           window.policies = [];
           window.RTCPeerConnection = class extends RTCPeerConnection {

@@ -135,7 +135,7 @@
       "level": "ui",
       "require": ["web"],
       "test": "atlas-collaboration",
-      "expect": "Two personal Homes invite from Atlas. Share only after joining, freeze reviewed edits, preserve the original identity, keep a separate guest copy and check private play state and independent music parts.",
+      "expect": "Two personal Homes invite from Atlas. Share only after joining, freeze reviewed edits, preserve the original identity, keep a separate guest copy and check private play state and independent music parts. After an unconfirmed save, retain the reviewed content and private name until the owner explicitly retries or cancels.",
       "expected": true
     },
     {
@@ -143,7 +143,7 @@
       "level": "ui",
       "require": ["web"],
       "test": "visit-continuity",
-      "expect": "Run the shared phone visit page between two Chromium peers. Review and reopen a saved draft with fresh consent, block further invitations and keep chatting. After a lost receipt and disconnect, keep unsent text and uncertain messages out of the saved conversation. Check explicit file transfers and both directions of text.",
+      "expect": "Run the shared phone visit page between two Chromium peers. Review and reopen a saved draft with fresh consent, block further invitations and keep chatting. When a receipt is lost or unsupported, keep unconfirmed text out of the saved conversation. Preserve the first received message even if it arrives before the greeting. Check explicit file transfers and both directions of text.",
       "expected": true
     }
   ]

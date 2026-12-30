@@ -7,21 +7,21 @@ import tempfile
 from probes import PROBES, run
 
 
-def playback_positions(work, target):
+def phone_check(work, target, name, marker):
     if target == 'ios':
         base = Path('apps/home-ios')
-        run('swiftc', base / 'trial/PlaybackPositions.swift', base / 'tests/PlaybackPositionsCheck.swift',
-            '-o', work / 'positions')
-        output = run(work / 'positions')
+        source = 'PairedImport' if name == 'ImportBatch' else name
+        run('swiftc', base / 'trial' / f'{source}.swift', base / 'tests' / f'{name}Check.swift',
+            '-o', work / name)
+        output = run(work / name)
     elif target == 'android':
         base = Path('apps/home-android')
         compiler = ['bash', os.environ['KOTLINC']] if 'KOTLINC' in os.environ else ['kotlinc']
-        run(*compiler, base / 'trial/PlaybackPositions.kt', base / 'tests/PlaybackPositionsCheck.kt',
-            '-include-runtime', '-d', work / 'positions.jar')
-        output = run('java', '-jar', work / 'positions.jar')
+        run(*compiler, base / 'trial' / f'{name}.kt', base / 'tests' / f'{name}Check.kt',
+            '-include-runtime', '-d', work / f'{name}.jar')
+        output = run('java', '-jar', work / f'{name}.jar')
     else:
         raise ValueError('Unknown phone client')
-    marker = 'PLAYBACK_POSITIONS '
     result, = [json.loads(line[len(marker):]) for line in output.splitlines() if line.startswith(marker)]
     return result
 
@@ -56,5 +56,7 @@ if __name__ == '__main__':
         work = Path(scratch)
         data = observe(work, request['target'])
         if 'playback-positions' in request['tests']:
-            data['playback-positions'] = playback_positions(work, request['target'])
+            data['playback-positions'] = phone_check(work, request['target'], 'PlaybackPositions', 'PLAYBACK_POSITIONS ')
+        if 'import-batch' in request['tests']:
+            data['import-batch'] = phone_check(work, request['target'], 'ImportBatch', 'IMPORT_BATCH ')
         print(json.dumps({name: data[name] for name in request['tests']}))

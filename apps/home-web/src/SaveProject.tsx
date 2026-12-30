@@ -84,6 +84,7 @@ export function SaveProject({
             },
       );
       if (!response.ok) {
+        if (response.status >= 500) throw Error();
         if (response.status === 409 && target) {
           setTarget(undefined);
           notify(
@@ -107,7 +108,8 @@ export function SaveProject({
           : 'Saved “' + name.trim() + '” to your Library.',
       );
     } catch {
-      review(null);
+      // A missing receipt cannot tell us whether the write committed. Keep
+      // the reviewed snapshot while the live draft continues to change.
       notify('Save unconfirmed. Check Library before trying again.');
     } finally {
       saving(false);

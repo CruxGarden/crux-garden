@@ -24,11 +24,13 @@ def observe(work, target):
         report += '\n' + run('node', '--test', '--test-reporter=tap',
                             '--test-name-pattern=^(companion visits negotiate|mobile companions exchange)',
                             'tools/home-runtime/peer-mobile.test.cjs')
+        report += '\n' + run('node', '--test', '--test-reporter=tap', 'apps/home-web/tests/builder.test.cjs')
         passed = [line for line in report.splitlines() if line.startswith('ok ') and '# SKIP' not in line]
         return {'app-graft': all(any(name in line for line in passed) for name in
                                  ('Atlas app drafts', 'Web Atlas opens the same app')),
                 'atlas-collaboration': all(any(name in line for line in passed) for name in
-                                           ('Atlas invitation scopes', 'An Atlas music invitation', 'Atlas app drafts')),
+                                           ('Atlas invitation scopes', 'An Atlas music invitation', 'Atlas app drafts',
+                                            'Confirmed peers opt into Builder')),
                 'visit-continuity': all(any(name in line for line in passed) for name in
                                         ('companion visits negotiate', 'mobile companions exchange')),
                 'atlas-views': all(any(name in line for line in passed) for name in

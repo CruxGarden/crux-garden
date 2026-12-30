@@ -26,6 +26,18 @@ struct PairedImport: View {
       } message: { Text("Send a copy to Home. Files selected: " + String(selection.count)) }
   }
 
+  // Upload only after every file has matched its manifest size.
+  nonisolated static func stage(_ source: FileHandle, size: Int, into output: FileHandle) throws -> Bool {
+    var left = size
+    while let chunk = try source.read(upToCount: 65536), !chunk.isEmpty {
+      try Task.checkCancellation()
+      left -= chunk.count
+      guard left >= 0 else { return false }
+      try output.write(contentsOf: chunk)
+    }
+    return left == 0
+  }
+
   // URLSession can stream a request from disk. Stage the manifest and bytes privately
   // so retrying a provider read never results in replaying a write on Home.
   nonisolated static func upload(_ urls: [URL], folder: String, revision: String,
@@ -65,14 +77,7 @@ struct PairedImport: View {
         defer { url.stopAccessingSecurityScopedResource() }
         let source = try FileHandle(forReadingFrom: url)
         defer { try? source.close() }
-        var left = size
-        while let chunk = try source.read(upToCount: 65536), !chunk.isEmpty {
-          try Task.checkCancellation()
-          left -= chunk.count
-          guard left >= 0 else { return "The file changed. Choose it again." }
-          try output.write(contentsOf: chunk)
-        }
-        guard left == 0 else { return "The file changed. Choose it again." }
+        guard try stage(source, size: size, into: output) else { return "The file changed. Choose it again." }
       }
       try output.synchronize()
     } catch { return "Check file access and free space on this phone." }

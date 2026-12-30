@@ -69,13 +69,19 @@ export function MobileCopy(
       const messages: Line[] = [];
       let remaining = limit - bytes({ messages });
       for (const { mine, text, sequence } of [...props.lines].reverse()) {
-        if (sequence !== undefined && sequence > props.delivered) continue;
+        // A plain-text peer can receive messages without issuing receipts.
+        if (mine && (sequence === undefined || sequence > props.delivered))
+          continue;
         remaining -= bytes({ mine, text }) + (messages.length ? 1 : 0);
         if (remaining < 0) break;
         messages.push({ mine, text });
       }
       if (!messages.length)
-        return notify('Wait for a delivered message first.');
+        return notify(
+          props.lines.some((line) => line.mine && line.sequence === undefined)
+            ? 'This visit has no delivery receipts. Only received messages can be saved.'
+            : 'Wait for a delivered message first.',
+        );
       snapshot = { messages: messages.reverse() };
       rename('Conversation');
     } else {

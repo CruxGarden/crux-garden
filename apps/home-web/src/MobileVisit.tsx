@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { messageLimit, type GardenPeer, type VisitEvent } from './gardenPeer';
 import { SessionBuilder } from './SessionBuilder';
 import type { Creation } from './SaveProject';
@@ -47,7 +47,8 @@ export function MobileVisit({
   function append(line: Line) {
     setLines((previous) => [...previous.slice(-199), line]);
   }
-  useLayoutEffect(() => {
+  // Advertise only after the file and Builder listeners have mounted.
+  useEffect(() => {
     if (ended) return;
     const { files } = peer;
     let answered = false;
@@ -70,8 +71,10 @@ export function MobileVisit({
         enable(true);
       }
     }
+    // This peer has already been verified. A message can beat the hello
+    // on the separate file channel. Retain it in the bounded log before
+    // GardenPeer acknowledges it, keeping the section hidden until ready.
     receivers.set(peer, (event) => {
-      if (!confirmed) return;
       if (event.state === 'receipt') receipt(event.sequence);
       else append({ text: event.value, mine: false });
     });
@@ -181,7 +184,9 @@ export function MobileVisit({
             <button onClick={block}>Turn off Builder for this visit</button>
           </details>
         ))}
-      {available && !ended && !blocked && (
+      {/* An invitation may arrive before the file channel's hello.
+          Keep the listeners ready inside the hidden section. */}
+      {!ended && !blocked && (
         <SessionBuilder
           music={peer.jam}
           project={peer.project}

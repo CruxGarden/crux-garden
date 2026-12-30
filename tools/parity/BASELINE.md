@@ -4,14 +4,14 @@ This table records **required checks**. See the [run guide](README.md) for evide
 A dash means there is no assignment here. A phone-to-Home test runs separately from a phone-only check.
 Unassigned proposals are listed for review. They contribute no passes.
 
-## 246 required checks
+## 248 required checks
 
 | Client or connection | Required |
 | --- | ---: |
-| Android | 21 |
+| Android | 22 |
 | Android → Desktop | 29 |
 | Desktop | 72 |
-| iOS | 21 |
+| iOS | 22 |
 | iOS → Android | 1 |
 | iOS → Desktop | 29 |
 | Web | 73 |
@@ -240,6 +240,7 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-personal-files-10 · local-copy | ui | – | yes | – | – | – |
 | AC-personal-files-11 · local-trail | ui | – | yes | – | – | – |
 | AC-personal-files-12 · playback-positions | logic | – | – | yes | yes | – |
+| AC-personal-files-13 · import-batch | logic | – | – | yes | yes | – |
 | AC-personal-files-2 · placement | logic | yes | yes | yes | yes | – |
 | AC-personal-files-3 · recovery | logic | yes | yes | yes | yes | – |
 | AC-personal-files-4 · atlas | logic | yes | yes | yes | yes | – |

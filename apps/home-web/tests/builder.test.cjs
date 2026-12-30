@@ -314,12 +314,31 @@ test(
       await a.locator('.builder-copy pre').innerText(),
       'One and two',
     );
+    // Losing the receipt must not replace this frozen review with a later
+    // peer edit or replay an operation that may already have committed.
+    const privateName = 'My journal copy';
+    await a.getByLabel('Name in Library').fill(privateName);
+    let unconfirmed;
+    await a.route('**/api/builder-project', (route) => {
+      unconfirmed = route.request().postDataJSON();
+      return route.abort();
+    }, { times: 1 });
+    await click(a, 'Save copy');
+    await a.getByText(/Save unconfirmed/).waitFor();
+    await text(b).fill('Another later draft');
+    await waitForText(a, 'Another later draft');
+    assert.equal(await a.locator('.builder-copy pre').count(), 1);
+    assert.equal(await a.locator('.builder-copy pre').innerText(), 'One and two');
+    assert.equal(await a.getByLabel('Name in Library').inputValue(), privateName);
+    assert.equal(await b.getByLabel('Project title').inputValue(), 'Family journal');
+    assert.equal(saves.length, 1);
     await click(a, 'Save copy');
     await a.getByText(/Saved .* to your Library/).waitFor();
+    assert.deepEqual(saves[1], unconfirmed);
     assert.deepEqual(saves[1], {
       action: 'save',
       kind: 'file',
-      title: 'Family journal',
+      title: privateName,
       body: 'One and two',
       confirm: true,
     });

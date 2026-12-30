@@ -1053,13 +1053,13 @@ With an indexed Wikipedia edition running in Kiwix Serve on Home, use **Offline 
 
 #### Import and find favorites
 
-For an editing phone, choose **Devices → Enable imports → Allow imports** on Home. Choose a writable Library folder on the phone, select **Import files** and pick files with known sizes. Imports copy to Home. Keep the app open until the transfer finishes. One batch accepts up to 500 files and 4 GiB. Use smaller batches for long filenames. Review the destination before retrying an interrupted import.
+For an editing phone, choose **Devices → Enable imports → Allow imports** on Home. Choose a writable Library folder on the phone, select **Import files** and pick files with known sizes. Imports copy to Home. Keep the app open until the transfer finishes. One batch accepts up to 500 files and 4 GiB. Use smaller batches for long filenames. If a file changes size, select the files again. Review the destination before retrying an interrupted import.
 
 Choose **Favorite** on an editable Library item to mark it across clients. Open **Favorites** to browse the same items in Library or Atlas. **Unfavorite** removes the mark and keeps the item.
 
 #### Visit and build together
 
-Two compatible phones can paste a direct or local invitation, connect and agree to work together in Builder. Blocking Builder leaves the call and messages open. On a phone, choose **Keep messages** or **Keep draft**, review the copy, name it, then choose **Save on this device**. Open **Saved visits** on that device to read or delete it. Copies stay on this device. Anyone using the app there can see them. Each device can keep 50 copies. The review shows up to 200 recent messages within the 48,000-byte limit. Use a separate copy for a draft.
+Two compatible phones can paste a direct or local invitation, connect and agree to work together in Builder. Blocking Builder leaves the call and messages open. On a phone, choose **Keep messages** or **Keep draft**, review the copy, name it, then choose **Save on this device**. Open **Saved visits** on that device to read or delete it. Copies stay on this device. Anyone using the app there can see them. Each device can keep 50 copies. The review shows up to 200 recent messages within the 48,000-byte limit. Your sent messages appear in saved copies only after delivery is confirmed. If the other device cannot send receipts, you can still keep received messages. Use a separate copy for a draft.
 
 To continue in another visit, choose **Build together → Saved drafts**. Select a copy, check the draft and the recipient, then choose **Send invitation**. The other person sees the project type first. The draft is shared when they join. Your saved copy stays unchanged. To keep the next revision, save a new copy.
 
@@ -1164,7 +1164,7 @@ Use two personal desktop Homes running this version. Keep Home open while you wo
 3. Choose **Review Crux from Atlas** within 15 minutes. Check the recipient and the contents. Choose **Send invitation**. Your guest chooses **Join Builder** or **Join music**. They can decline. If the selection expires, return to Atlas to invite again.
 4. Type at the same time in Write, Website, App or Quiz, or draw together in Pixel art. If you paint the same square simultaneously, the inviter’s color wins. In Music each person plays their own part. Both people can keep what they receive. Keep private information out of the draft.
 5. Wait for edits to finish sending. Before leaving, the inviter can choose **Review changes → Save changes**. Check the snapshot. This updates the contents of the original Crux under its existing name. Edits made after review stay in the live draft. For music you keep only your own part.
-6. Either person can instead save a separate copy to their own Library. Use this if the original changed elsewhere or the visit’s save permission expired. To work together again, start a new invitation.
+6. Either person can instead save a separate copy to their own Library. Use this if the original changed elsewhere or the visit’s save permission expired. If a save is unconfirmed, check Library first. The review keeps the copy and its private name while the live draft changes. Retry only if you still need to save it. To work together again, start a new invitation.
 
 Only the chosen project is shared. The guest cannot browse your folders or write to the original. **Visit safety** lets either person stop Builder and continue talking. Save important changes before closing the tab. A live draft is temporary and a dropped connection may leave the two people with different last edits.
 

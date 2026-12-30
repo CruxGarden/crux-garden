@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 30 · Library imports and Connect recovery.** Android now holds the final upload byte until every selected stream matches its reported size and closes. Both phones keep an early message and Builder invitation pending until the visit is ready. Joining still requires consent. Phone copies exclude unconfirmed outgoing messages, including when the other client has no receipt support. A personal Home browser keeps the reviewed text and private name if a Builder save reply goes missing. Check Library before explicitly retrying. No change to grants, AI Off, the TV privacy boundary or the shipping Plasma background. The baseline now assigns 248 required checks. It does not certify 248 passes. Still pending are physical file pickers and codecs, installed TV controls and unrelated-network calls, transfers and relay approval. Real providers and hardware require authorization. Persistent account messaging stays proposed. Keep PR #11 and release automation separate.
+
+**Orbit visual review.** Use a temporary profile on macOS with Cocoa, the default OpenGL renderer, AI Off and silent captures. Offscreen software shows only flat green. A scratch GPU comparison used the same frozen forest behind 15 views, showing current light, 26% less light, additional blur and both together. The mixed Gyro groups are previews. No scene defaults changed.
+
 **December 30 · Orbit names and Plasma icons.** Orbit gives names the available space between adjacent icons, labels and pane edges. The front item has the full row. The bundled browser can wrap crowded side and rear names onto two lines. Only Gyro retains a glowing pearl in the shared set of 26 Plasma icons. Inspect the outlines at list size and through a turn in Orbit on physical displays.
 
 **December 30 · Center Orbit.** Atlas on desktop and web centers the visible cards and their captions in the available pane, including partial pages and one item. Desktop Builder reserves its heading. The track and detail transition follow the same projection, with extra room between front and rear cards on short screens. The native phone pagers keep their centered single-card presentation.
@@ -1494,6 +1498,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 ## Home MVP completion plan
 
 ### December 30 cross-platform review
+
+**Interruption checks.** [Phone import sizes](parity/features/personal-files.json) and [Connect recovery](parity/features/atlas-apps.json) cover changing source files, a missed save reply during live edits, an invitation arriving before the greeting and unconfirmed chat. The branch has local implementation and targeted automated coverage for the workflows below. Keep the remaining physical trials separate from this result.
 
 **Plasma icon review.** [Twenty-six shared marks](experiments/plasma-daylight/README.md#plasma-icons) use the same geometry in Qt, the local browser and both paired clients. Settings, Files and note links use simplified paths at control sizes. Native controls, Classic, and the animated Gyro retain their own renderers. Graph lines stop clear of featured icons, including Home. At 32–256 pixels, check each silhouette and its openings at rest and on either side of Orbit. Only Gyro carries a glowing pearl. Review across lighting presets on a real television and phones before visual sign-off.
 

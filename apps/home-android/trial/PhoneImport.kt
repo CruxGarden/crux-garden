@@ -58,17 +58,8 @@ internal class PhoneImport(val home: HomeLink, val folder: String, val title: St
             connection.setRequestProperty("Content-Type", "application/octet-stream")
             connection.setFixedLengthStreamingMode(total + header.size)
             connection.outputStream.buffered(65536).use { output ->
-                output.write(header)
-                val buffer = ByteArray(65536)
-                for (doc in documents) resolver.openInputStream(doc.uri)!!.use { source ->
-                    var left = doc.size
-                    while (left > 0) {
-                        val n = source.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
-                        check(n > 0)
-                        output.write(buffer, 0, n)
-                        left -= n
-                    }
-                    check(source.read() == -1)
+                writeImportBatch(output, header, documents.map { it.size }) { index ->
+                    checkNotNull(resolver.openInputStream(documents[index].uri))
                 }
             }
             return when (connection.responseCode) {
@@ -79,6 +70,8 @@ internal class PhoneImport(val home: HomeLink, val folder: String, val title: St
                 507 -> "Home needs more space."
                 else -> "Check the file names and folder before trying again."
             }
+        } catch (_: ImportSizeChanged) {
+            return "A file changed size. Choose the files again."
         } finally {
             connection.disconnect()
         }
