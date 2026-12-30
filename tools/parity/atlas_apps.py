@@ -21,7 +21,8 @@ def observe(work, target):
         passed = [line for line in report.splitlines() if line.startswith('ok ') and '# SKIP' not in line]
         return {'app-graft': all(any(name in line for line in passed) for name in
                                  ('Atlas app drafts', 'Web Atlas opens the same app')),
-                'atlas-views': any('Web Atlas keeps' in line for line in passed),
+                'atlas-views': all(any(name in line for line in passed) for name in
+                                   ('Web Atlas keeps', 'Web Atlas shows a file on page two')),
                 'app-author': all(any(name in line for line in passed) for name in
                                   ('Web Atlas builds', 'Atlas app commands')),
                 'note-links': any('Web note links' in line for line in passed),

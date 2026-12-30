@@ -1840,6 +1840,15 @@ async function openFiles(
       const atlas = await projection();
       listFiles ??= filesPage(db, scope, shell, prefs, store, atlas);
       const spec = { ...msg.shelf };
+      // Resolve and locate within the same owner turn. A moved item, version
+      // or revoked placement must never silently open the first page.
+      let target;
+      if (spec.reveal) {
+        target = await atlas.resolveLink(spec.reveal);
+        if (!target || target.parent !== spec.id || shell.builtins.has(target.id) ||
+            !['file', 'note', 'app'].includes(target.kind)) return { unavailable: true };
+        spec.anchors = [target.id];
+      }
       if (!result.error && msg.op !== 'read' && !spec.id)
         spec.id = result.focus;
       if (spec.start && msg.revision !== revision) spec.start = 0;
@@ -1851,6 +1860,14 @@ async function openFiles(
         spec,
         msg.op === 'read' && !msg.browser && msg.firstRows === true,
       );
+      if (target) {
+        const row = page.rows?.find(r => r.id === target.id);
+        if (page.focus !== spec.id || !page.shelf?.ids.includes(target.id) ||
+            !row || row.garden || row.trashed || page.rows[row.parent]?.id !== spec.id)
+          return { unavailable: true };
+        page.shelf.reveal = spec.reveal;
+        page.shelf.revealed = target.id;
+      }
       if (resume && !page.shelf?.unavailable) page.resumeSearch = true;
       if (page.progress && msg.op === 'read')
         return { revision, progress: page.progress };

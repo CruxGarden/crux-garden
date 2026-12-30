@@ -92,7 +92,9 @@ private struct Link: Codable {
         throw (try? JSONDecoder().decode(CalendarIssue.self, from: bytes))
           ?? CalendarIssue(error: "Check the schedule and try again.")
       case 400 where path == "/api/lights": throw SmartHomeIssue.stale
-      case 404 where path.hasPrefix("/api/atlas?") && path.contains("&address="): throw LinkError.unavailableAddress
+      case 404 where (path.hasPrefix("/api/atlas?") && path.contains("&address=")) ||
+        (path.hasPrefix("/api/shelf?") && path.contains("&reveal=")):
+        throw LinkError.unavailableAddress
       case 401, 403: throw LinkError.access
       case 409: throw LinkError.conflict
       default: throw LinkError.rejected
@@ -270,7 +272,7 @@ private struct Shelf: Decodable {
   struct Page: Decodable {
     let start, total, limit: Int
     let ids: [String]
-    let notice: String?
+    let notice, reveal, revealed: String?
   }
   struct Row: Decodable, Identifiable {
     let id, title: String
@@ -648,7 +650,7 @@ struct LinkedHome: View {
     return HomeVisit(
       id: data.focus, query: query, lastFile: lastFile, page: data.shelf?.start ?? 0, mode: mode,
       group: graphStart, graft: data.place?.graft,
-      address: data.place?.exact == true ? data.place?.address : nil, front: front)
+      address: data.place?.exact == true ? data.place?.address : nil, front: front, reveal: data.shelf?.reveal)
   }
   private func revisit(forward: Bool) {
     guard let target = forward ? history.forward : history.back, let previous = location, let link else { return }
@@ -709,7 +711,8 @@ struct LinkedHome: View {
   }
   private func read(
     _ home: Link, _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0,
-    _ group: Int = 0, restoring: HomeVisit? = nil, linkedAddress: String? = nil
+    _ group: Int = 0, restoring: HomeVisit? = nil, linkedAddress: String? = nil,
+    reveal: String? = nil
   ) async throws {
     let q = filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
     let origin = data?.place
@@ -727,8 +730,19 @@ struct LinkedHome: View {
       context = graft?.addingPercentEncoding(withAllowedCharacters: .alphanumerics).map { "&graft=" + $0 } ?? ""
     }
     let endpoint = view == 0 || !filter.isEmpty ? "/api/shelf?view=files" : "/api/atlas?compact=1&place=1" + context
-    let path = endpoint + "&id=" + id + "&start=" + String(start) + "&query=" + q
+    let showing = restoring?.reveal ?? reveal
+    var path = endpoint + "&id=" + id + "&start=" + String(showing == nil ? start : 0) + "&query=" + q
+    if let showing {
+      guard let escaped = showing.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+      else { throw LinkError.unavailableAddress }
+      path += "&reveal=" + escaped
+    }
     let next: Shelf = try await home.call(path)
+    if let showing {
+      guard next.focus == id, let page = next.shelf, page.reveal == showing,
+        let selected = page.revealed, page.ids.contains(selected)
+      else { throw LinkError.unavailableAddress }
+    }
     if exact != nil, view != 0, filter.isEmpty, next.place?.exact != true { throw LinkError.unavailableAddress }
     if next.revision != lastSave?.revision { lastSave = nil }
     interruption = nil
@@ -750,12 +764,12 @@ struct LinkedHome: View {
   }
   private func browse(
     _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0, follow: Bool = false,
-    group: Int = 0, linkedAddress: String? = nil
+    group: Int = 0, linkedAddress: String? = nil, reveal: String? = nil
   ) {
     guard let link else { return }
     let previous = location
     perform {
-      try await read(link, id, start, filter, view, group, linkedAddress: linkedAddress)
+      try await read(link, id, start, filter, view, group, linkedAddress: linkedAddress, reveal: reveal)
       if follow { history.follow(from: previous, to: location) }
     }
   }
@@ -1060,7 +1074,7 @@ struct LinkedHome: View {
     Button("Smart Home", systemImage: "house") { household = .appliances }
     moodOptions
     Button("Refresh", systemImage: "arrow.clockwise") {
-      browse(data?.focus ?? "", data?.shelf?.start ?? 0, query, mode, group: graphStart)
+      browse(data?.focus ?? "", data?.shelf?.start ?? 0, query, mode, group: graphStart, reveal: location?.reveal)
     }
     if link?.manage == true { Button("Trash", systemImage: "trash") { trash() } }
     Button("Forget on this phone", role: .destructive, action: forget)
@@ -1151,6 +1165,11 @@ struct LinkedHome: View {
         }
       } else if let location = meta.location { Text("In " + location) }
       if item.openable == true {
+        if !item.garden, !meta.version, let parent = item.parent, let address = data.place?.address {
+          Button("Show in folder", systemImage: "folder") {
+            browse(parent, follow: true, reveal: address)
+          }.buttonStyle(PlasmaButton(style: style))
+        }
         Button("Open in Files") { browse(item.id, follow: true) }.buttonStyle(PlasmaButton(style: style))
       }
       VStack(spacing: 12) {
@@ -1224,6 +1243,7 @@ struct LinkedHome: View {
       if !query.isEmpty && data.results.isEmpty { Text("No matches") }
       let places = query.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: data.items.map { ($0.id, $0.pearl) })
       ForEach(item.garden || !query.isEmpty ? data.results : []) { child in
+        let shown = data.shelf?.revealed == child.id
         let folders = GardenNavigation.path(to: child.id, in: places).dropLast()
         let path = folders.map(\.title).joined(separator: " › ")
         HStack(spacing: 4) {
@@ -1239,7 +1259,10 @@ struct LinkedHome: View {
               Spacer()
               Image(systemName: "chevron.right")
             }.padding(.horizontal, 12).frame(minHeight: 46).contentShape(Rectangle())
-          }.buttonStyle(PlasmaButton(style: style, compact: true, flat: true)).accessibilityLabel(child.title).accessibilityValue(path)
+          }.buttonStyle(PlasmaButton(style: style, compact: true, chosen: shown, flat: !shown))
+            .accessibilityLabel(child.title).accessibilityValue(path)
+            .accessibilityAddTraits(shown ? .isSelected : [])
+            .id(child.id)
           if !folders.isEmpty {
             Menu {
               ForEach(folders) { folder in
@@ -1524,9 +1547,9 @@ struct LinkedHome: View {
       Button("Retry connection") {
         let visit = retryVisit
         browse(visit?.id ?? "", visit?.page ?? 0, visit?.query ?? "", visit?.mode ?? 0,
-               group: visit?.group ?? 0, linkedAddress: visit?.address)
+               group: visit?.group ?? 0, linkedAddress: visit?.address, reveal: visit?.reveal)
       }
-      if retryVisit?.address != nil {
+      if retryVisit?.address != nil || retryVisit?.reveal != nil {
         Button("Return to Library") { browse("") }
       }
       Button("Forget on this phone", role: .destructive, action: forget)
@@ -1588,48 +1611,53 @@ struct LinkedHome: View {
       let hero = box.size.height > 540 && browsing && (mode == 0 || mode == 2) && !searching
       VStack(spacing: 8) {
         top
-        ScrollView {
-          VStack(alignment: .leading, spacing: 16) {
-            if !notice.isEmpty { Text(notice).textSelection(.enabled) }
-            if let interruption {
-              recovery(interruption)
-            } else if link == nil {
-              Text(
-                "In Home, open Files in your browser and choose Devices. Paste the private code on the same Wi-Fi network."
-              )
-              PlasmaInput("Pairing code", text: $code, style: style, secure: true)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-              Button("Pair device") {
-                perform {
-                  let invitation = try Link(code)
-                  let grant: Grant = try await invitation.call("/api/pair", body: [:])
-                  let home = Link(invitation, grant)
-                  try home.store()
-                  link = home
-                  code = ""
-                  try await read(home, "")
+        ScrollViewReader { reader in
+          ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+              if !notice.isEmpty { Text(notice).textSelection(.enabled) }
+              if let interruption {
+                recovery(interruption)
+              } else if link == nil {
+                Text(
+                  "In Home, open Files in your browser and choose Devices. Paste the private code on the same Wi-Fi network."
+                )
+                PlasmaInput("Pairing code", text: $code, style: style, secure: true)
+                  .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Pair device") {
+                  perform {
+                    let invitation = try Link(code)
+                    let grant: Grant = try await invitation.call("/api/pair", body: [:])
+                    let home = Link(invitation, grant)
+                    try home.store()
+                    link = home
+                    code = ""
+                    try await read(home, "")
+                  }
+                }.buttonStyle(PlasmaButton(style: style))
+              } else if findingInAtlas {
+                HStack {
+                  Text("Find in Atlas").font(.title2.weight(.medium))
+                  Spacer()
+                  Button("Cancel") { showFinder(false) }
                 }
-              }.buttonStyle(PlasmaButton(style: style))
-            } else if findingInAtlas {
-              HStack {
-                Text("Find in Atlas").font(.title2.weight(.medium))
-                Spacer()
-                Button("Cancel") { showFinder(false) }
+                destinationPicker(addingLink: false)
+              } else {
+                if let data, let item = data.current { files(data, item) }
               }
-              destinationPicker(addingLink: false)
-            } else {
-              if let data, let item = data.current { files(data, item) }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(18).background(
+              style.color(\.panel),
+              in: RoundedRectangle(cornerRadius: 30)
+            )
+            .padding(.horizontal, 14).padding(.top, hero ? 164 : 12)
+            .disabled(busy)
+            // Never recycle a navigation button as a recovery action.
+            .id(route)
+            .transition(reduced ? .identity : .opacity.combined(with: .offset(y: 9)))
+          }.scrollDismissesKeyboard(.interactively)
+            .onChange(of: data?.shelf?.revealed) { _, selected in
+              if let selected { reader.scrollTo(selected, anchor: .center) }
             }
-          }.frame(maxWidth: .infinity, alignment: .leading).padding(18).background(
-            style.color(\.panel),
-            in: RoundedRectangle(cornerRadius: 30)
-          )
-          .padding(.horizontal, 14).padding(.top, hero ? 164 : 12)
-          .disabled(busy)
-          // Never recycle a navigation button as a recovery action.
-          .id(route)
-          .transition(reduced ? .identity : .opacity.combined(with: .offset(y: 9)))
-        }.scrollDismissesKeyboard(.interactively)
+        }
       }.animation(reduced ? nil : .easeInOut(duration: 0.26), value: route)
         .animation(reduced ? nil : .easeInOut(duration: 0.26), value: hero)
         .background {

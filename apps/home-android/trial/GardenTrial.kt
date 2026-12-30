@@ -466,7 +466,7 @@ class GardenTrial : Activity() {
     private enum class Interruption { OFFLINE, REVOKED }
     private var interruption:Interruption?=null
     private class UnavailableAddress : Exception()
-    private var retryAddress: String? = null
+    private var retryVisit: HomeVisit? = null
 
     private fun paintDueCount() {
         val badge = countBadge ?: return
@@ -577,7 +577,7 @@ class GardenTrial : Activity() {
         HomeLink.forget(this)
         visits.clear();front=null;group=0;liveId="";liveMode="Files";at=0
         link=null;snapshot=null;connected=false;lastFile="";filter=""
-        directory=null;bin=null;interruption=null;retryAddress=null
+        directory=null;bin=null;interruption=null;retryVisit=null
         render()
     }
     private var group=0
@@ -612,8 +612,8 @@ class GardenTrial : Activity() {
                     if(interrupted){
                         // Keep only enough state to retry the last read. Never replay a write.
                         interruption=if(revoked)Interruption.REVOKED else Interruption.OFFLINE
-                        if (revoked) retryAddress = null
-                        else if (snapshot != null) retryAddress = location()?.address
+                        if (revoked) retryVisit = null
+                        else if (snapshot != null) retryVisit = location()
                         snapshot=null;bin=null;directory=null
                         if(revoked){
                             filesDue.forget()
@@ -712,7 +712,8 @@ class GardenTrial : Activity() {
         val place = it.optJSONObject("place")
         HomeVisit(liveId, at, filter, liveMode, group, lastFile,
             place?.optString("graft")?.ifEmpty { null }, front,
-            place?.takeIf { p -> p.optBoolean("exact") }?.getString("address"))
+            place?.takeIf { p -> p.optBoolean("exact") }?.getString("address"),
+            it.optJSONObject("shelf")?.optString("reveal")?.ifEmpty { null })
     }
     private fun openAddress() {
         val input = EditText(this).apply {
@@ -741,7 +742,8 @@ class GardenTrial : Activity() {
         location()?.let { visits.arrived(previous,it,forward) }
     }
     private fun readLive(id:String="",start:Int=0,query:String="",mode:String="Files",
-                         follow:Boolean=false,restoreGroup:Int=0,restoring:HomeVisit?=null,linkedAddress:String?=null) {
+                         follow:Boolean=false,restoreGroup:Int=0,restoring:HomeVisit?=null,linkedAddress:String?=null,
+                         reveal:String?=null) {
         val previous=location()
         val place=snapshot?.optJSONObject("place")
         val pins=place?.optJSONArray("shortcuts")
@@ -758,7 +760,9 @@ class GardenTrial : Activity() {
             id == previous?.id -> previous.address
             else -> null
         }
+        val showing = restoring?.reveal ?: reveal
         val path = when {
+            showing != null -> "/api/shelf?view=files&reveal=" + android.net.Uri.encode(showing)
             mode == "Files" || query.isNotEmpty() -> "/api/shelf?view=files"
             exact != null -> {
                 if (exact.length > 256 || !exact.matches(Regex("/garden/[a-z0-9/?=&-]+"))) throw UnavailableAddress()
@@ -766,14 +770,14 @@ class GardenTrial : Activity() {
             }
             else -> "/api/atlas?compact=1&place=1"+(via?.let{"&graft="+android.net.Uri.encode(it)} ?: "")
         }
-        val url=path+"&id="+android.net.Uri.encode(id)+"&start="+start+"&query="+android.net.Uri.encode(query)
+        val url=path+"&id="+android.net.Uri.encode(id)+"&start="+(if(showing == null) start else 0)+"&query="+android.net.Uri.encode(query)
         val owner = checkNotNull(link)
         fun page() = readDirectoryPage(url) { path ->
             check(!isDestroyed && link === owner)
             try {
                 owner.call(path)
             } catch (failure: HomeLink.Failure) {
-                if (exact != null && failure.status == 404) throw UnavailableAddress()
+                if ((exact != null || showing != null) && failure.status == 404) throw UnavailableAddress()
                 throw failure
             }
         }
@@ -785,9 +789,17 @@ class GardenTrial : Activity() {
             data = page()
         }
         if (exact != null && data.optJSONObject("place")?.optBoolean("exact") != true) throw UnavailableAddress()
+        if (showing != null) {
+            val shelf = data.optJSONObject("shelf") ?: throw UnavailableAddress()
+            val selected = shelf.optString("revealed")
+            val ids = shelf.optJSONArray("ids") ?: throw UnavailableAddress()
+            if (data.optString("focus") != id || shelf.optString("reveal") != showing ||
+                selected.isEmpty() || (0 until ids.length()).none { ids.optString(it) == selected })
+                throw UnavailableAddress()
+        }
         data.getJSONArray("items")
         link!!.history.current(data.opt("revision"))
-        retryAddress = null
+        retryVisit = null
         liveId=data.getString("focus")
         if(mode=="Files")lastFile=liveId
         at=data.optJSONObject("shelf")?.optInt("start")?:0
@@ -1214,7 +1226,7 @@ class GardenTrial : Activity() {
                                 }
                             }
                         }
-                        item("Refresh") { exchange { readLive(liveId,at,filter,liveMode,restoreGroup=group) } }
+                        item("Refresh") { exchange { readLive(liveId,at,filter,liveMode,restoreGroup=group,reveal=location()?.reveal) } }
                         if (link?.manage == true) item("Trash") { trash() }
                         item("Forget on this phone") { if (!pending) forget() }
                     }
@@ -1231,6 +1243,7 @@ class GardenTrial : Activity() {
             }
             page.addView(line);gap()
         }
+        var revealedRow: View? = null
         fun mount(){
             val content=column().apply {
                 if(exploring)addView(header,full,dp(52))
@@ -1254,6 +1267,12 @@ class GardenTrial : Activity() {
             }
             stage.removeAllViews()
             stage.addView(content,full,full)
+            if (!retheme) revealedRow?.let { row ->
+                row.post {
+                    if (row.isAttachedToWindow) row.requestRectangleOnScreen(
+                        android.graphics.Rect(0, 0, row.width, row.height), true)
+                }
+            }
             updateDueCount()
             if(!retheme && animate){
                 page.alpha=0f
@@ -1269,8 +1288,8 @@ class GardenTrial : Activity() {
             }else{
                 page.addView(label("Home unavailable",24));gap()
                 page.addView(label("Check that Home is running and connected to your network.",17));gap()
-                control("Retry connection"){exchange{readLive(liveId,at,filter,liveMode,restoreGroup=group,linkedAddress=retryAddress)}}
-                if (retryAddress != null) control("Return to Library") { exchange { readLive() } }
+                control("Retry connection"){exchange{readLive(liveId,at,filter,liveMode,restoreGroup=group,restoring=retryVisit)}}
+                if (retryVisit?.address != null || retryVisit?.reveal != null) control("Return to Library") { exchange { readLive() } }
                 control("Forget on this phone"){if(!pending)forget()}
             }
             mount();return
@@ -1530,7 +1549,15 @@ class GardenTrial : Activity() {
                         }
                         page.addView(HorizontalScrollView(this).apply{addView(trail)},full,wrap)
                     }else if(!meta.isNull("location"))page.addView(label("In "+meta.getString("location"),17))
-                    if(openable){gap();control("Open in Files"){exchange{readLive(item.id,follow=true)}}}
+                    if (openable && !saved) {
+                        gap()
+                        val open = { exchange { readLive(item.id, follow=true) } }
+                        if (!item.garden && item.parent != null && place != null) {
+                            actions("Open in Files" to open, "Show in folder" to {
+                                exchange { readLive(item.parent, follow=true, reveal=place.getString("address")) }
+                            })
+                        } else control("Open in Files", open)
+                    }
                     for((key,value) in atlas.facts(item.garden)){
                         gap()
                         page.addView(row().apply {
@@ -1609,6 +1636,8 @@ class GardenTrial : Activity() {
                     val folders=if(filter.isEmpty()) emptyList() else gardenPath(child.id,byId).dropLast(1)
                     val trail=folders.joinToString(" › "){it.title}
                     val cell=row().apply{
+                        isSelected = child.id == data.optJSONObject("shelf")?.optString("revealed")
+                        if (isSelected) revealedRow = this
                         addView(pearl(child,10f),dp(48),dp(52))
                         val title=column().apply {
                             addView(label(child.title,18))

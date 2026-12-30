@@ -1045,6 +1045,12 @@ In the Home browser, open **Atlas → Find in Atlas**. On a paired phone, choose
 
 Choose a result to see it in Atlas. Opening the tool takes a separate step. If someone moved an item after your search, go back and search again. **Search Files** and searches within Photos, Music, Films and Books keep their own scope.
 
+### Show in folder
+
+In Atlas, select a current file or note and choose **Show in folder**. In the Home browser and on paired phones, Home opens the containing folder on the right page and highlights the item. Select **Back** to return to the same Atlas view. If you started from filtered results, go back once more to see those results.
+
+**Open in Files** opens the item itself. **Up** takes you to its parent. For a saved version, choose **View current** first. If someone moved or removed the item, search again before opening its folder.
+
 ### Local Atlas addresses
 
 In the local browser, choose **Address → Copy address**. If the browser blocks copying, select the displayed address and copy it manually. On a paired phone, use **Go to → Copy address**.

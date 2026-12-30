@@ -41,6 +41,8 @@ type Garden = {
   progress?: unknown;
   shelf?: {
     ids: string[];
+    reveal?: string;
+    revealed?: string;
     total: number;
     start: number;
     limit: number;
@@ -106,6 +108,8 @@ async function files(
     body: draft ? JSON.stringify(draft) : undefined,
   });
   if (response.status === 304) return null;
+  if (response.status === 404 && !draft)
+    throw Error('That item is no longer available in this folder.');
   if (response.status === 409)
     throw Error(
       'Files changed or a migration is in progress. Copy your draft before reloading.',
@@ -238,7 +242,8 @@ function App() {
   const [mode, setMode] = useState<Lighting>('Local time');
   const [trail, setTrail] = useState<HTMLElement | null>(null);
   const [neighbors, setNeighbors] = useState<HTMLDivElement | null>(null);
-  const [garden, setGarden] = useState<Garden>();
+  const [snapshot, setGarden] = useState<Garden>();
+  const shownRow = useRef<HTMLButtonElement>(null);
   const {
     selected,
     atlas,
@@ -249,12 +254,25 @@ function App() {
     browseMedia,
     setAtlas,
     followLink,
+    reveal,
+    showInFolder,
     page,
     graph,
     project,
     back,
     forward,
   } = useHomeNavigation();
+  // Keep ongoing calls and other Home tools mounted while a folder resolves.
+  // Only the matching owner response may supply file rows or a save destination.
+  const [failedReveal, setFailedReveal] = useState<string>();
+  const garden = snapshot?.shelf?.reveal === reveal && !(reveal && failedReveal === reveal)
+    ? snapshot : undefined;
+  const indicated = garden?.shelf?.revealed;
+  useLayoutEffect(() => {
+    if (!indicated) return;
+    shownRow.current?.focus({ preventScroll: true });
+    shownRow.current?.scrollIntoView({ block: 'center' });
+  }, [indicated]);
   const [restore, setRestore] = useState<Draft>();
   const [draft, edit] = useState<Draft>();
   const editing = !!draft;
@@ -289,6 +307,7 @@ function App() {
       '?' +
       new URLSearchParams({
         id: selected,
+        ...(reveal && { view: 'files', reveal }),
         start: String(start),
         query,
       }).toString();
@@ -304,6 +323,10 @@ function App() {
           retry = window.setTimeout(refresh, 60);
           return;
         }
+        if (reveal && next && (next.focus !== selected || next.shelf?.reveal !== reveal ||
+            !next.shelf.revealed || !next.shelf.ids.includes(next.shelf.revealed)))
+          throw Error('That item is no longer available in this folder.');
+        setFailedReveal(undefined);
         report('');
         if (next) {
           previous = next.revision;
@@ -317,6 +340,10 @@ function App() {
         }
       } catch (e) {
         if (!active) return;
+        if (reveal) {
+          previous = '';
+          setFailedReveal(reveal);
+        }
         if (message(e) === expiredMessage) {
           setGarden(undefined);
           setRestore(undefined);
@@ -339,7 +366,7 @@ function App() {
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online', refresh);
     };
-  }, [editing, saving, selected, query, start, reload, expired]);
+  }, [editing, saving, selected, query, start, reload, expired, reveal]);
   const items = garden?.items ?? [];
   const current = items.find((i) => i.id === selected) ?? items[0];
   const folder = current?.garden
@@ -559,7 +586,7 @@ function App() {
           />
           {picker}
         </div>
-        {garden && (
+        {snapshot && (
           <GardenVisit
             launcher={launchVisit}
             token={key}
@@ -567,7 +594,7 @@ function App() {
             inviteId={visitLink?.[1]}
             groups={returnToGroups}
             destination={
-              folder?.canCreate && !editing && !saving && !uploading && !atlas
+              garden && folder?.canCreate && !editing && !saving && !uploading && !atlas
                 ? {
                     id: folder.id,
                     path: path.map((entry) => entry.title).join(' › '),
@@ -627,9 +654,9 @@ function App() {
             }
           />
         )}
-        {garden && <Account token={key} visit={!!accountLink} />}
-        {garden && <Household token={key} launcher={launchHousehold} />}
-        {garden && (
+        {snapshot && <Account token={key} visit={!!accountLink} />}
+        {snapshot && <Household token={key} launcher={launchHousehold} />}
+        {snapshot && (
           <Connections
             token={key}
             visit={visitDevices}
@@ -648,6 +675,7 @@ function App() {
           {error}
         </p>
       )}
+      {!garden && error && reveal && back && !expired && <button onClick={back}>Back</button>}
       {!garden && !error && <p role="status">Opening your Garden…</p>}
       {folder && current && garden && (
         <>
@@ -808,7 +836,8 @@ function App() {
                               )
                             : undefined
                         }
-                        aria-current={current.id === i.id}
+                        ref={indicated === i.id ? shownRow : undefined}
+                        aria-current={(indicated ?? current.id) === i.id}
                         onClick={() => select(i.id)}
                       >
                         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -879,6 +908,7 @@ function App() {
                   project={project}
                   back={back}
                   forward={forward}
+                  showInFolder={showInFolder}
                   open={(id) => select(id, false)}
                   search={(tag) => search(tag, true)}
                 />

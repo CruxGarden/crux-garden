@@ -271,6 +271,7 @@ type Props = {
   };
   revision: string;
   open: (id: string) => void;
+  showInFolder: (parent: string, address: string) => void;
   search: (tag: string) => void;
 };
 
@@ -287,6 +288,7 @@ export function Atlas({
   browseMedia,
   revision,
   open,
+  showInFolder,
   search,
   results,
 }: Props) {
@@ -543,6 +545,11 @@ export function Atlas({
         {place?.app && (
           <button className="primary" onClick={() => play(!playing)}>
             {playing ? 'Close app' : 'Run app'}
+          </button>
+        )}
+        {place && !item.role && !item.version && !item.garden && item.parentId && (
+          <button onClick={() => showInFolder(item.parentId!, place.address)}>
+            Show in folder
           </button>
         )}
         {(!item.role || item.role === 'library') && !item.version && (

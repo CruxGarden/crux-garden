@@ -643,7 +643,7 @@ def connected(runtime, screen):
             wait_for_text('Morning')
             action('Early light', wait_for_text('Early light'))
             saved = screen('atlas-version', 'Early light', 'Saved version')
-            if any(n['text'] == 'Open in Files' for n in saved):
+            if any(n['text'] in ('Open in Files', 'Show in folder') for n in saved):
                 raise ValueError('Version has a Files action')
             action('Compare with current', saved)
             def await_node(check, reason):
@@ -658,6 +658,10 @@ def connected(runtime, screen):
             await_node(lambda n: 'Silver' in n['text'] and 'Blue' in n['text'], 'Missing version comparison')
             action('Restore this version')
             action('Restore')
+            action('Show in folder', wait_for_text('Show in folder'))
+            await_node(lambda n: n['content-desc'] == 'Dewdrop' and n['selected'] == 'true',
+                       'The containing folder lost the selected note')
+            action('Back')
             for name in ('Open in Files', 'Edit note', 'Add link',
                          'Find in Atlas or paste an address'):
                 action(name, wait_for_text(name))

@@ -650,6 +650,13 @@ test(
       address + '?growth=' + ids[6],
     );
     assert.equal(await button(atlas, 'Open in Files').count(), 0);
+    assert.equal(await button(atlas, 'Show in folder').count(), 0);
+    const url = new URL(home.url);
+    const version = await fetch(url.origin + '/api/shelf?view=files&id=' + library +
+      '&reveal=' + encodeURIComponent(address + '?growth=' + ids[6]), {
+      headers: { Authorization: 'Bearer ' + url.hash.slice(1) },
+    });
+    assert.equal(version.status, 404);
     await click(atlas, 'Back');
     await button(versions, 'Draft 7').waitFor();
     await click(atlas, 'Forward');
@@ -804,6 +811,60 @@ test('Atlas app commands reject stale writes, pasted visitor IDs and other origi
   assert.equal((await owner.read(id)).body, '# Sky\n= Clouds');
 });
 
+test('Web Atlas shows a file on page two and returns to the filtered graph', { timeout: 45000 }, async t => {
+  const { home } = await profile(t);
+  const { rows, revision } = await home.request({ op: 'read' });
+  const library = rows[0].id;
+  const url = new URL(home.url);
+  const headers = { Origin: url.origin, Authorization: 'Bearer ' + url.hash.slice(1) };
+  const files = Array.from({ length: 102 }, (_, i) => ({ path: 'Petal-' + i + '.txt', size: 1 }));
+  const drop = await fetch(url.origin + '/api/drop', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/octet-stream' },
+    body: JSON.stringify({ id: library, revision, files }) + '\n' + 'x'.repeat(files.length),
+  });
+  assert.equal(drop.status, 201);
+  const second = await (await fetch(url.origin + '/api/shelf?view=files&id=' + library + '&start=96',
+    { headers })).json();
+  assert.equal(second.shelf.ids.length, 6);
+  const target = second.items.find(row => row.id === second.shelf.ids.at(-1));
+  const browser = await visitBrowser(t);
+  t.after(() => closeVisitBrowser(browser));
+  const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 1040, height: 620 } });
+  page.setDefaultTimeout(8000);
+  await page.goto(home.url);
+  const atlas = page.getByRole('region', { name: 'Atlas', exact: true });
+  const search = page.getByLabel('Search Files', { exact: true });
+  await search.fill(target.title);
+  await page.locator('.match-title').filter({ hasText: target.title }).waitFor();
+  await click(page, 'Atlas');
+  await click(atlas, target.title);
+  await click(atlas, 'Meta');
+  await click(atlas, 'Show in folder');
+  const indicated = page.locator('button.row[aria-current="true"]:focus');
+  await indicated.waitFor();
+  assert.equal(await indicated.innerText(), target.title);
+  assert.ok(await indicated.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === el;
+  }));
+  await page.getByText('97–102 of 102').waitFor();
+  await click(page, 'Back');
+  await button(atlas, 'Open in Files').waitFor();
+  assert.equal(await button(atlas, 'Meta').getAttribute('aria-pressed'), 'true');
+  await click(atlas, 'Forward');
+  await indicated.waitFor();
+  await click(page, 'Back');
+  await click(atlas, 'Back');
+  await button(atlas, target.title).waitFor();
+  assert.equal(await search.inputValue(), target.title);
+  await click(atlas, target.title);
+  await click(atlas, 'Show in folder');
+  await indicated.waitFor();
+  await click(page, 'Previous');
+  await page.getByText('1–96 of 102').waitFor();
+  assert.equal(await page.locator('button.row[aria-current="true"]').count(), 0);
+});
+
 test('Web Atlas rechecks a named result after a move without opening a namesake', { timeout: 45000 }, async t => {
   const { home } = await profile(t);
   const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
@@ -853,6 +914,16 @@ test('Web Atlas rechecks a named result after a move without opening a namesake'
   await click(finder, 'Workshop · Library › Lab');
   await click(atlas, 'Address');
   assert.equal(await atlas.locator('.atlas-address').textContent(), '/garden/' + lab + '/crux/' + subject);
+  await click(atlas, 'Show in folder');
+  await page.locator('button.row[aria-current="true"]').filter({ hasText: 'Workshop' }).waitFor();
+  const again = await home.request({
+    op: 'move', id: subject, expectedParent: lab, value: notes, revision: moved.revision,
+  });
+  assert.ifError(again.error);
+  await page.getByText('That item is no longer available in this folder.').waitFor();
+  assert.equal(await page.locator('button.row[aria-current="true"]').count(), 0);
+  await click(page, 'Back');
+  await atlas.getByRole('alert').filter({ hasText: /unavailable on this Home/ }).waitFor();
 });
 
 test('Web Atlas opens tools only by installed role and explicit user action', { timeout: 45000 }, async (t) => {

@@ -252,6 +252,7 @@ struct HomeVisit: Equatable {
     var graft: String? = nil
     var address: String? = nil
     var front: String? = nil
+    var reveal: String? = nil
 }
 
 struct HomeHistory {

@@ -64,6 +64,8 @@ An authenticated client can request `place=1` with its normal Atlas neighborhood
 
 For a selection in Find, a pasted local path or a contextual note link, send the entire path as one encoded `address` parameter with `place=1`. The owner resolves the path and projects the same authorized Crux in one read. Only a response with `place.exact` confirms the visit. A stale explicit address fails even if the base Crux is still accessible. Visits retain the path through Back and Forward and resolve it again each time. Only an Apps Graft earns the Via Apps label. Opening any address stops at navigation and requires a separate action to run a tool.
 
+**Show in folder** reads the unfiltered Files page for the parent with the complete local address encoded as `reveal`. In the same read, Home checks the address, parent and current file identity, locates the page through its existing authorized anchor lookup and returns the selected ID in `shelf.revealed`. The folder is the focus. The selected row is a temporary indication and confers no new permissions. A version, stale placement or missing result cannot fall back to page one. Back and Forward remember the address in memory and ask Home again. Ordinary paging and filtering clear the indication.
+
 For a local App visible in Library the owner projects the current page labels and closed set of controls. The compact response and web client share that model. A client never receives a command channel or a filesystem path through this projection. Desktop Home owns shortcut writes. See [collaboration](0117-atlas-collaboration.md) for visitor permissions.
 
 ## One location across views

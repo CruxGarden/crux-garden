@@ -13,6 +13,7 @@ export type Projection = {
 
 type Visit = {
   selected: string;
+  reveal?: string;
   start: number;
   query: string;
   atlas: boolean;
@@ -73,9 +74,12 @@ export function useHomeNavigation() {
     view: 'Graph',
     spatial: current.graph.spatial,
   };
+  // A reveal belongs to one folder visit. Retain it in Back/Forward history
+  // and drop it whenever the user navigates, searches or changes page.
+  const cleared = { ...current, reveal: undefined };
   function select(id: string, atlas = current.atlas) {
     navigate(
-      { ...current, selected: id, start: 0, query: '', atlas, graph },
+      { ...cleared, selected: id, start: 0, query: '', atlas, graph },
       current.selected !== id ||
         current.query !== '' ||
         current.atlas !== atlas ||
@@ -85,17 +89,19 @@ export function useHomeNavigation() {
   return {
     ...current,
     select,
+    showInFolder: (parent: string, reveal: string) =>
+      navigate({ ...current, selected: parent, start: 0, query: '', atlas: false, graph, reveal }, true),
     followLink: (focus: string, address?: string) =>
-      navigate({ ...current, query: '', start: 0, atlas: true,
+      navigate({ ...cleared, query: '', start: 0, atlas: true,
         graph: { ...graph, focus, address, view: 'Meta' } }, true),
-    setAtlas: (atlas: boolean) => navigate({ ...current, atlas }),
+    setAtlas: (atlas: boolean) => navigate({ ...cleared, atlas }),
     page: (start: number, group = 0) =>
-      navigate({ ...current, start, graph: { ...graph, group } }),
+      navigate({ ...cleared, start, graph: { ...graph, group } }),
     browseMedia: (library: string, category: string) =>
-      navigate({ ...current, selected: library, atlas: false, query: 'media:' + category,
+      navigate({ ...cleared, selected: library, atlas: false, query: 'media:' + category,
         start: 0, graph }, true),
     search: (query: string, follow = false) =>
-      navigate({ ...current, query, start: 0, graph }, follow),
+      navigate({ ...cleared, query, start: 0, graph }, follow),
     project: (change: Partial<Projection>, follow = false, front?: string) =>
       navigate(
         { ...current, graph: { ...current.graph, ...change } },

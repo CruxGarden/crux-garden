@@ -23,7 +23,7 @@
       "level": "ui",
       "require": ["web"],
       "test": "atlas-views",
-      "expect": "Find a Crux on the next page by name. Navigate Home and Library in Orbit, switch to Browse and Meta, open a Crux and return to it by ID.",
+      "expect": "Find a Crux on the next page by name. Navigate Home and Library in Orbit, switch to Browse and Meta, open a Crux and return to it by ID. Show a file in its folder on page two and go back to the filtered graph.",
       "expected": true
     },
     {
@@ -63,7 +63,7 @@
       "level": "pair",
       "require": ["ios->desktop", "android->desktop"],
       "test": "linked-note-history",
-      "expect": "After the owner shares note versions, save and restore from the phone, insert a Settings link and follow it. Home verifies both contents by ID.",
+      "expect": "After the owner shares note versions, save and restore from the phone, show the selected note in its folder, go back to Meta, insert a Settings link and follow it. Home verifies both contents by ID.",
       "expected": true
     },
     {

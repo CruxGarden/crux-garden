@@ -160,6 +160,7 @@ async function browserCommand(owner, input, tag, shelf, ticket, device) {
           revision: owner.currentRevision(),
         });
   if (state.progress) return [200, { progress: state.progress }];
+  if (!input && shelf?.reveal && !state.shelf?.revealed) return [404];
   if (!input) return [200, await selectedNote(state)];
   if (['move', 'trash', 'restore', 'rename', 'syncTags'].includes(input.op)) {
     // Re-resolve both ends against this revision. Restore never takes a
@@ -738,6 +739,15 @@ async function startHome(
       start < 0
     )
       return send(400);
+    const reveal = params.get('reveal');
+    if (reveal !== null && (
+      path !== '/api/shelf' || req.method !== 'GET' || !id ||
+      params.get('view') !== 'files' || start || query ||
+      req.url.lastIndexOf('?') !== path.length ||
+      [...params.keys()].some(key => !['id', 'view', 'start', 'query', 'reveal'].includes(key) ||
+        params.getAll(key).length !== 1) ||
+      !reveal.startsWith('/garden/') || reveal.length > 256
+    )) return send(400);
     if (path === '/api/note-targets') {
       if (req.method !== 'GET') return send(405);
       if (!query.trim() || start > 10000000) return send(400);
@@ -1105,7 +1115,7 @@ async function startHome(
           input,
           req.headers['if-none-match'],
           path === '/api/shelf'
-            ? { id, start, query, project: params.get('view') === 'files' }
+            ? { id, start, query, project: params.get('view') === 'files', ...(reveal && { reveal }) }
             : undefined,
           ticket,
           phone?.filesDevice,

@@ -3267,9 +3267,18 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
   await save('restore');
   assert.deepEqual((await read('query=%23dawn')).shelf.ids, [id]);
   assert.deepEqual((await call('/api/trash', owner)).items, []);
+  const reveal = '/api/shelf?view=files&id=' + root + '&reveal=' +
+    encodeURIComponent('/garden/' + root + '/crux/' + id);
+  assert.equal((await call(reveal, token)).shelf?.revealed, id);
+  for (const extra of ['&start=96', '&query=light', '&reveal=x', '?growth=' + id])
+    assert.deepEqual(await call(reveal + extra, token), { status: 400 });
+  for (const extra of ['?gate=' + id, '?growth=' + id])
+    assert.deepEqual(await call(reveal + encodeURIComponent(extra), token), { status: 404 });
+  assert.deepEqual(await call(reveal.replace('id=' + root, 'id=' + id), token), { status: 404 });
   // Revisit the same saved addresses on the revoked device and one that
   // still has access. Denial must carry no details, counts or relationships.
   const addresses = [
+    reveal,
     '/api/atlas?id=' + id,
     '/api/atlas?compact=1&id=' + id,
     '/api/atlas?place=1&compact=1&address=' +
@@ -3289,6 +3298,10 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
         assert.equal(result.items[0].title, 'First light');
         assert.equal(result.items[0].kind, 'note');
         assert.equal(result.items[0].text, undefined);
+      } else if (address === reveal) {
+        assert.equal(result.focus, root);
+        assert.equal(result.shelf.revealed, id);
+        assert.ok(result.shelf.ids.includes(id));
       } else assert.deepEqual(result.shelf.ids, [id]);
     }
   };
