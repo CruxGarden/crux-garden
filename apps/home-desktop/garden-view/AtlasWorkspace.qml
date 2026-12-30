@@ -116,6 +116,11 @@ Item {
             selectedPane:pane.chosen
             backdropParent:desk
             paintsBackdrop:pane.index===0
+            // The first pane paints one forest for the entire workspace.
+            // In tabs both halves follow the visible pane, even on tab two.
+            orbitAmount:desk.divided
+                ? Qt.vector2d(first.map.orbitReveal,extra.item.map.orbitReveal)
+                : Qt.vector2d(desk.currentPane.orbitReveal,desk.currentPane.orbitReveal)
             onNewPane:desk.addPane()
             onDismissed:desk.dismissed()
             onOpened:(identity,garden)=>{ desk.activate(pane.index,false); desk.opened(identity,garden) }

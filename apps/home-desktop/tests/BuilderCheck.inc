@@ -28,6 +28,17 @@ if (index<0 || !call("openExample",{index+4}) || !wait(ready,"Builder in Apps"))
 auto *orbit=item("builderOrbit");
 auto *sky=item("builderAtmosphere");
 if (!orbit || !sky || !sky->property("panorama").value<QObject *>()) return 193;
+// Only Orbit softens the live forest. Sharing the backdrop must not
+// leave a filtered texture active after moving to an editor or Browse.
+const auto orbitGrade=[](QObject *surface,bool enabled){
+    if (!surface) return false;
+    const auto weight=surface->property("orbitAmount").value<QVector2D>();
+    const auto *source=surface->property("panorama").value<QObject *>();
+    return source && surface->property("filtering").toBool()==enabled &&
+        weight==(enabled?QVector2D(1,1):QVector2D(0,0)) &&
+        qFuzzyCompare(surface->property("orbitBrightness").toReal(),qreal(.74));
+};
+if (!orbitGrade(sky,true)) { qWarning()<<"Missing Builder Orbit lighting"; return 193; }
 capture("Builder.png",45);
 auto turnKey=[&](int key) {
     for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
@@ -78,7 +89,7 @@ const auto shortcut=[&]{
 turnKey(Qt::Key_Left);
 if (!wait([&]{return facing(5);},"app tool")) return 241;
 turnKey(Qt::Key_Return);
-if (!item("builderName")) return 242;
+if (!item("builderName") || !orbitGrade(sky,false)) return 242;
 item("builderName")->setProperty("text","Family scoreboard");
 capture("BuilderAppEdit.png",55);
 if (!press("builderSave") || !wait(ready,"save app") || !item("builderApps")) return 243;
@@ -229,10 +240,37 @@ map.property("switchView").callWithInstance(map,{3});
 if (!browse(ids["home"].toString()) || !wait([&]{
     return item("atlasShape_library") && item("atlasShape_gyro") && atlas->property("graphReveal").toReal()==1;
 },"Home in 3D")) return 202;
+auto *forestGrade=atlas->findChild<QObject *>("gardenAtmosphere");
+if (!orbitGrade(forestGrade,false)) return 202;
 capture("HomeGraph.png",85);
 // Enter a folder from the carousel and keep turning with just the remote.
 if (!press("atlasOrbitToggle") || !wait([&]{return item("atlasOrbit_0") &&
     item("atlasOrbit_0")->hasActiveFocus();},"Home Orbit focus")) return 236;
+// A single live forest sits behind both panes. A narrow tab must take
+// the foreground pane's lighting across the full window.
+if (QGuiApplication::platformName()=="offscreen") {
+    const auto original=window->size();
+    auto *desk=item("atlasWorkspace");
+    if (!desk) return 236;
+    auto workspace=engine.newQObject(desk);
+    window->resize(1280,720);
+    if (!wait([&]{return desk->property("wide").toBool() && desk->property("controlsReady").toBool();},
+              "Wide Orbit")) return 236;
+    workspace.property("addPane").callWithInstance(workspace);
+    auto *peer=desk->findChild<QQuickItem *>("secondaryAtlas");
+    if (!peer || !wait([&]{return peer->property("available").toBool();},"Second Atlas")) return 236;
+    auto right=engine.newQObject(peer);
+    right.property("switchView").callWithInstance(right,{3});
+    if (!wait([&]{return forestGrade->property("orbitAmount").value<QVector2D>()==QVector2D(1,0);},
+              "Orbit beside Graph")) return 236;
+    window->resize(800,720);
+    if (!wait([&]{return orbitGrade(forestGrade,false);},"Graph tab")) return 236;
+    workspace.property("activate").callWithInstance(workspace,{0,false});
+    if (!wait([&]{return orbitGrade(forestGrade,true);},"Orbit tab")) return 236;
+    workspace.property("closeSecond").callWithInstance(workspace);
+    window->resize(original);
+    map.property("focusOrbit").callWithInstance(map);
+}
 auto homeChoices=engine.newQObject(item("atlasOrbit")).property("choices");
 int libraryCard=-1;
 for (int i=0;i<homeChoices.property("length").toInt();++i)
@@ -328,6 +366,7 @@ const auto centeredOrbit=[&]{
     return top>=0 && below>=0 && std::abs(top-below)<2 &&
         std::abs(focus-ring->height()*ring->property("frontY").toReal())<1;
 };
+if (!wait([&]{return orbitGrade(forestGrade,true);},"Orbit lighting")) return 232;
 capture("LibraryOrbit.png",60);
 if (!centeredOrbit()) return 232;
 if (QGuiApplication::platformName()=="offscreen") {
@@ -357,6 +396,7 @@ if (!press("atlasForward") || !wait([&]{
         item("atlasOrbit_1") && item("atlasOrbit")->property("current").toInt()==1;
 },"Reverse to same sculpture")) return 235;
 if (!press("atlasBrowse") || !wait([&]{return item("atlasListToggle");},"grid")) return 204;
+if (!wait([&]{return orbitGrade(forestGrade,false);},"Browse lighting")) return 204;
 capture("LibraryGrid.png",45);
 if (!press("atlasListToggle") || !item("atlasBrowsePanel")->property("listView").toBool()) return 205;
 capture("LibraryList.png",45);

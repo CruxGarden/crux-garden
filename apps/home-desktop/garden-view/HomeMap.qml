@@ -957,6 +957,7 @@ GardenView {
     readonly property real depth:metaPane.opacity*(mood.graph.focusScale-1)
     readonly property real folderReveal:folderMotion.progress
     readonly property real folderScale:1+(folderMotion.outward?1:-1)*(1-folderMotion.progress)*(mood.graph.focusScale-1)
+    readonly property real orbitReveal:orbitMotion.progress
     readonly property bool classicView:!!finishColors.classic
     onClassicViewChanged:if (classicView && showOrbit) switchView(GardenView.Browse)
     AtlasBrowse { id:browser; host:atlas; z:2 }

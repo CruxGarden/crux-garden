@@ -24,6 +24,8 @@ main {
   --title: Garamond, serif;
   --ease: 220ms ease;
   --scene-motion: 480ms ease;
+  --orbit-forest-brightness: 0.74;
+  --orbit-forest-blur: 0.75vw;
   isolation: isolate;
   color-scheme: dark;
   accent-color: var(--active);
@@ -565,6 +567,13 @@ header .devices {
 .understory[data-ready] {
   visibility: visible;
 }
+/* Keep the fallback glow from bleeding through the softened canvas edges. */
+main:has(.atlas[data-view='Orbit']):has(> .understory[data-ready]) {
+  background: var(--deep);
+}
+main:has(.atlas[data-view='Orbit']) > .understory[data-ready] {
+  filter: brightness(var(--orbit-forest-brightness)) blur(var(--orbit-forest-blur));
+}
 .presence {
   width: min(14rem, 60%, 31vh);
   aspect-ratio: 1;
@@ -587,7 +596,8 @@ main:has(.understory[data-ready]) .presence {
   background: none;
 }
 article:has(.center),
-article:has(.sky) {
+article:has(.sky),
+main:has(> .understory[data-ready]) article:has(.atlas[data-view='Orbit']) {
   background: transparent;
   text-shadow: 0 2px 7px var(--deep);
 }

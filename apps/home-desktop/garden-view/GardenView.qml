@@ -79,6 +79,7 @@ Rectangle {
     // only its transparent graph, controls and preview.
     property Item backdropParent:null
     property bool paintsBackdrop:true
+    property vector2d orbitAmount:Qt.vector2d(0,0)
     color:backdropParent ? "transparent" : sw[1]
     property bool displayClock: false
     property bool paused: systemStill
@@ -648,12 +649,12 @@ Rectangle {
         }
         // Home applies the weather grade in Gyro's final composite. Graph routes
         // have no Gyro. Grade only the forest here, leaving preview textures raw.
-        ShaderEffect {
+        ForestAtmosphere {
             objectName: "gardenAtmosphere"
             anchors.fill: parent
-            property variant panorama: backdrop
-            property vector4d weatherLight: win.finishColors.light
-            fragmentShader: "qrc:/atmosphere.frag.qsb"
+            panorama: backdrop
+            weatherLight: win.finishColors.light
+            orbitAmount: win.orbitAmount
         }
         Rectangle {
             anchors.fill:parent

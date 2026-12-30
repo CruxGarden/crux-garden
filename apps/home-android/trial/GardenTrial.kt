@@ -60,6 +60,19 @@ class GardenTrial : Activity() {
         override fun onReceive(context: Context, intent: Intent) = clockChanged()
     }
     private var hero = false
+    private var orbitForest = false
+    private fun layoutForest(orbit: Boolean = false) {
+        if (orbitForest != orbit) {
+            orbitForest = orbit
+            // A SurfaceView is composed behind this stage. Darken only its
+            // background, keeping the native pager and labels at full light.
+            stage.background = if (orbit) android.graphics.drawable.ColorDrawable(
+                Color.argb(1f - OrbitForest.BRIGHTNESS, 0f, 0f, 0f)
+            ) else null
+            if (scene == null) (stage.parent as View).invalidate()
+        }
+        scene?.layoutScene(hero, stage.paddingTop, orbit)
+    }
     private val familyVisits by lazy { PhoneVisits(this) { style } }
     private var resumed = false
     private var noteCopy: NoteCopy? = null
@@ -188,7 +201,7 @@ class GardenTrial : Activity() {
         state = lastNonConfigurationInstance as? State ?: State(GardenNavigation(initial))
         stage = FrameLayout(this)
         val root = object : FrameLayout(this) {
-            override fun onDraw(canvas: Canvas) = Plasma.forest(canvas, style)
+            override fun onDraw(canvas: Canvas) = Plasma.forest(canvas, style, orbitForest)
         }
         val manager=getSystemService(android.app.ActivityManager::class.java)
         if(manager.deviceConfigurationInfo.reqGlEsVersion>=0x30000){
@@ -197,7 +210,7 @@ class GardenTrial : Activity() {
         root.setOnApplyWindowInsetsListener { _, insets ->
             val sides = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             stage.setPadding(sides.left, sides.top, sides.right, sides.bottom)
-            scene?.layoutScene(hero,sides.top)
+            layoutForest(orbitForest)
             insets
         }
         root.addView(stage, full, full)
@@ -248,7 +261,7 @@ class GardenTrial : Activity() {
         countBadge = null
         homeOptions = null
         hero = false
-        scene?.layoutScene(false,stage.paddingTop)
+        layoutForest()
         stage.removeAllViews()
         household = factory(this,owner,style,::closePanel).also {
             stage.addView(it,full,full)
@@ -507,7 +520,7 @@ class GardenTrial : Activity() {
             }
         }
         scene?.light(style) ?: stage.rootView.invalidate()
-        scene?.layoutScene(hero,stage.paddingTop)
+        layoutForest()
         stage.removeAllViews()
         stage.addView(ScrollView(this).apply { addView(page, full, wrap) }, full, full)
     }
@@ -1401,7 +1414,7 @@ class GardenTrial : Activity() {
         val map = exploring && liveMode in listOf("Graph","Orbit","Browse")
         hero = exploring && !map && resources.configuration.screenHeightDp > 610 && scene!=null
         scene?.light(style,weather) ?: stage.rootView.invalidate()
-        scene?.layoutScene(hero,stage.paddingTop)
+        layoutForest(exploring && liveMode == "Orbit")
         val page=column().apply {
             setPadding(dp(18),dp(18),dp(18),dp(22))
             background=Plasma.fill(style.panel,dp(30).toFloat())

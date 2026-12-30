@@ -106,6 +106,7 @@ struct Understory: UIViewRepresentable {
   var center: CGFloat
   var lighting = LightingStyle.night
   var weather = GardenWeather.clear
+  var orbit = false
   @Environment(\.scenePhase) private var phase
   @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -124,6 +125,7 @@ struct Understory: UIViewRepresentable {
   func updateUIView(_ view: MTKView, context: Context) {
     let renderer = context.coordinator
     renderer.hero = hero
+    renderer.orbit = orbit
     renderer.center = center
     renderer.targetLight = lighting.light
     renderer.weather = weather
@@ -145,6 +147,7 @@ struct Understory: UIViewRepresentable {
   @MainActor final class Renderer: NSObject, MTKViewDelegate {
     var last: CFTimeInterval?
     var hero = false
+    var orbit = false
     var center: CGFloat = 0
     var reduced = false
     var targetLight = LightingStyle.night.light
@@ -155,6 +158,8 @@ struct Understory: UIViewRepresentable {
     private var visibility: Float = 0
     private var queue: MTLCommandQueue?
     private var pipeline: MTLRenderPipelineState?
+    private var orbitPipeline: MTLRenderPipelineState?
+    private var forest: OrbitForest?
 
     func prepare(_ view: MTKView) {
       guard let device = view.device,
@@ -168,6 +173,7 @@ struct Understory: UIViewRepresentable {
       desc.colorAttachments[0].pixelFormat = view.colorPixelFormat
       queue = device.makeCommandQueue()
       pipeline = try? device.makeRenderPipelineState(descriptor: desc)
+      orbitPipeline = OrbitForest.pipeline(device: device, scene: desc)
       if pipeline != nil && queue != nil { view.delegate = self }
     }
 
@@ -177,13 +183,6 @@ struct Understory: UIViewRepresentable {
       let bounds = view.bounds.size
       guard bounds.width > 0 && bounds.height > 0, let pipeline else { return }
       let scale = min(view.contentScaleFactor, sqrt(900000 / (bounds.height * bounds.width)))
-      let size = CGSize(
-        width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
-      if view.drawableSize != size { view.drawableSize = size }
-      guard let cmd = queue?.makeCommandBuffer(), let pass = view.currentRenderPassDescriptor,
-        let drawable = view.currentDrawable,
-        let encoder = cmd.makeRenderCommandEncoder(descriptor: pass)
-      else { return }
       let now = CACurrentMediaTime()
       let dt = Float(min(0.08, now - (last ?? now)))
       let target: Float = hero ? 1 : 0
@@ -198,19 +197,49 @@ struct Understory: UIViewRepresentable {
       climate = weather.advance(climate, seconds: dt, immediate: reduced || last == nil)
       last = now
       let radius = Float(min(74, bounds.width * 0.18) * scale) * visibility
+      // Let Gyro finish fading before filtering. A reduced-motion change
+      // reaches its target immediately, even when only one frame is drawn.
+      let gyroRadius: Float = radius > 3 ? radius : 0
+      var size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+      if orbit && !hero && gyroRadius == 0 && orbitPipeline != nil {
+        let target = OrbitForest.renderSize(for: size)
+        if forest?.matches(target) != true {
+          forest = OrbitForest(device: pipeline.device, format: view.colorPixelFormat, size: target)
+        }
+        // An unavailable filter or texture leaves the original scene intact.
+        if forest != nil { size = target }
+      } else {
+        forest = nil
+      }
+      let direct = forest == nil
+      if view.framebufferOnly != direct { view.framebufferOnly = direct }
+      if view.drawableSize != size { view.drawableSize = size }
+      guard let cmd = queue?.makeCommandBuffer(), let pass = view.currentRenderPassDescriptor,
+        let drawable = view.currentDrawable else { return }
+      if let forest { pass.colorAttachments[0].texture = forest.texture }
+      guard let encoder = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
       let y = Float((center) / bounds.height)
       let uniforms = [
-        SIMD4<Float>(Float(size.width), Float(size.height), elapsed, radius > 3 ? radius : 0),
+        SIMD4<Float>(Float(size.width), Float(size.height), elapsed, gyroRadius),
         SIMD4<Float>(0.5, y, light[0], light[1]),
         SIMD4<Float>(light[2], light[3], light[4], light[5]),
         climate,
       ]
-      encoder.setRenderPipelineState(pipeline)
+      if let forest, let orbitPipeline {
+        encoder.setRenderPipelineState(orbitPipeline)
+        forest.shade(encoder)
+      } else {
+        encoder.setRenderPipelineState(pipeline)
+      }
       uniforms.withUnsafeBytes { bytes in
         encoder.setFragmentBytes(bytes.baseAddress!, length: bytes.count, index: 0)
       }
       encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
       encoder.endEncoding()
+      if let forest {
+        forest.blur.encode(commandBuffer: cmd, sourceTexture: forest.texture,
+                           destinationTexture: drawable.texture)
+      }
       cmd.present(drawable)
       cmd.commit()
     }

@@ -481,7 +481,7 @@ signing. Leave the variable unset to exercise the separate sample.
 
 The bundled Home browser, SwiftUI trial and Kotlin trial use a [compact
 scene](../../apps/home-scene/plasma.frag) derived from the Qt Understory
-and Gyro studies. This is a single pass. The foreground uses three rotating
+and Gyro studies. Orbit adds a blur pass to the forest. The foreground uses three rotating
 tubes and an occluding sphere. The garden layers folded flowers over haze.
 Qt remains the reference for material and motion. Keep these checks separate
 from the Files logic results.
@@ -497,6 +497,20 @@ from the Files logic results.
    scroll and return from the background. Verify no display work continues
    in a hidden page. Measure the device's frame times and energy use before
    choosing the effects budget. Emulator captures establish appearance only.
+
+4. Check **Graph → Orbit → Next → Browse → Orbit → Graph** with animations
+   disabled. Look for the darker, softer forest behind sharp icons and
+   captions. Turning should keep the lighting steady. Browse and Graph
+   restore the original light. In Qt, put Orbit beside Graph, narrow
+   the window to tabs and check each background again.
+
+On a Metal Mac, check the iPhone blur and brightness against the shipped
+shader in portrait and landscape without pairing a phone. From the repo root run
+
+```sh
+xcrun swiftc -O -swift-version 5 apps/home-ios/trial/OrbitForest.swift apps/home-ios/tests/OrbitForestCheck.swift -o "$TMPDIR/orbit-check"
+"$TMPDIR/orbit-check"
+```
 
 For a dropped first Calendar read on Android, run
 `python3 -B apps/home-android/tests/CalendarFocusCheck.py` in the same SDK environment.

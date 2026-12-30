@@ -5,10 +5,16 @@ layout(std140,binding=0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec4 weatherLight;
+    vec2 orbitAmount;
+    float orbitBrightness;
 };
 layout(binding=1) uniform sampler2D panorama;
+layout(binding=2) uniform sampler2D softened;
 void main() {
+    float amount=qt_TexCoord0.x<.5 ? orbitAmount.x : orbitAmount.y;
     vec3 c=texture(panorama,qt_TexCoord0).rgb;
+    if (amount>0.)
+        c=mix(c,texture(softened,qt_TexCoord0).rgb*orbitBrightness,amount);
     // Palette.surfaces supplies the same premultiplied light as Home and Silver.
     c=c*(1.-weatherLight.a)+weatherLight.rgb*dot(c,vec3(.2126,.7152,.0722));
     fragColor=vec4(c,1.)*qt_Opacity;

@@ -23,7 +23,7 @@
       "level": "ui",
       "require": ["web"],
       "test": "atlas-views",
-      "expect": "Find a Crux on the next page by name. Navigate Home and Library in Orbit, switch to Browse and Meta, open a Crux and return to it by ID. Show a file in its folder on page two and go back to the filtered graph. Center a tag without showing unrelated items while loading.",
+      "expect": "Find a Crux on the next page by name. Navigate Home and Library in Orbit. Check the forest filter and clear icons at wide and phone sizes. Switch to Browse and Meta, open a Crux and return to it by ID. Show a file in its folder on page two and go back to the filtered graph. Center a tag without showing unrelated items while loading.",
       "expected": true
     },
     {

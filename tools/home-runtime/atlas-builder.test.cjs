@@ -529,6 +529,21 @@ test(
     await click(atlas, 'Orbit');
     const orbit = atlas.getByRole('group', { name: 'Orbit', exact: true });
     const front = orbit.locator('button[aria-current="true"]');
+    const orbitLight = async () => {
+      const scene = await front.evaluate((button) => {
+        const forest = document.querySelector('canvas.understory');
+        return {
+          ready: forest.hasAttribute('data-ready'),
+          filter: getComputedStyle(forest).filter,
+          panel: getComputedStyle(button.closest('article')).backgroundColor,
+          mark: getComputedStyle(button.querySelector('svg')).filter,
+        };
+      });
+      const blur = (page.viewportSize().width * 0.75) / 100;
+      assert.equal(scene.filter, scene.ready ? `brightness(0.74) blur(${blur}px)` : 'none');
+      assert.equal(scene.panel === 'rgba(0, 0, 0, 0)', scene.ready);
+      assert.match(scene.mark, /^drop-shadow\(.*\)$/);
+    };
     const centered = async () => {
       await front.waitFor();
       const gaps = await orbit.locator('.orbit-track').evaluate((track) => {
@@ -547,6 +562,7 @@ test(
       assert.ok(Math.min(...gaps) >= 0 && Math.abs(gaps[0] - gaps[1]) < 2, 'Orbit margins ' + gaps);
     };
     await centered();
+    await orbitLight();
     if (
       (await button(orbit, 'Library').getAttribute('aria-current')) !== 'true'
     )
@@ -560,6 +576,7 @@ test(
     const viewport = page.viewportSize();
     await page.setViewportSize({ width: 360, height: 760 });
     await centered();
+    await orbitLight();
     await page.setViewportSize(viewport);
     const first = await front.textContent();
     await front.press('ArrowRight');
@@ -567,6 +584,7 @@ test(
     assert.notEqual(first, second);
     await click(atlas, 'Browse');
     await click(atlas, 'List');
+    assert.equal(await page.locator('canvas.understory').evaluate((el) => getComputedStyle(el).filter), 'none');
     await click(atlas, 'Meta');
     await click(atlas, 'Orbit');
     assert.equal(await front.textContent(), second);

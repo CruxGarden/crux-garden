@@ -17,7 +17,7 @@ internal object Plasma {
         cornerRadius = radius
     }
 
-    fun forest(canvas: Canvas, style: LightingStyle) {
+    fun forest(canvas: Canvas, style: LightingStyle, orbit: Boolean) {
         val w = canvas.width.toFloat()
         val h = canvas.height.toFloat()
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -27,6 +27,8 @@ internal object Plasma {
             p.shader = RadialGradient(w*x, h*y, w*.84f, shade, Color.TRANSPARENT, Shader.TileMode.CLAMP)
             canvas.drawPaint(p)
         }
+        // On low-GPU devices keep only the soft gradients in Orbit.
+        if (orbit) return
         p.shader = null
         val rng = Random(23)
         repeat(110) {

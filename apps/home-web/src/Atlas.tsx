@@ -425,7 +425,7 @@ export function Atlas({
   const versions = entries.filter((n) => n.version && n.parentId === item.id);
   const front = entries.find((n) => n.id === graph.front) ?? entries[0];
   return (
-    <div className="atlas" role="region" aria-label="Atlas">
+    <div className="atlas" data-view={view} role="region" aria-label="Atlas">
       <div className="actions">
         {back && <button onClick={back}>Back</button>}
         {forward && <button onClick={forward}>Forward</button>}

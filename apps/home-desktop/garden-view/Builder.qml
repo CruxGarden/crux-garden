@@ -29,15 +29,15 @@ C.Popup {
         color:studio.classic ? Style.desktop : studio.host.finishColors.inset
         clip:true
         MoodArt { anchors.fill:parent; art:studio.visible ? studio.host.finishColors.art || null : null }
-        ShaderEffect {
+        ForestAtmosphere {
             objectName:"builderAtmosphere"
             visible:!studio.classic && !studio.host.finishColors.art
             anchors.centerIn:parent
             width:Math.max(parent.width,parent.height*16/9)
             height:width*9/16
-            property variant panorama:studio.panorama
-            property vector4d weatherLight:studio.host.finishColors.light
-            fragmentShader:"qrc:/atmosphere.frag.qsb"
+            panorama:studio.panorama
+            weatherLight:studio.host.finishColors.light
+            orbitAmount:studio.picking ? Qt.vector2d(1,1) : Qt.vector2d(0,0)
         }
         Rectangle {
             anchors.fill:parent

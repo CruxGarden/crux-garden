@@ -1706,6 +1706,7 @@ struct LinkedHome: View {
   var body: some View {
     GeometryReader { box in
       let hero = box.size.height > 540 && browsing && (mode == 0 || mode == 2) && !searching
+      let orbit = mode == 3 && browsing && interruption == nil && data?.current?.garden == true
       VStack(spacing: 8) {
         top
         ScrollViewReader { reader in
@@ -1761,7 +1762,8 @@ struct LinkedHome: View {
         .background {
           ZStack {
             well
-            Understory(hero: hero, center: box.safeAreaInsets.top + 132, lighting: style, weather: weather)
+            Understory(hero: hero, center: box.safeAreaInsets.top + 132, lighting: style, weather: weather,
+                       orbit: orbit)
           }.ignoresSafeArea().allowsHitTesting(false)
         }
     }.animation(reduced ? nil : .easeInOut(duration: 0.52), value: mood)

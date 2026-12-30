@@ -2989,7 +2989,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,282 @@
+@@ -5,2 +5,284 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -3000,6 +3000,8 @@
 +    conversationSeconds: .64,
 +    returnSeconds: .46,
 +    readingShade: .12,
++    orbitBrightness: .74,
++    orbitBlurWidth: .0075,
 +    conversationFrost: .87,
 +    replySize: 20,
 +    focusScale: .615,

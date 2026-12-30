@@ -170,7 +170,7 @@
       "level": "ui",
       "require": ["desktop"],
       "test": "builder",
-      "expect": "Create five kinds of work in Builder. Reopen each by identity, edit without duplicating the original and return to a playable quiz from Atlas.",
+      "expect": "Check that only Orbit softens the live forest, including the Builder picker, split panes and tabs. Create five kinds of work in Builder. Reopen each by identity, edit without duplicating the original and return to a playable quiz from Atlas.",
       "expected": ["file", "website", "art", "music", "quiz"]
     },
     {
