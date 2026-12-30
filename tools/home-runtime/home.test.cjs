@@ -8203,3 +8203,98 @@ test('Every installed Atlas destination has a persisted identity, placement and 
   }
   assert.deepEqual(reached, new Set(Object.values(places).map((p) => p.id)));
 });
+
+test('Note versions require separate phone permission and restore only the reviewed revision', async (t) => {
+  const { devices, call, code, host, home } = await phoneSession(t);
+  const { token } = await call('/api/pair', code, {});
+  const shelf = () => call('/api/shelf', token);
+  const initial = await shelf();
+  const create = async title => call('/api/shelf', token, {
+    op: 'create', id: initial.items[0].id, garden: false, title,
+    revision: (await shelf()).revision, text: 'Old text',
+  });
+  const { focus: cruxId } = await create('Draft');
+  const other = await create('Other');
+  const { revision } = await shelf();
+  const mark = { op: 'mark', cruxId, revision, title: 'First' };
+  const send = (body, key = token) => call('/api/note-version', key, body);
+  const atlas = id => call('/api/atlas?compact=1&id=' + id, token);
+  assert.equal((await send(mark)).status, 403);
+  assert.equal((await atlas(cruxId)).noteVersions, undefined);
+  const [{ id }] = (await devices()).devices;
+  const grant = enabled => devices({ op: 'noteVersions', id, enabled });
+  await grant(true);
+  assert.equal((await atlas(cruxId)).noteVersions, 'edit');
+  assert.equal((await send({ ...mark, op: 'open' })).status, 400);
+  assert.equal((await send({ ...mark, title: ' ' })).status, 400);
+  assert.equal((await send({ ...mark, path: 'note.txt' })).status, 400);
+  const saved = await send(mark);
+  assert.equal(saved.status, 200);
+  const { snapshotId } = saved;
+  const edit = async text => call('/api/shelf', token, {
+    op: 'edit', id: cruxId, revision: (await shelf()).revision, text,
+  });
+  const working = await edit('New text');
+  const read = { op: 'version', cruxId, snapshotId, revision: working.revision };
+  const details = await atlas(snapshotId);
+  assert.equal(details.detail.version, true);
+  assert.doesNotMatch(JSON.stringify(details), /Old text|New text/);
+  assert.equal((await send({ ...read, cruxId: other.focus })).status, 409);
+  // A comparison authorized before revocation cannot piggyback on a fresh grant.
+  const runtimePrototype = require(runtime).LocalGraphRuntime.prototype;
+  const readFile = runtimePrototype.readFileContent;
+  let replaced = false;
+  const pendingRead = t.mock.method(runtimePrototype, 'readFileContent', async function (request, store) {
+    const data = await readFile.call(this, request, store);
+    if (!replaced && request.cruxId === snapshotId) {
+      replaced = true;
+      await grant(false);
+      await grant(true);
+    }
+    return data;
+  });
+  assert.deepEqual(await send(read), { status: 403 });
+  pendingRead.mock.restore();
+  assert.ok(replaced);
+  const pair = await send(read);
+  assert.equal(pair.text, 'Old text');
+  assert.equal(pair.current, 'New text');
+  const invite = await devices({ op: 'invite', host, name: 'Reader', edit: false });
+  const reader = await call('/api/pair', invite.code.split(':').pop(), {});
+  const second = (await devices()).devices.find(d => d.name === 'Reader');
+  assert.equal((await send(read, reader.token)).status, 403);
+  await devices({ op: 'noteVersions', id: second.id, enabled: true });
+  assert.equal((await send(read, reader.token)).text, 'Old text');
+  const restore = { ...read, op: 'restoreVersion' };
+  assert.equal((await send(restore, reader.token)).status, 403);
+  assert.equal((await send(mark, reader.token)).status, 403);
+  const latest = await edit('Latest text');
+  assert.equal((await send(restore)).status, 409);
+  restore.revision = latest.revision;
+  await grant(false);
+  assert.equal((await send(restore)).status, 403);
+  assert.equal((await send({ ...read, revision: latest.revision })).status, 403);
+  const url = new URL(home.url);
+  const owner = body => fetch(url.origin + '/api/note-version', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + url.hash.slice(1),
+      'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const review = await owner({ ...restore, op: 'version' });
+  assert.equal(review.headers.get('cache-control'), 'no-store');
+  assert.equal((await review.json()).current, 'Latest text');
+  assert.equal((await owner(restore)).status, 200);
+  assert.equal((await shelf()).items.find(item => item.id === cruxId).text, 'Old text');
+  const choice = await call('/api/note-targets?query=Settings', token);
+  const note = 'See\n[[' + choice.items[0].path + ']]';
+  const linked = await edit(note);
+  const frozen = await owner({ ...mark, title: 'Link', revision: linked.revision });
+  const linkId = (await frozen.json()).snapshotId;
+  const changed = await edit('Another day');
+  const frozenNote = { ...read, snapshotId: linkId, revision: changed.revision };
+  assert.deepEqual(await (await owner(frozenNote)).json(), {
+    text: 'See\n↗ Settings', current: 'Another day', identical: false,
+  });
+  assert.equal((await owner({ ...frozenNote, op: 'restoreVersion' })).status, 200);
+  assert.equal((await shelf()).items.find(item => item.id === cruxId).text, note);
+  assert.equal((await call('/api/atlas-app', token, { action: 'read', id: cruxId, revision })).status, 403);
+});

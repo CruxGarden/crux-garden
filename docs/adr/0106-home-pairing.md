@@ -72,6 +72,12 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 
 **December 19.** The [Home service](../../apps/home-desktop/garden-view/home.cjs) serializes device permission changes separately from SQLite operations. Waiting for a pending preview before processing a revocation would let the preview leave Home first. Check the grant at admission, before executing queued work and immediately before sending the response. A revoked device receives no response body or loses the connection if the listener closes. Revocation cannot recall delivered data or reverse an accepted mutation.
 
+## Saved note versions
+
+The local owner can independently grant a paired phone access to earlier note text in Devices. This defaults to off for new and existing pairings. Only a live grant may use `POST /api/note-version`. The compact Atlas page may advertise read or edit access but never includes saved text. Read permission allows comparison. Saving or restoring requires edit permission as well. No phone can grant itself history, open a local app editor or change Apps shortcuts.
+
+The server checks the device record at the beginning and end of the request. A replacement record invalidates even an in-flight comparison. Writes enter the file owner queue before acquiring the grant queue, and check for revocation again there. A stale revision, hidden note or mismatched Growth edge cannot restore content. The client chooses an ID and confirms the restore. Only the API reads the original bytes and records the recovery state. A grant withdrawal cannot recall a comparison that already reached a phone.
+
 ## Calendar on a personal phone
 
 **December 26 · Current schedule.** On all four clients a historical due or snoozed entry can open a later active occurrence of the same schedule in Month. Show the current name and delivery time separately from the preserved event. Keep same-occurrence deliveries distinct. Do not infer a match from the title or jump to an older or cancelled item.

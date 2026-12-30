@@ -63,7 +63,10 @@ class GardenTrial : Activity() {
     private var resumed = false
     private var noteCopy: NoteCopy? = null
     private var filePreview: PhonePreview? = null
+    private var versionDialog: android.app.AlertDialog? = null
     private fun closePreview() {
+        versionDialog?.dismiss()
+        versionDialog = null
         filePreview?.close()
         filePreview = null
     }
@@ -174,6 +177,9 @@ class GardenTrial : Activity() {
     override fun onBackPressed() = back()
 
     private var household: HouseholdPanel? = null
+    private fun openCalendar() = openPanel { host, owner, colors, close ->
+        CalendarPanel(host, owner, colors, close, filesDue)
+    }
     private fun openPanel(factory: (Activity,HomeLink,LightingStyle,() -> Unit) -> HouseholdPanel) {
         val owner = link ?: return
         if(pending || !exploring || household != null) return
@@ -840,6 +846,81 @@ class GardenTrial : Activity() {
             ellipsize=android.text.TextUtils.TruncateAt.END
         }
     }
+    private fun noteVersion(note: String, saved: String?, revision: String, canEdit: Boolean) {
+        val owner = link ?: return
+        val page = snapshot ?: return
+        if (pending || versionDialog?.isShowing == true) return
+        fun request(op: String) = JSONObject().put("op", op).put("cruxId", note)
+            .put("revision", revision).put("snapshotId", saved)
+        fun message(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+        fun write(body: JSONObject) {
+            if (link !== owner || snapshot !== page || !canEdit) return
+            exchange {
+                val result = try {
+                    owner.call("/api/note-version", body)
+                } catch (e: HomeLink.Failure) {
+                    if (e.status != 403 && e.status != 409) throw e
+                    runOnUiThread { message("Note or sharing changed. Review the latest note.") }
+                    readLive(note, mode="Meta")
+                    return@exchange
+                }
+                owner.history.clear()
+                readLive(result.optString("snapshotId", note), mode="Meta", follow=true)
+            }
+        }
+        if (saved == null) {
+            val field = EditText(this).apply {
+                hint = "Version name"
+                isSingleLine = true
+                isSaveEnabled = false
+                filters = arrayOf(android.text.InputFilter.LengthFilter(120))
+            }
+            versionDialog = android.app.AlertDialog.Builder(this).setTitle("Save version")
+                .setView(field).setNegativeButton("Cancel", null)
+                .setPositiveButton("Save") { _, _ ->
+                    val title = field.text.toString().trim()
+                    if (title.isEmpty()) message("Give the version a name.")
+                    else write(request("mark").put("title", title))
+                }.showStyled(style)
+            return
+        }
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Compare with current")
+            .setMessage("Opening saved text…").setNegativeButton("Close", null)
+            .setPositiveButton("Restore this version", null).showStyled(style)
+        versionDialog = dialog
+        val restore = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+        restore.visibility = View.GONE
+        Thread {
+            val result = runCatching { owner.call("/api/note-version", request("version")) }
+            runOnUiThread {
+                if (!resumed || !dialog.isShowing || owner !== link || page !== snapshot) return@runOnUiThread
+                val pair = result.getOrNull()
+                if (pair == null) {
+                    dialog.setMessage("Couldn’t compare. Refresh the note and check version sharing on Home.")
+                    return@runOnUiThread
+                }
+                val text = pair.getString("text")
+                val current = pair.getString("current")
+                val identical = pair.optBoolean("identical")
+                val second = if (identical) "Matches the current note."
+                    else if (text == current) "The visible text matches, but the links or formatting differ."
+                    else "Current text\n" + current.ifEmpty { "Empty note" }
+                dialog.setMessage("Saved text\n" + text.ifEmpty { "Empty note" } + "\n\n" + second)
+                if (canEdit && !identical) {
+                    restore.visibility = View.VISIBLE
+                    restore.setOnClickListener {
+                        dialog.dismiss()
+                        versionDialog = android.app.AlertDialog.Builder(this)
+                            .setTitle("Replace the current note?")
+                            .setMessage("Home keeps a recovery copy of the current text.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Restore") { _, _ -> write(request("restoreVersion")) }
+                            .showStyled(style)
+                    }
+                }
+            }
+        }.start()
+    }
     private fun pickLink(add: (JSONObject) -> Unit) {
         val owner = link ?: return
         val form = column()
@@ -1028,9 +1109,7 @@ class GardenTrial : Activity() {
                                 }
                             }
                         }
-                        item("Calendar") { openPanel { host, owner, colors, close ->
-                            CalendarPanel(host, owner, colors, close, filesDue)
-                        } }
+                        item("Calendar") { openCalendar() }
                         item("Visit family") { familyVisits.open() }
                         item(familyVisits.assistedLabel) { familyVisits.chooseMeeting() }
                         item("Smart Home") { openPanel(::SmartHomePanel) }
@@ -1297,6 +1376,26 @@ class GardenTrial : Activity() {
                     if(saved && item.parent!=null) {
                         gap()
                         control("View current"){exchange{readLive(item.parent,mode="Meta",follow=true)}}
+                    }
+                    if (place != null) when (meta.optString("role")) {
+                        "calendar" -> control("Open Calendar") { openCalendar() }
+                        "smartHome" -> control("Open Smart Home") { openPanel(::SmartHomePanel) }
+                        "visit" -> control("Visit family") { familyVisits.open() }
+                        "settings" -> control("Phone settings") { homeOptions?.performClick() }
+                        "mood" -> control("Lighting and weather") { homeOptions?.performClick() }
+                    }
+                    val access = data.optString("noteVersions")
+                    if (saved && item.parent != null && access in listOf("edit", "read")) {
+                        gap()
+                        control("Compare with current") {
+                            noteVersion(item.parent, item.id, revision, access == "edit")
+                        }
+                    } else if (!saved && meta.optBoolean("note") && access == "edit") {
+                        gap()
+                        control("Save version") { noteVersion(item.id, null, revision, true) }
+                    } else if (saved && access.isEmpty()) {
+                        gap()
+                        page.addView(label("To compare, ask the Home owner to share note versions in Devices.", 15, style.quiet))
                     }
                     val ancestors=meta.optJSONArray("ancestors")
                     if(ancestors!=null && ancestors.length()>0) {

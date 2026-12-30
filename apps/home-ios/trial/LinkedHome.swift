@@ -283,6 +283,7 @@ private struct Shelf: Decodable {
   let revision, focus: String
   let items: [Row]
   let shelf: Page?
+  let noteVersions: String?
   let detail: AtlasDetail?
   let place: AtlasPlace?
   var current: Row? { items.first { $0.id == focus } ?? items.first }
@@ -292,6 +293,86 @@ private struct Shelf: Decodable {
     return shelf.ids.compactMap { byId[$0] }
   }
 }
+private struct NoteVersionReply: Decodable {
+  let snapshotId, id, current, text: String?
+  let identical: Bool?
+}
+
+private struct NoteVersions: View {
+  let link: Link
+  let note: String
+  let snapshot: String?
+  let revision: String
+  let canEdit: Bool
+  let style: LightingStyle
+  let save: ([String: String]) -> Void
+  @Environment(\.scenePhase) private var phase
+  @State private var naming = false
+  @State private var title = ""
+  @State private var comparing = false
+  @State private var pair: NoteVersionReply?
+  @State private var confirming = false
+  @State private var failed = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if let snapshot {
+        if comparing {
+          if let current = pair?.current, let text = pair?.text {
+            Text("Saved text").font(.headline)
+            Text(verbatim: text.isEmpty ? "Empty note" : text)
+            if pair?.identical == true {
+              Text("Matches the current note.")
+            } else {
+              if current == text { Text("The visible text matches, but the links or formatting differ.") }
+              Text("Current text").font(.headline)
+              Text(verbatim: current.isEmpty ? "Empty note" : current)
+              if canEdit {
+                Button("Restore this version") { confirming = true }
+                  .alert("Replace the current note?", isPresented: $confirming) {
+                    Button("Restore", role: .destructive) {
+                      save(["op": "restoreVersion", "snapshotId": snapshot])
+                    }
+                    Button("Cancel", role: .cancel) {}
+                  } message: { Text("Home keeps a recovery copy of the current text.") }
+              }
+            }
+          } else if failed {
+            Text("Couldn’t compare. Refresh the note and check version sharing on Home.")
+          } else { ProgressView() }
+          Button("Close comparison") { comparing = false; pair = nil }
+        } else {
+          Button("Compare with current") { failed = false; comparing = true }
+        }
+      } else if canEdit {
+        if naming {
+          PlasmaInput("Version name", text: $title, style: style)
+          let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+          Button("Save version") { save(["op": "mark", "title": name]) }
+            .disabled(name.isEmpty || name.utf16.count > 120)
+          Button("Cancel") { naming = false }
+        } else {
+          Button("Save version") { naming = true }
+        }
+      }
+    }
+    .buttonStyle(PlasmaButton(style: style))
+    .onChange(of: phase) {
+      if phase != .active { confirming = false; comparing = false; pair = nil }
+    }
+    .task(id: comparing) {
+      guard comparing, let snapshot else { return }
+      do {
+        let reply: NoteVersionReply = try await link.call("/api/note-version", body: [
+          "op": "version", "cruxId": note, "revision": revision, "snapshotId": snapshot,
+        ])
+        guard !Task.isCancelled, phase == .active else { return }
+        pair = reply
+      } catch { if !Task.isCancelled { failed = true } }
+    }
+  }
+}
+
 private struct Place: Decodable, Identifiable {
   let id, title: String
   let parent: String?
@@ -888,12 +969,99 @@ struct LinkedHome: View {
     }
   }
 
+  @ViewBuilder private var visitOptions: some View {
+    if visits.waiting != nil {
+      Button("Stop listening", systemImage: "bell.slash") { visits.close() }
+    } else {
+      Button("Visit family", systemImage: "video") { visits.open() }
+      Button("Use a visit file…", systemImage: "doc.badge.plus") { visits.selectProfile() }
+    }
+  }
+
+  @ViewBuilder private var moodOptions: some View {
+    Menu("Lighting", systemImage: "sun.max") {
+      Picker("Lighting", selection: Binding(get: { mood }, set: { next in
+        if next == GardenLighting.local.key { localHour = LightingStyle.clockHour() }
+        mood = next
+      })) {
+        ForEach(GardenLighting.allCases, id: \.self) { mode in
+          Text(mode.rawValue).tag(mode.key)
+        }
+      }
+    }
+    Menu("Weather · " + weather.rawValue, systemImage: "cloud") {
+      Picker("Weather", selection: $weather) {
+        ForEach(GardenWeather.allCases, id: \.self) { choice in
+          Text(choice.rawValue).tag(choice)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var phoneOptions: some View {
+    visitOptions
+    Button("Smart Home", systemImage: "house") { household = .appliances }
+    moodOptions
+    Button("Refresh", systemImage: "arrow.clockwise") {
+      browse(data?.focus ?? "", data?.shelf?.start ?? 0, query, mode, group: graphStart)
+    }
+    if link?.manage == true { Button("Trash", systemImage: "trash") { trash() } }
+    Button("Forget on this phone", role: .destructive, action: forget)
+  }
+
+  @ViewBuilder private func openTool(_ role: String?) -> some View {
+    switch role {
+    case "calendar":
+      Button("Open Calendar", systemImage: "calendar") { household = .calendar }
+    case "smartHome":
+      Button("Open Smart Home", systemImage: "house") { household = .appliances }
+    case "visit":
+      visitOptions
+    case "settings":
+      Menu("Phone settings", systemImage: "gearshape") { phoneOptions }
+    case "mood":
+      moodOptions
+    default:
+      EmptyView()
+    }
+  }
+
   @ViewBuilder private func content(_ data: Shelf, _ item: Shelf.Row) -> some View {
     if let meta = data.detail {
       Text(meta.version ? "Saved version" : data.place?.app == nil ? meta.kind(folder: item.garden) : "App").font(.headline)
+      if data.place != nil {
+        openTool(meta.role).buttonStyle(PlasmaButton(style: style)).disabled(busy)
+      }
       if meta.version, let parent = item.parent {
         Button("View current") { browse(parent, 0, "", 2, follow: true) }
           .buttonStyle(PlasmaButton(style: style))
+      }
+      if let link, let access = data.noteVersions, meta.version || meta.note {
+        let note = meta.version ? item.parent ?? "" : item.id
+        NoteVersions(link: link, note: note, snapshot: meta.version ? item.id : nil,
+                     revision: data.revision, canEdit: access == "edit", style: style) { fields in
+          let previous = location
+          perform {
+            do {
+              var command = fields
+              command["cruxId"] = note
+              command["revision"] = data.revision
+              let result: NoteVersionReply = try await link.call("/api/note-version", body: command)
+              guard let id = result.snapshotId ?? result.id else { throw LinkError.rejected }
+              lastSave = nil
+              try await read(link, id, 0, "", 2)
+              history.follow(from: previous, to: location)
+            } catch LinkError.access {
+              try await read(link, note, 0, "", 2)
+              notice = "Version access changed. Check sharing on Home."
+            } catch LinkError.conflict {
+              try await read(link, note, 0, "", 2)
+              notice = "Note changed. Review the latest text."
+            }
+          }
+        }.id(item.id + data.revision)
+      } else if meta.version {
+        Text("To compare, ask the Home owner to share note versions in Devices.").foregroundStyle(quiet)
       }
       if let ancestors = meta.ancestors, !ancestors.isEmpty {
         VStack(alignment: .leading, spacing: 0) {
@@ -1309,35 +1477,7 @@ struct LinkedHome: View {
         .buttonStyle(PlasmaButton(style: style, compact: true))
         .disabled(busy)
         Menu {
-          if visits.waiting != nil {
-            Button("Stop listening", systemImage: "bell.slash") { visits.close() }
-          } else {
-            Button("Visit family", systemImage: "video") { visits.open() }
-            Button("Use a visit file…", systemImage: "doc.badge.plus") { visits.selectProfile() }
-          }
-          Button("Smart Home", systemImage: "house") { household = .appliances }
-          Menu("Lighting", systemImage: "sun.max") {
-            Picker("Lighting", selection: Binding(get: { mood }, set: { next in
-              if next == GardenLighting.local.key { localHour = LightingStyle.clockHour() }
-              mood = next
-            })) {
-              ForEach(GardenLighting.allCases, id: \.self) { mode in
-                Text(mode.rawValue).tag(mode.key)
-              }
-            }
-          }
-          Menu("Weather · " + weather.rawValue, systemImage: "cloud") {
-            Picker("Weather", selection: $weather) {
-              ForEach(GardenWeather.allCases, id: \.self) { choice in
-                Text(choice.rawValue).tag(choice)
-              }
-            }
-          }
-          Button("Refresh", systemImage: "arrow.clockwise") {
-            browse(data?.focus ?? "", data?.shelf?.start ?? 0, query, mode, group: graphStart)
-          }
-          if link?.manage == true { Button("Trash", systemImage: "trash") { trash() } }
-          Button("Forget on this phone", role: .destructive, action: forget)
+          phoneOptions
         } label: {
           Image(systemName: "ellipsis").frame(width: 44, height: 44)
         }

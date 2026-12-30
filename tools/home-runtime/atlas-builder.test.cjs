@@ -627,6 +627,11 @@ test('Web note links show the current icon and name, open Atlas and return to th
   await click(links, 'Settings');
   const atlas = page.getByRole('region', { name:'Atlas', exact:true });
   await atlas.getByRole('heading', { name:'Settings', exact:true }).waitFor();
+  const devices = page.getByRole('dialog', { name: 'Devices' });
+  assert.equal(await devices.count(), 0);
+  await click(atlas, 'Manage devices');
+  await click(devices, 'Done');
+  await button(atlas, 'Manage devices').waitFor();
   await click(atlas, 'Back');
   await click(page, 'Edit note');
   assert.equal(await page.locator('textarea').inputValue(), 'Look here.');
@@ -646,4 +651,116 @@ test('Web note links show the current icon and name, open Atlas and return to th
   await click(page, 'Save');
   await button(page, 'Edit note').waitFor();
   assert.equal(await links.count(), 0);
+});
+
+test('Web Atlas builds an app, edits the same Crux and manages its shortcut', { timeout: 45000 }, async (t) => {
+  const owner = await profile(t);
+  const browser = await visitBrowser(t);
+  t.after(() => closeVisitBrowser(browser));
+  const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 0.5 });
+  page.setDefaultTimeout(8000);
+  await page.goto(owner.home.url);
+  await click(page, 'Atlas');
+  const places = page.getByRole('group', { name: 'Places', exact: true });
+  await click(places, 'Apps');
+  await click(page, 'New app');
+  const editor = page.getByRole('dialog', { name: 'Build an app' });
+  await editor.getByLabel('App name').fill('Field trip');
+  await editor.getByLabel('App design').fill('# Sky\n> Unknown');
+  assert.equal(await button(editor, 'Save in Library').isDisabled(), true);
+  await editor.getByLabel('App design').fill('# Sky\n= Birds');
+  await click(editor, 'Increase Birds');
+  await click(editor, 'Save in Library');
+  await button(page, 'Add to Apps').waitFor();
+  const [project] = await owner.projects();
+  assert.equal(project.title, 'Field trip');
+  assert.equal((await owner.read(project.id)).body, '# Sky\n= Birds');
+  await click(page, 'Add to Apps');
+  await button(page, 'Remove from Apps').waitFor();
+  await click(places, 'Apps');
+  await click(page.getByRole('group', { name: 'Added to Apps' }), 'Field trip');
+  await click(page, 'Edit app');
+  await editor.getByLabel('App design').fill('# Sky\n= Clouds');
+  await click(editor, 'Save in Library');
+  await page.getByText('Saved in Library.').waitFor();
+  await click(page, 'Run app');
+  await click(page, 'Increase Clouds');
+  await click(page, 'Close app');
+  await click(page, 'Remove from Apps');
+  await button(page, 'Add to Apps').waitFor();
+  assert.deepEqual((await owner.projects()).map(item => item.id), [project.id]);
+  const kept = await owner.read(project.id);
+  assert.equal(kept.pinned, false);
+  assert.equal(kept.body, '# Sky\n= Clouds');
+});
+
+test('Atlas app commands reject stale writes, pasted visitor IDs and other origins', async (t) => {
+  const owner = await profile(t);
+  const url = new URL(owner.home.url);
+  const send = (command, origin = url.origin) => fetch(url.origin + '/api/atlas-app', {
+    method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + url.hash.slice(1),
+      'Content-Type': 'application/json' }, body: JSON.stringify(command),
+  });
+  const revision = () => owner.home.request({ op: 'read' }).then(state => state.revision);
+  const create = { action: 'create', title: 'Sky', body: '# Birds\n= Jays', revision: await revision() };
+  assert.equal((await send(create, 'https://example.invalid')).status, 403);
+  assert.equal((await send({ ...create, id: 'other' })).status, 400);
+  assert.equal((await send({ ...create, body: '<script>bad()</script>' })).status, 422);
+  const copy = await fetch(url.origin + '/api/builder-project', {
+    method: 'POST', headers: { Origin: url.origin, Authorization: 'Bearer ' + url.hash.slice(1),
+      'Content-Type': 'application/json' }, body: JSON.stringify({
+        action: 'save', confirm: true, title: 'Guest copy', kind: 'app', body: '# Sky\n= Clouds',
+      }),
+  });
+  assert.equal(copy.status, 200);
+  const { id } = await copy.json();
+  assert.equal((await send(create)).status, 409);
+  for (const action of ['read', 'addToApps', 'removeFromApps', 'save']) {
+    const command = { action, revision: await revision(), id, ...(action === 'save' && { body: create.body }) };
+    assert.equal((await send(command)).status, 409);
+  }
+  assert.equal((await owner.read(id)).fromConnect, true);
+  assert.equal((await owner.read(id)).body, '# Sky\n= Clouds');
+});
+
+test('Web Atlas opens tools only by installed role and explicit user action', { timeout: 45000 }, async (t) => {
+  const { home } = await profile(t);
+  const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
+  const { revision } = await home.request({ op: 'read' });
+  const address = role => '[[/garden/' + ids.apps + '/crux/' + ids[role] + ']]';
+  const shortcuts = await home.request({
+    op: 'create', id: ids.library, revision,
+    value: { title: 'Calendar', description: ['My shortcuts', ...['calendar','smartHome','visit'].map(address)].join('\n') },
+  });
+  assert.ifError(shortcuts.error);
+  const browser = await visitBrowser(t);
+  t.after(() => closeVisitBrowser(browser));
+  const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 0.5 });
+  page.setDefaultTimeout(8000);
+  await page.goto(home.url);
+  const files = page.getByRole('region', { name: 'Files' });
+  const atlas = page.getByRole('region', { name: 'Atlas', exact: true });
+  const links = page.getByRole('group', { name: 'Note links' });
+  await click(files, 'Calendar');
+  await click(page, 'Atlas');
+  await atlas.getByRole('heading', { name: 'Calendar', exact: true }).waitFor();
+  assert.equal(await button(atlas, 'Open Calendar').count(), 0);
+  await click(atlas, 'Open in Files');
+  for (const [target, action, title] of [
+    ['Calendar', 'Open Calendar', 'Calendar'],
+    ['Smart Home', 'Open Smart Home', 'Smart Home'],
+    ['Connect', 'Visit family', 'Visit another Garden'],
+  ]) {
+    await click(links, target);
+    await button(atlas, action).waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    await click(atlas, action);
+    const tool = page.getByRole('dialog', { name: title, exact: true });
+    await tool.waitFor();
+    await page.keyboard.press('Escape');
+    await tool.waitFor({ state: 'hidden' });
+    await atlas.getByRole('heading', { name: target, exact: true }).waitFor();
+    await click(atlas, 'Back');
+    await links.waitFor();
+  }
 });

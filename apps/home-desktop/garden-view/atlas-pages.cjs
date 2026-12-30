@@ -505,7 +505,7 @@ async function atlasPages(
     }
     return { original: text, body, attachments };
   }
-  async function noteLinks(text) {
+  async function noteLinks(text, inline = false) {
     if (typeof text !== 'string' || !text.includes('/garden/')) return {};
     const parts = [];
     const links = new Map();
@@ -525,10 +525,10 @@ async function atlasPages(
       const item = links.get(raw);
       // A link on its own line is already labeled by its button. Keep
       // the label in running prose so the sentence still makes sense.
-      const line = (match.index === 0 || text[match.index - 1] === '\n') &&
+      const line = !inline && (match.index === 0 || text[match.index - 1] === '\n') &&
         (match.index + raw.length === text.length || text[match.index + raw.length] === '\n');
       parts.push(text.slice(offset, line && match.index > 0 ? match.index - 1 : match.index),
-        line ? '' : item.title ?? 'Unavailable link');
+        line ? '' : (inline ? '↗ ' : '') + (item.title ?? 'Unavailable link'));
       offset = match.index + raw.length;
     }
     return links.size ? { links: [...links.values()], displayText: parts.join('') + text.slice(offset) } : {};

@@ -2,7 +2,7 @@ import { useTimerBell, watchCalendar } from './TimerBell';
 import { CalendarMonth, sameDay } from './CalendarMonth';
 import { GyroRequest } from './GyroRequest';
 import { expiredMessage } from './useHomeRead';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 
 type Entry = {
   id: string;
@@ -333,7 +333,10 @@ type TimerStart = {
   label: string;
 };
 
-export function Household({ token }: { token: string }) {
+export function Household({ token, launcher }: {
+  token: string;
+  launcher?: React.Ref<(target: Area) => void>;
+}) {
   const panel = useRef<HTMLDialogElement>(null);
   const [visible, setVisible] = useState(false);
   const [area, show] = useState<Area>('agenda');
@@ -693,6 +696,9 @@ export function Household({ token }: { token: string }) {
     if (!panel.current?.open) panel.current?.showModal();
     void run(target, { op: target === 'agenda' ? 'list' : 'status' });
   }
+  useImperativeHandle(launcher, () => (target) => {
+    if (!pending) open(target);
+  });
   function act(op: string, item: Entry) {
     void run('agenda', {
       op,

@@ -2230,6 +2230,15 @@ test('Calendar permission is separate from Files, revocable and confirmed by Hom
   const calendar = (data = { op: 'list' }) => phone('/api/agenda', token, data);
   const denied = { status: 403, body: '' };
   const device = page.getByRole('region', { name: 'My phone' });
+  await press('Share note versions');
+  await press('Cancel');
+  await device.getByText(/Note versions · Private/).waitFor();
+  await press('Share note versions');
+  await press('Allow note versions');
+  await device.getByText(/Note versions · Shared/).waitFor();
+  assert.deepEqual(await calendar(), denied);
+  await press('Stop sharing note versions');
+  await device.getByText(/Note versions · Private/).waitFor();
   await press('Share previews');
   await press('Cancel');
   await device.getByText(/Previews · Private/).waitFor();
@@ -4398,4 +4407,44 @@ test('Files saves a verified note copy from search and cancels stale downloads',
   t.diagnostic('FILES_UI ' + JSON.stringify({ 'local-copy': [downloads.length, errors.length] }));
   assert.equal(downloads.length, 2);
   assert.deepEqual(errors, []);
+});
+
+test('Atlas saves, compares and restores a note through the local Home browser', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'atlas-note-history-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const state = await home.request({ op: 'read' });
+  const note = await home.request({ op: 'create', id: state.rows[0].id, windowed: true,
+    revision: state.revision, value: { title: 'Evening', description: 'Earlier' } });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ ...interactive, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(6000);
+  await page.goto(home.url);
+  const click = name => page.getByRole('button', { name, exact: true }).first().click();
+  await click('Evening');
+  await click('Atlas');
+  await click('Meta');
+  await click('Save version');
+  await page.getByLabel('Version name').fill('Before dinner');
+  await click('Save version');
+  await page.getByRole('heading', { name: 'Before dinner', exact: true }).waitFor();
+  const latest = await home.request({ op: 'read' });
+  const refreshed = page.waitForResponse(async response => response.url().includes('/api/atlas?') &&
+    (await response.json()).revision !== latest.revision);
+  const edited = await home.request({ op: 'edit', id: note.focus,
+    revision: latest.revision, value: 'Later' });
+  assert.ifError(edited.error);
+  await refreshed;
+  await click('Compare with current');
+  await page.getByText('Earlier', { exact: true }).waitFor();
+  await page.getByText('Later', { exact: true }).waitFor();
+  page.once('dialog', dialog => dialog.dismiss());
+  await click('Restore this version');
+  page.once('dialog', dialog => dialog.accept());
+  await click('Restore this version');
+  await page.getByRole('heading', { name: 'Evening', exact: true }).waitFor();
+  const after = await home.request({ op: 'read' });
+  assert.equal(after.rows.find(row => row.id === note.focus).description, 'Earlier');
 });

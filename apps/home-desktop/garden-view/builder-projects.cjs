@@ -23,13 +23,7 @@ function confirmedProject(input) {
   if (music) keys.push('voice');
   if (
     Object.keys(input).some((key) => !keys.includes(key)) ||
-    typeof title !== 'string' ||
-    !title.isWellFormed() ||
-    !title.trim() ||
-    title.length > 120 ||
-    /[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(
-      title,
-    ) ||
+    !validTitle(title) ||
     !validSource(kind, body)
   )
     return;
@@ -43,6 +37,18 @@ function confirmedProject(input) {
     body,
     ...(music && { voice }),
   };
+}
+
+function validTitle(title) {
+  return !(
+    typeof title !== 'string' ||
+    !title.isWellFormed() ||
+    !title.trim() ||
+    title.length > 120 ||
+    /[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(
+      title,
+    )
+  );
 }
 
 function validSource(kind, body) {
@@ -278,4 +284,5 @@ module.exports = {
   validSource,
   voices,
   confirmedProject,
+  validTitle,
 };

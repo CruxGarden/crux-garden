@@ -13,12 +13,20 @@ def observe(work, target):
     runtime = str(build_kit(work) / 'src/runtime')
     if target == 'web':
         report = run('node', '--test', '--test-reporter=tap',
-                     '--test-name-pattern=^(Atlas app drafts|Web Atlas opens|Web Atlas keeps|Web Atlas separates)',
+                     '--test-name-pattern=^(Atlas app drafts|Web Atlas |Web note links|Atlas app commands)',
                      'tools/home-runtime/atlas-builder.test.cjs', HOME_RUNTIME=runtime)
+        report += '\n' + run('node', '--test', '--test-reporter=tap',
+                            '--test-name-pattern=^Atlas saves, compares',
+                            'tools/home-runtime/browser.test.cjs', HOME_RUNTIME=runtime)
         passed = [line for line in report.splitlines() if line.startswith('ok ') and '# SKIP' not in line]
         return {'app-graft': all(any(name in line for line in passed) for name in
-                                 ('Atlas app drafts', 'Web Atlas opens')),
+                                 ('Atlas app drafts', 'Web Atlas opens the same app')),
                 'atlas-views': any('Web Atlas keeps' in line for line in passed),
+                'app-author': all(any(name in line for line in passed) for name in
+                                  ('Web Atlas builds', 'Atlas app commands')),
+                'note-links': all(any(name in line for line in passed) for name in
+                                  ('Web note links', 'Web Atlas opens tools')),
+                'note-history': any('Atlas saves, compares' in line for line in passed),
                 'saved-versions': any('Web Atlas separates' in line for line in passed)}
     client = {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]
     folder = work / 'trial'
@@ -29,7 +37,8 @@ def observe(work, target):
             **{f'GARDEN_{client.upper()}_OUTPUT': str(folder)})
     except (RuntimeError, subprocess.TimeoutExpired):
         raise RuntimeError(f'{client} paired app check failed') from None
-    return {'app-player': (folder / 'app-player.png').is_file()}
+    return {'app-player': (folder / 'app-player.png').is_file(),
+            'linked-note-history': (folder / 'note-history.png').is_file()}
 
 
 if __name__ == '__main__':

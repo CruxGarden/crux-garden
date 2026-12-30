@@ -1448,3 +1448,12 @@ nav button[aria-current='page']:disabled {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+
+dialog.atlas-editor {
+  width: min(48rem, 94vw);
+  max-width: 94vw;
+  max-height: 90dvh;
+  overflow: auto;
+}
+.atlas-editor label { margin-block: 1rem; }
+.atlas-editor textarea { resize: vertical; }

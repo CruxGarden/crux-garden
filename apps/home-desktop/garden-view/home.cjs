@@ -570,7 +570,8 @@ async function startHome(
     const calendar = phone && path === '/api/agenda';
     const controls = phone && path === '/api/lights';
     const preview = phone && path === '/api/preview';
-    const allowed = preview ? phone.previewsAllowed : controls ? () => phone.allowed() && phone.appliances?.allowed()
+    const versions = path === '/api/note-version';
+    const allowed = phone && versions ? phone.versionsAllowed : preview ? phone.previewsAllowed : controls ? () => phone.allowed() && phone.appliances?.allowed()
       : calendar ? phone.calendarAllowed : phone?.allowed;
     function send(status, body = '', type = 'text/plain') {
       // A grant may have changed while the owner was resolving a shelf,
@@ -618,7 +619,7 @@ async function startHome(
           (phone.manage && ['/api/trash', '/api/destinations'].includes(path)));
       const previewRead = preview && (req.method === 'GET' || req.method === 'HEAD');
       const householdPost = (calendar || controls) && req.method === 'POST';
-      if (!allowed() || (path !== '/api/shelf' && !read && !previewRead && !householdPost))
+      if (!allowed() || (path !== '/api/shelf' && !read && !previewRead && !householdPost && !versions))
         return send(403);
     }
     if (
@@ -630,6 +631,7 @@ async function startHome(
         '/api/account',
         '/api/jam',
         '/api/builder-project',
+        '/api/atlas-app',
         '/api/visits',
         '/api/visit-contacts',
         '/api/visit-forwarder',
@@ -641,6 +643,7 @@ async function startHome(
         '/api/shelf',
         '/api/atlas',
         '/api/note-targets',
+        '/api/note-version',
         '/api/destinations',
         '/api/trash',
       ].includes(path)
@@ -828,9 +831,14 @@ async function startHome(
         );
         if (!result || (phone && !phone.allowed())) return send(403);
         const compact = path === '/api/atlas' && params.get('compact') === '1';
+        const data = compact ? compactAtlas(result, !!phone) : result;
+        if (!phone && !compact && personal && !tv && data.place)
+          data.canBuildApps = true;
+        if (phone && compact && phone.versionsAllowed() && (data.detail.note || data.detail.version))
+          data.noteVersions = phone.edit ? 'edit' : 'read';
         return send(
           200,
-          JSON.stringify(compact ? compactAtlas(result, !!phone) : result),
+          JSON.stringify(data),
           'application/json',
         );
       } catch {
@@ -838,6 +846,12 @@ async function startHome(
       }
     }
     const jamming = path === '/api/jam';
+    const localApp = path === '/api/atlas-app';
+    if (localApp) {
+      if (phone || !personal || tv || req.headers.origin !== origin) return send(403);
+      if (req.method !== 'POST') return send(405);
+      if (req.url !== path) return send(400);
+    }
     const keepProject = path === '/api/builder-project';
     if ((jamming || keepProject) && (!personal || tv || req.headers.origin !== origin)) return send(403);
     const visits = path === '/api/visits';
@@ -867,6 +881,84 @@ async function startHome(
       }
     } else if (req.method !== 'GET') return send(405);
     try {
+      if (versions) {
+        if (req.method !== 'POST') return send(405);
+        if (req.url !== path || Array.isArray(input)) return send(400);
+        const { op, cruxId, revision, title, snapshotId } = input;
+        const mark = op === 'mark';
+        const writing = op !== 'version';
+        if (phone && writing && !phone.edit) return send(403);
+        if (!['version', 'mark', 'restoreVersion'].includes(op) ||
+            Object.keys(input).length !== 4 ||
+            ![cruxId, revision, mark ? title : snapshotId].every(value =>
+              typeof value === 'string' && value.trim() && value.length <= 128) ||
+            (mark && (title.trim().length > 120 || /[\u0000-\u001f]/.test(title))))
+          return send(400);
+        if (writing && (uploading || queue)) return send(409);
+        const apply = async () => {
+          if (phone && !allowed()) return;
+          const { result } = await owner.navigate({
+            v: 1, id: 0, op, cruxId, revision, ...(mark ? { title } : { snapshotId }),
+          });
+          if (!result || result.status === 'unavailable') return;
+          if (writing) {
+            changed();
+            return result;
+          }
+          // Resolve labels at review time. A restore always uses the original
+          // immutable snapshot, never this display text or a client draft.
+          const display = async text => (await owner.noteLinks(text, true)).displayText ?? text;
+          const identical = result.text === result.current;
+          const text = await display(result.text);
+          const current = identical ? text : await display(result.current);
+          return { text, current, identical };
+        };
+        // Take the owner queue before the grant queue, as for Files writes.
+        const submit = writing ? run : betweenItems;
+        const reply = await submit(phone && writing ? () => grants.run(apply) : apply);
+        if (!reply) return send(409);
+        return send(200, JSON.stringify(reply), 'application/json');
+      }
+      if (localApp) {
+        // Only the authenticated local browser can author a personal app. No
+        // invitation, visitor-supplied ID, external renderer or native command.
+        const { action, revision, id, title, body } = input;
+        const create = action === 'create', save = action === 'save';
+        if (!['create', 'read', 'save', 'addToApps', 'removeFromApps'].includes(action) ||
+            typeof revision !== 'string' || !revision || revision.length > 128 ||
+            Object.keys(input).length !== (create || save ? 4 : 3) ||
+            (!create && (typeof id !== 'string' || !id || id.length > 128)) ||
+            ((create || save) && typeof body !== 'string') ||
+            (create && typeof title !== 'string')) return send(400);
+        if (uploading || queue) return send(409);
+        const result = await run(async () => {
+          if (revision !== owner.currentRevision()) return;
+          const invoke = async value => (await owner.navigate({
+            v: 1, id: 0, op: 'builder', value, revision,
+          })).result?.project;
+          let project;
+          if (!create) {
+            project = await invoke({ action: 'read', id });
+            if (project?.kind !== 'app' || project.fromConnect) return;
+            if (action === 'read') return { id, title: project.title, body: project.body };
+          }
+          if (save || create) {
+            const name = create ? title : project.title;
+            const { validTitle, validSource } = require('./builder-projects.cjs');
+            if (!validTitle(name) || !validSource('app', body)) return { invalid: true };
+            // Construct a local command. Connect's provenance flag stays on
+            // copies received from visitors and is never accepted from the UI.
+            project = await invoke({ action: 'save', kind: 'app', title: name, body,
+              ...(save && { id }) });
+          } else project = await invoke({ action, id });
+          if (!project) return;
+          changed();
+          return { id: project.id, pinned: project.pinned };
+        });
+        if (!result) return send(409);
+        if (result.invalid) return send(422);
+        return send(200, JSON.stringify(result), 'application/json');
+      }
       if (keepProject) {
         if (['claim', 'update', 'release'].includes(input.action)) {
           if (input.action !== 'release' && (uploading || queue)) return send(409);

@@ -47,6 +47,20 @@ Links work within this Home and grant no extra access. A link added through **Ad
 
 Choose **Settings → Navigation → Nerd Mode** for URLs in place of names. Choose **Easy Mode** to return to names. The default is Easy Mode.
 
+### Use a saved note on another screen
+
+In the local browser, open the note in **Atlas → Meta**. Choose **Save version**, give it a name and save. Open any saved version and choose **Compare with current**. **View current** returns without changing anything. **Restore this version** asks before replacing the note. If someone else edited it while you were reading, reopen it and compare again.
+
+To do this on a paired phone, first open **Devices** in the local browser. Choose the phone, then **Share note versions → Allow note versions**. This shares earlier text for every visible note, including text you removed. A read-only phone can compare. A phone with edit access can also save and restore. **Stop sharing note versions** blocks further requests. It cannot take back anything already seen or copied.
+
+From a linked Calendar, Smart Home or Connect location, choose the action in Atlas to open the tool. The usual permissions still apply. Closing the tool leaves the location selected.
+
+### Make a small app in the local browser
+
+On a personal Home, choose **Atlas → Apps → New app**. Name it and try the sample counter in the preview. Each line beginning with `#` starts a page. Use `=` for a counter, `[ ]` for a task, and `>` followed by another page’s name for a button that opens it. Other lines are plain text.
+
+Choose **Save in Library**, then **Add to Apps**. You can **Run app** from either location. **Edit app** updates the same Library item. **Remove from Apps** removes the shortcut and keeps the project in Library. A copy received from another person through Connect cannot be added to Apps this way.
+
 ## Get started
 
 A fresh Home offers a short guide after its first local page loads. Press **F1** or use **Settings → Get started** to return. Use the arrow keys and Enter, or a remote and Select. Back dismisses the guide.

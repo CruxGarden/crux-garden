@@ -622,16 +622,47 @@ def connected(runtime, screen):
         pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
         if APPS_ONLY:
+            owner.step('allow-versions')
             action('Orbit', wait_for_text('Orbit'))
             action('Browse', wait_for_text('Browse'))
             action('Dewdrop', wait_for_text('Dewdrop'))
+            action('Save version', wait_for_text('Save version'))
+            action('Version name', wait_for_text('Version name'))
+            call('shell', 'input', 'text', 'Morning')
+            action('Save')
+            action('View current', wait_for_text('View current'))
+            wait_for_text('Morning')
             action('Early light', wait_for_text('Early light'))
             saved = screen('atlas-version', 'Early light', 'Saved version')
             if any(n['text'] == 'Open in Files' for n in saved):
                 raise ValueError('Version has a Files action')
-            action('View current', saved)
-            wait_for_text('Early light')
-            for name in ('Open in Files', 'Settings', 'Graph', 'Go to', 'Apps', 'Go to', 'Night sky', 'Meta', 'Run app'):
+            action('Compare with current', saved)
+            def await_node(check, reason):
+                deadline = time.monotonic() + 25
+                while time.monotonic() < deadline:
+                    nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+                    match = next((n for n in nodes if check(n)), None)
+                    if match:
+                        return match
+                    time.sleep(.4)
+                raise ValueError(reason)
+            await_node(lambda n: 'Silver' in n['text'] and 'Blue' in n['text'], 'Missing version comparison')
+            action('Restore this version')
+            action('Restore')
+            for name in ('Open in Files', 'Edit note', 'Add link',
+                         'Find in Atlas or paste an address'):
+                action(name, wait_for_text(name))
+            call('shell', 'input', 'text', 'Settings')
+            action('Find')
+            match = await_node(lambda n: n['text'].startswith('Settings') and n['clickable']=='true'
+                               and not n['class'].endswith('EditText'), 'Missing Settings result')
+            action(match['text'], [match])
+            await_node(lambda n: n['content-desc']=='Remove link to Settings', 'Missing attachment')
+            action('Save')
+            screen('note-history', 'Dewdrop', 'Settings')
+            action('Settings', wait_for_text('Settings'))
+            wait_for_text('Phone settings')
+            for name in ('Graph', 'Go to', 'Apps', 'Go to', 'Night sky', 'Meta', 'Run app'):
                 action(name,wait_for_text(name))
                 time.sleep(.5)
             action('Increase Stars',wait_for_text('Stars'))

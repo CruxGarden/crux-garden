@@ -1,6 +1,6 @@
 {
-  "title": "Open Builder apps from another client",
-  "goal": "Play a linked app from Home without copying the project or sharing play state.",
+  "title": "Use Atlas apps and linked notes across clients",
+  "goal": "Keep one Library identity when building, playing, linking and restoring from Atlas.",
   "criteria": [
     {
       "id": "AC-atlas-apps-1",
@@ -32,6 +32,38 @@
       "require": ["web"],
       "test": "saved-versions",
       "expect": "Find a named version on the second page of a note, check its address, then return to the same page or the current note.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-5",
+      "level": "ui",
+      "require": ["web"],
+      "test": "app-author",
+      "expect": "Build, preview, edit and launch one app. Removing its shortcut keeps the original. Reject stale edits and guest copies.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-6",
+      "level": "ui",
+      "require": ["web"],
+      "test": "note-links",
+      "expect": "Create a note link with a name and icon, follow it in Atlas and return.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-7",
+      "level": "ui",
+      "require": ["web"],
+      "test": "note-history",
+      "expect": "Save a personal note version, compare it, cancel a restore, then restore the reviewed text.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-8",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "linked-note-history",
+      "expect": "After the owner shares note versions, save and restore from the phone, insert a Settings link and follow it. Home verifies both contents by ID.",
       "expected": true
     }
   ]

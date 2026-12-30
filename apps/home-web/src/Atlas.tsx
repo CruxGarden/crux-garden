@@ -1,5 +1,7 @@
+import { AtlasAppEditor } from './AtlasAppEditor';
 import { createPortal } from 'react-dom';
 import { AtlasCollection } from './AtlasCollection';
+import { NoteVersions } from './NoteVersions';
 import { AppPlayer } from './AppPlayer';
 import type { AppPage } from '../../home-desktop/garden-view/BuilderFormat.js';
 import { OriginalPreview } from './OriginalPreview';
@@ -18,6 +20,8 @@ type Node = {
   note?: boolean;
 };
 type Branch = {
+  canBuildApps?: boolean;
+  revision?: string;
   place?: {
     address: string;
     home: string;
@@ -204,6 +208,7 @@ type Props = {
   forward?: () => void;
   token: string;
   selected: string;
+  tools: Record<string, { label: string; open: () => void }>;
   results?: {
     title: string;
     items: Node[];
@@ -224,6 +229,7 @@ export function Atlas({
   forward,
   token,
   selected,
+  tools,
   revision,
   open,
   search,
@@ -231,6 +237,7 @@ export function Atlas({
 }: Props) {
   const { spatial, group: requested } = graph;
   const [playing, play] = useState(false);
+  const [refresh, refreshBranch] = useState(0);
   const [address, showAddress] = useState(false);
   const focus = graph.focus ?? selected;
   const setSpatial = (spatial: boolean) => project({ spatial });
@@ -244,7 +251,7 @@ export function Atlas({
   const { data: branch, recovery } = useHomeRead<Branch>(
     matches ? undefined : '/api/atlas?' + params,
     token,
-    revision,
+    revision + "/" + refresh,
   );
   if (recovery) return recovery;
   const source: Branch | undefined = matches
@@ -274,6 +281,9 @@ export function Atlas({
   if (!item || !detail || detail.id !== item.id)
     return <p>Selection unavailable.</p>;
   const place = source.place;
+  // Dispatch only a built-in role resolved by Home. A note title or link
+  // can select a location but never launches a tool on its own.
+  const tool = place && item.role && Object.hasOwn(tools, item.role) ? tools[item.role] : undefined;
   const views: Projection['view'][] =
     item.garden && !matches
       ? ['Graph', 'Orbit', 'Browse', 'Meta']
@@ -282,12 +292,12 @@ export function Atlas({
   const meta = view === 'Meta';
   const collection = view === 'Browse' || view === 'Orbit';
   const parent = nodes.find((n) => n.id === item.parentId);
-  const go = (id: string) => {
+  const go = (id: string, saved = false) => {
     if (id === item.id) return;
     const graft = place?.shortcuts.includes(id) ? place.apps : undefined;
     const destination = nodes.find((n) => n.id === id);
     const versionVisit =
-      destination?.version || (item.version && id === item.parentId);
+      saved || destination?.version || (item.version && id === item.parentId);
     const next =
       versionVisit || (collection && !destination?.garden)
         ? 'Meta'
@@ -436,6 +446,7 @@ export function Atlas({
         )}
       <div className="atlas-title">
         <h1>{item.title}</h1>
+        {tool && <button className="primary" onClick={tool.open}>{tool.label}</button>}
         {item.version && parent && (
           <button onClick={() => go(parent.id)}>View current</button>
         )}
@@ -450,6 +461,23 @@ export function Atlas({
           </button>
         )}
       </div>
+      {branch?.canBuildApps && branch.revision && place && !matches && !playing &&
+        (place.app || item.role === "builder" || item.id === place.apps || item.id === place.library) && (
+          <AtlasAppEditor key={item.id} token={token} revision={branch.revision}
+            app={place.app ? { id: item.id, title: item.title, pinned: place.app.pinned } : undefined}
+            changed={(action, id) => {
+              if (action === 'create') go(id, true);
+              else if (action === 'removeFromApps' && graph.graft) project({ graft: undefined });
+              else refreshBranch(value => value + 1);
+            }} />
+      )}
+      {meta && branch?.revision && (item.note || (item.version && parent)) && (
+        <NoteVersions key={item.id + branch.revision}
+          token={token} revision={branch.revision}
+          note={item.version ? parent!.id : item.id}
+          snapshot={item.version ? item.id : undefined}
+          visit={(id) => go(id, true)} />
+      )}
       {place?.app && playing && (
         <AppPlayer
           key={JSON.stringify(place.app.pages)}

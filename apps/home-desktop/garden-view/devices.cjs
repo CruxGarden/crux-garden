@@ -99,6 +99,7 @@ async function devices(
             typeof d.name === 'string' &&
             typeof d.edit === 'boolean' &&
             (d.manage === undefined || typeof d.manage === 'boolean') &&
+            (d.noteVersions === undefined || typeof d.noteVersions === 'boolean') &&
             (d.previews === undefined || typeof d.previews === 'boolean') &&
             (d.calendar === undefined || typeof d.calendar === 'boolean') &&
             /^[a-f0-9]{64}$/.test(d.hash),
@@ -207,6 +208,10 @@ async function devices(
           appliances: appliances?.lookup(device.id),
           // Replacing the grant invalidates pending preview and Calendar reads even
           // if the same phone is granted access again immediately.
+          versionsAllowed: () =>
+            live === server &&
+            device.noteVersions === true &&
+            state?.devices.includes(device),
           previewsAllowed: () =>
             live === server &&
             device.previews === true &&
@@ -284,7 +289,7 @@ async function devices(
       )
         throw Error();
       appliances.share(input);
-    } else if (input?.op === 'calendar' || input?.op === 'previews') {
+    } else if (['calendar', 'previews', 'noteVersions'].includes(input?.op)) {
       const device = state?.devices.find((d) => d.id === input.id);
       if (!device || typeof input.enabled !== 'boolean') throw Error();
       if ((device[input.op] === true) !== input.enabled) {
@@ -322,11 +327,12 @@ async function devices(
       ...(pairAgain ? { pairAgain: true } : {}),
       code,
       devices:
-        state?.devices.map(({ id, name, edit, manage, calendar, previews }) => ({
+        state?.devices.map(({ id, name, edit, manage, calendar, previews, noteVersions }) => ({
           id,
           name,
           edit,
           manage,
+          ...(noteVersions === true ? { noteVersions: true } : {}),
           ...(previews === true ? { previews: true } : {}),
           ...(calendar === true ? { calendar: true } : {}),
           ...appliances?.summary(id),

@@ -118,7 +118,7 @@ async function main() {
       garden: false,
       revision: initial.revision,
       title: 'Dewdrop',
-      text: appsOnly ? 'Silver\n[[' + settings.path + ']]' : 'Silver',
+      text: 'Silver',
     });
     const folder = await api('shelf', {
       op: 'create',
@@ -169,7 +169,9 @@ async function main() {
         v: 1, id: 2, op: 'mark', cruxId: note.focus, title: 'Early light', revision,
       });
       assert.ok(saved.snapshotId);
-      revision = (await api('shelf')).revision;
+      revision = (await api('shelf', {
+        op: 'edit', id: note.focus, text: 'Blue', revision: (await api('shelf')).revision,
+      })).revision;
       original = await builder({ action:'save', kind:'app', title:'Night sky',
         body:'# Game\n= Stars\n[ ] Ready\n> Rules\n# Rules\nCount the stars.\n> Game' });
       original = await builder({ action:'addToApps', id:original.id });
@@ -763,7 +765,11 @@ async function main() {
           return authorize(false);
         }]);
     }
-    if (appsOnly) steps.splice(1);
+    if (appsOnly) steps.splice(1, steps.length - 1, ['allow-versions', async () => {
+      const [device] = (await api('devices')).devices;
+      assert.ok(device.edit && !device.noteVersions);
+      await api('devices', { op: 'noteVersions', id: device.id, enabled: true });
+    }]);
     let pending = false;
     control.on('request', async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
@@ -807,6 +813,16 @@ async function main() {
           ['Trial'],
         );
         if (appsOnly) {
+          const versions = await api('atlas?compact=1&id=' + note.focus);
+          const later = versions.items.find(item => item.title === 'Morning');
+          assert.ok(later);
+          const compared = await api('note-version', {
+            op: 'version', cruxId: note.focus, snapshotId: later.id, revision: versions.revision,
+          });
+          assert.equal(compared.text, 'Blue');
+          const saved = (await api('shelf?id=' + note.focus)).items.find(item => item.id === note.focus);
+          assert.equal(saved.text, 'Silver\n[[' + settings.path + ']]');
+          assert.equal(saved.links[0].id, settings.id);
           assert.deepEqual(await builder({ action:'launch', id: original.id }),original);
           return;
         }

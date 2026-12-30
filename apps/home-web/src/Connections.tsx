@@ -17,6 +17,7 @@ type Devices = {
     manage?: boolean;
     calendar?: boolean;
     previews?: boolean;
+    noteVersions?: boolean;
     appliances?: { ids: string[]; until: number };
   }[];
 };
@@ -40,7 +41,7 @@ export function Connections({
   const [edit, allow] = useState(false);
   const [review, setReview] = useState<{
     id: string;
-    area: 'calendar' | 'appliances' | 'previews';
+    area: 'calendar' | 'appliances' | 'previews' | 'noteVersions';
   }>();
   function open() {
     if (!panel.current || panel.current.open) return;
@@ -125,7 +126,7 @@ export function Connections({
       if (!res.ok) throw Error();
       const data: Devices = await res.json();
       if (!panel.current?.open) return;
-      if (body?.op === 'calendar' || body?.op === 'previews') {
+      if (body?.op === 'calendar' || body?.op === 'previews' || body?.op === 'noteVersions') {
         const device = data.devices.find((d) => d.id === body.id);
         if (!device || (device[body.op] === true) !== body.enabled)
           throw Error();
@@ -146,13 +147,15 @@ export function Connections({
       if (
         body?.op === 'calendar' ||
         body?.op === 'appliances' ||
-        body?.op === 'previews'
+        body?.op === 'previews' || body?.op === 'noteVersions'
       ) {
         // A dropped response may still mean access changed. Read it back
         // before offering another action, without resending the change.
         set(undefined);
         report(
-          body.op === 'previews'
+          body.op === 'noteVersions'
+            ? 'Couldn’t confirm note history access. Reconnect to check.'
+            : body.op === 'previews'
             ? 'Couldn’t confirm preview access. Reconnect to check.'
             : body.op === 'calendar'
               ? 'Couldn’t confirm Calendar access. Reconnect to check.'
@@ -222,6 +225,8 @@ export function Connections({
                     <br />
                     Previews · {d.previews ? 'Shared' : 'Private'}
                     <br />
+                    Note versions · {d.noteVersions ? 'Shared' : 'Private'}
+                    <br />
                     Calendar · {d.calendar ? 'Shared' : 'Private'}
                     <br />
                     Appliances ·{' '}
@@ -261,6 +266,19 @@ export function Connections({
                       }
                       cancel={() => setReview(undefined)}
                     />
+                  ) : review?.id === d.id &&
+                    review.area === 'noteVersions' && !d.noteVersions ? (
+                    <>
+                      <p>
+                        Share all saved note versions with {name}? Earlier text can
+                        include material you’ve removed. Anyone using this phone
+                        can read and copy it.{d.edit && ' They can also save versions and restore earlier text.'}
+                      </p>
+                      <button className="primary" onClick={() =>
+                        request({ op: 'noteVersions', id: d.id, enabled: true })
+                      }>Allow note versions</button>{' '}
+                      <button onClick={() => setReview(undefined)}>Cancel</button>
+                    </>
                   ) : review?.id === d.id &&
                     review.area === 'previews' &&
                     !d.previews ? (
@@ -306,6 +324,15 @@ export function Connections({
                     </>
                   ) : (
                     <>
+                      {d.noteVersions ? (
+                        <button onClick={() =>
+                          request({ op: 'noteVersions', id: d.id, enabled: false })
+                        }>Stop sharing note versions</button>
+                      ) : (
+                        <button onClick={() => setReview({ id: d.id, area: 'noteVersions' })}>
+                          Share note versions
+                        </button>
+                      )}
                       {d.previews ? (
                         <button
                           className="primary"

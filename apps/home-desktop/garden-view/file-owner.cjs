@@ -3440,9 +3440,9 @@ async function openFiles(
       pairingScope: Object.freeze({ ...scope }),
       openDuringBuild,
       currentRevision: () => revision,
-      async noteLinks(text) {
+      async noteLinks(text, inline = false) {
         if (!shell || !text?.includes('/garden/')) return {};
-        return (await projection()).noteLinks(text);
+        return (await projection()).noteLinks(text, inline);
       },
       indexSlice: async () => !!indexed && indexed.indexSlice(),
       // The loopback client may inspect one reachable branch. Never accept

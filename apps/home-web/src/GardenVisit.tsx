@@ -2,6 +2,7 @@ import { ConnectionHealth } from './ConnectionHealth';
 import { SaveVisit, VisitHistory, type Line } from './VisitHistory';
 import {
   useCallback,
+  useImperativeHandle,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -47,6 +48,7 @@ import { PeerCall } from './PeerCall';
 declare const __TV_PROBE__: boolean;
 
 export function GardenVisit({
+  launcher,
   token,
   initial,
   inviteId,
@@ -56,6 +58,7 @@ export function GardenVisit({
   destination?: FileDestination;
   token: string;
   initial: boolean;
+  launcher?: React.Ref<() => void>;
   inviteId?: string;
   groups?: boolean;
 }) {
@@ -63,6 +66,11 @@ export function GardenVisit({
   const [resume, reset] = useState(groups);
   const [ticket, setTicket] = useState(inviteId);
   const [listening, listen] = useState(false);
+  function openVisit() {
+    listen(false);
+    show(true);
+  }
+  useImperativeHandle(launcher, () => openVisit);
   function leave() {
     listen(false);
     reset(false);
@@ -73,10 +81,7 @@ export function GardenVisit({
     <>
       <button
         className="devices"
-        onClick={() => {
-          listen(false);
-          show(true);
-        }}
+        onClick={openVisit}
       >
         {listening ? 'Visit · Listening' : 'Visit'}
       </button>

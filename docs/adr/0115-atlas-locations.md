@@ -54,7 +54,7 @@ The shelf requests titles and IDs for a bounded set, with overflow in Atlas. A l
 
 The [web navigator](../../apps/home-web/src/Atlas.tsx) offers Graph, Orbit, Browse and Meta in a Garden. Orbit turns with the arrow keys, swipe or buttons. Browse offers Grid and List. Opening an individual item from either view shows Meta. Up follows the actual parent even after entering through Apps. Back restores the previous group and looks up the front item by ID. When exploring an Atlas branch, the breadcrumb and sidebar read the same authorized response. A search remains a temporary view. The browser keeps view choices in memory.
 
-A note’s **Meta** view groups marked Growth Cruxes under **Versions**. Each saved version opens its metadata at the original note’s address with the selected Growth ID. **View current** returns to that note without the Growth ID. **Back** retraces the visit, preserving the group of versions. The Atlas response contains no saved note text.
+A note’s **Meta** view groups marked Growth Cruxes under **Versions**. Each saved version opens its metadata at the original note’s address with the selected Growth ID. **View current** returns to that note without the Growth ID. **Back** retraces the visit, preserving the group of versions. The Atlas response contains no saved note text. Comparison is a separate revision-bound request to Home. The local browser and [explicitly authorized phones](0106-home-pairing.md#saved-note-versions) display names for note links while comparing. The restore operation reads the original Growth content, preserving link targets even if their names change.
 
 ### Locations on paired clients
 
@@ -69,6 +69,10 @@ Home is the initial Crux. Graph and Meta are available at any real location. A G
 Builder saves a typed Library item. Its kind selects a built-in editor and preview. Returning through Atlas or editing that item preserves its identity. The local owner can [invite a collaborator and confirm a snapshot](0117-atlas-collaboration.md) to update that same Crux. Keeping a copy from Connect creates a new item in the accepting owner's Library. A visitor cannot specify a destination ID or overwrite the original.
 
 ### Tools in Atlas
+
+In the local browser and on paired phones, a location with a Home-assigned tool role can offer an explicit action to open the existing Calendar, Smart Home, Connect, device or appearance controls. Opening a link only navigates. A user-created note with the same name has no tool role.
+
+A personal Home browser also offers a local App editor. Home validates the closed page format, authorizes the current Library project and checks the revision on each write. Only the local owner can change the Apps shortcut. Removing a shortcut while visiting through it clears the Graft context and retains the same underlying Crux. The Connect copy endpoint remains separate and all visitor copies retain their provenance.
 
 In desktop Home the visible tool participates in the same location model. The local owner supplies a bounded catalog of installed Cruxes and their parents. Only an accepted owner lookup can dispatch a tool. The hidden Files command has no separate public location. A collection is an Apps Crux, and a saved project is its own Library Crux even while Builder edits it. Drafts, ordinary dialogs, hover and camera changes do not create new addresses.
 

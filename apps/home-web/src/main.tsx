@@ -226,6 +226,9 @@ function SaveNoteCopy({
 }
 
 function App() {
+  const launchVisit = useRef<(() => void) | null>(null);
+  const launchHousehold = useRef<((area: 'agenda' | 'lights') => void) | null>(null);
+  const lightingControl = useRef<HTMLDivElement>(null);
   const [visitDevices, setVisitDevices] = useState(!!devicesLink);
   const [over, drag] = useState(false);
   const [dropStatus, noteDrop] = useState('');
@@ -535,7 +538,7 @@ function App() {
       )}
       <header>
         <span>Crux Garden</span>
-        <div className="atmosphere">
+        <div ref={lightingControl} className="atmosphere">
           <LightingPicker
             mode={mode}
             onChange={(next) => {
@@ -549,6 +552,7 @@ function App() {
         </div>
         {garden && (
           <GardenVisit
+            launcher={launchVisit}
             token={key}
             initial={!!visitLink || returnToGroups}
             inviteId={visitLink?.[1]}
@@ -615,7 +619,7 @@ function App() {
           />
         )}
         {garden && <Account token={key} visit={!!accountLink} />}
-        {garden && <Household token={key} />}
+        {garden && <Household token={key} launcher={launchHousehold} />}
         {garden && (
           <Connections
             token={key}
@@ -819,6 +823,17 @@ function App() {
                   token={key!}
                   revision={garden.revision}
                   selected={current.id}
+                  tools={{
+                    calendar: { label: 'Open Calendar', open: () => launchHousehold.current?.('agenda') },
+                    smartHome: { label: 'Open Smart Home', open: () => launchHousehold.current?.('lights') },
+                    visit: { label: 'Visit family', open: () => launchVisit.current?.() },
+                    settings: { label: 'Manage devices', open: () => setVisitDevices(true) },
+                    mood: { label: 'Choose lighting', open: () => {
+                      const select = lightingControl.current?.querySelector('select');
+                      select?.focus();
+                      try { select?.showPicker?.(); } catch { /* Keyboard controls retain focus. */ }
+                    } },
+                  }}
                   trail={exploring ? trail : null}
                   neighbors={exploring ? neighbors : null}
                   graph={graph}
