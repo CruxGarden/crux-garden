@@ -134,6 +134,12 @@ static bool approvals() {
 
 int main(int argc,char **argv) {
     QCoreApplication application(argc,argv);
+    if (application.arguments().contains("--mock-withdraw")) {
+        std::fputc('R',stdout);
+        std::fflush(stdout);
+        QThread::msleep(80);
+        return 0;
+    }
     if (application.arguments().contains("--mock-knock")) {
         std::fputc('R',stdout);
         std::fflush(stdout);
@@ -143,6 +149,7 @@ int main(int argc,char **argv) {
     }
     if (application.arguments().contains("--mock-idle")) return std::getchar()==EOF ? 0 : 2;
     if (application.arguments().contains("--review-group")) return 42;
+    if (application.arguments().contains("--review-setup")) return 43;
     if (application.arguments().contains("--child-focus")) return 25;
     if (application.arguments().contains("--child-ok")) return 0;
     if (application.arguments().contains("--child-error")) return 1;
@@ -217,14 +224,14 @@ int main(int argc,char **argv) {
         return condition();
     };
     {
-        bool mayRing=false, invalid=false, ring=false;
+        bool mayRing=false, invalid=false, ring=false, withdraw=false;
         QList<bool> prompts;
         int starts=0;
         TvCall::Doorbell bell([&]{return mayRing;},[&](bool show){prompts.append(show);},
             [&](QProcess &child,const QStringList &args) {
                 ++starts;
                 if (args!=QStringList{"--direct-standby"}) invalid=true;
-                child.start(QCoreApplication::applicationFilePath(),QStringList{ring?"--mock-knock":"--mock-idle"});
+                child.start(QCoreApplication::applicationFilePath(),QStringList{withdraw?"--mock-withdraw":ring?"--mock-knock":"--mock-idle"});
             });
         bell.tick();
         if (starts) return 132;
@@ -245,6 +252,36 @@ int main(int argc,char **argv) {
         settle.start();
         waitFor([&]{return settle.elapsed()>=200;});
         if (starts!=3 || invalid || prompts.size()!=2 || !bell.stop()) return 136;
+
+        // A game or a busy panel may be in front. R is an anonymous notice,
+        // never a presentation or answer until Home can safely show review.
+        mayRing=true;
+        prompts.clear();
+        bell.changed();
+        bell.tick(false);
+        if (!waitFor([&]{return bell.pending();}) || bell.active() || prompts!=QList<bool>{false}) return 190;
+        bell.tick(false);
+        if (!bell.pending() || starts!=4 || prompts!=QList<bool>{false}) return 191;
+        bell.tick(true);
+        if (bell.pending() || !bell.active() || starts!=4 || prompts!=QList<bool>{false,true}) return 192;
+        if (!waitFor([&]{return !bell.active();}) || prompts!=QList<bool>{false,true,false}) return 193;
+
+        // A withdrawn call or lost policy must not be resurrected on return.
+        prompts.clear();
+        bell.changed();
+        bell.tick(false);
+        if (!waitFor([&]{return bell.pending();})) return 194;
+        mayRing=false;
+        bell.tick(true);
+        if (bell.pending() || bell.active() || !bell.stop() || prompts!=QList<bool>{false,false}) return 195;
+        mayRing=true;
+        withdraw=true;
+        prompts.clear();
+        bell.changed();
+        bell.tick(false);
+        if (!waitFor([&]{return prompts.size()==2;})) return 196;
+        bell.tick(true);
+        if (bell.active() || bell.pending() || starts!=6 || invalid || prompts!=QList<bool>{false,false}) return 197;
     }
     auto listen=[&] {
         listener.inspect();
@@ -496,6 +533,28 @@ int main(int argc,char **argv) {
         if (window.startupFailure()!=expected) return 173;
     }
 #endif
+    // Only the private chooser can request setup. Never relaunch the
+    // helper automatically or carry the review flag over to the next call.
+    for (const auto &which:QStringList{"local","changed","cancel","incoming","trio","contact"}) {
+        int finished=0;
+        bool success=false;
+        TvCall::Window window([&]{ return which!="changed"; },[&](bool ok) {
+            ++finished;
+            success=ok;
+        },[&](QProcess &child,const QStringList &) {
+            child.start(QCoreApplication::applicationFilePath(),{finished ? "--child-ok" : "--review-setup"});
+        });
+        QStringList args;
+        if (which=="trio") args={"--trio","group:1:"+QString(64,'a')};
+        if (which=="incoming") args={"--answer-direct"};
+        if (which=="contact") args={"--contact-guest"};
+        if (!window.open(args)) return 181;
+        if (which=="cancel") window.stop();
+        if (!waitFor([&]{ return finished==1; }) || window.active() ||
+            success!=(which=="local") || window.wantsSetupReview()!=success) return 182;
+        if (!window.open({}) || !waitFor([&]{ return finished==2; }) ||
+            !success || window.wantsSetupReview()) return 183;
+    }
     // Only an explicitly reviewed trio host may reopen the pinned review.
     // Simulate closing the old process, including cancel and permission loss.
     const QStringList organizer{"--trio","group:1:"+QString(64,'a')};

@@ -161,6 +161,7 @@ type Screen =
         | 'forgetDirect'
         | 'family'
         | 'setup'
+        | 'recovering'
         | 'ringing'
         | 'invited'
         | 'connecting'
@@ -238,6 +239,7 @@ function connect(
   target: Place | Meeting | Direct | undefined,
   show: (view: Screen) => void,
   status: (value: string) => void,
+  manualDirect: boolean,
 ) {
   const direct =
     target && ('invitation' in target || 'saved' in target)
@@ -331,18 +333,32 @@ function connect(
       throw Error();
     }
   }
+  let recoverable = manualDirect && !!direct;
+  let released: Promise<boolean> | undefined;
   function stop() {
-    if (signal.aborted) return;
+    if (signal.aborted) return released;
     controller.abort();
     window.clearTimeout(poll);
     window.clearTimeout(fallback);
     window.clearTimeout(contactDeadline);
     peer?.close();
-    void exchange({ action: 'stop' }).catch(() => {});
+    // Wait for the native listener, pending contact and route to be cleared
+    // before offering another attempt in this window.
+    released = exchange({ action: 'stop' }, AbortSignal.timeout(4000)).then(
+      () => true,
+      () => false,
+    );
+    return released;
   }
   function fail(problem?: unknown) {
     if (signal.aborted) return;
     stop();
+    // Consent or secure setup failures require reopening the call window.
+    if (
+      problem instanceof ExchangeFailure &&
+      [401, 403, 503].includes(problem.status)
+    )
+      recoverable = false;
     if (direct && !saved && !joiningDirect && !invited && !connected) {
       const reason = mobile
         ? 'Couldn’t host a direct visit. Check your network or ask the other person to host.'
@@ -557,6 +573,11 @@ function connect(
   return {
     direct: !!direct && !saved,
     contact: !!meeting?.contact,
+    get canRecover() {
+      // An incoming answer belongs to one caller. Never convert it, a
+      // comparison or a live call into an invitation to someone else.
+      return recoverable && !compared && !connected && !unexpectedPair;
+    },
     // The initial peer is direct-only. The replacement is relay-only.
     // Permission to fall back alone never identifies the active route.
     get viaRelay() {
@@ -1476,7 +1497,38 @@ function TVCall() {
       state:
         target && 'ring' in target && target.ring ? 'ringing' : 'connecting',
     });
-    session.current = connect(target, show, report);
+    session.current = connect(
+      target,
+      show,
+      report,
+      view.state === 'direct' || view.state === 'directEnter',
+    );
+  }
+  // The host may still be waiting when the other screen reports a
+  // blocked route. Either person can stop and choose a fresh role.
+  const waitingDirect = view.state === 'directWait' || view.state === 'directHost';
+  async function recover(next: 'direct' | 'assistance') {
+    const previous = session.current;
+    if (!previous?.canRecover || document.hidden) return;
+    show({ state: 'recovering' });
+    const ready = await previous.stop();
+    if (session.current !== previous || document.hidden) return;
+    session.current = null;
+    if (!ready) {
+      show({
+        state: 'failed',
+        message: mobile
+          ? 'Close this visit before trying again.'
+          : 'Return Home and reopen TV calls before trying again.',
+      });
+      return;
+    }
+    // Fresh role, fresh code and fresh route choice. Never transfer a saved
+    // direct TV's identity or a previous relay decision to another service.
+    choose('direct');
+    report('');
+    if (next === 'direct') await directMenu();
+    else show({ state: options ? 'family' : 'setup' });
   }
   useLayoutEffect(() => {
     const el = dialog.current!;
@@ -1516,6 +1568,7 @@ function TVCall() {
       document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('pagehide', exit);
       session.current?.stop();
+      session.current = null;
       el.close();
     };
   }, []);
@@ -1574,6 +1627,9 @@ function TVCall() {
       >
         {view.state === 'loading' && (
           <p role="status">{mobile ? 'Opening visit…' : 'Opening TV calls…'}</p>
+        )}
+        {view.state === 'recovering' && (
+          <p role="status">Preparing a fresh visit…</p>
         )}
         {view.state === 'ringing' && (
           <>
@@ -1652,9 +1708,8 @@ function TVCall() {
             <h2>Assisted setup</h2>
             <p>
               If Direct visit is blocked, both homes can opt in to an
-              introduction service. Choose <b>Return Home</b>. In Visit family
-              on each TV, choose <b>Connect TVs</b> or <b>Pair a TV</b> with the
-              remote.
+              introduction service. In Home, choose <b>Connect TVs</b> or{' '}
+              <b>Pair a TV</b>. If already paired there, choose the saved TV.
             </p>
             <p>
               Create an invitation on one TV. Share its eight digits privately
@@ -1662,6 +1717,15 @@ function TVCall() {
               saving.
             </p>
             <p>Relaying a call requires separate approval.</p>
+            <button
+              onClick={() => {
+                if (mobile || document.hidden) return;
+                root.unmount();
+                document.title = 'Review assisted setup';
+              }}
+            >
+              Review in Home
+            </button>{' '}
             <button onClick={() => show({ state: 'start' })}>
               Back to calls
             </button>{' '}
@@ -2035,6 +2099,22 @@ function TVCall() {
             <h2>{session.current?.contact ? 'Call ended' : 'Visit ended'}</h2>
             <p role="alert">{view.message}</p>
           </>
+        )}
+        {(waitingDirect || view.state === 'failed') && session.current?.canRecover && (
+          <div className="visit-choices">
+            <button onClick={() => void recover('direct')}>
+              {waitingDirect ? 'Stop and retry' : 'Try direct again'}
+            </button>
+            {!mobile && !groupProfile && (
+              <button onClick={() => void recover('assistance')}>
+                {waitingDirect
+                  ? 'Stop and review options'
+                  : options
+                    ? 'Review other routes'
+                    : 'Assisted setup'}
+              </button>
+            )}
+          </div>
         )}
         <button
           key={view.state}

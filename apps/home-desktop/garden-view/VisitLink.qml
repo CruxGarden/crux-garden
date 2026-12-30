@@ -12,14 +12,37 @@ C.Popup {
     signal connected()
     signal ring()
     property bool allowPrompt: false
+    property bool allowBackground: false
+    // Keep the authenticated invitation in the helper while the viewer
+    // finishes another task. Only expose a yes/no indication to Home.
+    readonly property bool standby: (allowPrompt || allowBackground) && !visible && !!link &&
+                                    !garden.invitation && !waiting && !invited && !pending && !showingSetup
+    readonly property bool canReview: allowPrompt && host.active && !visible
+    readonly property bool backgroundRing: allowBackground && !canReview && !visible && !calling &&
+                                           !waiting && !invited && !pending && !showingSetup &&
+                                           (!!link?.directPending || (!!garden.invitation && garden.invitation!==garden.handled))
+    property bool safeNotice: false
+    property var launcher: null
+    readonly property bool notifyViewer: safeNotice && backgroundRing
+    // The kiosk shows one client at a time. Use Guide's focus bridge
+    // once per ring, and only for a game or player that Home launched.
+    property bool recalled: false
+    onBackgroundRingChanged: if (!backgroundRing) recalled=false
+    readonly property bool recallHome: notifyViewer && !host.active && !!launcher?.clientActive &&
+                                       !!launcher?.guideAvailable
+    onRecallHomeChanged: {
+        if (!recallHome || recalled) return
+        recalled=true
+        launcher.returnToHome()
+    }
     function refreshDoorbell() {
         if (link && typeof link.directAvailability === "function")
-            link.directAvailability(allowPrompt && !visible)
+            link.directAvailability(standby, standby && canReview)
     }
-    onAllowPromptChanged: refreshDoorbell()
-    onVisibleChanged: refreshDoorbell()
+    onStandbyChanged: refreshDoorbell()
+    onCanReviewChanged: refreshDoorbell()
     Timer {
-        running: panel.allowPrompt && !panel.visible && !!panel.link
+        running: panel.standby
         interval: 3000
         repeat: true
         triggeredOnStart: true
@@ -810,8 +833,12 @@ C.Popup {
     }
     Connections {
         target:panel.link
-        function onDirectRing() { if (panel.allowPrompt && !panel.visible) panel.ring() }
-        function onTvCallFinished(ok, failure) {
+        function onDirectRing() {
+            // Native active state can make allowPrompt false just before
+            // this signal. The review is already authorized at that point.
+            if (panel.host.active && !panel.visible && (panel.allowPrompt || panel.calling)) panel.ring()
+        }
+        function onTvCallFinished(ok, result) {
             if (!panel.visible || !panel.choosing) return
             // Fixed messages for the installed helper's startup stages.
             const reason = {
@@ -832,8 +859,14 @@ C.Popup {
                 34: "Calls stopped while opening the call screen.",
                 35: "Home couldn’t start the protected call window."
             }
-            panel.warning=ok ? "" : reason[failure] || "Home couldn’t start or keep the call open. Try again."
-            if (garden.primary && garden.screen==="local") garden.localNotice=panel.warning
+            panel.warning=ok ? "" : reason[result] || "Home couldn’t start or keep the call open. Try again."
+            if (garden.primary && garden.screen==="local") {
+                garden.localNotice=panel.warning
+                // Setup is a new decision. Don't reuse a direct address or
+                // guess that a saved contact is the same person.
+                if (ok && result===43)
+                    garden.navigate(!garden.enabled ? "enable" : garden.contacts.length ? "home" : "pair")
+            }
             panel.reset()
             panel.showMissed()
             panel.refreshAudience()

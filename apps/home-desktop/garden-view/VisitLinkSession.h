@@ -32,6 +32,7 @@ class VisitLinkSession final : public QObject {
     Q_PROPERTY(bool invited READ invited NOTIFY ringChanged)
     Q_PROPERTY(int ringSeconds READ ringSeconds NOTIFY ringChanged)
     Q_PROPERTY(bool tvCalling READ tvCalling NOTIFY changed)
+    Q_PROPERTY(bool directPending READ directPending NOTIFY changed)
     Q_PROPERTY(QString state READ state NOTIFY changed)
     Q_PROPERTY(QString code READ code NOTIFY changed)
     Q_PROPERTY(bool remembered READ remembered NOTIFY changed)
@@ -84,9 +85,10 @@ public:
     // FileSession checks the OS owner session and installed helper on each request.
     std::function<bool()> permitTV;
     bool tvCalling() const { return call.active() || bell.active(); }
-    Q_INVOKABLE void directAvailability(bool visible) {
-        mayRing=visible;
-        bell.tick();
+    bool directPending() const { return bell.pending(); }
+    Q_INVOKABLE void directAvailability(bool enabled,bool canPresent) {
+        mayRing=enabled;
+        bell.tick(canPresent);
     }
     Q_SIGNAL void directRing();
     Q_INVOKABLE bool canCallFromTV() const {
@@ -310,7 +312,7 @@ private:
         if (!attempt.isEmpty() && postGardens)
             postGardens({{"action","finished"},{"attempt",attempt},{"ok",ok}});
         emit changed();
-        emit tvCallFinished(ok,call.startupFailure());
+        emit tvCallFinished(ok,call.wantsSetupReview() ? 43 : call.startupFailure());
     },[this](QProcess &child,const QStringList &args) {
         if (!activeAttempt.isEmpty()) TvCall::launchContact(contactProgram,child,contactHost,contactInput,temporaryGroup);
         else launchHelper(child,args);
@@ -643,7 +645,7 @@ public:
 signals:
     void gardensChanged();
     void ringChanged();
-    void tvCallFinished(bool ok,int failure);
+    void tvCallFinished(bool ok,int result);
     void changed();
 private:
     enum Controls { Pending, Waiting, WaitingGroup, Audio, Video, Group };

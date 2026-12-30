@@ -200,7 +200,7 @@ for (const routeName of routes)
         await browser.close();
         assert.deepEqual(errors, []);
       });
-      let offer, reply, hostError;
+      let offer, reply, hostError, stopError;
       const knocks = [];
       let releaseReceipt;
       const waitForReceipt = new Promise((resolve) => {
@@ -263,7 +263,8 @@ for (const routeName of routes)
               ...(discovery && { discovery }),
             });
           }
-          if (request.action === 'stop') return route.fulfill({ json: {} });
+          if (request.action === 'stop')
+            return route.fulfill({ status: stopError || 200, json: {} });
           if (native) {
             // Only the loopback test build substitutes the fixture address.
             if (request.action === 'join') {
@@ -443,6 +444,7 @@ for (const routeName of routes)
           [409, 'Can’t listen for calls'],
         ]) {
           hostError = status;
+          stopError = status === 409 ? 409 : undefined;
           const host = await tv(0);
           await press(host, 'Direct visit');
           await press(host, 'Host directly');
@@ -450,11 +452,65 @@ for (const routeName of routes)
           await message.waitFor();
           assert.ok((await message.innerText()).includes(expected));
           assert.equal(await host.getByLabel('Direct code').count(), 0);
+          assert.equal(await host.locator(':focus').innerText(), 'Return Home');
+          if (status === 503) {
+            assert.equal(await host.getByRole('button').count(), 1);
+            await host.close();
+            continue;
+          }
+          await press(host, 'Try direct again');
+          if (stopError) {
+            await host.getByText(/reopen TV calls before trying again/).waitFor();
+            assert.equal(await host.getByText('Try direct again').count(), 0);
+          } else {
+            await host.getByText('Enter direct code').waitFor();
+            assert.equal(await host.getByLabel('Direct code').count(), 0);
+            await press(host, 'Host directly');
+            await press(host, 'Assisted setup');
+            await host.getByText('Review in Home').waitFor();
+            assert.equal(await host.locator(':focus').innerText(), 'Return Home');
+            await press(host, 'Review in Home');
+            await host.waitForFunction(() => document.title === 'Review assisted setup');
+          }
           assert.deepEqual(await host.evaluate(() => requests), []);
           await host.close();
         }
-        hostError = undefined;
+        hostError = stopError = undefined;
+        const waiting = await tv(0);
+        await press(waiting, 'Direct visit');
+        await press(waiting, 'Host directly');
+        await waiting.getByLabel('Direct code').waitFor();
+        await press(waiting, 'Stop and retry');
+        await waiting.getByText('Enter direct code').waitFor();
+        assert.equal(await waiting.getByLabel('Direct code').count(), 0);
+        await press(waiting, 'Host directly');
+        await press(waiting, 'Stop and review options');
+        await waiting.getByText('Review in Home').waitFor();
+        assert.deepEqual(await waiting.evaluate(() => requests), []);
+        await waiting.close();
+        offer = undefined;
         assert.equal(traffic, 0);
+      }
+      if (routeName === 'Family meeting' && !process.env.CG_TV_CALL_EXCHANGE) {
+        // An installed family setup is a separate audience. Reviewing it
+        // must not send a ring, request relay credentials or start capture.
+        const page = await tv(0);
+        hostError = 422;
+        await press(page, 'Direct visit');
+        await press(page, 'Host directly');
+        await press(page, 'Review other routes');
+        await page.getByText(familyName, { exact: true }).waitFor();
+        assert.equal(await page.locator(':focus').innerText(), 'Return Home');
+        assert.equal(
+          await page.getByRole('button', { name: 'Direct', exact: true })
+            .getAttribute('aria-pressed'),
+          'true',
+        );
+        assert.equal(traffic, 0);
+        assert.deepEqual(knocks, []);
+        assert.deepEqual(await page.evaluate(() => requests), []);
+        await page.close();
+        hostError = undefined;
       }
       const a = await tv(0);
       let b;

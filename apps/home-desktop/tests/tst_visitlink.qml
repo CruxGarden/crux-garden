@@ -115,7 +115,16 @@ Item {
         property bool tvCalling:false
         property int launches:0
         property bool availableForDirect:false
-        function directAvailability(enabled) { availableForDirect=enabled }
+        property bool clientActive:false
+        property bool guideAvailable:false
+        property int recalls:0
+        function returnToHome() { ++recalls }
+        property bool directPending:false
+        property bool canPresentDirect:false
+        function directAvailability(enabled,canPresent) {
+            availableForDirect=enabled
+            canPresentDirect=canPresent
+        }
         signal directRing()
         signal tvCallFinished(bool ok, int failure)
         function canCallFromTV() { return canCall }
@@ -164,6 +173,7 @@ Item {
         id:panel
         host:root
         link:service
+        launcher:service
         onRing:++service.rings
         onConnected: {
             ++service.successes
@@ -187,6 +197,11 @@ Item {
         function init() {
             root.systemStill=true
             root.active=true
+            panel.allowBackground=false
+            panel.safeNotice=false
+            service.clientActive=service.guideAvailable=false
+            service.recalls=0
+            service.directPending=false
             service.gardens=({})
             service.actions=[]
             service.prefix=""
@@ -306,6 +321,89 @@ Item {
             focusMenu("Garden"+key)
             keyClick(Qt.Key_Select)
         }
+        function test_backgroundGameAndPrivacy() {
+            panel.allowBackground=true
+            root.active=false
+            service.clientActive=service.guideAvailable=true
+            service.directPending=true
+            verify(panel.backgroundRing)
+            verify(!panel.notifyViewer)
+            compare(service.recalls,0)
+            service.guideAvailable=false
+            panel.safeNotice=true
+            verify(panel.notifyViewer)
+            compare(service.recalls,0)
+            service.guideAvailable=true
+            compare(service.recalls,1)
+            service.clientActive=false
+            service.clientActive=true
+            compare(service.recalls,1)
+            verify(!panel.visible)
+            compare(service.answers,0)
+            service.directPending=false
+            verify(!panel.notifyViewer)
+            saved()
+            incoming()
+            compare(service.recalls,2)
+            verify(!panel.visible)
+            compare(service.actions,[])
+            saved()
+            verify(!panel.notifyViewer)
+            root.active=true
+            incoming("panel")
+            verify(panel.notifyViewer)
+            compare(service.recalls,2)
+            compare(service.actions,[])
+        }
+        function test_directBackground() {
+            panel.allowBackground=true
+            verify(service.availableForDirect)
+            verify(!service.canPresentDirect)
+            service.directPending=true
+            verify(panel.backgroundRing)
+            verify(!panel.visible)
+            compare(service.rings,0)
+            root.active=false
+            panel.allowPrompt=true
+            verify(!service.canPresentDirect)
+            verify(panel.backgroundRing)
+            root.active=true
+            verify(service.canPresentDirect)
+            verify(!panel.backgroundRing)
+            service.directPending=false
+            service.directRing()
+            compare(service.rings,1)
+            compare(service.answers,0)
+            compare(service.launches,0)
+            panel.allowPrompt=false
+            service.directPending=true
+            panel.open()
+            verify(!panel.backgroundRing)
+            verify(!service.availableForDirect)
+        }
+        function test_savedBackground() {
+            panel.allowBackground=true
+            root.active=false
+            saved({contacts:[quietTV]})
+            incoming("silenced")
+            verify(!panel.backgroundRing)
+            saved()
+            incoming("cancelled")
+            verify(panel.backgroundRing)
+            verify(!service.availableForDirect)
+            saved()
+            verify(!panel.backgroundRing)
+            incoming("fresh")
+            root.active=true
+            verify(panel.backgroundRing)
+            verify(!panel.visible)
+            compare(service.actions,[])
+            panel.allowPrompt=true
+            tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+            verify(!panel.backgroundRing)
+            compare(service.rings,1)
+            compare(service.actions,[])
+        }
         function test_directAvailability() {
             verify(!service.availableForDirect)
             panel.allowPrompt=true
@@ -372,6 +470,24 @@ Item {
             verify(!service.launchedTrio)
             compare(service.actions,[])
             service.finishCall(true)
+        }
+        function test_assistedReview_data() {
+            return [{tag:"new",enabled:false,target:"GardenEnable"},
+                    {tag:"pair",enabled:true,target:"GardenCreate"},
+                    {tag:"saved",enabled:true,target:"GardenSaved0"}]
+        }
+        function test_assistedReview(row) {
+            if (row.tag==="saved") saved()
+            else saved({enabled:row.enabled,contacts:[]})
+            show()
+            pick("Local")
+            pick("OpenLocal")
+            service.finishCall(true,43)
+            focused("Status")
+            verify(!!item(row.target))
+            keyClick(Qt.Key_Select)
+            compare(service.actions,[])
+            compare(service.launches,1)
         }
         function test_pairFromLocalReturn_data() {
             return [{tag:"first setup",enabled:false},{tag:"another TV",enabled:true}]

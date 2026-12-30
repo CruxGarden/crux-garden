@@ -167,7 +167,7 @@ test(
     const errors = [];
     const selected = [];
     let offer, reply;
-    async function open(incoming) {
+    async function open(incoming, blocked = false) {
       const page = await browser.newPage({
         viewport: { width: 390, height: 830 },
         // Match the browser interaction suite's software rendering budget.
@@ -201,6 +201,8 @@ test(
           return route.abort();
         }
         const { action, id, code, enabled, label } = req.postDataJSON();
+        if (blocked && ['direct-call', 'direct-wait'].includes(action))
+          return route.fulfill({ status: 409, json: {} });
         let json = {};
         switch (action) {
           case 'options':
@@ -245,9 +247,28 @@ test(
       await page.addScriptTag({ content: scripts.js });
       return page;
     }
-    const receiver = await open(true);
     const click = (side, name) =>
       side.getByRole('button', { name, exact: true }).click();
+    for (const incoming of [true, false]) {
+      const blocked = await open(incoming, true);
+      if (incoming) await click(blocked, 'Open visit');
+      else {
+        await click(blocked, 'Direct visit');
+        await click(blocked, 'Willow · Ringing on');
+        await click(blocked, 'Connect to saved TV');
+      }
+      await blocked.getByRole('alert').waitFor();
+      assert.equal(await blocked.getByText('Assisted setup').count(), 0);
+      if (incoming) {
+        assert.equal(await blocked.getByText('Try direct again').count(), 0);
+      } else {
+        await click(blocked, 'Try direct again');
+        await blocked.getByText('Fern · Silent').waitFor();
+      }
+      assert.equal(await blocked.evaluate(() => captures), 0);
+      await blocked.close();
+    }
+    const receiver = await open(true);
     await receiver
       .getByRole('button', { name: 'Decline', exact: true })
       .waitFor();

@@ -136,9 +136,13 @@ If the short code doesn't work across your network, try **Network details** and 
 
 **Manage contacts.** Each Home profile remembers up to 16 direct TVs. Repeat the invitation and number check for each one. Use **Host directly** or **Enter direct code**, or choose **Add another TV** from the list. With all 16 slots full, choose **Visit once** to connect without replacing a saved TV. Press Back to cancel a name change, forget request or ringing approval. New contacts start silent. **Silence ringing** keeps the contact. **Forget saved TV → Forget TV** removes it here. If an address changes, forget the contact on both TVs and use a new invitation.
 
-**When it rings.** Home must be running, in front, and available for a prompt. The idle scene can wake. Other calls, games, private prompts and some open panels can block a ring. Only the first verified request can appear. If it goes unanswered, try again. Direct visits need reachable network addresses. They never turn on a relay automatically.
+**When it rings.** Leave Home running. A saved TV with ringing enabled can wake the idle scene. If you’re in another panel, a notice says a call is coming in without naming the caller. Use **Back** to finish what you’re doing and return Home to review the call. Private screens can delay the notice. The caller may hang up or the invitation may expire in the meantime.
 
-This path uses neither a directory nor a relay. Both TVs need compatible public addresses and a working route between them. Many home networks block this. Try hosting from the other TV. No automatic switch to a service occurs. To try the optional assisted route, return Home and review **Connect TVs** together. That service must already be available.
+On Crux Garden OS, a game or player launched by Home with **Guide** support can stay open while Home comes forward for the call. Review the invitation with your remote. After declining or ending the call, return to Home and press **Guide** to resume the app. If Guide is unavailable, quit the app to return. Calls never answer themselves or enable your microphone or camera. Only one visit can open at a time. Direct visits need reachable network addresses. They never turn on a relay automatically.
+
+**If the direct connection fails.** Choose **Try direct again** on the TV that couldn’t connect. If the other TV is still waiting, choose **Stop and retry** there. Swap who hosts and use a fresh code. The old invitation closes. No service or relay is contacted.
+
+**If neither TV can host.** Choose **Assisted setup** (or **Stop and review options** while waiting), then **Review in Home** on each TV. A first visit shows **Connect TVs** for approval. If already enabled, choose your saved TV or **Pair a TV**. Direct contacts stay separate. With a family service already configured, **Review other routes** shows its name and available choices. Both people must agree to relay use. The optional service must be available.
 
 The first code is 18 digits for IPv4 or 48 for IPv6. Without mutual saving, returning after leaving requires another invitation.
 

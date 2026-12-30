@@ -83,7 +83,8 @@ int main(int argc, char **argv) {
     // to the dedicated peer window, including an opted-in return ring.
     const bool standby = entry.mode == TvEntry::Standby;
     bool peerOnly = standby;
-    if (argc == 1 && entry.mode == TvEntry::Visit && !entry.trio) {
+    const bool localChooser = argc == 1 && entry.mode == TvEntry::Visit && !entry.trio;
+    if (localChooser) {
         tvProvision("tv-call.json", &peerOnly);
     }
     if (peerOnly && !qputenv("QTWEBENGINE_CHROMIUM_FLAGS", directNetworkFlags)) return 2;
@@ -354,6 +355,9 @@ int main(int argc, char **argv) {
     });
 #endif
     const int result = app.exec();
+#ifdef VISIT_DEVICE
+    if (result == 43 && !localChooser) return 2;
+#endif
 #if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
     if (result == 42 && !exchange.canReviewAgain()) return 2;
 #endif

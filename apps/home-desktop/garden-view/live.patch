@@ -259,7 +259,7 @@
      readonly property real columnOffset: 224
      readonly property real contentWidth: 380
      readonly property real contentX: (960-contentWidth)/2-direction*columnOffset
-@@ -276,15 +386,74 @@
+@@ -276,15 +386,82 @@
          const stagger=order*sky.shelfDelay
          return smooth((shelfAlpha-stagger)/(1-stagger))
      }
@@ -294,16 +294,24 @@
 +        id: visitSetup
 +        host: win
 +        link: win.visitOnTV ? fileSession.visitLink : null
-+        // Wake the automatic idle animation only. A manually hidden UI,
-+        // active game, approval or other open panel stays undisturbed.
-+        allowPrompt: win.visitOnTV && win.active && !win.showingDemo && !win.clientForeground &&
-+                     !win.changingGarden && !gardenNav.busy && !gardenNav.error && !visitRemote.session?.available &&
++        allowBackground: win.visitOnTV && !win.showingDemo && !gardenNav.error && !visitRemote.session?.available
++        launcher: appHandoff
++        // Never interrupt a private prompt, send the viewer's current
++        // input to an answer button or disclose a name over another app.
++        safeNotice: allowBackground && !gardenNav.privateAtlas && !gardenNav.busy &&
++                    !win.changingGarden && !naming.visible && !deviceOverlay.item?.opened
++        allowPrompt: safeNotice && win.active && !win.clientForeground &&
 +                     (win.headerEnabled || (win.exploring && !win.menuOpen && !win.customizing &&
 +                      !win.filesOpen && !win.mapOpen && !win.engaged && win.preview<0))
-+        onRing: {
-+            win.activity()
-+            if (!win.muted && !win.args.includes("--silent")) win.timerChimeCount++
++        property double lastChime: 0
++        function chime() {
++            if (!win.muted && !win.args.includes("--silent") && Date.now()-lastChime>3000) {
++                lastChime=Date.now()
++                win.timerChimeCount++
++            }
 +        }
++        onNotifyViewerChanged: if (notifyViewer) chime()
++        onRing: { win.activity(); chime() }
 +        onConnected: { close(); visitRemote.open() }
 +    }
 +    Connections {
@@ -338,7 +346,7 @@
      property int appIndex: appTour ? 1 : -1
      readonly property bool browsing: headerEnabled && activeTab===2
      property int libraryIndex: -1
-@@ -304,12 +473,22 @@
+@@ -304,12 +481,22 @@
          ["Smart Home", "Understory", "Imagine bringing the light and sound of the forest into the room.",10,0]
      ]
      function openExample(index) {
@@ -362,7 +370,7 @@
          const n=examples[preview][4]
          preview=-1
          selectTopic(n)
-@@ -321,13 +500,13 @@
+@@ -321,13 +508,13 @@
          libraryIndex=-1
          appIndex=-1
      }
@@ -378,7 +386,7 @@
              }
          }
          else if(linked && activeTab===1) {
-@@ -335,18 +514,18 @@
+@@ -335,18 +522,18 @@
              else if(step>0 && libraryIndex===gardenNav.count-1 && gardenNav.page.next) gardenNav.nextPage()
              else libraryIndex=Math.max(-1,Math.min(gardenNav.count-1,libraryIndex+step))
          }
@@ -403,7 +411,7 @@
      readonly property real angle: fieldTime * Math.PI / 12
      // Reserve the lower third for two lines and the composer in Focus.
      readonly property real speakerY: sky.focusCenterY+(.5-sky.focusCenterY)*paper
-@@ -357,8 +536,8 @@
+@@ -357,8 +544,8 @@
          return Qt.vector2d(x+(homeX+(.5-.270*paper-homeX)*shot-x)*showUI,
                             y+(homeY+(speakerY-homeY)*shot-y)*showUI-.056*Math.sin(Math.PI*showUI))
      }
@@ -414,7 +422,7 @@
      // Only automatic idle consumes the wake gesture. A deliberate H or
      // background click still leaves the manual ambient controls available.
      property bool exploring: false
-@@ -375,7 +554,7 @@
+@@ -375,7 +562,7 @@
      function idleTick(dt) {
          if (idleTour && cycle >= 19.5) {
              activity()
@@ -423,7 +431,7 @@
                     frozen || systemStill || !visible) {
              inactive = 0
          } else {
-@@ -438,11 +617,10 @@
+@@ -438,11 +625,10 @@
          (conditions[2]+.10*squall*Math.pow(.5+.5*Math.cos(2*angle+.7),6))*(1-shot))
      Shortcut {
          sequence: "W"
@@ -436,7 +444,7 @@
          if (tabTour && !systemStill) {
              activeTab=fieldTime<3 || fieldTime>=20 ? 0 : fieldTime<9 || fieldTime>=15 ? 1 : 2
          }
-@@ -497,7 +675,6 @@
+@@ -497,7 +683,6 @@
          if (distance!==0)
              highlightPosition=systemStill || Math.abs(distance)<.0001 ? highlightPosition+distance :
                  highlightPosition+distance*(1-Math.exp(-dt/sky.tabSeconds))
@@ -444,7 +452,7 @@
          if (!showingDemo && idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
          if (weatherTour && !startHome && !noGyro) {
              quiet = cycle<8.25 || cycle>=19.75
-@@ -518,12 +695,187 @@
+@@ -518,12 +703,207 @@
          if (engaged) leave()
          quiet = !quiet
      }
@@ -584,10 +592,30 @@
 +        if (mapOpen) atlas.item.currentPane.switchView(mode)
 +    }
 +    Shortcut { sequence: "Shift+M"; autoRepeat:false; enabled:win.linked && win.headerEnabled; onActivated:win.openMood() }
-+    function calendarPulse() { household.calendarPulse() }
++    function calendarPulse() {
++        household.calendarPulse()
++        // Animation timers may pause behind a full-screen game.
++        if (!win.active && visitSetup.standby) visitSetup.refreshDoorbell()
++    }
 +    Household { id: household; host: win; session: fileSession
 +        allowTimerSounds: !win.muted && !args.includes("--silent")
 +        onTimerCompleted: win.timerChimeCount++
++    }
++    Controls.Label {
++        id: callNotice
++        objectName: "backgroundCallNotice"
++        parent: Controls.Overlay.overlay
++        z: 100
++        visible: win.active && visitSetup.notifyViewer
++        anchors.horizontalCenter: parent.horizontalCenter
++        anchors.top: parent.top
++        anchors.topMargin: win.height*.04
++        text: "Incoming TV call · Return Home to review"
++        horizontalPadding: 20; verticalPadding: 10
++        background: ControlFrost { bright:false; resting:true; mood:win.finishColors
++            keyboard:false; hovered:false; pressed:false }
++        color: background.ink
++        font.family:outfitFamily; font.pixelSize:Math.max(16,win.height/34)
 +    }
 +    Controls.Button {
 +        id: dueNotice
@@ -636,7 +664,7 @@
          if(naming.visible) naming.submit()
          else if(menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
          else if(preview>=0) discuss()
-@@ -535,13 +887,19 @@
+@@ -535,13 +915,19 @@
          else if(activeTab===2 && appIndex<0) appIndex=0
          else if(activeTab===2) openExample(appIndex+4)
          else if(linked && activeTab===1) {
@@ -659,7 +687,7 @@
          if(naming.visible) { naming.close(); return }
          if(menuOpen) { deviceOverlay.item.cancel(); return }
          if(preview>=0) { preview=-1; return }
-@@ -554,18 +912,22 @@
+@@ -554,18 +940,22 @@
          else if(libraryIndex>=0 && !engaged) libraryIndex=-1
          else if (engaged) leave()
          else if(appIndex>=0) appIndex=-1
@@ -685,7 +713,7 @@
      // Local visual prototype. All dialogue and voice activity are scripted.
      property bool engaged: false
      readonly property bool demoPath: controlled && !exerciseInteraction
-@@ -582,7 +944,7 @@
+@@ -582,7 +972,7 @@
          clearInput()
      }
      readonly property bool rememberChats: !gardenNav && args.includes("--remember-chats") && !capture &&
@@ -694,7 +722,7 @@
      property var topics: sampleTopics
      readonly property var sampleTopics: [
          {name:"The plasma forest", turns:[
-@@ -608,7 +970,53 @@
+@@ -608,7 +998,53 @@
          {name:"Music for the kitchen", turns:["Something slow for breakfast?", "How about a quiet piano piece, then a little bossa nova?"]}
      ]
      property int topicIndex: 0
@@ -749,7 +777,7 @@
      property bool historyOpen: args.includes("--history")
      property real historyTime: historyOpen ? 1 : 0
      readonly property real drawer: smooth(historyTime)
-@@ -617,8 +1025,8 @@
+@@ -617,8 +1053,8 @@
          historyCursor=Math.max(0,Math.min(topics.length-1,historyCursor+step))
          historyList.positionViewAtIndex(historyCursor,ListView.Contain)
      }
@@ -760,7 +788,7 @@
      function showHistory(show) {
          historyCursor=topicIndex
          if(show) Qt.callLater(()=>historyList.positionViewAtIndex(historyCursor,ListView.Contain))
-@@ -629,7 +1037,7 @@
+@@ -629,7 +1065,7 @@
      property bool reading: chatPreview
      property real chatTime: chatPreview ? 1 : 0
      readonly property real paper: ease(chatTime)
@@ -769,7 +797,7 @@
      property bool renaming: false
      property var positions: ({})
      property var drafts: ({})
-@@ -670,6 +1078,13 @@
+@@ -670,6 +1106,13 @@
          showHistory(false)
          if(n<0 || n>=topics.length || n===topicIndex) return
          clearInput()
@@ -783,7 +811,7 @@
          drafts[topicIndex]=composer.text
          positions[topicIndex]=logView.contentY
          topicIndex=n
-@@ -684,6 +1099,7 @@
+@@ -684,6 +1127,7 @@
          logView.contentY=saved===undefined ? logView.endY : Math.min(saved,logView.endY)
      }
      function renameTopic() {
@@ -791,7 +819,7 @@
          clearInput()
          renaming=true
          titleField.text=topic.name
-@@ -699,9 +1115,23 @@
+@@ -699,9 +1143,23 @@
      function commitName() {
          const title=titleField.text.trim()
          clearInput()
@@ -816,7 +844,7 @@
          clearInput()
          finder.text=""
          topics=topics.concat([{name:"New conversation",turns:[]}])
-@@ -711,7 +1141,21 @@
+@@ -711,7 +1169,21 @@
      }
      function submitTurn() {
          const line=composer.text.trim()
@@ -839,7 +867,7 @@
          const title=topic.name==="New conversation" ? line.slice(0,48) : topic.name
          // The demo only responds to local keywords. Never send or execute text.
          const question=line.toLowerCase()
-@@ -750,15 +1194,15 @@
+@@ -750,15 +1222,15 @@
          chatTime=systemStill?target:chatTime+Math.max(-dt/sky.chatSeconds,Math.min(dt/sky.chatSeconds,target-chatTime))
      }
      Shortcut {
@@ -858,7 +886,7 @@
          onActivated: win.showHistory(!win.historyOpen)
      }
      property real localTime: 0
-@@ -807,6 +1251,7 @@
+@@ -807,6 +1279,7 @@
          localTime=0
      }
      function leave() {
@@ -866,7 +894,7 @@
          micPreview=false
          clearInput()
          if(!engaged)return
-@@ -820,7 +1265,12 @@
+@@ -820,7 +1293,12 @@
      property real demoTime: 0
      readonly property real demoDay: smooth((demoTime-2)/12)*(1-smooth((demoTime-29)/12))
      function playDemo() {
@@ -880,7 +908,7 @@
             frozen || tour || weatherTour || layoutTour || appTour || tabTour || chatTour || carouselTour) return
          customizing=false
          previousView={tab:activeTab, item:appIndex, book:libraryIndex, arrangement:arrangement,
-@@ -886,21 +1336,32 @@
+@@ -886,21 +1364,32 @@
      }
      Shortcut {
          sequence: "F9"; autoRepeat: false
@@ -916,7 +944,7 @@
          if(showingDemo) demoTick(dt)
          chatTick(dt)
          sceneTick(dt)
-@@ -908,31 +1369,262 @@
+@@ -908,31 +1397,262 @@
          if(demoPath && elapsed>=1.8 && departure===0)enter()
          if(demoPath && elapsed>=17.1)leave()
          if(engaged)localTime+=dt
@@ -1190,7 +1218,7 @@
          width: 960; height: 540
          anchors.centerIn: parent
          scale: Math.min(win.width/width,win.height/height)
-@@ -991,7 +1683,7 @@
+@@ -991,7 +1711,7 @@
          anchors.fill: parent
          visible: false
          sourceItem: deep
@@ -1199,7 +1227,7 @@
          hideSource: true
          smooth: true
          textureSize: Qt.size(Math.round(gardenBuffer.textureSize.width/4),
-@@ -1025,13 +1717,14 @@
+@@ -1025,13 +1745,14 @@
          hideSource: true
          visible: false
          smooth: true
@@ -1215,7 +1243,7 @@
          driver: soul
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
-@@ -1074,11 +1767,18 @@
+@@ -1074,11 +1795,18 @@
          implicitHeight: win.settingsDetail ? 100+win.settingsRows[win.choiceRow].length*54 : 138+sheet.names.length*54
          color: win.fieldTint; radius: win.sky.sheetRadius
          border.color: win.rule
@@ -1235,7 +1263,7 @@
              x: win.settingsDetail ? 57 : 26; y: 20
              text: win.settingsDetail ? sheet.names[win.choiceRow] : "Settings"
              font.pixelSize: win.sky.topicTitle
-@@ -1116,7 +1816,7 @@
+@@ -1116,7 +1844,7 @@
                      visible: !win.settingsDetail || entry.category===1 || entry.category===2 || entry.category===4
                      x: 15; anchors.verticalCenter: parent.verticalCenter; width: 20
                      inkColor: win.mint
@@ -1244,7 +1272,7 @@
                          entry.category===1 ? sheet.marks.cards[index] :
                          entry.category===2 ? sheet.marks.light[index] : entry.category===4 ? sheet.marks.weather[index] : ""
                  }
-@@ -1189,7 +1889,7 @@
+@@ -1189,7 +1917,7 @@
              delegate: ControlFrost {
                  id: action
                  required property int index
@@ -1253,7 +1281,7 @@
                  x: 14+index*140; y: sheet.height-53; width: 140; height: 39; radius: height/2
                  bright: false; mood: win.finishColors
                  chosen: win.choiceRow===index+sheet.names.length
-@@ -1199,14 +1899,14 @@
+@@ -1199,14 +1927,14 @@
                      anchors.centerIn: parent; spacing: 8
                      Icon {
                          width: 16; anchors.verticalCenter: parent.verticalCenter
@@ -1270,7 +1298,7 @@
                              win.visibility===Window.FullScreen ? "Window" : "Full screen"
                      }
                  }
-@@ -1279,7 +1979,9 @@
+@@ -1279,7 +2007,9 @@
      }
      PlasmaProvider {
          id: board
@@ -1281,7 +1309,7 @@
          anchors.fill: parent
          sourceItem: vista
          ground: "clear"
-@@ -1312,24 +2014,24 @@
+@@ -1312,24 +2042,24 @@
          Item {
          anchors.fill: parent
          visible: !unframed
@@ -1310,7 +1338,7 @@
                  y: selection.y
                  width: selection.width; height: selection.height
                  color: Math.abs(index-win.highlightPosition)<.46 ? selection.ink : win.ink
-@@ -1527,12 +2229,13 @@
+@@ -1527,12 +2257,13 @@
                          id: appTile
                          required property int index
                          required property var modelData
@@ -1328,7 +1356,7 @@
                          y: row*height+win.sky.lift*(1-opacity)
                          Image {
                              id: mark
-@@ -1545,7 +2248,22 @@
+@@ -1545,7 +2276,22 @@
                              width: win.icons.focus.iconSize; height: width
                              y: 20-win.icons.focus.lift*appTile.emphasis
                              scale: 1+win.icons.focus.focusScale*appTile.emphasis
@@ -1351,7 +1379,7 @@
                                  origin: Qt.point(0,0); corner: 0
                                  panorama: mark
                                  artwork: 20+appTile.emphasis
-@@ -1561,7 +2279,8 @@
+@@ -1561,7 +2307,8 @@
                          Item {
                              id: caption
                              anchors.horizontalCenter: parent.horizontalCenter
@@ -1361,7 +1389,7 @@
                              ControlFrost {
                                  anchors.fill: parent
                                  bright: false; mood: win.finishColors
-@@ -1572,6 +2291,12 @@
+@@ -1572,6 +2319,12 @@
                              Label {
                                  id: appLabel
                                  anchors.centerIn: parent
@@ -1374,7 +1402,7 @@
                                  text: appTile.modelData.title
                                  color: appTile.emphasis>.54 ? win.selectedInk : win.ink
                                  font.pixelSize: win.sky.appLabelSize
-@@ -1628,7 +2353,7 @@
+@@ -1628,7 +2381,7 @@
              gardenNav.change(false,nameInput.text)
              close()
          }
@@ -1383,7 +1411,7 @@
          Rectangle {
              y: 43; width: parent.width; height: 42; radius: height/2; color: win.finishColors.inset
              TextInput {
-@@ -1636,8 +2361,8 @@
+@@ -1636,8 +2389,8 @@
                  leftPadding: 16; rightPadding: 16; maximumLength: 80; clip: true
                  color: win.ink; selectionColor: win.finishColors.nightSelection; selectedTextColor: win.ink
                  font.family: outfitFamily; font.pixelSize: win.sky.railLabelSize
@@ -1394,7 +1422,7 @@
              }
          }
          Row {
-@@ -1655,29 +2380,25 @@
+@@ -1655,29 +2408,25 @@
          width: gallery.width; height: gallery.height
          readonly property var page: win.linked ? gardenNav.page : ({})
          readonly property bool detail: !!page.cruxId
@@ -1431,7 +1459,7 @@
                  NavAction { text: "Next"; visible: !!destinations.page.next; onTriggered: gardenNav.nextPage() }
                  NavAction { text: "Forward"; visible: win.linked && gardenNav.canForward; onTriggered: gardenNav.forward() }
              }
-@@ -1695,7 +2416,7 @@
+@@ -1695,7 +2444,7 @@
                  opacity: win.shelfEntry(index+1)
                  Silver {
                      origin: Qt.point(destinations.x+tile.x,destinations.y+tile.y)
@@ -1440,7 +1468,7 @@
                      corner: tile.index===0 ? win.sky.displayRadius : win.sky.tileRadius
                      gauge: win.sky.railGauge
                  }
-@@ -1706,14 +2427,14 @@
+@@ -1706,14 +2455,14 @@
                  }
                  Label {
                      x: tile.index===0 ? 34 : 20; y: tile.index===0 ? 56 : 71
@@ -1457,7 +1485,7 @@
                      font.pixelSize: tile.index===0 ? win.sky.featureSize : win.sky.coverSize
                  }
                  Tap {
-@@ -1731,21 +2452,22 @@
+@@ -1731,21 +2480,22 @@
              Silver {
                  origin: Qt.point(destinations.x,destinations.y+parent.y)
                  corner: win.sky.displayRadius; gauge: win.sky.railGauge
@@ -1484,7 +1512,7 @@
              }
          }
      }
-@@ -1758,14 +2480,6 @@
+@@ -1758,14 +2508,6 @@
          hovered: tap.containsMouse
          Label { id: caption; text: action.text; anchors.centerIn: parent; font.pixelSize: win.sky.railLabelSize }
          Tap { id: tap; label: action.text; onClicked: action.triggered() }
@@ -1499,7 +1527,7 @@
      }
      NavAction {
          z: 4
-@@ -1827,7 +2541,8 @@
+@@ -1827,7 +2569,8 @@
              function onPreviewChanged() { if(win.preview>=0) card.retained=win.preview }
          }
          id: card
@@ -1509,7 +1537,7 @@
          Rectangle { anchors.fill: parent; color: win.sky.surface }
          Tap { label: "Back to "+win.tabs[win.activeTab]; onClicked: win.preview=-1 }
          Item {
-@@ -1861,8 +2576,8 @@
+@@ -1861,8 +2604,8 @@
                  chosen: true
                  hovered: discussTap.containsMouse
                  pressed: discussTap.pressed
@@ -1520,7 +1548,7 @@
              }
          }
      }
-@@ -1872,9 +2587,9 @@
+@@ -1872,9 +2615,9 @@
          delegate: MouseArea {
              required property int index
              required property var modelData
@@ -1533,7 +1561,7 @@
              enabled: win.browsing && win.shownTab===2 && win.shelfAlpha===1
              hoverEnabled: true
              onPositionChanged: win.appIndex=index
-@@ -1885,13 +2600,71 @@
+@@ -1885,13 +2628,71 @@
              Accessible.selected: win.appIndex===index
              Accessible.onPressAction: win.openExample(index+4)
          }
@@ -1607,7 +1635,7 @@
              y: selection.y; width: selection.width; height: selection.height
              enabled: win.headerEnabled
              cursorShape: Qt.PointingHandCursor
-@@ -1916,7 +2689,7 @@
+@@ -1916,7 +2717,7 @@
          width: Math.max(48,376*win.homeScale); height: width
          x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
@@ -1616,7 +1644,7 @@
          Accessible.role: Accessible.Button
          Accessible.name: "Talk to Gyro"
      }
-@@ -1927,7 +2700,7 @@
+@@ -1927,7 +2728,7 @@
          Accessible.role: Accessible.Button
          Accessible.name: "Ask Gyro or search"
          cursorShape: Qt.PointingHandCursor
@@ -1625,7 +1653,7 @@
      }
      MouseArea {
          enabled: win.headerEnabled && win.activeTab===0 && win.carousel && win.populated
-@@ -1944,8 +2717,8 @@
+@@ -1944,8 +2745,8 @@
          cursorShape: Qt.PointingHandCursor
          Accessible.role: Accessible.Button
          Accessible.name: "Customize Home"
@@ -1636,7 +1664,7 @@
      }
      MouseArea {
          z: 5; visible: win.customizing; enabled: win.customizing; anchors.fill: parent
-@@ -1967,11 +2740,27 @@
+@@ -1967,11 +2768,27 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
          enabled: win.engaged && !win.menuOpen
@@ -1667,7 +1695,7 @@
              Tap { label: "Return to "+win.tabs[win.activeTab]; onClicked: win.leave() }
          }
          Item {
-@@ -2186,11 +2975,11 @@
+@@ -2186,11 +3003,11 @@
                          text: "What’s on your mind?"
                      }
                      Shortcut {
@@ -1681,7 +1709,7 @@
                          onActivated: logView.contentY=Math.min(logView.endY,logView.contentY+65)
                      }
                  }
-@@ -2219,6 +3008,7 @@
+@@ -2219,6 +3036,7 @@
              TextInput {
                  id: composer
                  objectName: "composer"
@@ -1689,7 +1717,7 @@
                  x: 22; width: parent.width-126; height: parent.height
                  font.family: outfitFamily; font.pixelSize: win.sky.chatText
                  clip: true; maximumLength: 2000
-@@ -2227,13 +3017,20 @@
+@@ -2227,13 +3045,20 @@
                  Label {
                      visible: !composer.text && !composer.activeFocus
                      anchors.verticalCenter: parent.verticalCenter
@@ -1711,7 +1739,7 @@
                  chosen: win.micPreview
                  Icon {
                      anchors.centerIn: parent; width: 21
-@@ -2241,15 +3038,15 @@
+@@ -2241,15 +3066,15 @@
                      inkColor: win.mint
                  }
                  Tap {

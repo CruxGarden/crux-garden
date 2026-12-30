@@ -44,6 +44,9 @@ Window {
             Qt.quit()
         } else if (title === "Call paused") {
             if (review.visible) review.finish(false)
+        } else if (title === "Review assisted setup") {
+            // Return to Home's setup review. This is never an authorization.
+            Qt.exit(window.active && !review.visible && page.url.toString() === visitOrigin + "/" ? 43 : 2)
         } else if (title === "Review group again") {
             // Exit this isolated window. Home revalidates the group before
             // opening a new review. No route, invitation or permission carries over.

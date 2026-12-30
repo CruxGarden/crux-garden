@@ -138,7 +138,22 @@ inline void launchHelper(QProcess &child,const QStringList &args) {
 class Doorbell final : public QObject {
     QProcess child;
     QElapsedTimer cooldown;
-    bool presented=false, disabled=false;
+    bool presented=false, waiting=false, foreground=false, closing=false, disabled=false;
+    // R means the helper verified a saved, ringing-enabled peer. Keep the
+    // same pipe and its original deadline while Home regains focus. Y only
+    // opens a review screen. It never accepts the call or starts capture.
+    void review() {
+        if (!waiting || closing || child.state()!=QProcess::Running) return;
+        waiting=false;
+        presented=child.write("Y",1)==1;
+        if (!presented) child.kill();
+        notify(presented);
+    }
+    void withdraw() {
+        closing=true;
+        child.closeWriteChannel();
+        if (std::exchange(waiting,false)) notify(false);
+    }
     std::function<bool()> permitted;
     std::function<void(bool)> notify;
     Launch launch;
@@ -146,18 +161,20 @@ public:
     Doorbell(std::function<bool()> permit, std::function<void(bool)> update, Launch start=launchHelper)
         : permitted(std::move(permit)),notify(std::move(update)),launch(std::move(start)) {
         connect(&child,&QProcess::readyReadStandardOutput,this,[this] {
-            if (child.readAllStandardOutput()!="R" || presented || !permitted()) {
+            if (child.readAllStandardOutput()!="R" || presented || waiting || closing || !permitted()) {
                 child.kill();
                 return;
             }
-            presented=true;
-            if (child.write("Y",1)!=1) { child.kill(); return; }
-            notify(true);
+            waiting=true;
+            if (foreground) review();
+            else notify(false);
         });
         connect(&child,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status) {
             disabled=status==QProcess::NormalExit && code==10;
             cooldown.restart();
-            if (std::exchange(presented,false)) notify(false);
+            const bool changed=presented || waiting;
+            presented=waiting=false;
+            if (changed) notify(false);
         });
     }
     ~Doorbell() override {
@@ -165,22 +182,26 @@ public:
         if (child.state()!=QProcess::NotRunning) { child.kill(); child.waitForFinished(1000); }
     }
     bool active() const { return presented; }
+    bool pending() const { return waiting; }
     void changed() { disabled=false; cooldown.invalidate(); }
-    void tick() {
+    void tick(bool canPresent=true) {
+        foreground=canPresent;
         if (presented) return;
         if (!permitted()) {
-            if (child.state()!=QProcess::NotRunning) child.closeWriteChannel();
+            if (child.state()!=QProcess::NotRunning && !closing) withdraw();
             return;
         }
+        if (waiting && foreground) return review();
         if (disabled || child.state()!=QProcess::NotRunning ||
             (cooldown.isValid() && cooldown.elapsed()<5000)) return;
         cooldown.restart();
+        closing=false;
         launch(child,{"--direct-standby"});
     }
     bool stop() {
         if (presented) return false;
         if (child.state()==QProcess::NotRunning) return true;
-        child.closeWriteChannel();
+        withdraw();
         return child.waitForFinished(500) && !presented;
     }
 };
@@ -196,8 +217,10 @@ class Window final : public QObject {
     bool stopped=false;
     static constexpr int startupLimit=16384;
     int failure=0;
+    bool reviewSetup=false;
 public:
     int startupFailure() const { return failure; }
+    bool wantsSetupReview() const { return reviewSetup; }
     Window(std::function<bool()> permit,std::function<void(bool)> done,Launch start=launchHelper)
         : permitted(std::move(permit)),finished(std::move(done)),launch(std::move(start)) {}
     ~Window() override {
@@ -216,6 +239,7 @@ public:
         if (task) return false;
         stopped=false;
         failure=0;
+        reviewSetup=false;
         auto *child=new QProcess(this);
         task=child;
         if (args.isEmpty()) {
@@ -242,6 +266,14 @@ public:
             if (!stopped && child->exitStatus()==QProcess::NormalExit && child->exitCode()==42 &&
                 args.size()==2 && args[0]=="--trio" && host.match(args[1]).hasMatch() && permitted()) {
                 open(args);
+                return;
+            }
+            // Only a locally opened chooser may request a return to the
+            // assisted setup screen. This exit never pairs a TV or dials.
+            if (!stopped && args.isEmpty() && child->exitStatus()==QProcess::NormalExit &&
+                child->exitCode()==43 && permitted()) {
+                reviewSetup=true;
+                finished(true);
                 return;
             }
             // The direct launcher reserves stdout for the startup sequence.
