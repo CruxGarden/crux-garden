@@ -60,6 +60,18 @@ export function AtlasCollection({ entries, graph, project, go }: Props) {
   const middle = 50 - (offset(1) + offset(back)) / 2;
   const lift = (1 - 0.64 * lensAt(back)) / 4;
 
+  const spread = (angle: number) => 31 * Math.sin(angle) * lensAt(Math.cos(angle));
+  // The front has a row to itself. Paired captions share a row, and the
+  // back row passes between the two side icons on a four or five item page.
+  const wing = `calc(${spread(stepAngle)}cqi - var(--orbit-size) * ${0.32 * lensAt(Math.cos(stepAngle))})`;
+  function captionSpace(step: number) {
+    const backRow = Math.abs(step) === 2;
+    const outer = backRow ? wing : '50cqi';
+    if (!step || slots <= 2 || (backRow && slots === 4)) return [outer, outer];
+    const inner = !backRow && slots >= 4 ? 'calc(var(--orbit-size) / -2)' : '0px';
+    return step < 0 ? [outer, inner] : [inner, outer];
+  }
+
   function turn(delta: number) {
     const next = (current + count + delta) % count;
     project({ front: entries[next]!.id });
@@ -122,18 +134,22 @@ export function AtlasCollection({ entries, graph, project, go }: Props) {
           if (Math.abs(step) > 2) return null;
           const angle = step * stepAngle;
           const depth = Math.cos(angle);
-          const lens = lensAt(depth);
+          const scale = 0.64 * lensAt(depth);
+          const x = spread(angle);
+          const [left, right] = captionSpace(step);
           return (
             <button
               key={e.id}
               title={e.title}
               data-index={k}
               style={{
-                left: 50 + 31 * Math.sin(angle) * lens + '%',
+                left: 50 + x + '%',
+                '--caption-left': `calc((${left} + ${x}cqi - 3px) / ${scale})`,
+                '--caption-right': `calc((${right} - ${x}cqi - 3px) / ${scale})`,
                 top: `calc(var(--orbit-center) + ${offset(depth)}%)`,
-                transform: 'translate(-50%,-50%) scale(' + 0.64 * lens + ')',
+                transform: 'translate(-50%,-50%) scale(' + scale + ')',
                 zIndex: Math.round(100 + depth * 50),
-              }}
+              } as CSSProperties}
               tabIndex={step ? -1 : 0}
               aria-current={!step}
               onClick={() => (step ? turn(step) : go(e.id))}

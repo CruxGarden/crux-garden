@@ -1351,6 +1351,8 @@ nav button[aria-current='page']:disabled {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-start;
+  height: var(--orbit-card);
   width: 32%;
   min-width: 0;
   padding: 0;
@@ -1361,6 +1363,7 @@ nav button[aria-current='page']:disabled {
     transform var(--scene-motion);
 }
 .orbit-track .atlas-bloom {
+  flex: none;
   width: var(--orbit-size);
   height: var(--orbit-size);
   filter: drop-shadow(0 0 0.6rem var(--glow));
@@ -1373,7 +1376,9 @@ nav button[aria-current='page']:disabled {
 .orbit-track button span {
   height: var(--orbit-caption);
   line-height: 1.5rem;
-  max-width: 112%;
+  /* Slide just enough to fit the row before eliding a long name. */
+  max-width: calc(var(--caption-left) + var(--caption-right));
+  transform: translateX(clamp(50% - var(--caption-left), 0px, var(--caption-right) - 50%));
   width: max-content;
   padding: 0.3rem 0.75rem;
   overflow: hidden;
@@ -1384,8 +1389,20 @@ nav button[aria-current='page']:disabled {
   font-size: 1.25rem;
   pointer-events: none;
 }
+/* The side and rear lanes clear the adjacent icons for a second line.
+   Keep the button's height fixed so wrapping cannot shift the ring. */
+.orbit-track:has(button:nth-child(4)) button[aria-current='false'] span {
+  flex: none;
+  height: auto;
+  padding-inline: 0.5rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .orbit-track button[aria-current='true'] span {
-  max-width: 175%;
   background: var(--rest);
   font-size: 1.05rem;
 }

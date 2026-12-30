@@ -310,6 +310,14 @@ const auto centeredOrbit=[&]{
     for (int i=0;i<ring->property("count").toInt();++i) {
         auto *card=item(QString("atlasOrbit_%1").arg(i));
         if (!card) return false;
+        auto *caption=find(find,card,"orbitCaption");
+        if (!caption) return false;
+        const auto bounds=caption->mapRectToItem(ring,caption->boundingRect());
+        if (bounds.left()<0 || bounds.right()>ring->width() ||
+            (ring->width()>=600 && caption->property("truncated").toBool())) {
+            qWarning()<<"Orbit caption does not fit"<<i<<bounds<<ring->size();
+            return false;
+        }
         top=qMin(top,card->y());
         bottom=qMax(bottom,card->y()+card->height());
     }

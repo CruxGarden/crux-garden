@@ -486,7 +486,7 @@ test(
       games.push(
         await owner.save({
           kind: 'app',
-          title: 'Constellation ' + i,
+          title: 'Constellation field guide ' + i,
           body: '# Night sky\n= Stars',
         }),
       );
@@ -509,7 +509,7 @@ test(
     await field.press('Enter');
     await click(finder, 'Next');
     await button(finder, 'Previous').waitFor();
-    const choice = finder.getByRole('button', { name: /^Constellation [1-7] · Library$/ });
+    const choice = finder.getByRole('button', { name: /^Constellation field guide [1-7] · Library$/ });
     const title = await choice.locator('.note-link').innerText();
     const chosen = games.find(game => game.title === title.trim());
     assert.ok(chosen);
@@ -534,6 +534,13 @@ test(
       const gaps = await orbit.locator('.orbit-track').evaluate((track) => {
         const area = track.getBoundingClientRect();
         const cards = Array.from(track.querySelectorAll('button'), (b) => b.getBoundingClientRect());
+        const names = Array.from(track.querySelectorAll('button span'), (n) => n.getBoundingClientRect());
+        for (const [i, name] of names.entries()) {
+          if (name.left < area.left || name.right > area.right ||
+              names.slice(0, i).some((other) => name.left < other.right && name.right > other.left &&
+                name.top < other.bottom && name.bottom > other.top))
+            throw new Error('Orbit captions overlap or cross the edge');
+        }
         return [Math.min(...cards.map((b) => b.top)) - area.top,
           area.bottom - Math.max(...cards.map((b) => b.bottom))];
       });
@@ -550,6 +557,10 @@ test(
       .waitFor();
     await front.waitFor();
     await centered();
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 360, height: 760 });
+    await centered();
+    await page.setViewportSize(viewport);
     const first = await front.textContent();
     await front.press('ArrowRight');
     const second = await front.textContent();
@@ -582,6 +593,9 @@ test(
     await centered();
     await page.setViewportSize({ width: 360, height: 760 });
     await centered();
+    // A single project can use the entire row, even on a phone.
+    assert.ok(await front.locator('span').evaluate((label) =>
+      label.scrollWidth <= label.clientWidth + 1), 'Orbit shortened a name that fits');
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

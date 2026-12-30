@@ -45,7 +45,7 @@ test('Plasma contours use the shared native path grammar and fit the design squa
   const commands = { M: 2, L: 2, C: 6, Q: 4, Z: 0 };
   const geometry = new Set();
   for (const [role, parts] of Object.entries(figures)) {
-    assert.equal(parts.filter(p => p.finish === 'pearl').length, 1, role);
+    assert.equal(parts.filter(p => p.finish === 'pearl').length, role === 'gyro' ? 1 : 0, role);
     const paths = parts.filter(p => p.d).map(p => p.d).join(' ');
     assert.ok(paths && !geometry.has(paths), role);
     geometry.add(paths);

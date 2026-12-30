@@ -63,6 +63,28 @@ Item {
     readonly property real frontY:height>0 ? projectedY(1)/height : .5
     readonly property real horizon:width<530 ? .345 : .37
     readonly property real stride:Math.max(85,width*.25)
+    // Only reserve space for neighbours that cross this caption's row.
+    // Split shared rows at the midpoint, giving unused space back to a long title.
+    function captionSpace(card) {
+        const bottom=card.y+card.height, top=bottom-captionHeight
+        let left=4, right=width-4
+        for (let i=0;i<tools.count;++i) {
+            const other=tools.itemAt(i)
+            if (!other || other===card) continue
+            const before=other.cx<card.cx
+            if (top<other.y+other.size+4 && bottom+4>other.y) {
+                if (before) left=Math.max(left,other.cx+other.size/2+4)
+                else right=Math.min(right,other.cx-other.size/2-4)
+            }
+            const end=other.y+other.height
+            if (top<end+4 && bottom+4>end-captionHeight) {
+                const half=Math.min(Math.abs(other.cx-card.cx),other.captionWidth)/2
+                if (before) left=Math.max(left,other.cx+half+4)
+                else right=Math.min(right,other.cx-half-4)
+            }
+        }
+        return Qt.point(left,right)
+    }
     function focusTool() { tools.itemAt(current)?.forceActiveFocus(Qt.TabFocusReason) }
     function land(position) {
         glide.stop()
@@ -156,6 +178,7 @@ Item {
             readonly property real lens:start.lensAt(depth)
             readonly property real size:start.sizeAt(depth)
             readonly property bool front:start.current===index
+            readonly property real captionWidth:Math.ceil(toolName.implicitWidth)+(front?38:16)
             readonly property real clock:start.pulse+index*1.72
             readonly property real cx:start.width*(.5+start.horizon*Math.sin(angle)*lens)
             readonly property real cy:start.projectedY(depth)
@@ -195,14 +218,18 @@ Item {
                 }
                 ControlFrost {
                     id:label
-                    width:Math.min(Math.max(66,start.width*.21),toolName.implicitWidth+(tool.front?38:16))
+                    readonly property point space:start.captionSpace(tool)
+                    width:Math.max(0,Math.min(tool.captionWidth,space.y-space.x))
+                    x:Math.max(space.x,Math.min(tool.cx-width/2,space.y-width))-tool.x
                     height:start.captionHeight
-                    anchors.bottom:parent.bottom; anchors.horizontalCenter:parent.horizontalCenter
+                    anchors.bottom:parent.bottom
                     bright:false; mood:start.finish
                     keyboard:tool.visualFocus; hovered:tool.hovered; pressed:tool.pressed
                     resting:true; chosen:tool.front
                     Caption {
-                        id:toolName; anchors.centerIn:parent; width:Math.min(implicitWidth,label.width-14)
+                        id:toolName; objectName:"orbitCaption"
+                        anchors.centerIn:parent
+                        width:Math.max(0,Math.min(implicitWidth,label.width-14))
                         font.pixelSize:Math.max(13,Math.min(21,13+tool.lens*4))
                         text:tool.text; color:label.ink
                     }
