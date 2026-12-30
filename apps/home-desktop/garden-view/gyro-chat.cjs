@@ -419,6 +419,7 @@ function chatSession(
         return {
           fileChanged: true,
           ...(change.checkedCount && { checkedCount: change.checkedCount }),
+          ...(job.client && change.createdId && { createdId: change.createdId }),
           ...(change.checkFailed && { checkFailed: true }),
           ...(intent.action === 'undo' && { undone: true }),
         };

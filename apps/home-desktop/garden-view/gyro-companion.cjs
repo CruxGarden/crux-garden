@@ -103,6 +103,7 @@ function companion({ chat, owner, run, changed }) {
     if (result.fileChanged) {
       changed();
       return {
+        ...(result.createdId && valid() && { createdId: result.createdId }),
         message: result.checkFailed
           ? 'Change saved. Check the result in Library.'
           : 'Library updated.',

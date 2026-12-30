@@ -4492,12 +4492,17 @@ test('Atlas saves, compares and restores a note through the local Home browser',
   const state = await home.request({ op: 'read' });
   const note = await home.request({ op: 'create', id: state.rows[0].id, windowed: true,
     revision: state.revision, value: { title: 'Evening', description: 'Earlier' } });
+  assert.ifError(note.error);
+  assert.ok(note.focus);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ ...interactive, reducedMotion: 'reduce' });
   page.setDefaultTimeout(6000);
   await page.goto(home.url);
   const click = name => page.getByRole('button', { name, exact: true }).first().click();
+  // Separate cold startup of the Home scene from the interaction budget,
+  // just as in the other Atlas journeys. The note must still appear in 6s.
+  await page.getByRole('button', { name: 'Atlas', exact: true }).waitFor({ timeout: 30000 });
   await click('Evening');
   await click('Atlas');
   await click('Meta');

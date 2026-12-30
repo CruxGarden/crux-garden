@@ -1834,7 +1834,7 @@ private struct CompanionReply: Decodable {
   struct Edition: Decodable, Identifiable { let id, title: String }
   struct Hit: Decodable { let title, token, detail: String }
   struct Article: Decodable { let title, text: String }
-  let session, provider, model, message, destination, error, edition: String?
+  let session, provider, model, message, destination, createdId, error, edition: String?
   let cloud: Bool?
   let topics: [Topic]?
   let topic: Topic?
@@ -1856,6 +1856,7 @@ private struct PairedReader: View {
   @State private var model: CompanionReply?
   @State private var topic: CompanionReply.Topic?
   @State private var proposal: CompanionReply?
+  @State private var createdId: String?
   @State private var results: CompanionReply?
   @State private var article: CompanionReply.Article?
   @State private var edition = ""
@@ -1868,6 +1869,7 @@ private struct PairedReader: View {
     pending = nil
     model = nil
     topic = nil
+    createdId = nil
     proposal = nil
     results = nil
     article = nil
@@ -1882,6 +1884,7 @@ private struct PairedReader: View {
     packet["op"] = op
     if ["plan", "send", "choose", "confirm", "saveReply"].contains(op) { packet["session"] = model?.session }
     proposal = nil
+    createdId = nil
     share = false
     message = ""
     pending = Task { @MainActor in
@@ -1893,7 +1896,11 @@ private struct PairedReader: View {
         if let id = reply.destination { visit(id); return }
         if reply.topics != nil { model = reply; topic = nil; text = "" }
         if let chat = reply.topic { topic = chat; text = "" }
-        if let receipt = reply.message { message = receipt; text = "" }
+        if let receipt = reply.message {
+          createdId = reply.createdId
+          message = receipt
+          text = ""
+        }
         if reply.review != nil || reply.choice != nil { proposal = reply }
         if let selected = reply.edition { results = reply; edition = selected }
         article = reply.article
@@ -1974,7 +1981,7 @@ private struct PairedReader: View {
   @ViewBuilder private var conversation: some View {
     HStack {
       Button("History") { send("list") }
-      Button("New chat") { topic = nil; text = ""; share = false; proposal = nil; message = "" }
+      Button("New chat") { topic = nil; text = ""; share = false; proposal = nil; message = ""; createdId = nil }
     }
     if let turns = topic?.turns {
       ForEach(turns.indices, id: \.self) { i in
@@ -2000,6 +2007,9 @@ private struct PairedReader: View {
       }
       if pending != nil { ProgressView() }
       if !message.isEmpty { Text(message) }
+      if let createdId {
+        Button("Open in Atlas") { visit(createdId) }
+      }
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 14) {
           if wiki { encyclopedia } else { conversation }

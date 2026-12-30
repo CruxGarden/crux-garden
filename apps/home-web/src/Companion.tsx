@@ -12,6 +12,7 @@ type Reply = {
   review?: { token: string; summary: string };
   choice?: { token: string; options: { title: string; folder?: string }[] };
   destination?: string;
+  createdId?: string;
   error?: string;
   message?: string;
   edition?: string;
@@ -62,6 +63,7 @@ function Reader({
   const [busy, wait] = useState(false);
   const [text, edit] = useState('');
   const [notice, report] = useState('');
+  const [createdId, showCreated] = useState<string>();
   const [history, setHistory] = useState<Reply>({});
   const [topic, read] = useState<Topic>();
   const [pending, review] = useState<Reply>({});
@@ -74,6 +76,7 @@ function Reader({
     if (active.current) return;
     const controller = (active.current = new AbortController());
     wait(true);
+    showCreated(undefined);
     report('');
     review({});
     consent(false);
@@ -108,6 +111,7 @@ function Reader({
       }
       if (reply.review || reply.choice) review(reply);
       if (reply.message) {
+        showCreated(reply.createdId);
         report(reply.message);
         edit('');
       }
@@ -166,6 +170,16 @@ function Reader({
       </div>
       <p role="status">{busy ? 'Working…' : notice}</p>
       <fieldset disabled={busy}>
+        {createdId && (
+          <button
+            onClick={() => {
+              close();
+              visit(createdId);
+            }}
+          >
+            Open in Atlas
+          </button>
+        )}
         {wiki ? (
           article ? (
             <>
@@ -236,6 +250,7 @@ function Reader({
               onClick={() => {
                 edit('');
                 read(undefined);
+                showCreated(undefined);
                 review({});
                 consent(false);
                 report('');

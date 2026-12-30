@@ -88,17 +88,29 @@ test('A paired phone continues owner chat and approves only its own Library chan
   const draft = await ask({ ...saveReply, revision: current.revision });
   assert.match(draft.review.summary, /Create a folder called News/);
   const accept = { ...storeReply, token: draft.review.token };
-  assert.ok((await ask(accept)).message);
+  const receipt = await ask(accept);
+  assert.ok(receipt.message);
+  assert.ok(receipt.createdId);
   assert.ok((await a.send(endpoint, accept)).error);
   const { destination } = await ask({
     op: 'plan',
     session,
     text: 'Show "Gyro reply" in Atlas',
   });
-  assert.ok(destination);
+  assert.equal(destination, receipt.createdId);
   const saved = await a.send('/api/shelf?id=' + destination);
   assert.equal(
     saved.items.find((item) => item.id === destination).text,
+    instruction,
+  );
+  // Two saved replies can have identical titles. Open the new item by ID.
+  const another = await ask({ ...saveReply, revision: current.revision });
+  const copy = await ask({ ...storeReply, token: another.review.token });
+  assert.ok(copy.createdId);
+  assert.notEqual(copy.createdId, receipt.createdId);
+  const duplicate = await a.send('/api/shelf?id=' + copy.createdId);
+  assert.equal(
+    duplicate.items.find((item) => item.id === copy.createdId).text,
     instruction,
   );
   const plan = {
@@ -178,6 +190,16 @@ test(
     await click('Save reply as note');
     await click('Confirm change');
     await page.getByText('Library updated.').waitFor();
+    await click('Open in Atlas');
+    await page
+      .getByRole('heading', { name: 'Gyro reply', exact: true })
+      .first()
+      .waitFor();
+    await page
+      .getByRole('region', { name: 'Atlas' })
+      .getByRole('button', { name: 'Back', exact: true })
+      .click();
+    await click('Talk to Gyro');
     await input.fill('Create a note called Picnic: Bring apples.');
     await click('Files & navigation');
     await page

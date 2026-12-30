@@ -8,7 +8,7 @@ upstream and the Home requirements, adapters and SDK setup here.
 
 ### Builder apps across clients
 
-The **atlas-apps** checks now include a paired Gyro exchange. A disposable Home injects a simulated local model. Each phone sends a question, opens History and reads back the saved response. Each phone reviews the answer and saves it as a note. The final check compares the actual Home transcript and verifies the Library copy contains only the answer. Web runs the paired HTTPS access, upload, favorites and Gyro checks alongside a real browser session. The Kiwix test uses a local fixture. A passing fixture does not measure real inference, speech, codecs or physical device performance.
+The **atlas-apps** checks now include a paired Gyro exchange. A disposable Home injects a simulated local model. Each phone sends a question, opens History and reads back the saved response. Each phone reviews the answer and saves it as a note. The final check compares the actual Home transcript and verifies the Library copy contains only the answer. Web opens the saved reply through the confirmation in Gyro, returns through Atlas and runs a file command. Paired HTTPS checks verify distinct IDs for two notes with the same title, alongside upload, favorites and Gyro permission checks. The Kiwix test uses a local fixture. A passing fixture does not measure real inference, speech, codecs or physical device performance.
 
 Use the SDK and Home runtime setup below. Each check uses temporary Homes. The WebRTC exercise needs Chromium and the paired tests need the corresponding simulator or emulator.
 

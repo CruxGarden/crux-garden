@@ -3248,6 +3248,9 @@ async function openFiles(
             const expected = reversing ? receipt.reversed : receipt.after;
             if (!(await verifyChange(expected))) return { checkFailed: true };
             change.checkedCount = expected.ids.length;
+            // Only return a new public Library identity after verifying the write.
+            if (plan.command.op === 'create' && expected.ids.length === 1)
+              change.createdId = expected.ids[0];
           } catch {
             return { checkFailed: true };
           }

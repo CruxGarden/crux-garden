@@ -132,6 +132,9 @@ internal class CompanionPanel(
             return
         }
         val status = history ?: return
+        if (reply.has("createdId")) {
+            button("Open in Atlas") { visit(reply.getString("createdId")) }
+        }
         button("New chat") { topic = null; draft = ""; notice.text = ""; draw() }
         topic?.let { chat ->
             line(chat.getString("name"))
