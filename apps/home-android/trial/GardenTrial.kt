@@ -1630,7 +1630,14 @@ class GardenTrial : Activity() {
                         if(children.isEmpty())page.addView(label("No matches",17))
                     }
                 }
-                if(filter.isEmpty())for(tag in item.tags)actions("#"+tag to {exchange{readLive(lastFile,0,"#"+tag,follow=true)}})
+                if (filter.isEmpty()) for (tag in item.tags) {
+                    val library = place?.takeIf { liveMode == "Meta" }?.getString("library")
+                    actions("#$tag" to {
+                        exchange {
+                            readLive(library ?: lastFile, 0, "#$tag", if (library != null) "Graph" else "Files", follow=true)
+                        }
+                    })
+                }
                 if(liveMode=="Files" && (item.garden || filter.isNotEmpty()))for(child in children){
                     gap()
                     val folders=if(filter.isEmpty()) emptyList() else gardenPath(child.id,byId).dropLast(1)

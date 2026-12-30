@@ -166,6 +166,11 @@ async function main() {
       return result.project;
     };
     if (appsOnly) {
+      for (const item of [note.focus, folder.focus]) {
+        ({ revision } = await api('shelf', {
+          op: 'syncTags', id: item, parent: id, text: 'mist', revision,
+        }));
+      }
       const { ids } = await home.navigate({ v:1, op:'hello', id:0 });
       const {result: saved} = await home.navigate({
         v: 1, id: 2, op: 'mark', cruxId: note.focus, title: 'Early light', revision,

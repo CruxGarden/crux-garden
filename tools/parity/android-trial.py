@@ -635,6 +635,16 @@ def connected(runtime, screen):
             action('Orbit', wait_for_text('Orbit'))
             action('Browse', wait_for_text('Browse'))
             action('Dewdrop', wait_for_text('Dewdrop'))
+            details = wait_for_text('Save version')
+            if not any(n['text'] == '#mist' for n in details):
+                call('shell', 'input', 'swipe', '520', '1830', '520', '850', '300')
+            action('#mist', wait_for_text('#mist'))
+            graph = wait_for_text('2D')
+            names = {n['content-desc'] for n in graph}
+            if not {'Dewdrop', 'Observatory'} <= names or 'Night sky' in names or not any(
+                    n['content-desc'] == '#mist' and n['selected'] == 'true' for n in graph):
+                raise ValueError('Tag graph did not isolate both matches around #mist')
+            action('Back', graph)
             action('Save version', wait_for_text('Save version'))
             action('Version name', wait_for_text('Version name'))
             call('shell', 'input', 'text', 'Morning')

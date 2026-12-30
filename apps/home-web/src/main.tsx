@@ -243,6 +243,7 @@ function App() {
   const [trail, setTrail] = useState<HTMLElement | null>(null);
   const [neighbors, setNeighbors] = useState<HTMLDivElement | null>(null);
   const [snapshot, setGarden] = useState<Garden>();
+  const [loadedFilter, setLoadedFilter] = useState('');
   const shownRow = useRef<HTMLButtonElement>(null);
   const {
     selected,
@@ -330,6 +331,7 @@ function App() {
         report('');
         if (next) {
           previous = next.revision;
+          setLoadedFilter(query);
           // Reads never issue a history ticket. Preserve it only for this
           // tab while paging through the very same Files revision.
           setGarden((old) =>
@@ -388,8 +390,11 @@ function App() {
     title => 'media:' + title.toLowerCase() === query.split(' ', 1)[0],
   );
   const mediaPrefix = mediaTitle ? 'media:' + mediaTitle.toLowerCase() + ' ' : '';
-  const shelf = garden?.shelf;
-  const children = shelf
+  // A bounded page only represents the query Home used to select it. Never
+  // attach its previous rows to the new tag while waiting for the owner.
+  const filtering = !!garden?.shelf && loadedFilter !== query;
+  const shelf = filtering ? undefined : garden?.shelf;
+  const children = filtering ? [] : shelf
     ? shelf.ids.flatMap((id) => byId.get(id) ?? [])
     : items.filter((i) =>
         term
@@ -444,6 +449,7 @@ function App() {
       const next = await files(command, undefined, '', garden?.history?.ticket);
       if (next) {
         setGarden(next);
+        setLoadedFilter('');
         setRestore(
           command.op === 'trash'
             ? { ...command, op: 'restore', revision: next.revision }
@@ -820,7 +826,8 @@ function App() {
                       </button>
                     </div>
                   )}
-                  {children.length === 0 && (
+                  {filtering && !error && <p role="status">Finding matches…</p>}
+                  {!filtering && children.length === 0 && (
                     <p>{term ? 'No results' : 'This Garden is empty.'}</p>
                   )}
                   {children.map((i) => {

@@ -22,7 +22,8 @@ def observe(work, target):
         return {'app-graft': all(any(name in line for line in passed) for name in
                                  ('Atlas app drafts', 'Web Atlas opens the same app')),
                 'atlas-views': all(any(name in line for line in passed) for name in
-                                   ('Web Atlas keeps', 'Web Atlas shows a file on page two')),
+                                   ('Web Atlas keeps', 'Web Atlas shows a file on page two',
+                                    'Web Atlas centers a tag')),
                 'app-author': all(any(name in line for line in passed) for name in
                                   ('Web Atlas builds', 'Atlas app commands')),
                 'note-links': any('Web note links' in line for line in passed),

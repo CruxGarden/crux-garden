@@ -53,6 +53,12 @@ final class NavigationTests: XCTestCase {
       XCTAssertTrue(list.waitForExistence(timeout: 8))
       try tap("collection-toggle")
       try tap("Dewdrop")
+      try tap("#mist")
+      XCTAssertTrue(app.buttons["Show matches in Files"].waitForExistence(timeout: 8))
+      XCTAssertTrue(app.buttons["Dewdrop"].exists)
+      XCTAssertTrue(app.buttons["Observatory"].exists)
+      XCTAssertFalse(app.buttons["Night sky"].exists)
+      try tap("linkedBack")
       try tap("Save version")
       let versionName = app.textFields["Version name"]
       XCTAssertTrue(versionName.waitForExistence(timeout: 8))

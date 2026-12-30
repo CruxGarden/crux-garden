@@ -1195,7 +1195,13 @@ struct LinkedHome: View {
       if count > 6 && !versions.isEmpty { graphPager(page, total: count) }
     }
     ForEach(query.isEmpty ? (item.tags ?? []) : [], id: \.self) { tag in
-      Button("#" + tag) { browse(lastFile, 0, "#" + tag, follow: true) }
+      Button("#" + tag) {
+        if mode == 2, let library = data.place?.library {
+          browse(library, 0, "#" + tag, 1, follow: true)
+        } else {
+          browse(lastFile, 0, "#" + tag, follow: true)
+        }
+      }
     }
     if query.isEmpty, let text = item.text, let link {
       ForEach(item.links ?? [], id: \.raw) { entry in

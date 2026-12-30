@@ -1045,6 +1045,10 @@ In the Home browser, open **Atlas → Find in Atlas**. On a paired phone, choose
 
 Choose a result to see it in Atlas. Opening the tool takes a separate step. If someone moved an item after your search, go back and search again. **Search Files** and searches within Photos, Music, Films and Books keep their own scope.
 
+### Browse by tag
+
+In the Home browser or on a paired phone, open **Meta** for a tagged note, folder or file. Select a tag such as **#mist**. The graph puts the tag in the middle and shows up to six matching items at once. Page through the matches, or choose one to explore its connections. **Back** returns to where you came from. Selecting a tag in Files keeps the list view.
+
 ### Show in folder
 
 In Atlas, select a current file or note and choose **Show in folder**. In the Home browser and on paired phones, Home opens the containing folder on the right page and highlights the item. Select **Back** to return to the same Atlas view. If you started from filtered results, go back once more to see those results.

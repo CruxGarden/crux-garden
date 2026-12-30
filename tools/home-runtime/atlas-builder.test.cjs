@@ -811,6 +811,67 @@ test('Atlas app commands reject stale writes, pasted visitor IDs and other origi
   assert.equal((await owner.read(id)).body, '# Sky\n= Clouds');
 });
 
+test('Web Atlas centers a tag on just its matches and returns to Meta', { timeout: 45000 }, async t => {
+  const { home } = await profile(t);
+  const { rows, revision } = await home.request({ op: 'read' });
+  const library = rows[0].id;
+  const url = new URL(home.url);
+  let current = revision;
+  for (const title of ['Dewdrop', 'Observatory', 'Night sky']) {
+    const item = await home.request({
+      op: 'create', id: library, revision: current, value: { title, garden: title === 'Observatory' },
+    });
+    assert.ifError(item.error);
+    current = item.revision;
+    if (title === 'Night sky') continue;
+    const tag = await fetch(url.origin + '/api/shelf', {
+      method: 'POST', headers: {
+        Origin: url.origin, Authorization: 'Bearer ' + url.hash.slice(1), 'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ op: 'syncTags', id: item.focus, parent: library, text: 'mist', revision: current }),
+    });
+    assert.equal(tag.status, 200);
+    current = (await tag.json()).revision;
+  }
+  // Leave the initial shelf paged so the old list cannot double as a local filter.
+  const files = Array.from({ length: 98 }, (_, i) => ({ path: 'Rain-' + i + '.txt', size: 1 }));
+  const drop = await fetch(url.origin + '/api/drop', {
+    method: 'POST', headers: { Origin: url.origin, Authorization: 'Bearer ' + url.hash.slice(1),
+      'Content-Type': 'application/octet-stream' },
+    body: JSON.stringify({ id: library, revision: current, files }) + '\n' + 'x'.repeat(files.length),
+  });
+  assert.equal(drop.status, 201);
+  const browser = await visitBrowser(t);
+  t.after(() => closeVisitBrowser(browser));
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  page.setDefaultTimeout(8000);
+  await page.goto(home.url);
+  const atlas = page.getByRole('region', { name: 'Atlas', exact: true });
+  await click(page, 'Atlas');
+  await click(atlas, 'Browse');
+  await click(atlas, 'Dewdrop');
+  const hold = Promise.withResolvers();
+  await page.route('**/api/shelf?**', async route => {
+    if (new URL(route.request().url()).searchParams.get('query') === '#mist') await hold.promise;
+    await route.continue();
+  });
+  try {
+    const request = page.waitForRequest(r => new URL(r.url()).searchParams.get('query') === '#mist');
+    await click(atlas, '#mist');
+    await request;
+    assert.equal(await atlas.locator('button.pearl:not(.core)').count(), 0);
+  } finally {
+    hold.resolve();
+  }
+  await button(atlas, 'Inspect #mist').waitFor();
+  await button(atlas, 'Observatory').waitFor();
+  await button(atlas, 'Dewdrop').waitFor();
+  assert.equal(await button(atlas, 'Night sky').count(), 0);
+  await click(atlas, 'Back');
+  await button(atlas, '#mist').waitFor();
+  await atlas.getByRole('heading', { name: 'Dewdrop' }).waitFor();
+});
+
 test('Web Atlas shows a file on page two and returns to the filtered graph', { timeout: 45000 }, async t => {
   const { home } = await profile(t);
   const { rows, revision } = await home.request({ op: 'read' });
