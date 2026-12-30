@@ -874,6 +874,10 @@ async function main() {
           assert.equal(saved.links[0].id, settings.id);
           const matches = await api('note-targets?query=Lanterns');
           assert.deepEqual((await home.chat({op:'history'})).topic.turns, ['Forecast','Clear skies']);
+          const replies = (await api('note-targets?query=Gyro%20reply')).items.filter(item => item.title === 'Gyro reply');
+          assert.equal(replies.length, 1, 'Only one note saved from Gyro');
+          const reply = (await api('shelf?id=' + replies[0].id)).items.find(item => item.id === replies[0].id);
+          assert.equal(reply.text, 'Clear skies', 'The note contains only the reviewed answer');
           const lanterns = matches.items.filter(item => item.title === 'Lanterns');
           assert.equal(lanterns.length, 1, 'One saved Library app survives removing its shortcut');
           revision = (await api('shelf')).revision;

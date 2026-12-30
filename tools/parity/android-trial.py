@@ -712,7 +712,9 @@ def connected(runtime, screen):
             action('Send', wait_for_text('Send'))
             action('History', wait_for_text('Clear skies'))
             action('Forecast', wait_for_text('Forecast'))
-            action('Close', screen('gyro-chat', 'Clear skies', 'Forecast'))
+            action('Save reply as note', screen('gyro-chat', 'Clear skies', 'Save reply as note'))
+            action('Confirm change', wait_for_text('Confirm change'))
+            action('Close', wait_for_text('Library updated.'))
             wait_for_text('Ask about Smart Home')
             def open_address(path):
                 action('Go to', wait_for_text('Go to'))

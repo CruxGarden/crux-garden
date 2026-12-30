@@ -291,6 +291,19 @@ function Reader({
             ) : (
               history.session && (
                 <>
+                  {topic && !text && (
+                    <button
+                      onClick={() =>
+                        request('saveReply', {
+                          session: history.session,
+                          topicId: topic.id,
+                          revision: topic.revision,
+                        })
+                      }
+                    >
+                      Save reply as note
+                    </button>
+                  )}
                   <textarea
                     aria-label="Message or Library command"
                     placeholder="Ask Gyro or enter a Library command"

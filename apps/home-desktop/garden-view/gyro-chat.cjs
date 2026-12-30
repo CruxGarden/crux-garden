@@ -225,6 +225,7 @@ function chatSession(
     if (
       op === 'chooseAction' ||
       op === 'proposeAction' ||
+      op === 'proposeReply' ||
       op === 'confirmAction' ||
       op === 'assistAction'
     ) {
@@ -331,14 +332,14 @@ function chatSession(
           intent,
           'Could not suggest a single change. Include the exact names or use Library.',
         );
-      } else {
+      } else if (op !== 'proposeReply') {
         intent =
           approve || choosing
             ? previousPlan.intent
             : require('./gyro-intent.cjs').parseIntent(packet.text);
       }
-      check(intent, 'Use a single action and put the exact title in quotes.');
-      if (intent.action === 'navigate') {
+      check(intent || op === 'proposeReply', 'Use a single action and put the exact title in quotes.');
+      if (intent?.action === 'navigate') {
         if (!intent.name) return { destination: intent.target };
         return serial(async () => {
           const hit = await files.locate(intent.name, picks);
@@ -351,6 +352,22 @@ function chatSession(
         });
       }
       return serial(async () => {
+        // Never interpret a model reply as a file command. Read it directly
+        // from the reviewed revision, including on the confirming request.
+        const source = op === 'proposeReply'
+          ? { topicId, revision }
+          : approve && previousPlan.source;
+        if (source) {
+          check(job.client && typeof source.revision === 'string');
+          const topic = await store.read(source.topicId, source.revision);
+          const answer = topic.turns.at(-1);
+          check(
+            answer?.trim() && topic.turns.length % 2 === 0 && answer.length <= 12000,
+            'Choose a completed reply of up to 12,000 characters.',
+          );
+          // Keep the private question and conversation title out of the Library.
+          intent = { action: 'newNote', name: 'Gyro reply', value: answer };
+        }
         if (expected)
           check(
             files.draftRevision() === expected,
@@ -373,6 +390,7 @@ function chatSession(
             token,
             until: performance.now() + 60000,
             plan,
+            source,
           });
           return {
             proposal: {

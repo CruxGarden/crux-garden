@@ -3,13 +3,16 @@ const assert = require('node:assert/strict');
 const { fixture } = require('./paired-fixture.cjs');
 
 test('A paired phone continues owner chat and approves only its own Library changes', async (t) => {
+  const instruction = 'Create a folder called News';
+  let turn = 0;
   const { home, pair } = await fixture(t, {
     access: () => 'drafts',
     localInference: {
       discoverModels: async () => ['fixture'],
       streamChat: async ({ onText }) => {
-        onText('The garden.');
-        return 'The garden.';
+        const answer = ++turn === 3 ? instruction : 'The garden.';
+        onText(answer);
+        return answer;
       },
     },
   });
@@ -54,6 +57,50 @@ test('A paired phone continues owner chat and approves only its own Library chan
   const next = await ask({ ...send, ...ref, text: 'Tell me more.' });
   assert.equal(next.topic.turns.length, 4);
   assert.ok((await a.send(endpoint, { ...send, ...ref })).error);
+  const saveReply = {
+    op: 'saveReply',
+    session,
+    topicId: next.topic.id,
+    revision: next.topic.revision,
+  };
+  assert.ok((await b.send(endpoint, saveReply)).error);
+  assert.ok((await a.send(endpoint, { ...saveReply, ...ref })).error);
+  assert.ok(
+    (await a.send(endpoint, { ...saveReply, text: 'Replace answer' })).error,
+  );
+  const preview = await ask(saveReply);
+  assert.match(preview.review.summary, /The garden\./);
+  assert.doesNotMatch(preview.review.summary, /Where\?|Tell me more/);
+  const storeReply = { op: 'confirm', session, token: preview.review.token };
+  assert.ok((await other.send(endpoint, storeReply)).error);
+  assert.ok(
+    (
+      await other.send(endpoint, {
+        ...send,
+        topicId: next.topic.id,
+        revision: next.topic.revision,
+        text: 'Next?',
+      })
+    ).topic,
+  );
+  assert.ok((await a.send(endpoint, storeReply)).error);
+  const current = (await ask({ op: 'list' })).topics[0];
+  const draft = await ask({ ...saveReply, revision: current.revision });
+  assert.match(draft.review.summary, /Create a folder called News/);
+  const accept = { ...storeReply, token: draft.review.token };
+  assert.ok((await ask(accept)).message);
+  assert.ok((await a.send(endpoint, accept)).error);
+  const { destination } = await ask({
+    op: 'plan',
+    session,
+    text: 'Show "Gyro reply" in Atlas',
+  });
+  assert.ok(destination);
+  const saved = await a.send('/api/shelf?id=' + destination);
+  assert.equal(
+    saved.items.find((item) => item.id === destination).text,
+    instruction,
+  );
   const plan = {
     op: 'plan',
     session,
@@ -65,7 +112,7 @@ test('A paired phone continues owner chat and approves only its own Library chan
   const confirm = { op: 'confirm', session, token: review.token };
   assert.ok((await b.send(endpoint, confirm)).error);
   assert.ok((await other.send(endpoint, confirm)).error);
-  assert.equal((await home.chat({ op: 'history' })).topic.turns.length, 4);
+  assert.equal((await home.chat({ op: 'history' })).topic.turns.length, 6);
   assert.ok((await ask(confirm)).message);
   assert.ok((await a.send(endpoint, confirm)).error);
   assert.ok((await ask({ ...plan, text: 'Open Library' })).destination);
@@ -122,6 +169,15 @@ test(
     await page.getByText('A sunny day.', { exact: false }).first().waitFor();
     await click('History');
     await click('How is it outside?');
+    await click('Save reply as note');
+    const review = page
+      .locator('.companion-turn')
+      .filter({ hasText: 'Create note' });
+    assert.match(await review.innerText(), /A sunny day\./);
+    await click('Cancel');
+    await click('Save reply as note');
+    await click('Confirm change');
+    await page.getByText('Library updated.').waitFor();
     await input.fill('Create a note called Picnic: Bring apples.');
     await click('Files & navigation');
     await page

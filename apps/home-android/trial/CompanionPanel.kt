@@ -45,7 +45,7 @@ internal class CompanionPanel(
     private fun send(op: String, vararg args: Pair<String, Any>) {
         if (!active || !refresh.isEnabled) return
         val packet = JSONObject().put("op",op)
-        if (op in listOf("plan","confirm","choose","send")) packet.put("session",history?.getString("session"))
+        if (op in listOf("plan","confirm","choose","send","saveReply")) packet.put("session",history?.getString("session"))
         args.forEach { packet.put(it.first,it.second) }
         val ticket = ++generation
         notice.text = "Working…"
@@ -162,20 +162,29 @@ internal class CompanionPanel(
             val provider = status.getString("provider")
             line(provider + " · " + status.getString("model"))
             val input = field()
+            val save = topic?.let { chat ->
+                control("Save reply as note") {
+                    send("saveReply", "topicId" to chat.getString("id"), "revision" to chat.getString("revision"))
+                }.also {
+                    body.addView(it, body.indexOfChild(input))
+                    it.isEnabled = input.text.isEmpty()
+                }
+            }
             val cloud = status.optBoolean("cloud")
             val share = CheckBox(host).apply {
                 isSaveEnabled = false
                 text = "Send message and recent conversation to $provider. Charges may apply."
                 setTextColor(style.ink)
             }
-            if (cloud) {
-                body.addView(share)
-                input.addTextChangedListener(object : android.text.TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun afterTextChanged(s: android.text.Editable?) { share.isChecked = false }
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                })
-            }
+            if (cloud) body.addView(share)
+            input.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    share.isChecked = false
+                    save?.isEnabled = s.isNullOrEmpty()
+                }
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            })
             button("Send") {
                 draft = input.text.toString().trim()
                 if (cloud && !share.isChecked) notice.text = "Review cloud sharing first."

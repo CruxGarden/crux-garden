@@ -156,6 +156,9 @@ final class NavigationTests: XCTestCase {
       chat.name = "gyro-chat"
       chat.lifetime = .keepAlways
       add(chat)
+      try tap("Save reply as note")
+      try tap("Confirm change")
+      XCTAssertTrue(app.staticTexts["Library updated."].waitForExistence(timeout: 8))
       try tap("readerDone")
       XCTAssertTrue(app.buttons["readerDone"].waitForNonExistence(timeout: 8))
       try tap("Go to")

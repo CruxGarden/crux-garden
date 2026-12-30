@@ -1880,7 +1880,7 @@ private struct PairedReader: View {
     guard pending == nil else { return }
     var packet = fields
     packet["op"] = op
-    if ["plan", "send", "choose", "confirm"].contains(op) { packet["session"] = model?.session }
+    if ["plan", "send", "choose", "confirm", "saveReply"].contains(op) { packet["session"] = model?.session }
     proposal = nil
     share = false
     message = ""
@@ -1948,6 +1948,11 @@ private struct PairedReader: View {
       Button("Cancel") { proposal = nil }
     } else if let model, model.session != nil {
       Text([model.provider,model.model].compactMap { $0 }.joined(separator: " · ")).font(.footnote)
+      if let topic, text.isEmpty {
+        Button("Save reply as note") {
+          send("saveReply", ["topicId": topic.id, "revision": topic.revision])
+        }
+      }
       TextField("Message or Library command", text: $text, axis: .vertical)
         .accessibilityIdentifier("gyro-message")
         .textFieldStyle(.roundedBorder).lineLimit(2...6).onChange(of: text) { share = false }

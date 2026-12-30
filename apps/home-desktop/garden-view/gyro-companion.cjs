@@ -5,6 +5,7 @@ const operations = {
   topic: ['topicId', 'revision'],
   send: ['session', 'topicId', 'revision', 'text', 'share'],
   plan: ['session', 'text'],
+  saveReply: ['session', 'topicId', 'revision'],
   choose: ['session', 'token', 'index'],
   confirm: ['session', 'token'],
 };
@@ -77,7 +78,9 @@ function companion({ chat, owner, run, changed }) {
         confirm: status.cloud && input.share,
         shareHistory: status.cloud && input.share,
       });
-    } else if (op === 'plan')
+    } else if (op === 'saveReply')
+      Object.assign(packet, { op: 'proposeReply', topicId, revision });
+    else if (op === 'plan')
       Object.assign(packet, { op: 'proposeAction', text });
     else if (op === 'choose')
       Object.assign(packet, { op: 'chooseAction', token, index });
@@ -85,6 +88,7 @@ function companion({ chat, owner, run, changed }) {
     if (phone && op !== 'send' && !phone.manage) {
       if (
         op === 'confirm' ||
+        op === 'saveReply' ||
         (op === 'plan' &&
           require('./gyro-intent.cjs').parseIntent(text)?.action !== 'navigate')
       )
@@ -152,6 +156,8 @@ function companion({ chat, owner, run, changed }) {
           token,
           summary: [
             label,
+            op === 'saveReply' &&
+              'Anyone with access to this Library can read the note.',
             previous,
             operation,
             name,
