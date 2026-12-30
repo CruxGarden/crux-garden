@@ -1,6 +1,7 @@
 // A shared TV is neither an owner browser nor a paired personal device.
 // Only local TV aliases and opaque selectors reach the TV menu. Mobile-only
 // chat and file controls are excluded from the shared TV bundle.
+import { ArchiveContext, MobileHistory } from './MobileArchive';
 import { MobileVisit, deliverMobile } from './MobileVisit';
 declare const __MOBILE_VISIT__: boolean;
 const mobile = typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__;
@@ -549,6 +550,7 @@ function connect(
       !relay,
       meeting?.server.discovery,
       !!relay,
+      mobile,
     );
     if (!target || meeting?.host || (direct && !joiningDirect))
       return peer.start();
@@ -625,6 +627,7 @@ function Keypad({
 }) {
   const [text, set] = useState('');
   const [badPrefix, warnPrefix] = useState(false);
+  const [badPaste, warnPaste] = useState(false);
   // Pick the mistake first. Keep the original code intact until a replacement
   // is chosen, then run the same whole-code check before enabling Connect.
   const [fix, edit] = useState<{ index: number; choosing: boolean }>();
@@ -683,6 +686,7 @@ function Keypad({
     document.querySelector<HTMLButtonElement>('.tv-pad button')?.focus();
   }
   function press(value: string) {
+    warnPaste(false);
     if (fix) {
       if (fix.choosing || !/^[0-9]$/.test(value)) return;
       set(text.slice(0, fix.index) + value + text.slice(fix.index + 1));
@@ -722,7 +726,7 @@ function Keypad({
             edit(fix.choosing ? undefined : { ...fix, choosing: true });
           return;
         }
-        if (event.repeat) return;
+        if (event.repeat || event.target instanceof HTMLInputElement) return;
         if (/^[0-9.]$/.test(event.key)) press(event.key);
         if (event.key === 'Backspace') {
           event.preventDefault();
@@ -746,6 +750,25 @@ function Keypad({
                   ? 'Enter the port'
                   : 'Enter the address'}
         </h2>
+        {mobile && !fix && (direct || code) && (
+          <input
+            aria-label="Type or paste code"
+            placeholder="Type or paste code"
+            inputMode="numeric"
+            autoComplete="off"
+            spellCheck={false}
+            value={text}
+            onChange={(event) => {
+              const digits = event.target.value.replace(/[\s-]/g, '');
+              // Never truncate an oversized code into a different valid one.
+              const maximum = direct ? (digits.startsWith('6') ? 48 : 18) : 7;
+              const invalid = !/^\d*$/.test(digits) || digits.length > maximum;
+              warnPaste(invalid);
+              warnPrefix(!invalid && direct && !!digits && !/^[46]/.test(digits));
+              set(invalid ? '' : digits);
+            }}
+          />
+        )}
         <p>
           {fix
             ? fix.choosing
@@ -778,6 +801,7 @@ function Keypad({
             )}
           </output>
         )}
+        {badPaste && <p role="alert">Enter the digits from one code.</p>}
         {badPrefix && <p role="alert">Check the code. Start with 4 or 6.</p>}
         {!fix &&
           code &&
@@ -1304,6 +1328,8 @@ function TVCall() {
   const dialog = useRef<HTMLDialogElement>(null);
   const session = useRef<ReturnType<typeof connect> | null>(null);
   const peer = session.current?.peer;
+  const [visitor, setVisitor] = useState('Visitor');
+  const mobileHeader = mobile && view.state === 'connected' && peer && !session.current?.contact;
   // Read only the addresses the owner provisioned for this TV. The bearer
   // secret never reaches Chromium. There is no request to either service yet.
   useLayoutEffect(() => {
@@ -1493,6 +1519,15 @@ function TVCall() {
   }
   function start(target?: Place | Meeting | Direct) {
     if (session.current) return;
+    if (mobile) {
+      // Only a saved contact bound to this particular attempt can label it.
+      const contact = view.state === 'incomingDirect' ? view.from : selected;
+      setVisitor(
+        target && 'saved' in target && contact && target.id === contact.id
+          ? contact.label
+          : 'Visitor',
+      );
+    }
     show({
       state:
         target && 'ring' in target && target.ring ? 'ringing' : 'connecting',
@@ -1698,6 +1733,11 @@ function TVCall() {
                 </button>
               )}
             </div>
+            {typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__ && (
+              <ArchiveContext.Provider value={exchange}>
+                <MobileHistory />
+              </ArchiveContext.Provider>
+            )}
           </>
         )}
         {view.state === 'group' && groupProfile && (
@@ -2074,7 +2114,12 @@ function TVCall() {
         )}
         {view.state === 'connected' && peer && !session.current?.contact && (
           <>
-            <h2>{mobile ? 'Visit connected' : 'TV connected'}</h2>
+            {mobile ? (
+              <div className="visit-heading">
+                <h2 className="visit-identity"><bdi>{visitor}</bdi></h2>
+                <button data-default onClick={exit}>Leave visit</button>
+              </div>
+            ) : <h2>TV connected</h2>}
             <p className="tv-tip">
               {notice ||
                 'Start a call or wait for the other person to call you.'}
@@ -2090,7 +2135,9 @@ function TVCall() {
             />
             {session.current?.direct && !full && <SaveDirect peer={peer} />}
             {typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__ && (
-              <MobileVisit peer={peer} />
+              <ArchiveContext.Provider value={exchange}>
+                <MobileVisit peer={peer} visitor={visitor} />
+              </ArchiveContext.Provider>
             )}
           </>
         )}
@@ -2117,6 +2164,7 @@ function TVCall() {
           </div>
         )}
         <button
+          hidden={!!mobileHeader}
           key={view.state}
           data-default={
             view.state !== 'start' &&

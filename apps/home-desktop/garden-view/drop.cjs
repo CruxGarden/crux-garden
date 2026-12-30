@@ -4,7 +4,7 @@ const { join, dirname } = require('node:path');
 const { tmpdir } = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { safeName } = require('../../../packages/migration-engine/src/files.ts');
-async function receiveDrop(req, commit, visitSave = false) {
+async function receiveDrop(req, commit, visitSave = false, importsAllowed) {
   // A confirmed personal visit is one file streamed to a private directory.
   // Keep the batch budget unchanged for normal browser drops.
   const limit = visitSave ? Number.MAX_SAFE_INTEGER : 4 * 1024 ** 3;
@@ -19,6 +19,7 @@ async function receiveDrop(req, commit, visitSave = false) {
     remaining;
   try {
     for await (let chunk of req) {
+      if (importsAllowed && !importsAllowed()) return 403;
       if (!plan) {
         const end = chunk.indexOf(10);
         header = Buffer.concat([
@@ -41,7 +42,7 @@ async function receiveDrop(req, commit, visitSave = false) {
         for (const file of plan.files) {
           if (
             typeof file.path !== 'string' ||
-            (visitSave && /[\\/]/.test(file.path)) ||
+            ((visitSave || importsAllowed) && /[\\/]/.test(file.path)) ||
             safeName(file.path)
               .split('/')
               .some((x) => x.startsWith('.')) ||

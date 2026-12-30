@@ -49,6 +49,7 @@ internal class FileHistory(private val managed: Boolean) {
             "edit" -> "note edit"
             "rename" -> "rename"
             "syncTags" -> "tag change"
+            "star" -> "favorite change"
             "move" -> "move"
             "trash" -> "move to Trash"
             "restore" -> "restore"

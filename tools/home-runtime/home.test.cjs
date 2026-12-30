@@ -2813,7 +2813,7 @@ async function phoneSession(
     edit: true,
   });
   const [, host, port, pin, code] = invite.code.split(':');
-  function call(path, token, data, ticket, head = false) {
+  function call(path, token, data, ticket, head = false, range) {
     return new Promise((resolve, reject) => {
       const r = https.request(
         {
@@ -2824,6 +2824,7 @@ async function phoneSession(
           rejectUnauthorized: false,
           agent: false,
           headers: {
+            ...(range ? { Range: range } : {}),
             ...(ticket ? { 'X-Home-History': ticket } : {}),
             Authorization: 'Bearer ' + token,
             'Content-Type': 'application/json',
@@ -2835,7 +2836,7 @@ async function phoneSession(
           res.on('end', () =>
             resolve({
               status: res.statusCode,
-              ...(body ? JSON.parse(body) : {}),
+              ...(range ? { body, range: res.headers['content-range'] } : body ? JSON.parse(body) : {}),
             }),
           );
         },
@@ -8409,4 +8410,97 @@ test('Paired Builder requires an explicit grant, previews privately and edits th
   const player = await atlas(id);
   assert.equal(player.canBuildApps, undefined);
   assert.equal(player.place.app.pages[0].title, 'Night');
+});
+
+test('Original readers isolate phone grants and stream long media with seek and expiry', async t => {
+  const { home, call, code, devices } = await phoneSession(t);
+  const dir = fs.mkdtempSync(join(tmpdir(), 'original-reader-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { token } = await call('/api/pair', code, {});
+  const { origin, hash } = new URL(home.url);
+  const headers = { Authorization: 'Bearer ' + hash.slice(1) };
+  const start = await (await fetch(origin + '/api/files', { headers })).json();
+  const id = start.items[0].id;
+  const size = 129 * 1024 ** 2;
+  const urls = Object.entries({
+    'Long.wav': 'RIFF....WAVEdata',
+    'Field.docx': fs.readFileSync(join(process.env.HOME_RUNTIME,
+      '../apps/home-desktop/tests/reader-samples/Field.docx')),
+    'Leaf.png': Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+    'Book.pdf': '%PDF-1.7\ncontent',
+    'Danger.pdf': '<script>oops</script>',
+    'Fake.mp4': 'not supported',
+    'Map.html': '<img src="outside">',
+  }).map(([title, bytes]) => {
+    const path = join(dir, title);
+    fs.writeFileSync(path, bytes);
+    if (title === 'Long.wav') {
+      fs.truncateSync(path, size - 3);
+      fs.appendFileSync(path, 'end');
+    }
+    return require('node:url').pathToFileURL(path).href;
+  });
+  const plan = await home.request({
+    op: 'inspect', id, revision: start.revision, value: { folder: false, urls },
+  });
+  assert.ifError(plan.error);
+  const result = await home.request({ op: 'migrate', id, revision: plan.revision });
+  assert.ifError(result.error);
+  const route = (title, revision = result.revision) =>
+    '/api/original?' + new URLSearchParams({ id: result.rows.find(r => r.title === title).id, revision });
+  const wav = route('Long.wav');
+  const player = () => fetch(origin + wav, { method: 'POST', headers: { ...headers, origin } });
+  const phone = () => call(wav + '&describe=1', token);
+  const device = (await devices()).devices[0];
+  assert.equal(device.originals, undefined);
+  const grant = enabled => devices({ op: 'originals', id: device.id, enabled });
+  assert.equal((await fetch(origin + wav)).status, 401);
+  assert.equal((await phone()).status, 403);
+  await devices({ op: 'previews', id: device.id, enabled: true });
+  assert.equal((await phone()).status, 403);
+  assert.equal((await call('/api/devices', token, { op: 'originals', id: device.id, enabled: true })).status, 403);
+  assert.equal((await grant(true)).devices[0].originals, true);
+  assert.deepEqual(await phone(), { status: 200, kind: 'audio', size, mime: 'audio/wav' });
+  assert.equal((await call(wav, token, undefined, undefined, true)).status, 204);
+  assert.equal((await call(wav, token, {})).status, 403);
+  assert.deepEqual(await call(wav, token, undefined, undefined, false, 'bytes=8-11'), {
+    status: 206, body: 'WAVE', range: 'bytes 8-11/' + size,
+  });
+  const office = await call(route('Field.docx') + '&describe=1', token);
+  assert.equal(office.kind, 'document');
+  assert.match(office.text, /Fern & <b>leaf<\/b>/);
+  assert.equal((await call(route('Field.docx'), token)).status, 404);
+  for (const [title, mime] of [['Leaf.png', 'image/png'], ['Book.pdf', 'application/pdf']]) {
+    assert.equal((await call(route(title) + '&describe=1', token)).mime, mime);
+    const res = await fetch(origin + route(title), { headers });
+    assert.equal(res.headers.get('content-type'), mime);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), fs.readFileSync(join(dir, title)));
+  }
+  for (const title of ['Danger.pdf', 'Fake.mp4', 'Map.html'])
+    assert.equal((await call(route(title), token)).status, 404);
+  await grant(false);
+  assert.equal((await phone()).status, 403);
+  assert.equal((await call(wav, token, undefined, undefined, true)).status, 403);
+  assert.equal((await fetch(origin + route('Leaf.png', 'stale'), { headers })).status, 409);
+  const preview = await (await fetch(origin + wav.replace('/original?', '/preview?'), { headers })).json();
+  assert.equal(preview.media.size, size);
+  const res = await player();
+  assert.equal(res.status, 200);
+  const { path } = await res.json();
+  assert.match(path, /^\/api\/playing\/[0-9a-f]{48}$/);
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+  const play = (range, method = 'GET') => fetch(origin + path, {
+    method, headers: { cookie, 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'audio', range },
+  });
+  assert.equal((await fetch(origin + path)).status, 403);
+  const tail = await play('bytes=-3');
+  assert.equal(tail.status, 206);
+  assert.equal(tail.headers.get('content-range'), 'bytes ' + (size - 3) + '-' + (size - 1) + '/' + size);
+  assert.equal(await tail.text(), 'end');
+  assert.equal(await (await play('bytes=8-11')).text(), 'WAVE');
+  for (const invalid of ['bytes=3-1', 'bytes=-0', 'bytes=1-2,4-5', 'bytes=' + size + '-'])
+    assert.equal((await play(invalid)).status, 416);
+  assert.equal((await play('bytes=0-1', 'DELETE')).status, 204);
+  assert.equal((await play('bytes=0-1')).status, 404);
 });

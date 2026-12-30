@@ -3,6 +3,8 @@ import type { Original } from './AtlasInvitation';
 import { SaveProject, type Creation } from './SaveProject';
 import { Jam, initial, voices, toggle, validLane } from './jam';
 
+declare const __MOBILE_VISIT__: boolean;
+
 // This connection goes only to the local owner. The visitor never sees
 // the bridge ID, credentials or any files from the Builder project.
 function connectBuilder(token: string, jam: Jam, status: (s: string) => void) {
@@ -12,6 +14,7 @@ function connectBuilder(token: string, jam: Jam, status: (s: string) => void) {
     timer: number;
   const pending = new AbortController();
   function send(action: string) {
+    if (typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__) throw Error();
     return fetch('/api/jam', {
       method: 'POST',
       mode: 'same-origin',
@@ -146,8 +149,8 @@ export function PeerJam({
       <div className="builder-session">
         {phase === 'offered' && (
           <p role="status">
-            Make music together? Both people can hear your pattern. Your desktop
-            project stays private unless you choose to share its notes.
+            Make music together? Both people can hear your pattern.
+            {token && ' Your desktop project stays private unless you choose to share its notes.'}
           </p>
         )}
         {phase === 'asking' ? (

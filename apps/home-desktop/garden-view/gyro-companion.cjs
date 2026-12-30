@@ -1,0 +1,171 @@
+// A paired client can use the active personal model. Model setup, credentials,
+// export paths, attachment generation and raw owner commands stay on Home.
+const operations = {
+  list: [],
+  topic: ['topicId', 'revision'],
+  send: ['session', 'topicId', 'revision', 'text', 'share'],
+  plan: ['session', 'text'],
+  choose: ['session', 'token', 'index'],
+  confirm: ['session', 'token'],
+};
+function validRequest(body) {
+  const keys =
+    typeof body?.op === 'string' &&
+    Object.hasOwn(operations, body.op) &&
+    operations[body.op];
+  return (
+    !!keys &&
+    Object.keys(body).length === keys.length + 1 &&
+    keys.every((key) => {
+      const value = body[key];
+      if (key === 'index') return Number.isSafeInteger(value) && value >= 0;
+      if (key === 'share') return typeof value === 'boolean';
+      return (
+        typeof value === 'string' &&
+        value.length <= (key === 'text' ? 2000 : 128) &&
+        (value.trim() ||
+          (['topicId', 'revision'].includes(key) &&
+            body.op === 'send' &&
+            !body.topicId &&
+            !body.revision))
+      );
+    })
+  );
+}
+
+function companion({ chat, owner, run, changed }) {
+  let serial = 0;
+  return async (input, phone, valid) => {
+    if (!validRequest(input))
+      return { error: 'Check this request and try again.' };
+    const { op, topicId, revision, text, token, index } = input;
+    const status = chat.companion();
+    if (!status) return { error: 'Gyro is off on Home.' };
+    const store = owner.conversations;
+    if (op === 'list' || op === 'topic') {
+      try {
+        return await run(async () => {
+          if (!valid() || !chat.companion()) throw Error();
+          if (op === 'list') return { ...status, topics: await store.titles() };
+          return { topic: await store.read(topicId, revision) };
+        });
+      } catch {
+        return { error: 'Open the latest conversation from History.' };
+      }
+    }
+    if (!status.session || status.session !== input.session)
+      return {
+        error: 'The model changed or disconnected. Reopen Gyro to check Home.',
+      };
+    if (op === 'send' && status.cloud && !input.share)
+      return {
+        error: 'Review the cloud provider and recent messages before sharing.',
+      };
+    const packet = { id: --serial };
+    if (op === 'send') {
+      Object.assign(packet, {
+        op: 'send',
+        provider: status.provider,
+        model: status.model,
+        topicId,
+        revision,
+        prompt: text,
+        name: text
+          .trim()
+          .replace(/[\x00-\x1f]/g, ' ')
+          .slice(0, 48),
+        confirm: status.cloud && input.share,
+        shareHistory: status.cloud && input.share,
+      });
+    } else if (op === 'plan')
+      Object.assign(packet, { op: 'proposeAction', text });
+    else if (op === 'choose')
+      Object.assign(packet, { op: 'chooseAction', token, index });
+    else Object.assign(packet, { op: 'confirmAction', token, confirm: true });
+    if (phone && op !== 'send' && !phone.manage) {
+      if (
+        op === 'confirm' ||
+        (op === 'plan' &&
+          require('./gyro-intent.cjs').parseIntent(text)?.action !== 'navigate')
+      )
+        return {
+          error: 'Pair with Organize permission to change files through Gyro.',
+        };
+    }
+    const result = await chat.handle(packet, undefined, {
+      client: phone?.grant || 'browser',
+      valid,
+    });
+    if (result.fileChanged) {
+      changed();
+      return {
+        message: result.checkFailed
+          ? 'Change saved. Check the result in Library.'
+          : 'Library updated.',
+      };
+    }
+    if (result.destination) {
+      const { places } = await run(() =>
+        owner.navigate({ v: 1, op: 'hello', id: 0 }),
+      );
+      const name =
+        { files: 'library', atlas: 'home' }[result.destination] ||
+        result.destination;
+      const destination = result.focusId || places?.[name]?.id;
+      return destination
+        ? { destination }
+        : { error: 'This destination is unavailable here.' };
+    }
+    if (result.topic) return { topic: result.topic };
+    if (result.choice) return { choice: result.choice };
+    if (result.proposal) {
+      const {
+        token,
+        action,
+        name,
+        names,
+        folder,
+        value,
+        previous,
+        operation,
+        destinationParent,
+      } = result.proposal;
+      const label =
+        {
+          newFolder: 'Create folder',
+          newNote: 'Create note',
+          editNote: 'Replace note contents',
+          untag: 'Remove tag',
+          star: 'Favorite',
+          unstar: 'Remove favorite',
+          trash: 'Move to Trash',
+          rename: 'Rename',
+          move: 'Move',
+          duplicate: 'Duplicate',
+          restore: 'Restore',
+          tag: 'Add tag',
+          undo: 'Undo',
+          batch: 'Selected items',
+        }[action] || action;
+      return {
+        review: {
+          token,
+          summary: [
+            label,
+            previous,
+            operation,
+            name,
+            ...(names || []),
+            folder && 'From: ' + folder,
+            destinationParent && 'Destination: ' + destinationParent,
+            value,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        },
+      };
+    }
+    return { error: result.error || 'Reopen Gyro and try again.' };
+  };
+}
+module.exports = { companion };

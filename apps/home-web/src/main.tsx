@@ -24,6 +24,7 @@ type Item = {
   links?: Link[];
   tags?: string[];
   modifiable: boolean;
+  star?: boolean;
   canCreate: boolean;
 };
 type Replay = { op: 'undo' | 'redo'; revision: string };
@@ -32,6 +33,7 @@ const changeNames = {
   rename: 'rename',
   edit: 'note edit',
   syncTags: 'tag change',
+  star: 'favorite change',
   move: 'move',
   trash: 'move to Trash',
   restore: 'restore',
@@ -53,7 +55,8 @@ type Garden = {
   focus: string;
 };
 type Draft = {
-  op: 'create' | 'edit' | 'rename' | 'move' | 'trash' | 'restore' | 'syncTags';
+  op: 'create' | 'edit' | 'rename' | 'move' | 'trash' | 'restore' | 'syncTags' | 'star';
+  favorite?: boolean;
   parent?: string;
   to?: string;
   id: string;
@@ -386,13 +389,14 @@ function App() {
     return parts;
   }
   const term = query.trim().toLowerCase();
-  const mediaTitle = ['Photos', 'Music', 'Films', 'Books'].find(
+  const favorites = /^is:favorite(?: |$)/i.test(query);
+  const mediaTitle = favorites ? 'Favorites' : ['Photos', 'Music', 'Films', 'Books'].find(
     title => 'media:' + title.toLowerCase() === query.split(' ', 1)[0],
   );
-  const mediaPrefix = mediaTitle ? 'media:' + mediaTitle.toLowerCase() + ' ' : '';
+  const mediaPrefix = favorites ? 'is:favorite ' : mediaTitle ? 'media:' + mediaTitle.toLowerCase() + ' ' : '';
   // A bounded page only represents the query Home used to select it. Never
   // attach its previous rows to the new tag while waiting for the owner.
-  const filtering = !!garden?.shelf && loadedFilter !== query;
+  const filtering = (!!garden?.shelf || favorites) && loadedFilter !== query;
   const shelf = filtering ? undefined : garden?.shelf;
   const children = filtering ? [] : shelf
     ? shelf.ids.flatMap((id) => byId.get(id) ?? [])
@@ -792,7 +796,11 @@ function App() {
                   <strong>{mediaTitle}</strong>
                   <button onClick={() => search('')}>Clear filter</button>
                 </div>
-              ) : null}
+              ) : (
+                <div className="actions">
+                  <button onClick={() => search('is:favorite', true)}>Favorites</button>
+                </div>
+              )}
               <input
                 type="search"
                 aria-label={mediaTitle ? 'Search ' + mediaTitle : 'Search Files'}
@@ -925,6 +933,15 @@ function App() {
                     <div className="actions">
                       <button onClick={() => manage('rename')}>Rename</button>
                       <button onClick={() => manage('syncTags')}>Tags</button>
+                      <button
+                        onClick={() => void submit({
+                          op: 'star', favorite: !current.star, parent: current.parent ?? undefined,
+                          id: current.id, title: current.title, garden: current.garden,
+                          text: '', revision: garden.revision,
+                        })}
+                      >
+                        {current.star ? 'Unfavorite' : 'Favorite'}
+                      </button>
                       <button onClick={() => manage('move')}>Move</button>
                       <button onClick={() => manage('trash')}>
                         Move to Trash

@@ -1,0 +1,263 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { fixture } = require('./paired-fixture.cjs');
+
+test('A paired phone continues owner chat and approves only its own Library changes', async (t) => {
+  const { home, pair } = await fixture(t, {
+    access: () => 'drafts',
+    localInference: {
+      discoverModels: async () => ['fixture'],
+      streamChat: async ({ onText }) => {
+        onText('The garden.');
+        return 'The garden.';
+      },
+    },
+  });
+  const a = await pair('Phone', true, true);
+  const b = await pair('Reader', false);
+  const other = await pair('Second', true, true);
+  await other.allow('gyroChat', true);
+  const endpoint = '/api/gyro';
+  const ask = async (input) => {
+    const reply = await a.send(endpoint, input);
+    assert.ifError(reply.error);
+    return reply;
+  };
+  await a.send(endpoint, { op: 'list' }, 403);
+  await a.send('/api/offline', { op: 'search', text: 'Sky' }, 403);
+  await a.allow('gyroChat', true);
+  await b.allow('gyroChat', true);
+  const provider = 'lmstudio',
+    model = 'fixture';
+  await home.chat({ op: 'models', provider });
+  assert.equal(
+    (await home.chat({ op: 'connect', provider, model })).connected,
+    true,
+  );
+  const { session } = await ask({ op: 'list' });
+  assert.ok(session);
+  const send = {
+    op: 'send',
+    session,
+    share: false,
+    topicId: '',
+    revision: '',
+    text: 'Where?',
+  };
+  const { topic } = await ask(send);
+  assert.deepEqual(topic.turns, ['Where?', 'The garden.']);
+  const ref = { topicId: topic.id, revision: topic.revision };
+  assert.deepEqual(
+    (await b.send(endpoint, { op: 'topic', ...ref })).topic,
+    topic,
+  );
+  const next = await ask({ ...send, ...ref, text: 'Tell me more.' });
+  assert.equal(next.topic.turns.length, 4);
+  assert.ok((await a.send(endpoint, { ...send, ...ref })).error);
+  const plan = {
+    op: 'plan',
+    session,
+    text: 'Create a note called Picnic: Bring apples.',
+  };
+  assert.ok((await b.send(endpoint, plan)).error);
+  const { review } = await ask(plan);
+  assert.match(review.summary, /Picnic/);
+  const confirm = { op: 'confirm', session, token: review.token };
+  assert.ok((await b.send(endpoint, confirm)).error);
+  assert.ok((await other.send(endpoint, confirm)).error);
+  assert.equal((await home.chat({ op: 'history' })).topic.turns.length, 4);
+  assert.ok((await ask(confirm)).message);
+  assert.ok((await a.send(endpoint, confirm)).error);
+  assert.ok((await ask({ ...plan, text: 'Open Library' })).destination);
+  const second = await ask({ ...plan, text: 'Create a folder called Hiking' });
+  await a.allow('gyroChat', false);
+  await a.send(endpoint, { op: 'topic', ...ref }, 403);
+  await a.allow('gyroChat', true);
+  assert.ok(
+    (await a.send(endpoint, { ...confirm, token: second.review.token })).error,
+  );
+  await home.chat({ op: 'off' });
+  assert.ok((await b.send(endpoint, send)).error);
+});
+
+test(
+  'Web Gyro continues a conversation, reviews a note and navigates there',
+  { timeout: 45000 },
+  async (t) => {
+    const { visitBrowser, closeVisitBrowser } = require('./visit-fixtures.cjs');
+    const { home } = await fixture(t, {
+      access: () => 'drafts',
+      localInference: {
+        discoverModels: async () => ['fixture'],
+        streamChat: async ({ onText }) => {
+          onText('A sunny day.');
+          return 'A sunny day.';
+        },
+      },
+    });
+    await home.chat({ op: 'models', provider: 'lmstudio' });
+    await home.chat({ op: 'connect', provider: 'lmstudio', model: 'fixture' });
+    const browser = await visitBrowser(t);
+    t.after(() => closeVisitBrowser(browser));
+    const page = await browser.newPage({
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 0.35,
+    });
+    page.setDefaultTimeout(8500);
+    const click = async (name) =>
+      page.getByRole('button', { name, exact: true }).first().click();
+    await page.goto(home.url);
+    const atlas = page.getByRole('button', { name: 'Atlas', exact: true });
+    await atlas.waitFor({ state: 'visible', timeout: 20000 });
+    await atlas.click();
+    await page
+      .getByRole('group', { name: 'Places' })
+      .getByRole('button', { name: 'Home', exact: true })
+      .click();
+    await click('Gyro');
+    await click('Talk to Gyro');
+    const input = page.getByLabel('Message or Library command');
+    await input.fill('How is it outside?');
+    await click('Send');
+    await page.getByText('A sunny day.', { exact: false }).first().waitFor();
+    await click('History');
+    await click('How is it outside?');
+    await input.fill('Create a note called Picnic: Bring apples.');
+    await click('Files & navigation');
+    await page
+      .getByText(/Bring apples/)
+      .first()
+      .waitFor();
+    await click('Confirm change');
+    await page.getByText('Library updated.').waitFor();
+    await input.fill('Show Picnic in Atlas');
+    await click('Files & navigation');
+    await page
+      .getByRole('heading', { name: 'Picnic', exact: true })
+      .first()
+      .waitFor();
+  },
+);
+
+test('Offline Wikipedia binds selections to one client and shows inert text from the local edition', async () => {
+  const {
+    reader,
+  } = require('../../apps/home-desktop/garden-view/offline-reader.cjs');
+  let edition = '01234567-89ab-cdef-0123-456789abcdef';
+  const seen = [];
+  const read = reader(async (path) => {
+    seen.push(path);
+    if (path.startsWith('/catalog/'))
+      return (
+        '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>urn:uuid:' +
+        edition +
+        '</id><title>English</title><language>eng</language><category>wikipedia</category><tags>_ftindex:yes</tags><link type="text/html" href="/content/encyclopedia" /></entry></feed>'
+      );
+    if (path.startsWith('/search?'))
+      return '<rss><channel><item><title>Lake</title><link>/content/encyclopedia/Lake</link></item><item><title>Wrong</title><link>/content/encyclopedia/%2E%2E/escape</link></item></channel></rss>';
+    if (path === '/raw/encyclopedia/content/Lake')
+      return '<p>Sky &amp; water</p><script>ignored()</script>';
+    throw Error();
+  });
+  const active = () => true;
+  const result = await read({ op: 'search', text: 'Lake' }, 'phone', active);
+  assert.equal(result.hits.length, 1);
+  const article = { op: 'article', token: result.hits[0].token };
+  assert.ok((await read(article, 'other', active)).error);
+  assert.deepEqual((await read(article, 'phone', active)).article, {
+    title: 'Lake',
+    text: 'Sky & water',
+  });
+  edition = '12345678-89ab-cdef-0123-456789abcdef';
+  assert.ok((await read(article, 'phone', active)).error);
+  assert.equal(seen.filter((p) => p.startsWith('/raw/')).length, 1);
+});
+
+test('Cloud consent only applies to the active model and cannot forward owner commands', async () => {
+  const {
+    companion,
+  } = require('../../apps/home-desktop/garden-view/gyro-companion.cjs');
+  const requests = [];
+  const chat = {
+    companion: () => ({
+      provider: 'openai',
+      model: 'fixture',
+      session: 'active',
+      cloud: true,
+    }),
+    handle: async (packet) => {
+      requests.push(packet);
+      return { topic: { turns: ['Sky', 'Day'] } };
+    },
+  };
+  const ask = companion({ chat, owner: {} });
+  const send = {
+    op: 'send',
+    session: 'active',
+    text: 'Sky',
+    share: true,
+    topicId: 'past',
+    revision: 'one',
+  };
+  for (const input of [
+    { ...send, share: false },
+    { ...send, session: 'old' },
+    { ...send, text: '' },
+    { ...send, provider: 'other' },
+    { ...send, createFiles: true },
+    { op: 'models' },
+    { op: 'off' },
+  ]) {
+    assert.ok((await ask(input, null, () => true)).error);
+  }
+  assert.equal(requests.length, 0);
+  assert.ok((await ask(send, null, () => true)).topic);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].provider, 'openai');
+  assert.equal(requests[0].shareHistory, true);
+  assert.equal(requests[0].confirm, true);
+});
+
+test('Revoking Gyro mid-answer prevents saving a late response or granting access again by mistake', async (t) => {
+  const entered = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const { home, pair } = await fixture(t, {
+    access: () => 'drafts',
+    localInference: {
+      discoverModels: async () => ['fixture'],
+      streamChat: async ({ onText }) => {
+        entered.resolve();
+        await resume.promise;
+        onText('Late');
+        return 'Late';
+      },
+    },
+  });
+  const phone = await pair('Phone', true, true);
+  await phone.allow('gyroChat', true);
+  const provider = 'lmstudio';
+  await home.chat({ op: 'models', provider });
+  await home.chat({ op: 'connect', provider, model: 'fixture' });
+  const { session } = await phone.send('/api/gyro', { op: 'list' });
+  const result = phone.send(
+    '/api/gyro',
+    {
+      op: 'send',
+      session,
+      text: 'Hello',
+      share: false,
+      topicId: '',
+      revision: '',
+    },
+    403,
+  );
+  await entered.promise;
+  try {
+    await phone.allow('gyroChat', false);
+    await phone.allow('gyroChat', true);
+  } finally {
+    resume.resolve();
+  }
+  await result;
+  assert.deepEqual((await phone.send('/api/gyro', { op: 'list' })).topics, []);
+});

@@ -21,6 +21,7 @@ function snapshot({ rows, revision, focus, shelf }, paired = false) {
       garden: row.garden,
       modifiable: row.modifiable === true,
       canCreate: row.canCreate === true,
+      ...(row.star && { star: true }),
       // Only native phone readers need this hint to offer a preview.
       ...(paired && row.file === 'original' && !row.garden && { original: true }),
       text: note ? row.description : undefined,
@@ -81,6 +82,7 @@ function compactAtlas({ nodes, edges, window, detail, revision, place }, paired)
   return {
     revision,
     ...(place && { place }),
+    ...(paired && { supportsFavorites: true }),
     focus,
     items,
     detail: {
@@ -162,7 +164,7 @@ async function browserCommand(owner, input, tag, shelf, ticket, device) {
   if (state.progress) return [200, { progress: state.progress }];
   if (!input && shelf?.reveal && !state.shelf?.revealed) return [404];
   if (!input) return [200, await selectedNote(state)];
-  if (['move', 'trash', 'restore', 'rename', 'syncTags'].includes(input.op)) {
+  if (['move', 'trash', 'restore', 'rename', 'syncTags', 'star'].includes(input.op)) {
     // Re-resolve both ends against this revision. Restore never takes a
     // destination, and cannot toggle a visible Crux back into Trash.
     const { op, id, parent, revision } = input;
@@ -186,6 +188,10 @@ async function browserCommand(owner, input, tag, shelf, ticket, device) {
       )
         return [400];
       value = input.to;
+    }
+    if (op === 'star') {
+      if (!windowed || typeof input.favorite !== 'boolean') return [400];
+      if (input.favorite === !!row.star) return [409];
     }
     if (op === 'syncTags') {
       if (typeof input.text !== 'string' || input.text.length > 32767)
@@ -428,6 +434,9 @@ async function startHome(
     !demo && owner.profile && managedLocal,
     personal && personalOpenAI && account,
   );
+  const originals = require('./original-reader.cjs').originalReader(owner, betweenItems);
+  const companion = require('./gyro-companion.cjs').companion({ chat, owner, run, changed });
+  const offline = require('./offline-reader.cjs').reader();
   const grants = serialQueue();
   function betweenItems(task) {
     if (!queue) return run(task);
@@ -570,11 +579,19 @@ async function startHome(
     const path = req.url.split('?')[0];
     const calendar = phone && path === '/api/agenda';
     const controls = phone && path === '/api/lights';
+    const original = path === '/api/original';
     const preview = phone && path === '/api/preview';
     const versions = path === '/api/note-version';
+    const gyroRequest = path === '/api/gyro';
+    const booksRequest = path === '/api/offline';
     const localApp = path === '/api/atlas-app';
-    const allowed = localApp ? phone?.builderAllowed
+    const phoneDrop = phone && req.url === '/api/drop' && req.method === 'POST';
+    const allowed = gyroRequest ? phone?.gyroAllowed
+      : booksRequest ? phone?.booksAllowed
+      : phoneDrop ? phone.importsAllowed
+      : localApp ? phone?.builderAllowed
       : versions ? phone?.versionsAllowed
+      : original ? phone?.originalsAllowed
       : preview ? phone.previewsAllowed
       : controls ? () => phone.allowed() && phone.appliances?.allowed()
       : calendar ? phone.calendarAllowed : phone?.allowed;
@@ -590,7 +607,9 @@ async function startHome(
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
         'Content-Security-Policy':
-          "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" +
+          "default-src 'self'; img-src 'self' data:" +
+          (!phone && req.url === '/' && status === 200 ? ' blob:' : '') +
+          "; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" +
           (!phone && req.url === '/' && status === 200 ? "; media-src 'self' blob:" : '') +
           (!phone && req.url === '/' && status === 200 && (roomService?.url || secondService?.url)
             ? "; connect-src 'self' " + [roomService.url, secondService.url].filter(Boolean).join(' ') : ''),
@@ -605,6 +624,7 @@ async function startHome(
         (req.headers.origin !== undefined && req.headers.origin !== origin))
     )
       return send(403);
+    if (!phone && path.startsWith('/api/playing/')) return originals.play(req, res, send);
     // Never dispatch display credentials to the owner or device API.
     if (!phone && displays && path.startsWith('/visit-control/')) {
       if (req.method !== 'POST' || req.url !== path || req.headers.origin !== origin ||
@@ -622,9 +642,9 @@ async function startHome(
         req.method === 'GET' &&
         (path === '/api/atlas' || path === '/api/note-targets' ||
           (phone.manage && ['/api/trash', '/api/destinations'].includes(path)));
-      const previewRead = preview && (req.method === 'GET' || req.method === 'HEAD');
+      const previewRead = (preview || original) && (req.method === 'GET' || req.method === 'HEAD');
       const householdPost = (calendar || controls) && req.method === 'POST';
-      if (!allowed() || (path !== '/api/shelf' && !read && !previewRead && !householdPost && !versions && !localApp))
+      if (!allowed() || (path !== '/api/shelf' && !phoneDrop && !read && !previewRead && !householdPost && !versions && !localApp && !gyroRequest && !booksRequest))
         return send(403);
     }
     if (
@@ -637,6 +657,8 @@ async function startHome(
         '/api/jam',
         '/api/builder-project',
         '/api/atlas-app',
+        '/api/gyro',
+        '/api/offline',
         '/api/visits',
         '/api/visit-contacts',
         '/api/visit-forwarder',
@@ -645,6 +667,7 @@ async function startHome(
         '/api/drop',
         '/api/files',
         '/api/preview',
+        '/api/original',
         '/api/shelf',
         '/api/atlas',
         '/api/note-targets',
@@ -678,6 +701,7 @@ async function startHome(
         req.headers['content-type'] !== 'application/octet-stream'
       )
         return send(415);
+      if (phone && req.headers['x-garden-visit'] !== undefined) return send(403);
       const visitSave = req.headers['x-garden-visit'] === 'single';
       if (visitSave && (phone || !personal || tv)) return send(403);
       if (uploading || queue) return send(409);
@@ -688,6 +712,7 @@ async function startHome(
           async ({ id, revision }, url) => {
             if (queue) return 409;
             return importTask(async () => {
+              if (phone && !allowed()) return 403;
               if (owner.currentRevision() !== revision) return 409;
               const state = await owner.browserContext({ id });
               if (
@@ -695,6 +720,7 @@ async function startHome(
                 !snapshot(state).items.some((i) => i.id === id && i.canCreate)
               )
                 return 409;
+              if (phone && !allowed()) return 403;
               const args = { id, windowed: true, browser: true };
               const inspect = await owner.request({
                 ...args,
@@ -705,6 +731,9 @@ async function startHome(
               changed();
               if (inspect.error || !inspect.migration) return 422;
               try {
+                // After this point Home owns the confirmed copy. Never lock
+                // the permission queue for the duration of a large import.
+                if (phone && !allowed()) return 403;
                 const copied = await owner.request({
                   ...args,
                   op: 'migrate',
@@ -724,6 +753,7 @@ async function startHome(
             });
           },
           visitSave,
+          phone?.importsAllowed,
         );
         return send(status);
       } catch {
@@ -743,6 +773,7 @@ async function startHome(
       start < 0
     )
       return send(400);
+    const favorites = /^is:favorite(?: |$)/i.test(query);
     const reveal = params.get('reveal');
     if (reveal !== null && (
       path !== '/api/shelf' || req.method !== 'GET' || !id ||
@@ -767,6 +798,7 @@ async function startHome(
         return send(500);
       }
     }
+    if (original) return originals.handle(req, res, send, phone, origin);
     if (path === '/api/preview') {
       if (phone && params.has('document')) return send(403);
       if (req.method !== 'GET' && !(phone && req.method === 'HEAD')) return send(405);
@@ -873,7 +905,7 @@ async function startHome(
       }
     }
     const jamming = path === '/api/jam';
-    if (localApp) {
+    if (localApp || gyroRequest || booksRequest) {
       if (!personal || tv || (!phone && req.headers.origin !== origin)) return send(403);
       if (req.method !== 'POST') return send(405);
       if (req.url !== path) return send(400);
@@ -907,6 +939,15 @@ async function startHome(
       }
     } else if (req.method !== 'GET') return send(405);
     try {
+      if (gyroRequest || booksRequest) {
+        if (Array.isArray(input)) return send(400);
+        const valid = () => !res.destroyed && (!phone || allowed());
+        if (!valid()) return send(403);
+        const result = gyroRequest
+          ? await companion(input, phone, valid)
+          : await offline(input, phone?.grant || 'browser', valid);
+        return send(200, JSON.stringify(result), 'application/json');
+      }
       if (versions) {
         if (req.method !== 'POST') return send(405);
         if (req.url !== path || Array.isArray(input)) return send(400);
@@ -1116,7 +1157,7 @@ async function startHome(
         input &&
         (!phone.edit ||
           !(
-            ['create', 'edit', 'syncTags'].includes(input.op) ||
+            ['create', 'edit', 'syncTags', 'star'].includes(input.op) ||
             (phone.manage &&
               ['rename', 'move', 'trash', 'restore'].includes(input.op)) ||
             (ticket && ['undo', 'redo'].includes(input.op))
@@ -1131,7 +1172,13 @@ async function startHome(
           input,
           req.headers['if-none-match'],
           path === '/api/shelf'
-            ? { id, start, query, project: params.get('view') === 'files', ...(reveal && { reveal }) }
+            ? {
+                id, start,
+                query: favorites ? query.slice('is:favorite'.length).trim() : query,
+                favorites,
+                project: favorites || params.get('view') === 'files',
+                ...(reveal && { reveal }),
+              }
             : undefined,
           ticket,
           phone?.filesDevice,
@@ -1148,6 +1195,8 @@ async function startHome(
         phone && input ? () => grants.run(apply) : apply,
       );
       if (phone && !phone.allowed()) return send(403);
+      if (phone && status === 200 && data?.items) data.supportsFavorites = true;
+      if (phone?.importsAllowed() && status === 200 && data?.items) data.canImport = true;
       send(status, JSON.stringify(data), 'application/json');
     } catch {
       send(500);

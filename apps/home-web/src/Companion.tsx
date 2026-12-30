@@ -1,0 +1,351 @@
+import { useEffect, useRef, useState } from 'react';
+
+type Entry = { id: string; revision: string; name: string };
+type Topic = Entry & { turns: string[] };
+type Reply = {
+  topics?: Entry[];
+  topic?: Topic;
+  provider?: string;
+  session?: string;
+  model?: string;
+  cloud?: boolean;
+  review?: { token: string; summary: string };
+  choice?: { token: string; options: { title: string; folder?: string }[] };
+  destination?: string;
+  error?: string;
+  message?: string;
+  edition?: string;
+  editions?: { id: string; title: string }[];
+  hits?: { title: string; detail: string; token: string }[];
+  article?: { title: string; text: string };
+};
+
+export function Companion({
+  token,
+  books,
+  visit,
+}: {
+  token: string;
+  books: boolean;
+  visit: (id: string) => void;
+}) {
+  const [mode, show] = useState<'gyro' | 'offline'>();
+  return (
+    <>
+      {!books && <button onClick={() => show('gyro')}>Talk to Gyro</button>}
+      <button onClick={() => show('offline')}>Offline Wikipedia</button>
+      {mode && (
+        <Reader
+          token={token}
+          wiki={mode === 'offline'}
+          close={() => show(undefined)}
+          visit={visit}
+        />
+      )}
+    </>
+  );
+}
+
+function Reader({
+  token,
+  wiki,
+  close,
+  visit,
+}: {
+  token: string;
+  wiki: boolean;
+  close: () => void;
+  visit: (id: string) => void;
+}) {
+  const panel = useRef<HTMLDialogElement>(null);
+  const active = useRef<AbortController | undefined>(undefined);
+  const [busy, wait] = useState(false);
+  const [text, edit] = useState('');
+  const [notice, report] = useState('');
+  const [history, setHistory] = useState<Reply>({});
+  const [topic, read] = useState<Topic>();
+  const [pending, review] = useState<Reply>({});
+  const [results, list] = useState<Reply>({});
+  const [edition, select] = useState('');
+  const [article, display] = useState<Reply['article']>();
+  const [share, consent] = useState(false);
+
+  async function request(op: string, data: Record<string, unknown> = {}) {
+    if (active.current) return;
+    const controller = (active.current = new AbortController());
+    wait(true);
+    report('');
+    review({});
+    consent(false);
+    try {
+      const res = await fetch(wiki ? '/api/offline' : '/api/gyro', {
+        method: 'POST',
+        redirect: 'error',
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ op, ...data }),
+      });
+      if (!res.ok) throw Error();
+      const reply: Reply = await res.json();
+      if (controller.signal.aborted) return;
+      if (reply.error) return report(reply.error);
+      if (reply.destination) {
+        close();
+        visit(reply.destination);
+        return;
+      }
+      if (reply.topics) {
+        setHistory(reply);
+        read(undefined);
+      }
+      if (reply.topic) {
+        read(reply.topic);
+        if (op === 'send') edit('');
+      }
+      if (reply.review || reply.choice) review(reply);
+      if (reply.message) {
+        report(reply.message);
+        edit('');
+      }
+      if (reply.hits) {
+        list(reply);
+        select(reply.edition ?? '');
+        display(undefined);
+      }
+      if (reply.article) display(reply.article);
+      panel.current?.scrollTo(0, 0);
+    } catch {
+      if (!controller.signal.aborted)
+        report(
+          wiki
+            ? 'Check your connection to Home.'
+            : 'Connection interrupted. Check History or Library before trying again.',
+        );
+    } finally {
+      if (active.current === controller) {
+        active.current = undefined;
+        wait(false);
+      }
+    }
+  }
+  useEffect(() => {
+    panel.current?.showModal();
+    if (!wiki) void request('list');
+    return () => {
+      active.current?.abort();
+      active.current = undefined;
+    };
+  }, [wiki, token]);
+
+  return (
+    <dialog
+      ref={panel}
+      className="connections atlas-editor"
+      onClose={close}
+      aria-label={wiki ? 'Offline Wikipedia' : 'Gyro'}
+    >
+      <button onClick={close}>Close</button>
+      <p role="status">{busy ? 'Working…' : notice}</p>
+      <fieldset disabled={busy}>
+        {wiki ? (
+          article ? (
+            <>
+              <button onClick={() => display(undefined)}>
+                Back to results
+              </button>
+              <h2>{article.title}</h2>
+              {article.text.split('\n\n').map((p, i) => (
+                <p key={i}>{p}</p>
+              ))}
+            </>
+          ) : (
+            <>
+              <h2>Offline Wikipedia</h2>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void request('search', { text, edition });
+                }}
+              >
+                <input
+                  aria-label="Search Wikipedia"
+                  value={text}
+                  maxLength={160}
+                  onChange={(e) => edit(e.target.value)}
+                />
+                {results.editions && (
+                  <select
+                    aria-label="Edition"
+                    value={edition}
+                    onChange={(e) => {
+                      select(e.target.value);
+                      list({ ...results, hits: undefined });
+                    }}
+                  >
+                    {results.editions.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button disabled={!text.trim()}>Search</button>
+              </form>
+              {results.hits?.length === 0 && <p>No articles found.</p>}
+              {results.hits?.map((h) => (
+                <section key={h.token}>
+                  <button
+                    onClick={() => request('article', { token: h.token })}
+                  >
+                    {h.title}
+                  </button>
+                  <p>{h.detail}</p>
+                </section>
+              ))}
+            </>
+          )
+        ) : (
+          <>
+            <h2>{topic?.name ?? 'Gyro'}</h2>
+            <button
+              onClick={() => {
+                edit('');
+                void request('list');
+              }}
+            >
+              History
+            </button>
+            <button
+              onClick={() => {
+                edit('');
+                read(undefined);
+                review({});
+                consent(false);
+                report('');
+              }}
+            >
+              New chat
+            </button>
+            <p>
+              {history.session
+                ? [history.provider, history.model].join(' · ')
+                : 'Choose a model on Home to start chatting.'}
+            </p>
+            {topic?.turns.map((turn, i) => (
+              <p key={i} className="companion-turn">
+                <strong>{i % 2 ? 'Gyro' : 'You'}</strong>
+                {'\n'}
+                {turn}
+              </p>
+            ))}
+            {pending.review || pending.choice ? (
+              <>
+                {pending.choice?.options.map((v, index) => (
+                  <button
+                    key={index}
+                    onClick={() =>
+                      request('choose', {
+                        session: history.session,
+                        token: pending.choice?.token,
+                        index,
+                      })
+                    }
+                  >
+                    {[v.title, v.folder].filter(Boolean).join(' · ')}
+                  </button>
+                ))}
+                {pending.review && (
+                  <>
+                    <p className="companion-turn">{pending.review.summary}</p>
+                    <button
+                      onClick={() =>
+                        request('confirm', {
+                          session: history.session,
+                          token: pending.review?.token,
+                        })
+                      }
+                    >
+                      Confirm change
+                    </button>
+                  </>
+                )}
+                <button onClick={() => review({})}>Cancel</button>
+              </>
+            ) : (
+              history.session && (
+                <>
+                  <textarea
+                    aria-label="Message or Library command"
+                    maxLength={2000}
+                    value={text}
+                    onChange={(e) => {
+                      edit(e.target.value);
+                      consent(false);
+                    }}
+                  />
+                  {history.cloud && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={share}
+                        onChange={(e) => consent(e.target.checked)}
+                      />
+                      Send this message and recent conversation to{' '}
+                      {history.provider}. Charges may apply.
+                    </label>
+                  )}
+                  <button
+                    className="primary"
+                    disabled={!text.trim() || (history.cloud && !share)}
+                    onClick={() =>
+                      request('send', {
+                        session: history.session,
+                        text,
+                        share,
+                        topicId: topic?.id ?? '',
+                        revision: topic?.revision ?? '',
+                      })
+                    }
+                  >
+                    Send
+                  </button>
+                  <button
+                    disabled={!text.trim()}
+                    onClick={() =>
+                      request('plan', { session: history.session, text })
+                    }
+                  >
+                    Files &amp; navigation
+                  </button>
+                  <p>
+                    Try “Open Library” or “Create a note called Picnic: Bring
+                    apples.” You’ll review changes first.
+                  </p>
+                </>
+              )
+            )}
+            {!topic &&
+              history.topics?.map((h) => (
+                <button
+                  key={h.id}
+                  onClick={() => {
+                    edit('');
+                    void request('topic', {
+                      topicId: h.id,
+                      revision: h.revision,
+                    });
+                  }}
+                >
+                  {h.name}
+                </button>
+              ))}
+          </>
+        )}
+      </fieldset>
+    </dialog>
+  );
+}

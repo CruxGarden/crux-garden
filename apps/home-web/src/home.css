@@ -1457,3 +1457,6 @@ dialog.atlas-editor {
 }
 .atlas-editor label { margin-block: 1rem; }
 .atlas-editor textarea { resize: vertical; }
+
+.companion-turn { white-space: pre-wrap; overflow-wrap: anywhere; }
+.atlas-editor fieldset { border: none; min-width: 0; padding: 0; }

@@ -84,8 +84,8 @@ class HomeLink(private val address:String, private val pin:String, private val t
         return call(path, null, null, null, recheck)
     }
 
-    private fun call(path:String,body:JSONObject?,upload:ReviewUpload?,historyHeader:String?,
-                     head: Boolean = false):JSONObject{
+    internal fun open(path:String, head:Boolean=false):HttpsURLConnection {
+        require(path.startsWith("/api/"))
         val trust=object:X509TrustManager{
             override fun getAcceptedIssuers()=emptyArray<X509Certificate>()
             override fun checkClientTrusted(chain:Array<X509Certificate>,authType:String){throw CertificateException()}
@@ -98,13 +98,20 @@ class HomeLink(private val address:String, private val pin:String, private val t
         }
         val ctx=SSLContext.getInstance("TLS").apply {init(null,arrayOf(trust),null)}
         val conn=URL(address+path).openConnection(java.net.Proxy.NO_PROXY) as HttpsURLConnection
-        try{
+        return conn.apply {
             conn.sslSocketFactory=ctx.socketFactory
             conn.instanceFollowRedirects=false
             conn.connectTimeout=if (head) 5000 else 10000
-            conn.readTimeout=if (head) 5000 else 15000
+            conn.readTimeout=if (head) 5000 else if(path=="/api/gyro") 150000 else 15000
             conn.useCaches=false
             conn.setRequestProperty("Authorization","Bearer "+token)
+        }
+    }
+
+    private fun call(path:String,body:JSONObject?,upload:ReviewUpload?,historyHeader:String?,
+                     head: Boolean = false):JSONObject{
+        val conn=open(path,head)
+        try{
             if (path.startsWith("/api/preview?")) {
                 check(body == null && upload == null)
                 conn.requestMethod = if (head) "HEAD" else "GET"
@@ -124,7 +131,7 @@ class HomeLink(private val address:String, private val pin:String, private val t
                 }
                 val bytes=body.toString().toByteArray()
                 // A buffered POST can be retried after a lost response.
-                if(path=="/api/lights" || path=="/api/agenda" || path=="/api/shelf")conn.setFixedLengthStreamingMode(bytes.size)
+                if(path=="/api/gyro" || path=="/api/lights" || path=="/api/agenda" || path=="/api/shelf")conn.setFixedLengthStreamingMode(bytes.size)
                 if (upload == null) conn.outputStream.use{it.write(bytes)}
                 else upload.send(bytes) { conn.outputStream }
             }

@@ -39,16 +39,26 @@ export function OriginalPreview({
         revision={revision}
       />
     );
-  if (data.image && failed !== url)
+  if (/\.(?:jpe?g|png|webp|pdf)$/i.test(item.title))
     return (
-      <img
-        className="original-image"
-        src={data.image}
-        width={data.pixelWidth}
-        height={data.pixelHeight}
-        alt={item.title}
-        decoding="async"
-        onError={() => setFailed(url)}
+      <FullReader
+        key={url}
+        token={token}
+        url={url.replace('/api/preview?', '/api/original?')}
+        title={item.title}
+        preview={
+          data.image && failed !== url ? (
+            <img
+              className="original-image"
+              src={data.image}
+              width={data.pixelWidth}
+              height={data.pixelHeight}
+              alt={item.title}
+              decoding="async"
+              onError={() => setFailed(url)}
+            />
+          ) : undefined
+        }
       />
     );
   if (data.text === '') return <p>Empty file</p>;
@@ -62,6 +72,101 @@ export function OriginalPreview({
       </>
     );
   return <p>Open this file in the desktop app.</p>;
+}
+
+function FullReader({
+  token,
+  url,
+  title,
+  preview,
+}: {
+  token: string;
+  url: string;
+  title: string;
+  preview?: React.ReactNode;
+}) {
+  const [open, show] = useState(false);
+  const [failed, fail] = useState(false);
+  const [source, setSource] = useState<string>();
+  const pdf = /\.pdf$/i.test(title);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let link: string | undefined;
+    async function read() {
+      const response = await fetch(url, {
+        headers: { Authorization: 'Bearer ' + token },
+        cache: 'no-store',
+        redirect: 'error',
+        signal,
+      });
+      const mime = response.headers.get('content-type') || '';
+      if (
+        !response.ok ||
+        !(pdf
+          ? mime === 'application/pdf'
+          : /^image\/(png|jpeg|webp)$/.test(mime))
+      )
+        throw Error();
+      const bytes = await response.blob();
+      signal.throwIfAborted();
+      link = URL.createObjectURL(bytes);
+      setSource(link);
+    }
+    void read().catch(() => {
+      if (!signal.aborted) fail(true);
+    });
+    return () => {
+      controller.abort();
+      if (link) URL.revokeObjectURL(link);
+    };
+  }, [url, token, pdf, open]);
+  if (!open)
+    return (
+      <>
+        {preview}
+        <button onClick={() => show(true)}>
+          {pdf ? 'Load PDF' : 'View full photo'}
+        </button>
+      </>
+    );
+  return (
+    <>
+      {failed ? (
+        <p role="alert">
+          Couldn’t read this file. Try opening it in the desktop app.
+        </p>
+      ) : !source ? (
+        <p role="status">Loading…</p>
+      ) : pdf ? (
+        <a href={source} target="_blank" rel="noopener noreferrer">
+          Open PDF
+        </a>
+      ) : (
+        <>
+          <img
+            className="original-image"
+            src={source}
+            alt={title}
+            onError={() => fail(true)}
+          />
+          <a href={source} target="_blank" rel="noopener noreferrer">
+            Zoom in a new tab
+          </a>
+        </>
+      )}
+      <button
+        onClick={() => {
+          show(false);
+          fail(false);
+          setSource(undefined);
+        }}
+      >
+        {source || failed ? 'Close original' : 'Cancel'}
+      </button>
+    </>
+  );
 }
 
 function DocumentText({ token, url }: { token: string; url: string }) {
@@ -123,10 +228,32 @@ function Playback({
       if (
         !Number.isSafeInteger(size) ||
         size <= 0 ||
-        size > 128 * 1024 ** 2 ||
         !mime.startsWith(media.kind + '/')
       )
         throw Error();
+      if (size > 16 * 1024 ** 2) {
+        const response = await fetch(
+          '/api/original?' + new URLSearchParams({ id: item.id, revision }),
+          {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token },
+            cache: 'no-store',
+            redirect: 'error',
+            signal,
+          },
+        );
+        if (!response.ok) throw Error();
+        const { path } = await response.json();
+        if (
+          typeof path !== 'string' ||
+          !/^\/api\/playing\/[a-f0-9]{48}$/.test(path)
+        )
+          throw Error();
+        signal.throwIfAborted();
+        url = path;
+        setSource(url);
+        return;
+      }
       const file = await prepareOriginal(
         token,
         { id: item.id, name: item.title, size, revision },
@@ -152,7 +279,9 @@ function Playback({
       player?.pause();
       player?.removeAttribute('src');
       player?.load();
-      if (url) URL.revokeObjectURL(url);
+      if (url?.startsWith('/api/playing/'))
+        void fetch(url, { method: 'DELETE', keepalive: true }).catch(() => {});
+      else if (url) URL.revokeObjectURL(url);
     };
   }, [loading, item.id, item.title, token, revision, media]);
   const Player = media.kind;

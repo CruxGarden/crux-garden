@@ -706,6 +706,13 @@ def connected(runtime, screen):
             wait_for_text('Turn on Study?')
             action('Cancel', screen('gyro-review', 'Review light', 'Turn on Study?'))
             action('Close', wait_for_text('Close'))
+            action('Talk to Gyro', wait_for_text('Talk to Gyro'))
+            action('Message or Library command', wait_for_text('Message or Library command'))
+            call('shell', 'input', 'text', 'Forecast')
+            action('Send', wait_for_text('Send'))
+            action('History', wait_for_text('Clear skies'))
+            action('Forecast', wait_for_text('Forecast'))
+            action('Close', screen('gyro-chat', 'Clear skies', 'Forecast'))
             wait_for_text('Ask about Smart Home')
             def open_address(path):
                 action('Go to', wait_for_text('Go to'))

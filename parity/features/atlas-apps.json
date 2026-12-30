@@ -89,6 +89,30 @@
       "test": "linked-app-author",
       "expect": "With separate Builder permission, preview a draft, create one Library app, edit it, pin and play it through Apps, then remove the shortcut. Home verifies the saved edit and the surviving original.",
       "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-12",
+      "level": "ui",
+      "require": ["web"],
+      "test": "gyro-chat",
+      "expect": "Continue a saved Home conversation. Review a note before saving, then navigate to it. Reject stale messages, approval from another client and cross-client article requests.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-13",
+      "level": "ui",
+      "require": ["web"],
+      "test": "library-access",
+      "expect": "Review and revoke phone imports from Devices. Share a favorite across Atlas and Library. Reject incomplete uploads and stale edits.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-14",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "linked-gyro-chat",
+      "expect": "With explicit permission, ask Home a question from Gyro and reopen the saved answer by title. Home checks the persisted question and answer.",
+      "expected": true
     }
   ]
 }

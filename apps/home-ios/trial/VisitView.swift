@@ -405,6 +405,25 @@ private struct VisitPage: UIViewRepresentable {
         replyHandler(nil, "Unavailable")
         return
       }
+      if data["action"] as? String == "visit-archive" {
+        guard UIApplication.shared.applicationState == .active,
+          let input = try? JSONSerialization.data(withJSONObject: data, options: .withoutEscapingSlashes)
+        else {
+          replyHandler(nil, "Unavailable")
+          return
+        }
+        Task { @MainActor [weak self] in
+          let (status, output) = await VisitArchive.shared.handle(input)
+          guard let self, self.current, UIApplication.shared.applicationState == .active,
+            let result = try? JSONSerialization.jsonObject(with: output)
+          else {
+            replyHandler(nil, "Unavailable")
+            return
+          }
+          replyHandler(["status": status, "data": result], nil)
+        }
+        return
+      }
       owner.visits.handle(data) { status, body in
         replyHandler(["status": status, "data": body], nil)
       }

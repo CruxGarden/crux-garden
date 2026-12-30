@@ -1,3 +1,4 @@
+import { Companion } from './Companion';
 import { DestinationPicker, LinkName, type Target } from './NoteLinks';
 import { AtlasAppEditor } from './AtlasAppEditor';
 import { createPortal } from 'react-dom';
@@ -559,6 +560,9 @@ export function Atlas({
         )}
       </div>
       {role === 'migrate' && <p>Choose a folder in Library, then select Import files. For cloud accounts, open Migrate on your Home computer.</p>}
+      {(role === 'gyro' || role === 'books') && !matches && (
+        <Companion key={item.id} books={role === 'books'} token={token} visit={id => go(id,true)} />
+      )}
       {role === 'games' && <p>Launch installed games on your Home computer.</p>}
       {branch?.canBuildApps && branch.revision && place && !matches && !playing &&
         (place.app || item.role === "builder" || item.id === place.apps || item.id === place.library) && (

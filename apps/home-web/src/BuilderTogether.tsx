@@ -17,6 +17,8 @@ import { SaveProject, type Creation } from './SaveProject';
 import { appPages } from '../../home-desktop/garden-view/BuilderFormat.js';
 import { AppPlayer } from './AppPlayer';
 
+declare const __MOBILE_VISIT__: boolean;
+
 function AppPreview({ body }: { body: string }) {
   const result = appPages(body);
   return result.pages ? (
@@ -599,7 +601,7 @@ export function BuilderTogether({
               Review changes before saving to <bdi>{original.title}</bdi>. The
               original name stays the same.
             </>
-          ) : token ? (
+          ) : token || (typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__) ? (
             'Save a copy before either of you leaves.'
           ) : (
             'This draft lasts for the visit.'

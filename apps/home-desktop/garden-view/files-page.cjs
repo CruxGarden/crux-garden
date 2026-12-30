@@ -110,6 +110,18 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
             [scope.authorId, scope.homeId, scope.homeId, builtin],
           )
         ).changes;
+      } else if (favorites && !query && !collection) {
+        // Resolve only the starred IDs, even in a million-item Library. Joining
+        // the live Atlas projection keeps hidden, deleted and version rows out.
+        const stars = Object.entries(prefs).filter(([, p]) => p.star)
+          .map(([id, p]) => [id, p.order]);
+        total = (await db.run(
+          `INSERT INTO temp.files_results(id,parent,trashed)
+           SELECT n.id,n.parent,0 FROM json_each(?) s CROSS JOIN atlas_nodes n
+           WHERE n.id=(s.value->>0) AND n.version=0 AND n.id NOT IN (SELECT value FROM json_each(?))
+           ORDER BY ${sort ? 'n.title COLLATE NOCASE,' : ''} coalesce(s.value->>1,n.seq-?),n.seq`,
+          [stars, builtin, builtin.length],
+        )).changes;
       } else {
         // Keep user ordering and JS Unicode case folding. Only retain matches in
         // SQLite, and fetch descriptions/notes on demand.

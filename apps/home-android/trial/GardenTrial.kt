@@ -62,12 +62,15 @@ class GardenTrial : Activity() {
     private val familyVisits by lazy { PhoneVisits(this) { style } }
     private var resumed = false
     private var noteCopy: NoteCopy? = null
+    private var originalReader: OriginalReader? = null
     private var filePreview: PhonePreview? = null
     private var versionDialog: android.app.AlertDialog? = null
     private var builderDialog: android.app.AlertDialog? = null
     private fun closePreview() {
         versionDialog?.dismiss()
         versionDialog = null
+        originalReader?.close()
+        originalReader = null
         filePreview?.close()
         filePreview = null
     }
@@ -105,8 +108,52 @@ class GardenTrial : Activity() {
         familyVisits.destroy()
         super.onDestroy()
     }
+    private var importing: PhoneImport? = null
+    private fun selectFiles(id: String, title: String, revision: String) {
+        if (pending || importing != null) return
+        importing = PhoneImport(link ?: return, id, title, revision)
+        try {
+            startActivityForResult(PhoneImport.picker(), PhoneImport.REQUEST)
+        } catch (_: android.content.ActivityNotFoundException) {
+            importing = null
+            Toast.makeText(this, "File picker unavailable.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun reviewFiles(result: Intent?) {
+        val target = importing ?: return
+        importing = null
+        fun current() = link === target.home && !pending && liveId == target.folder &&
+            snapshot?.optString("revision") == target.revision && snapshot?.optBoolean("canImport") == true
+        if (result == null || !current()) return
+        val selection = PhoneImport.selection(result)
+        if (selection.isEmpty() || selection.any { it.authority?.startsWith(packageName) != false }) {
+            Toast.makeText(this, "Choose up to 500 documents from Files.", Toast.LENGTH_LONG).show()
+            return
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Import into " + target.title + "?")
+            .setMessage("Send a copy to Home. Files selected: " + selection.size)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Import") { _, _ ->
+                if (current()) {
+                    Toast.makeText(this, "Importing…", Toast.LENGTH_SHORT).show()
+                    exchange {
+                        val message = try {
+                            target.send(contentResolver, selection)
+                        } catch (_: Exception) {
+                            "Import unconfirmed. Check the folder before trying again."
+                        }
+                        runOnUiThread { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
+                        target.home.history.clear()
+                        readLive(target.folder)
+                    }
+                }
+            }.showStyled(style)
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PhoneImport.REQUEST) return reviewFiles(data.takeIf { resultCode == RESULT_OK })
         val uri = data?.data?.takeIf { resultCode == RESULT_OK }
         if (requestCode == COPY_NOTE) {
             val copy = noteCopy ?: return
@@ -181,6 +228,13 @@ class GardenTrial : Activity() {
     private var household: HouseholdPanel? = null
     private fun openCalendar(ask: Boolean = false) = openPanel { host, owner, colors, close ->
         CalendarPanel(host, owner, colors, close, filesDue, ask)
+    }
+    private fun openReader(wiki: Boolean) = openPanel { host, owner, colors, close ->
+        CompanionPanel(host, owner, colors, close, wiki) { id ->
+            household?.clear()
+            household = null
+            exchange { readLive(id,mode="Meta",follow=true) }
+        }
     }
     private fun openDevices(ask: Boolean = false) = openPanel { host, owner, colors, close ->
         SmartHomePanel(host, owner, colors, close, ask)
@@ -1004,7 +1058,7 @@ class GardenTrial : Activity() {
     }
 
     private val mediaTitle: String?
-        get() = listOf("Photos", "Music", "Films", "Books").firstOrNull {
+        get() = if (filter.substringBefore(' ') == "is:favorite") "Favorites" else listOf("Photos", "Music", "Films", "Books").firstOrNull {
             "media:" + it.lowercase() == filter.substringBefore(' ')
         }
 
@@ -1018,7 +1072,9 @@ class GardenTrial : Activity() {
         android.app.AlertDialog.Builder(this).setTitle("Search " + (category ?: "files")).setView(field)
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Search"){_,_->val term=field.text.toString().trim()
-                val query = category?.let { ("media:" + it.lowercase() + " " + term).trimEnd() } ?: term
+                val query = category?.let {
+                    ((if (it == "Favorites") "is:favorite" else "media:" + it.lowercase()) + " " + term).trimEnd()
+                } ?: term
                 exchange{readLive(liveId,0,query,follow=true)}
             }.showStyled(style)
     }
@@ -1057,10 +1113,11 @@ class GardenTrial : Activity() {
         }
     }
     private fun change(op:String,id:String,parent:String?,revision:String,title:String="",text:String="",
-                       dialog:android.app.AlertDialog?=null,warning:TextView?=null){
+                       dialog:android.app.AlertDialog?=null,warning:TextView?=null,favorite:Boolean?=null){
         val input=JSONObject().put("op",if(op=="folder")"create" else op).put("id",id)
             .put("parent",parent?:"").put("text",text).put("revision",revision)
             .put("garden",op=="folder").put("title",title).put("to",directory?.optString("id")?:"")
+        if (favorite != null) input.put("favorite", favorite)
         exchange(warning) {
             val previous=location()
             val saved=link!!.saveFiles(input)
@@ -1592,6 +1649,11 @@ class GardenTrial : Activity() {
                     place.optJSONArray("shortcuts")?.let { pins ->
                         for(i in 0 until pins.length())byId[pins.getString(i)]?.let { destination(it.title,it.id) }
                     }
+                    if (data.optBoolean("supportsFavorites")) menu.menu.add("Favorites").setOnMenuItemClickListener {
+                        exchange { readLive(place.getString("library"), 0, "is:favorite",
+                            if (liveMode == "Graph") "Graph" else "Files", follow=true) }
+                        true
+                    }
                     menu.menu.add("Find in Atlas").setOnMenuItemClickListener { findInAtlas(); true }
                     menu.menu.add("Open address").setOnMenuItemClickListener { openAddress(); true }
                     menu.menu.add("Copy address").setOnMenuItemClickListener {
@@ -1686,6 +1748,18 @@ class GardenTrial : Activity() {
                             preview.open()
                         }
                     }
+                    if (OriginalReader.supports(item.title)) control("Open original") {
+                        val home = link
+                        if (home != null && !pending && resumed) {
+                            closePreview()
+                            val reader = OriginalReader(this, style, home, item, revision) {
+                                connected && resumed && !isFinishing && !isDestroyed && !pending &&
+                                    home === link && liveId == item.id && liveMode == previewMode && data === snapshot
+                            }
+                            originalReader = reader
+                            reader.open()
+                        }
+                    }
                     gap()
                 }
                 detail?.let{meta->
@@ -1697,12 +1771,16 @@ class GardenTrial : Activity() {
                         control("View current"){exchange{readLive(item.parent,mode="Meta",follow=true)}}
                     }
                     if (place != null) when (meta.optString("role")) {
-                        "photos", "music", "films", "books" -> control("Browse in Library") {
+                        "photos", "music", "films", "books" -> {
+                            if (meta.optString("role") == "books")
+                                control("Offline Wikipedia") { openReader(true) }
+                            control("Browse in Library") {
                             exchange { readLive(place.getString("library"), 0, "media:" + meta.getString("role"), follow=true) }
+                        }
                         }
                         "games" -> page.addView(label("Launch installed games on your Home computer.", 16, style.quiet))
                         "migrate" -> {
-                            page.addView(label("Import files on your Home computer, then browse them in Library here.", 16, style.quiet))
+                            page.addView(label("Choose Import files in a Library folder. Ask the owner to enable imports in Devices on Home.", 16, style.quiet))
                             control("Browse Library") { exchange { readLive(place.getString("library"), mode="Files", follow=true) } }
                         }
                         "builder" -> {
@@ -1710,6 +1788,8 @@ class GardenTrial : Activity() {
                             control("Browse Apps") { exchange { readLive(place.getString("apps"), mode="Browse", follow=true) } }
                         }
                         "gyro" -> {
+                            control("Talk to Gyro") { openReader(false) }
+                            control("Offline Wikipedia") { openReader(true) }
                             control("Ask about a timer") { openCalendar(ask = true) }
                             control("Ask about Smart Home") { openDevices(ask = true) }
                         }
@@ -1803,7 +1883,19 @@ class GardenTrial : Activity() {
                 }
                 gap()
                 if(liveMode=="Files"){
+                    if(item.garden && filter.isEmpty() && data.optBoolean("supportsFavorites")) {
+                        actions("Favorites" to {exchange { readLive(item.id, 0, "is:favorite", follow=true) }})
+                    }
                     if(link?.edit==true && filter.isEmpty()){
+                        if(item.modifiable && data.optBoolean("supportsFavorites")) {
+                            val starred = rows.getJSONObject(all.indexOf(item)).optBoolean("star")
+                            actions((if(starred) "Unfavorite" else "Favorite") to {
+                                change("star", item.id, item.parent, revision, favorite = !starred)
+                            })
+                        }
+                        if(item.canCreate && data.optBoolean("canImport")) control("Import files") {
+                            selectFiles(item.id, item.title, revision)
+                        }
                         if(item.canCreate)actions("New note" to {editLive(item,"create")},"New folder" to {editLive(item,"folder")})
                         if(item.modifiable) {
                             val tools=row()

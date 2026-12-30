@@ -2277,6 +2277,16 @@ test('Calendar permission is separate from Files, revocable and confirmed by Hom
   await press('Allow previews');
   await device.getByText(/Previews · Shared/).waitFor();
   assert.deepEqual(await calendar(),denied);
+  await device.getByText(/Originals · Private/).waitFor();
+  await press('Share originals');
+  await press('Cancel');
+  await device.getByText(/Originals · Private/).waitFor();
+  await press('Share originals');
+  await press('Allow originals');
+  await device.getByText(/Originals · Shared/).waitFor();
+  await press('Stop sharing originals');
+  await device.getByText(/Originals · Private/).waitFor();
+  await device.getByText(/Previews · Shared/).waitFor();
   await press('Stop sharing previews');
   await device.getByText(/Previews · Private/).waitFor();
   await device.getByText(/Calendar · Private/).waitFor();
@@ -3223,6 +3233,10 @@ test('Files preview plays verified local audio and video only on request', async
       ),
     );
     files.items.add(new File([wav], 'Silence.wav'));
+    const total = 17 * 1024 ** 2;
+    header.setUint32(4, total + 36, true);
+    header.setUint32(40, total, true);
+    files.items.add(new File([wav.slice(0, 44), new Uint8Array(total).fill(128)], 'Stream.wav'));
     files.items.add(
       new File(['<script>throw Error()</script>'], 'Invalid.mp4'),
     );
@@ -3283,6 +3297,26 @@ test('Files preview plays verified local audio and video only on request', async
     return node.duration;
   });
   assert.equal(seconds, 1);
+  await press('Stream.wav');
+  await press('Load audio');
+  await page.waitForFunction(
+    () => document.querySelector('article audio')?.readyState >= 2,
+  );
+  const streamPath = await audio.evaluate((node) => {
+    node.currentTime = node.duration - 1;
+    return new URL(node.src).pathname;
+  });
+  assert.match(streamPath, /^\/api\/playing\/[a-f0-9]{48}$/);
+  await page.waitForFunction(() => {
+    const player = document.querySelector('article audio');
+    return !player.seeking && player.currentTime > 2000;
+  });
+  const closing = page.waitForResponse(
+    response => new URL(response.url()).pathname === streamPath &&
+      response.request().method() === 'DELETE',
+  );
+  await press('Close player');
+  assert.equal((await closing).status(), 204);
   await press('Frame.webm');
   await press('Atlas');
   await press('Meta');
@@ -3344,6 +3378,7 @@ test('Files preview shows inert code and small images in Files and Atlas Meta', 
     data.items.add(new File([image], 'Leaf.png'));
     data.items.add(new File(['a'.repeat(8192)], 'Path.md'));
     data.items.add(new File(['<svg/>'], 'Plant.svg'));
+    data.items.add(new File(['%PDF-1.7\nexample'], 'Book.pdf'));
     return data;
   }, code);
   await page.dispatchEvent('main', 'drop', { dataTransfer });
@@ -3368,6 +3403,15 @@ test('Files preview shows inert code and small images in Files and Atlas Meta', 
   const width = await photo.evaluate((node) => node.naturalWidth);
   assert.equal(width, 1);
   assert.equal(await preview.count(), 0);
+  await press('View full photo');
+  await page.getByText('Zoom in a new tab').waitFor();
+  await photo.evaluate((node) => node.decode());
+  await press('Close original');
+  await press('Book.pdf');
+  await press('Load PDF');
+  const pdf = await page.getByRole('link', { name: 'Open PDF' }).getAttribute('href');
+  assert.match(pdf, /^blob:/);
+  await press('Close original');
   await press('Plant.svg');
   await page.getByText('Open this file in the desktop app.').waitFor();
   assert.equal(await photo.count(), 0);

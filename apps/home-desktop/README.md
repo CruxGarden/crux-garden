@@ -1035,6 +1035,32 @@ Meta shows a thumbnail and the source pixel dimensions for supported small PNG a
 
 ### Tools on a paired phone
 
+#### Talk to Gyro
+
+On a personal Home, connect a model in Gyro. In the Home browser, go to **Devices → Share Gyro** for the intended phone. Read the warning before allowing access. Someone using that phone can read and continue **all personal Gyro conversations** and use your connected model, including paid cloud requests. The phone never needs your provider key. Only share with someone you trust. **Turn off Gyro** ends the grant.
+
+In the Home browser or on the approved phone, open **Atlas → Home → Gyro → Talk to Gyro**. **History** lists saved conversations even when the model has disconnected, as long as AI access is enabled. Choose a conversation or **New chat**. **Send** asks the active model. For a cloud model, review sharing the message and recent history before each send. If Home switched models, reopen Gyro. If a response was interrupted, check History before sending again.
+
+Choose **Files & navigation** for direct instructions. Try “Open Library”, “Create a note called Picnic: Bring apples.” or “Show Picnic in Atlas”. Review and confirm changes on the same device within a minute. Library changes need the owner's file permissions and a phone paired with **Organize**. File commands are interpreted on Home. Replies from a model cannot authorize a change. If the connection drops during confirmation, check Library before trying again.
+
+#### Search Wikipedia
+
+With an indexed Wikipedia edition running in Kiwix Serve on Home, use **Offline Wikipedia** under Gyro or Books. Choose **Share Wikipedia** in Devices to enable this separately for a phone. Enter a search, choose an edition if needed, and select an article for a text view. Search again if a result expires. Large articles show an excerpt.
+
+#### Import and find favorites
+
+For an editing phone, choose **Devices → Enable imports → Allow imports** on Home. Choose a writable Library folder on the phone, select **Import files** and pick files with known sizes. Imports copy to Home. Keep the app open until the transfer finishes. One batch accepts up to 500 files and 4 GiB. Use smaller batches for long filenames. Review the destination before retrying an interrupted import.
+
+Choose **Favorite** on an editable Library item to mark it across clients. Open **Favorites** to browse the same items in Library or Atlas. **Unfavorite** removes the mark and keeps the item.
+
+#### Visit and build together
+
+Two compatible phones can paste a direct or local invitation, connect and agree to work together in Builder. Blocking Builder leaves the call and messages open. On a phone, choose **Keep messages** or **Keep draft**, review the copy, name it, then choose **Save on this device**. Open **Saved visits** on that device to read or delete it. Copies stay on this device. Anyone using the app there can see them. Each device can keep 50 copies. The review shows up to 200 recent messages within the 48,000-byte limit. Use a separate copy for a draft.
+
+Keep Home open on the phone to receive a saved direct call. Android also offers a short notification-backed wait. Do not rely on ringing with the app closed or the phone locked.
+
+#### Use Builder
+
 From **Apps**, open **Migrate** and choose **Browse Library** to find files already imported by Home. In **Builder**, choose **Browse Apps** to run a saved app added to Apps. Installed games run on the Home computer.
 
 To make an app on an iPhone or Android phone, pair it with a personal Home with editing enabled. In the Home browser, go to **Devices**, find the phone and choose **Share Builder → Allow Builder**. This lets anyone using that phone create and edit personal app projects and manage their Apps shortcuts. Each phone needs its own permission. **Turn off Builder** withdraws it while leaving file access intact.
@@ -1045,7 +1071,7 @@ Open **Library** in Atlas on the phone, choose **New app**, name it and change t
 
 In the Home browser or a paired phone, go to **Atlas → Apps**, select **Photos**, **Music**, **Films** or **Books** and choose **Meta → Browse in Library**. This finds original files across folders using their filename extensions. In the browser, use the search field above the results. On a phone choose **Find** or **Search**. Enter a name or tag to narrow just that category. For example, searching for “Lake” in Music leaves out the movie Lake.mp4.
 
-Select a result for its usual preview options. **Back** returns to your filtered results. **Clear filter** shows the whole Library. A matching extension does not guarantee playback support. Phones need separate approval to preview small PNG or JPEG images and plain text. Music, films and books can be located on the phone. Open them on Home for playback or reading.
+Select a result for its usual preview options. **Back** returns to your filtered results. **Clear filter** shows the whole Library. A matching extension does not guarantee playback support. Phones need separate approval to preview small PNG or JPEG images and plain text. For playback, PDF reading, full photos and supported Office text on a phone, first [share originals](#pair-a-personal-phone) and then choose **Open original**.
 
 ### Find in Atlas
 
@@ -1240,7 +1266,9 @@ Revoking a phone also blocks an Atlas preview that Home is still preparing for i
 
 - **Web navigation.** In Files or Atlas, use **Back** and **Forward** to return to a search, a location or the selected Meta view. Choosing a different destination after going back starts a new branch. The browser tab keeps up to 50 locations. Reloading clears this trail.
 - **Paired phones.** In the local browser open **Devices**, find the phone, then choose **Share previews → Allow previews**. This grants that phone access to small previews across your Files. Other phones keep their own settings. Select the file on the phone in **Files** or **Atlas → Meta** and choose **Preview**. Switching views closes the old preview. Home shares plain text excerpts and small PNG or JPEG images. **Stop sharing previews** ends this permission without removing Files access. An open preview clears on the next failed check or when its short permission expires. Previously delivered information cannot be recalled.
-- **Local browser.** In Files or Atlas use **Read document text** for DOCX, XLSX, PPTX, ODT, ODS or ODP up to 8 MiB. The reader extracts up to 60,000 characters without formatting. Choose **Load audio** or **Load video** for supported media up to 128 MiB. Press Play when ready. Use desktop for larger files or codecs the browser cannot play.
+- **Full photos, PDFs and playback on a phone.** In **Devices**, choose **Share originals → Allow originals** for that phone. Then choose **Open original** on the selected item. This separate permission covers supported photos, PDFs, audio, video and extracted document text throughout your Library. A person with this access can keep copies, including location information stored in photos. **Stop sharing originals** ends new reads. The phone checks permission every eight seconds while viewing and clears the reader when the check fails, you close it or the app goes into the background.
+- **Local browser.** In Files or Atlas use **View full photo**, **Load PDF → Open PDF**, **Read document text**, **Load audio** or **Load video**. Press Play when ready. Large media streams as you listen or watch. Closing the player ends its temporary access. Refresh the Library and reopen the item if it changes during playback.
+- **Supported readers.** Browser and phone readers accept JPEG, PNG and still WebP up to 32 MiB, 20 megapixels and 8,192 pixels per side, PDFs up to 64 MiB and DOCX, XLSX, PPTX, ODT, ODS or ODP up to 8 MiB. Office documents show up to 60,000 characters without formatting. Audio and video playback depends on the device’s codecs. The desktop preview size limit does not apply to streaming.
 - **Notes.** Use **Save a copy** on a saved Note in the browser or on iPhone. On Android choose **Save text copy…**. Home checks the saved content before export. Save pending edits first. A copy you keep outside Home is independent of future edits and permission changes.
 
 ### If Home disconnects

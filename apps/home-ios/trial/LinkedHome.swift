@@ -60,7 +60,7 @@ private struct Link: Codable {
     applianceExpiry: Date? = nil
   ) async throws -> T {
     guard let url = URL(string: address + path) else { throw LinkError.code }
-    var request = URLRequest(url: url, timeoutInterval: 18)
+    var request = URLRequest(url: url, timeoutInterval: path == "/api/gyro" ? 150 : 18)
     request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
     if let body {
       request.httpMethod = "POST"
@@ -284,6 +284,7 @@ private struct Shelf: Decodable {
     let links: [NoteDestination]?
     let garden, canCreate, modifiable: Bool
     let tags: [String]?
+    let star: Bool?
     let openable, linked, original: Bool?
     var pearl: GardenItem {
       GardenItem(id: id, title: title, parent: parent, garden: garden, links: [])
@@ -293,6 +294,7 @@ private struct Shelf: Decodable {
   let items: [Row]
   let shelf: Page?
   let noteVersions: String?
+  let canImport, supportsFavorites: Bool?
   let canBuildApps: Bool?
   let detail: AtlasDetail?
   let place: AtlasPlace?
@@ -414,6 +416,7 @@ private struct Saved: Decodable {
       case "edit": name = "note edit"
       case "rename": name = "rename"
       case "syncTags": name = "tag change"
+      case "star": name = "favorite change"
       case "move": name = "move"
       case "trash": name = "move to Trash"
       case "restore": name = "restore"
@@ -584,7 +587,7 @@ struct LinkedHome: View {
   private var ink: Color { style.color(\.ink) }
   @State private var searching = false
   private enum Household: String, Identifiable {
-    case calendar, appliances, gyroTimer, gyroDevices
+    case calendar, appliances, gyroTimer, gyroDevices, gyro, wikipedia
     var id: String { rawValue }
   }
   @State private var household: Household?
@@ -630,11 +633,12 @@ struct LinkedHome: View {
   @State private var query = ""
   private var mediaTitle: String? {
     let first = query.prefix { $0 != " " }
+    if first == "is:favorite" { return "Favorites" }
     return ["Photos", "Music", "Films", "Books"].first { "media:" + $0.lowercased() == first }
   }
   private func findFiles(in id: String) {
     let text = term.trimmingCharacters(in: .whitespacesAndNewlines)
-    let prefix = mediaTitle.map { "media:" + $0.lowercased() + (text.isEmpty ? "" : " ") } ?? ""
+    let prefix = mediaTitle.map { ($0 == "Favorites" ? "is:favorite" : "media:" + $0.lowercased()) + (text.isEmpty ? "" : " ") } ?? ""
     browse(id, 0, prefix + text, follow: true)
   }
   @State private var destination: Folders.Directory?
@@ -824,13 +828,14 @@ struct LinkedHome: View {
       Button(label, systemImage: "arrow.uturn.forward") { replay(redo: true, revision: revision) }
     }
   }
-  private func change(_ action: String, _ id: String, _ parent: String?, _ revision: String) {
+  private func change(_ action: String, _ id: String, _ parent: String?, _ revision: String, favorite: Bool? = nil) {
     guard let link else { return }
-    let body: [String: Any] = [
+    var body: [String: Any] = [
       "op": action == "folder" ? "create" : action, "revision": revision, "id": id,
       "title": title, "garden": action == "folder", "text": ["create", "edit"].contains(action) ? linkedText : draft, "parent": parent ?? "",
       "to": destination?.id ?? "",
     ]
+    if let favorite { body["favorite"] = favorite }
     perform {
       let previous = location
       let saved: Saved = try await link.call(
@@ -951,6 +956,31 @@ struct LinkedHome: View {
     }
   }
   @ViewBuilder private func organize(_ item: Shelf.Row, _ data: Shelf) -> some View {
+    if item.modifiable, data.supportsFavorites == true {
+      Button(item.star == true ? "Unfavorite" : "Favorite", systemImage: item.star == true ? "star.fill" : "star") {
+        change("star", item.id, item.parent, data.revision, favorite: item.star != true)
+      }.buttonStyle(PlasmaButton(style: style))
+    }
+    if item.canCreate, data.canImport == true, let home = link, home.edit {
+      PairedImport(target: item.title, report: { notice = $0 }) { files in
+        guard home.token == link?.token, data.revision == self.data?.revision, item.id == self.data?.focus,
+          let url = URL(string: home.address + "/api/drop") else { return }
+        perform {
+          notice = "Importing…"
+          var request = URLRequest(url: url, timeoutInterval: 900)
+          request.httpMethod = "POST"
+          request.setValue("Bearer " + home.token, forHTTPHeaderField: "Authorization")
+          request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+          let session = URLSession(configuration: .ephemeral, delegate: HomeTrust(home.pin, applianceExpiry: nil), delegateQueue: nil)
+          defer { session.invalidateAndCancel() }
+          let message = await PairedImport.upload(files, folder: item.id, revision: data.revision,
+                                                  request: request, session: session)
+          lastSave = nil
+          try await read(home, item.id)
+          notice = message
+        }
+      }.id(item.id).buttonStyle(PlasmaButton(style: style))
+    }
     HStack {
       if item.canCreate {
         Button("New note") { beginNote(nil) }
@@ -1088,6 +1118,7 @@ struct LinkedHome: View {
   @ViewBuilder private func openTool(_ role: String?) -> some View {
     switch role {
     case "photos", "music", "films", "books":
+      if role == "books" { Button("Offline Wikipedia", systemImage: "book") { household = .wikipedia } }
       if let role, let library = data?.place?.library {
         Button("Browse in Library", systemImage: "folder") {
           browse(library, 0, "media:" + role, follow: true)
@@ -1096,7 +1127,7 @@ struct LinkedHome: View {
     case "games":
       Text("Launch installed games on your Home computer.").foregroundStyle(quiet)
     case "migrate":
-      Text("Import files on your Home computer, then browse them in Library here.").foregroundStyle(quiet)
+      Text("Choose Import files in a Library folder. Ask the owner to enable imports in Devices on Home.").foregroundStyle(quiet)
       if let place = data?.place {
         Button("Browse Library", systemImage: "folder") { browse(place.library, 0, "", 0, follow: true) }
       }
@@ -1108,6 +1139,8 @@ struct LinkedHome: View {
         Button("Browse Apps", systemImage: "square.grid.2x2") { browse(place.apps, 0, "", 4, follow: true) }
       }
     case "gyro":
+      Button("Talk to Gyro", systemImage: "bubble.left") { household = .gyro }
+      Button("Offline Wikipedia", systemImage: "book") { household = .wikipedia }
       Button("Ask about a timer", systemImage: "timer") { household = .gyroTimer }
       Button("Ask about Smart Home", systemImage: "house") { household = .gyroDevices }
     case "calendar":
@@ -1231,6 +1264,11 @@ struct LinkedHome: View {
       }.id(data.revision)
     }
     if query.isEmpty, item.original == true, item.openable != false, let link {
+      if OriginalReader.supports(item.title) {
+        OriginalReader(title: item.title, id: item.id, revision: data.revision, address: link.address,
+          token: link.token, trust: HomeTrust(link.pin, applianceExpiry: nil), style: style)
+          .id("original-\(mode)-\(item.id)-\(data.revision)")
+      }
       FilePreview(style: style) { recheck in
         try await link.preview(id: item.id, revision: data.revision, recheck: recheck)
       }.id("\(mode):\(item.id):\(data.revision)")
@@ -1239,6 +1277,9 @@ struct LinkedHome: View {
       if link?.edit == true && query.isEmpty { organize(item, data) }
       if mediaTitle != nil {
         Button("Clear filter") { searching = false; browse(item.id) }
+      } else if data.supportsFavorites == true && query.isEmpty && item.garden {
+        Button("Favorites", systemImage: "star") { browse(item.id, 0, "is:favorite", follow: true) }
+          .buttonStyle(PlasmaButton(style: style))
       }
       if searching || (!query.isEmpty && (mediaTitle == nil || query.contains(" "))) {
         HStack {
@@ -1464,6 +1505,11 @@ struct LinkedHome: View {
               .accessibilityIdentifier("atlas-home")
             Button("Library") { browse(place.library, 0, "", mode, follow: true) }
               .accessibilityIdentifier("atlas-library")
+            if data.supportsFavorites == true {
+              Button("Favorites", systemImage: "star") {
+                browse(place.library, 0, "is:favorite", mode == 1 ? 1 : 0, follow: true)
+              }
+            }
             Button("Apps") { browse(place.apps, 0, "", mode, follow: true) }
             if !place.shortcuts.isEmpty {
               Section("Added to Apps") {
@@ -1721,6 +1767,11 @@ struct LinkedHome: View {
         if let link, interruption == nil {
           // Each area has its own grant. A denial here never unpairs Files.
           switch area {
+          case .gyro, .wikipedia:
+            PairedReader(link: link, style: style, wiki: area == .wikipedia) { id in
+              household = nil
+              browse(id, 0, "", 2, follow: true)
+            }
           case .calendar, .gyroTimer:
             PairedCalendar(style: style, filesDue: due, startWithGyro: area == .gyroTimer) { packet in
               do {
@@ -1766,5 +1817,194 @@ struct LinkedHome: View {
         lastSave = nil
       }
       .onAppear { if link != nil && data == nil && interruption == nil { browse("") } }
+  }
+}
+
+private struct CompanionReply: Decodable {
+  struct Topic: Decodable, Identifiable {
+    let id, revision, name: String
+    let turns: [String]?
+  }
+  struct Review: Decodable { let summary, token: String }
+  struct Choice: Decodable {
+    struct Option: Decodable { let title: String; let folder: String? }
+    let token: String
+    let options: [Option]
+  }
+  struct Edition: Decodable, Identifiable { let id, title: String }
+  struct Hit: Decodable { let title, token, detail: String }
+  struct Article: Decodable { let title, text: String }
+  let session, provider, model, message, destination, error, edition: String?
+  let cloud: Bool?
+  let topics: [Topic]?
+  let topic: Topic?
+  let review: Review?
+  let choice: Choice?
+  let editions: [Edition]?
+  let hits: [Hit]?
+  let article: Article?
+}
+
+private struct PairedReader: View {
+  let link: Link
+  let style: LightingStyle
+  let wiki: Bool
+  let visit: (String) -> Void
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var phase
+  @State private var pending: Task<Void, Never>?
+  @State private var model: CompanionReply?
+  @State private var topic: CompanionReply.Topic?
+  @State private var proposal: CompanionReply?
+  @State private var results: CompanionReply?
+  @State private var article: CompanionReply.Article?
+  @State private var edition = ""
+  @State private var message = ""
+  @State private var text = ""
+  @State private var share = false
+
+  private func clear() {
+    pending?.cancel()
+    pending = nil
+    model = nil
+    topic = nil
+    proposal = nil
+    results = nil
+    article = nil
+    text = ""
+    share = false
+    message = ""
+  }
+
+  private func send(_ op: String, _ fields: [String: Any] = [:]) {
+    guard pending == nil else { return }
+    var packet = fields
+    packet["op"] = op
+    if ["plan", "send", "choose", "confirm"].contains(op) { packet["session"] = model?.session }
+    proposal = nil
+    share = false
+    message = ""
+    pending = Task { @MainActor in
+      defer { if !Task.isCancelled { pending = nil } }
+      do {
+        let reply: CompanionReply = try await link.call(wiki ? "/api/offline" : "/api/gyro", body: packet)
+        guard !Task.isCancelled else { return }
+        if let error = reply.error { message = error; return }
+        if let id = reply.destination { visit(id); return }
+        if reply.topics != nil { model = reply; topic = nil; text = "" }
+        if let chat = reply.topic { topic = chat; text = "" }
+        if let receipt = reply.message { message = receipt; text = "" }
+        if reply.review != nil || reply.choice != nil { proposal = reply }
+        if let selected = reply.edition { results = reply; edition = selected }
+        article = reply.article
+      } catch LinkError.access {
+        guard !Task.isCancelled else { return }
+        clear()
+        message = wiki ? "Ask the owner to share Wikipedia in Devices on Home." : "Ask the owner to share Gyro in Devices on Home."
+      } catch {
+        if !Task.isCancelled {
+          message = wiki ? "Check your connection to Home." : "Check History or Library before trying again."
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var encyclopedia: some View {
+    if let article {
+      Button("Back to results") { self.article = nil }
+      Text(article.title).font(.title2)
+      Text(article.text).textSelection(.enabled)
+    } else {
+      TextField("Search Wikipedia", text: $text).textFieldStyle(.roundedBorder)
+      if let editions = results?.editions {
+        Picker("Edition", selection: $edition) {
+          ForEach(editions) { Text($0.title).tag($0.id) }
+        }
+      }
+      Button("Search") { send("search", ["text": text, "edition": edition]) }
+        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 160)
+      if edition == results?.edition, let hits = results?.hits {
+        if hits.isEmpty { Text("No articles found.") }
+        ForEach(hits, id: \.token) { hit in
+          Button(hit.title) { send("article", ["token": hit.token]) }
+          Text(hit.detail)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var composer: some View {
+    if let review = proposal?.review {
+      Text(review.summary)
+      Button("Confirm change") { send("confirm", ["token": review.token]) }
+      Button("Cancel") { proposal = nil }
+    } else if let choice = proposal?.choice {
+      ForEach(choice.options.indices, id: \.self) { index in
+        let option = choice.options[index]
+        Button([option.title,option.folder].compactMap { $0 }.joined(separator: " · ")) {
+          send("choose", ["index": index, "token": choice.token])
+        }
+      }
+      Button("Cancel") { proposal = nil }
+    } else if let model, model.session != nil {
+      Text([model.provider,model.model].compactMap { $0 }.joined(separator: " · ")).font(.footnote)
+      TextField("Message or Library command", text: $text, axis: .vertical)
+        .accessibilityIdentifier("gyro-message")
+        .textFieldStyle(.roundedBorder).lineLimit(2...6).onChange(of: text) { share = false }
+      if model.cloud == true {
+        Toggle("Send message and recent conversation to \(model.provider ?? "the cloud"). Charges may apply.", isOn: $share)
+      }
+      Group {
+        Button("Send") {
+          send("send", ["text": text, "topicId": topic?.id ?? "", "revision": topic?.revision ?? "", "share": share])
+        }.disabled(model.cloud == true && !share)
+        Button("Files & navigation") { send("plan", ["text": text]) }
+      }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 2000)
+      Text("Try “Open Library” or “Create a note called Picnic: Bring apples.” You’ll review changes first.").font(.footnote)
+    } else if model != nil {
+      Text("Choose a model on Home to start chatting.")
+    }
+  }
+
+  @ViewBuilder private var conversation: some View {
+    HStack {
+      Button("History") { send("list") }
+      Button("New chat") { topic = nil; text = ""; share = false; proposal = nil; message = "" }
+    }
+    if let turns = topic?.turns {
+      ForEach(turns.indices, id: \.self) { i in
+        Text(i % 2 == 0 ? "You" : "Gyro").font(.headline)
+        Text(turns[i]).textSelection(.enabled)
+      }
+    }
+    composer
+    if topic == nil {
+      ForEach(model?.topics ?? []) { item in
+        Button(item.name) { send("topic", ["topicId": item.id, "revision": item.revision]) }
+      }
+    }
+  }
+
+  var body: some View {
+    VStack {
+      HStack {
+        Text(wiki ? "Offline Wikipedia" : topic?.name ?? "Gyro").font(.title2)
+        Spacer()
+        Button("Close") { dismiss() }
+      }
+      if pending != nil { ProgressView() }
+      if !message.isEmpty { Text(message) }
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 14) {
+          if wiki { encyclopedia } else { conversation }
+        }.disabled(pending != nil)
+      }.scrollDismissesKeyboard(.interactively)
+    }.padding().foregroundStyle(style.color(\.ink)).background(style.color(\.panel))
+      .buttonStyle(PlasmaButton(style: style))
+      .onAppear { if !wiki { send("list") } }
+      .onDisappear { clear() }
+      .onChange(of: phase) {
+        if phase != .active { clear() } else if !wiki { send("list") }
+      }
   }
 }

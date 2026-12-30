@@ -1,4 +1,4 @@
-// Private Qt pipe only. The same Home owner serializes database operations,
+// Home owns the model connection. The same Home owner serializes database operations,
 // never the network wait. A completed question and answer commit together.
 const { randomUUID } = require('node:crypto');
 const local = require('./gyro-inference.cjs');
@@ -81,9 +81,9 @@ function chatSession(
   managed,
   account,
 ) {
-  // Only Qt receives these choices. Model output, prompts, saved history
-  // and network clients cannot mint or execute a file action.
-  let offer, tagDraft, noteDraft, proposed, setup;
+  // Only a request from the same client may consume a review token.
+  let offer, tagDraft, noteDraft, setup;
+  const reviews = new Map();
   // Only one session may hold the engine. Starting a server and downloading
   // weights are both outside the SQLite queue, just like streamed inference.
   async function releaseEngine() {
@@ -124,7 +124,8 @@ function chatSession(
     if (!deviceLease) return;
     clearLease();
     const session = selection?.cloud;
-    selection = offer = proposed = noteDraft = undefined;
+    selection = offer = noteDraft = undefined;
+    reviews.clear();
     if (active) {
       active.deviceError = reason;
       stop();
@@ -144,6 +145,7 @@ function chatSession(
   }
   function valid(job) {
     checkDevice();
+    check(!job.client || job.valid(), 'Access ended.');
     check(!closed && !job.signal.aborted && active === job, 'Stopped.');
     check(allowed(), 'AI is off for this session.');
     if (selection?.provider === 'garden') selection.cloud.checkSession();
@@ -157,7 +159,7 @@ function chatSession(
     const { op, provider, model, topicId, revision } = packet;
     // Any intervening request retires the previous setup review.
     const reviewed = setup;
-    setup = undefined;
+    if (!job.client) setup = undefined;
     const signal = job.signal;
     // Stop and expiry must release the TV even if a provider ignores abort.
     // Race only discovery and inference. SQLite writes settle normally and
@@ -207,16 +209,18 @@ function chatSession(
         );
       }
     };
-    noteDraft = undefined;
+    if (!job.client) noteDraft = undefined;
     const seenTrash = selection?.trash;
-    if (selection) selection.trash = undefined;
+    if (selection && !job.client) selection.trash = undefined;
     const priorDraft =
       tagDraft && !tagDraft.signal.aborted ? tagDraft.draft : undefined;
-    tagDraft = undefined;
+    if (!job.client) tagDraft = undefined;
     const prior = offer;
-    offer = undefined;
-    const previousPlan = proposed;
-    proposed = undefined;
+    if (!job.client) offer = undefined;
+    const previousPlan = reviews.get(job.client);
+    reviews.delete(job.client);
+    for (const [key, draft] of reviews)
+      if (draft.until <= performance.now()) reviews.delete(key);
     valid(job);
     if (
       op === 'chooseAction' ||
@@ -272,14 +276,14 @@ function chatSession(
         if (!result.matches || approve) return;
         const { matches, role } = result;
         const token = randomUUID();
-        proposed = {
+        reviews.set(job.client, {
           intent,
           picks,
           token,
           expected,
           choice: result,
           until: performance.now() + 60000,
-        };
+        });
         return {
           choice: {
             token,
@@ -352,7 +356,7 @@ function chatSession(
             files.draftRevision() === expected,
             'Files changed. Ask for another suggestion.',
           );
-        const plan = await files.plan(intent, selected.lastChange, picks);
+        const plan = await files.plan(intent, selected.lastClient === job.client ? selected.lastChange : undefined, picks);
         valid(job);
         check(
           plan,
@@ -363,13 +367,13 @@ function chatSession(
         check(!plan.error, plan.error);
         if (!approve) {
           const token = randomUUID();
-          proposed = {
+          reviews.set(job.client, {
             intent,
             picks,
             token,
             until: performance.now() + 60000,
             plan,
-          };
+          });
           return {
             proposal: {
               ...plan.review,
@@ -392,6 +396,7 @@ function chatSession(
           job.committing = true;
         });
         check(change, 'Could not make this change. Check Library and try again.');
+        selected.lastClient = job.client;
         selected.lastChange = change.ticket;
         return {
           fileChanged: true,
@@ -804,6 +809,8 @@ function chatSession(
       valid(job);
       selection.lastChange = undefined;
       selection.model = model;
+      reviews.clear();
+      selection.session = randomUUID();
       return {
         ...history,
         connected: true,
@@ -1081,7 +1088,7 @@ function chatSession(
       return result;
     });
   }
-  function handle(packet, emit = () => {}) {
+  function handle(packet, emit = () => {}, context = {}) {
     if (packet?.op === 'cancel' || packet?.op === 'off') {
       if (packet.op === 'off') {
         checkDevice();
@@ -1093,7 +1100,7 @@ function chatSession(
         offer = undefined;
         if (packet.op === 'off' || tagDraft?.id === packet.target)
           tagDraft = undefined;
-        proposed = undefined;
+        reviews.clear();
         if (
           device &&
           selection?.cloud &&
@@ -1134,7 +1141,7 @@ function chatSession(
       tagging && imports
         ? AbortSignal.any([controller.signal, imports.tagSignal])
         : controller.signal;
-    const job = { id: packet?.id, controller, signal };
+    const job = { id: packet?.id, controller, signal, client: context.client, valid: context.valid };
     active = job;
     job.done = execute(packet, emit, job)
       .catch((e) => {
@@ -1180,6 +1187,12 @@ function chatSession(
   }
   return {
     handle,
+    companion() {
+      if (closed || device || !allowed()) return;
+      if (!selection?.model) return {};
+      const {provider,model,session,cloud}=selection;
+      return {provider,model,session,cloud:!!cloud};
+    },
     takeDraft(intent) {
       checkDevice();
       const draft = noteDraft;

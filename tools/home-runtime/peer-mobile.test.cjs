@@ -166,6 +166,7 @@ test(
     ];
     const errors = [];
     const selected = [];
+    const copies = new Map();
     let offer, reply;
     async function open(incoming, blocked = false) {
       const page = await browser.newPage({
@@ -177,6 +178,14 @@ test(
       page.setDefaultTimeout(7500);
       page.on('pageerror', (e) => errors.push(e.name));
       await page.addInitScript(() => {
+        // Exercise the phone's low-power fallback while Chromium runs
+        // two live WebRTC editors under software rendering.
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+          return type.startsWith('webgl')
+            ? null
+            : getContext.call(this, type, ...args);
+        };
         window.captures = 0;
         navigator.mediaDevices.getUserMedia = async () => {
           window.captures++;
@@ -205,6 +214,24 @@ test(
           return route.fulfill({ status: 409, json: {} });
         let json = {};
         switch (action) {
+          case 'visit-archive': {
+            if (incoming) errors.push('Unrequested save on the visitor');
+            const { op, name, snapshot } = req.postDataJSON();
+            if (op === 'save')
+              copies.set(id, { id, name, snapshot, saved: Date.now() });
+            else if (op === 'list')
+              json = {
+                items: [...copies.values()].map(({ id, name, saved }) => ({
+                  id,
+                  name,
+                  saved,
+                })),
+              };
+            else if (op === 'open') json = copies.get(id);
+            else if (op === 'delete') copies.delete(id);
+            else errors.push('unknown archive action');
+            break;
+          }
           case 'options':
             if (incoming)
               json = {
@@ -302,6 +329,73 @@ test(
     await receiver.getByText('A visit again').waitFor();
     await caller.getByText('You · Delivered').waitFor();
     assert.deepEqual(selected, [directory[1].id, directory[1].id]);
+    assert.equal(copies.size, 0);
+    await click(caller, 'Keep messages');
+    await click(caller, 'Cancel');
+    assert.equal(copies.size, 0);
+    await click(caller, 'Keep messages');
+    await textbox(receiver).fill('After review');
+    await click(receiver, 'Send');
+    await caller.getByText('After review', { exact: true }).waitFor();
+    await click(caller, 'Save on this device');
+    await caller.getByText(/Saved on this device/).waitFor();
+    assert.deepEqual([...copies.values()][0].snapshot.messages, [
+      { mine: true, text: 'A visit\nagain' },
+    ]);
+    await click(caller, 'Build together');
+    await click(caller, 'Write');
+    await receiver.getByText(/Join a shared/).waitFor();
+    const content = (page) =>
+      page.getByLabel('Project content', { exact: true });
+    assert.equal(await content(receiver).count(), 0);
+    await click(receiver, 'Join Builder');
+    await content(caller).waitFor();
+    for (const page of [caller, receiver]) {
+      await page.locator('.visit-heading').getByText('Willow').waitFor();
+      assert.equal(
+        await page.getByRole('button', { name: 'Leave visit' }).count(),
+        1,
+      );
+    }
+    assert.equal(await textbox(caller).isVisible(), false);
+    await click(caller, 'Show chat');
+    await textbox(caller).waitFor();
+    await content(caller).fill('Opening');
+    await receiver.waitForFunction(
+      () =>
+        document.querySelector('textarea[aria-label="Project content"]')
+          ?.value === 'Opening',
+    );
+    await content(receiver).fill('Opening together');
+    await caller.waitForFunction(
+      () =>
+        document.querySelector('textarea[aria-label="Project content"]')
+          ?.value === 'Opening together',
+    );
+    await click(caller, 'Keep draft');
+    await click(caller, 'Save on this device');
+    await caller
+      .getByText(/Saved on this device/)
+      .nth(1)
+      .waitFor();
+    assert.equal(copies.size, 2);
+    await click(caller, 'End session');
+    await click(caller, 'Music');
+    await click(receiver, 'Join music');
+    await click(receiver, 'Pluck');
+    await click(receiver, 'Row 2, step 2');
+    await caller.getByText('Friend · pluck').waitFor();
+    await caller.getByRole('button', { name: 'Row 2, step 2, friend playing' }).waitFor();
+    await click(receiver, 'End music');
+    await click(caller, 'Write');
+    await click(receiver, 'Block Builder for this visit');
+    await receiver.getByText(/Builder is off/).waitFor();
+    await textbox(caller).fill('Still connected');
+    await click(caller, 'Send');
+    await receiver.getByText('Still connected', { exact: true }).waitFor();
+    await caller
+      .getByRole('button', { name: 'Close Builder' })
+      .waitFor({ state: 'hidden' });
     for (const page of [caller, receiver]) {
       assert.equal(await page.evaluate(() => window.captures), 0);
       assert.equal(
@@ -310,6 +404,37 @@ test(
           .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
         true,
       );
+    }
+    await caller.close();
+    await receiver.close();
+    const fresh = await open(false);
+    await click(fresh, 'Saved visits');
+    await fresh.getByRole('button', { name: /Conversation ·/ }).click();
+    await fresh.getByText('A visit again').waitFor();
+    assert.equal(await fresh.getByText('After review').count(), 0);
+    await click(fresh, 'Delete copy');
+    await click(fresh, 'Cancel');
+    assert.equal(copies.size, 2);
+    await click(fresh, 'Delete copy');
+    await click(fresh, 'Delete permanently');
+    await fresh.getByRole('button', { name: /Our project ·/ }).click();
+    await fresh.getByText('Opening together').waitFor();
+    assert.equal(copies.size, 1);
+    await click(fresh, 'Direct visit');
+    await click(fresh, 'Add another TV');
+    await click(fresh, 'Enter direct code');
+    const paste = fresh.getByLabel('Type or paste code');
+    const dial = fresh.getByRole('button', { name: 'Connect', exact: true });
+    for (const size of [18, 48]) {
+      const prefix = (size === 18 ? '4' : '6') + '1'.repeat(size - 3);
+      const check = String(BigInt(prefix) % 97n).padStart(2, '0');
+      const invitation = prefix + check;
+      await paste.fill(invitation.match(/.{6}/g).join(' '));
+      assert.equal(await dial.isEnabled(), true);
+      await paste.fill(invitation + '8');
+      assert.equal(await dial.isEnabled(), false);
+      await paste.fill(prefix + (check === '99' ? '00' : '99'));
+      assert.equal(await dial.isEnabled(), false);
     }
     assert.deepEqual(errors, []);
   },

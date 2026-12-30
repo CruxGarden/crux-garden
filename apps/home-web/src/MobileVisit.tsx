@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { messageLimit, type GardenPeer, type VisitEvent } from './gardenPeer';
+import { SessionBuilder } from './SessionBuilder';
+import type { Creation } from './SaveProject';
+import { MobileCopy } from './MobileArchive';
 import { PeerFiles } from './PeerFiles';
 
 type TextEvent = Extract<VisitEvent, { state: 'message' | 'receipt' }>;
@@ -19,14 +22,26 @@ export function deliverMobile(peer: GardenPeer, event: TextEvent) {
 const hello = 'mobile-share-v1:hello';
 const ready = 'mobile-share-v1:ready';
 
-export function MobileVisit({ peer }: { peer: GardenPeer }) {
+export function MobileVisit({
+  peer,
+  visitor = 'Visitor',
+}: {
+  peer: GardenPeer;
+  visitor?: string;
+}) {
   const [available, enable] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const [draft, edit] = useState('');
   const [failed, fail] = useState(false);
   const [delivered, receipt] = useState(0);
+  const [blocked, setBlocked] = useState(false);
+  const [last, recover] = useState<Creation>();
   const log = useRef<HTMLDivElement>(null);
 
+  function block() {
+    setBlocked(true);
+    peer.blockBuilder();
+  }
   function append(line: Line) {
     setLines((previous) => [...previous.slice(-199), line]);
   }
@@ -69,52 +84,90 @@ export function MobileVisit({ peer }: { peer: GardenPeer }) {
   }, [lines]);
 
   return (
-    <section hidden={!available} aria-label="Messages and files">
-      <div ref={log} role="log" aria-label="Visit messages">
-        {!lines.length && (
-          <p>
-            Messages stay here during this visit. The other person can keep a
-            copy.
-          </p>
-        )}
-        {lines.map(({ text, mine, sequence }, index) => (
-          <div key={index} className={mine ? 'mine' : 'theirs'}>
-            <small>
-              {mine ? 'You' : 'Visitor'}
-              {sequence !== undefined &&
-                (sequence <= delivered ? ' · Delivered' : ' · Sending…')}
-            </small>
-            <div dir="auto">{text}</div>
-          </div>
-        ))}
+    <section
+      className="visit-share"
+      hidden={!available}
+      aria-label="Messages and files"
+    >
+      <div className="visit-messages">
+        <div ref={log} role="log" aria-label="Visit messages">
+          {!lines.length && (
+            <p>
+              Messages stay here during this visit. The other person can keep a
+              copy.
+            </p>
+          )}
+          {lines.map(({ text, mine, sequence }, index) => (
+            <div key={index} className={mine ? 'mine' : 'theirs'}>
+              <small>
+                {mine ? 'You' : <bdi>{visitor}</bdi>}
+                {sequence !== undefined &&
+                  (sequence <= delivered ? ' · Delivered' : ' · Sending…')}
+              </small>
+              <div dir="auto">{text}</div>
+            </div>
+          ))}
+        </div>
+        <form
+          className="visit-compose"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!available || !peer.send(draft)) {
+              fail(true);
+              return;
+            }
+            append({ text: draft, mine: true, sequence: peer.lastSent });
+            edit('');
+            fail(false);
+          }}
+        >
+          <textarea
+            aria-label="Visit message"
+            rows={2}
+            maxLength={messageLimit}
+            placeholder="Message"
+            value={draft}
+            onChange={(event) => edit(event.target.value)}
+          />
+          <button type="submit" disabled={!draft.trim()}>
+            Send
+          </button>
+        </form>
+        {failed && <p role="alert">Message not sent. Try again.</p>}
+        {lines.length > 0 && <MobileCopy lines={lines} delivered={delivered} />}
+        <PeerFiles channel={peer.files} />
       </div>
-      <form
-        className="visit-compose"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!available || !peer.send(draft)) {
-            fail(true);
-            return;
-          }
-          append({ text: draft, mine: true, sequence: peer.lastSent });
-          edit('');
-          fail(false);
-        }}
-      >
-        <textarea
-          aria-label="Visit message"
-          rows={2}
-          maxLength={messageLimit}
-          placeholder="Message"
-          value={draft}
-          onChange={(event) => edit(event.target.value)}
+      {(peer.project || peer.jam) &&
+        (blocked ? (
+          <p role="status">
+            Builder is off for this visit. Chat and calls are still available.
+          </p>
+        ) : (
+          <details className="visit-safety">
+            <summary>Visit safety</summary>
+            <p>
+              Keep private details out of shared drafts. Visitors can keep a
+              copy. Turning off Builder leaves your messages and calls
+              connected.
+            </p>
+            <button onClick={block}>Turn off Builder for this visit</button>
+          </details>
+        ))}
+      {available && !blocked && (
+        <SessionBuilder
+          music={peer.jam}
+          project={peer.project}
+          recipient={visitor}
+          recover={recover}
+          block={block}
         />
-        <button type="submit" disabled={!draft.trim()}>
-          Send
-        </button>
-      </form>
-      {failed && <p role="alert">Message not sent. Try again.</p>}
-      <PeerFiles channel={peer.files} />
+      )}
+      {last && (
+        <details className="visit-recovery">
+          <summary>Last shared draft</summary>
+          <MobileCopy creation={last} />
+        </details>
+      )}
     </section>
   );
 }

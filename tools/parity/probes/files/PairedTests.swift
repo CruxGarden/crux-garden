@@ -142,6 +142,21 @@ final class NavigationTests: XCTestCase {
       XCTAssertTrue(app.buttons["Turn on Study"].waitForExistence(timeout: 8))
       try tap("Done")
       XCTAssertTrue(app.buttons["Ask about Smart Home"].waitForExistence(timeout: 8))
+      try tap("Talk to Gyro")
+      let prompt = app.descendants(matching: .any).matching(identifier: "gyro-message").firstMatch
+      XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+      prompt.tap()
+      prompt.typeText("Forecast")
+      try tap("Send")
+      XCTAssertTrue(app.staticTexts["Clear skies"].waitForExistence(timeout: 10))
+      try tap("History")
+      try tap("Forecast")
+      XCTAssertTrue(app.staticTexts["Clear skies"].waitForExistence(timeout: 8))
+      let chat = XCTAttachment(screenshot: app.screenshot())
+      chat.name = "gyro-chat"
+      chat.lifetime = .keepAlways
+      add(chat)
+      try tap("Close")
       try tap("Go to")
       try tap("Open address")
       let path = app.alerts.textFields.firstMatch

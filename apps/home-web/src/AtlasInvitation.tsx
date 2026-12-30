@@ -12,7 +12,11 @@ type Source = Project | ({ kind: 'music'; title: string } & Lane);
 export type Original = { grant: string; title: string };
 type Selection = { project: Source; grant: string };
 
+declare const __MOBILE_VISIT__: boolean;
+
 export function ownerRequest(token: string, input: object, keepalive = false) {
+  // The isolated mobile visit bundle has no owner API or credentials.
+  if (typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__) throw Error();
   return fetch('/api/builder-project', {
     method: 'POST',
     mode: 'same-origin',

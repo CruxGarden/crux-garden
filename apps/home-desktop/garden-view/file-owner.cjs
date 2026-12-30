@@ -3549,7 +3549,7 @@ async function openFiles(
           return {
             fingerprint: entry.fingerprint,
             verify: (check) => store.verify(entry, check),
-            read: () => store.mediaRange(entry, 0, size - 1),
+            read: (start = 0, end = size - 1) => store.mediaRange(entry, start, end),
           };
         }
         const { bytes } = await db.readFileContent(selection, store.visit);
@@ -3566,6 +3566,36 @@ async function openFiles(
           head?.revision === expected.revision
         )
           return bytes;
+      },
+      async readableOriginal(id, expected, describe) {
+        if (!(await this.previewVisible(id, expected))) return;
+        const atlas = await projection();
+        const detail = await atlas.detail(id);
+        if (!detail || detail.garden || detail.version || detail.note || detail.file !== 'original') return;
+        const { title, size } = detail;
+        if (!Number.isSafeInteger(size) || size < 1) return;
+        if (officeKind(title) && size <= 8 * 1024 ** 2) {
+          // Office documents expose only isolated text extraction. No macro,
+          // attachment or embedded resource reaches the device.
+          if (!describe) return;
+          const text = await documentText(atlas, id, title, size, expected);
+          if (typeof text === 'string' && await this.previewVisible(id, expected))
+            return { kind: 'document', text };
+          return;
+        }
+        const kind = mediaKind(title);
+        const ext = path.extname(title).toLowerCase();
+        const image = new Map([['.jpg', 'jpeg'], ['.jpeg', 'jpeg'], ['.png', 'png'], ['.webp', 'webp']]);
+        if (!kind || (kind === 'pdf' && size > 64 * 1024 ** 2) ||
+            (kind === 'image' && (!image.has(ext) || size > 32 * 1024 ** 2))) return;
+        const source = await this.visitOriginal(id, expected, title, size, true);
+        if (!source) return;
+        const prefix = await store.mediaPrefix({ size, fingerprint: source.fingerprint });
+        if (!prefix || !require('./media-original.cjs').accepts(title, prefix, size)) return;
+        const mime = kind === 'pdf' ? 'application/pdf' : kind === 'image'
+          ? 'image/' + image.get(ext) : require('./media-types.cjs').candidate(title);
+        if (mime && await this.previewVisible(id, expected))
+          return { kind, mime, size, read: source.read };
       },
       async previewVisible(cruxId, expected) {
         if (visibleUntil !== undefined || expected !== revision) return false;
@@ -3606,7 +3636,7 @@ async function openFiles(
         // reader, send a path or load the entire movie on selection.
         const kind = mediaKind(detail.title);
         if ((kind === 'audio' || kind === 'video') && detail.size > 0 &&
-            detail.size <= 128 * 1024 ** 2 && visibleUntil === undefined) {
+            Number.isSafeInteger(detail.size) && visibleUntil === undefined) {
           const atlas = await projection();
           if (!(await atlas.visibleOriginal(cruxId))) return null;
           const head = await db.fileContentHead(cruxId);

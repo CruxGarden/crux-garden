@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { MobileCopy } from './MobileArchive';
 import type { Voice } from './jam';
 import {
   ownerRequest,
   ProjectSnapshot,
   type Original,
 } from './AtlasInvitation';
+
+declare const __MOBILE_VISIT__: boolean;
 
 export type Creation = {
   kind: 'file' | 'quiz' | 'website' | 'art' | 'music' | 'app';
@@ -42,6 +45,10 @@ export function SaveProject({
       area.current?.scrollIntoView({ block: 'center' });
     }
   }, [copy, target]);
+  if (typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__)
+    return (
+      <MobileCopy creation={{ kind, title, body, voice }} locked={locked} />
+    );
   if (!token) return null;
   function begin(destination?: Original) {
     setTarget(destination);

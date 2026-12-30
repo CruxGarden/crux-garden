@@ -22,7 +22,16 @@ async function main() {
   let offset = 0;
   Date.now = () => realNow() + offset;
   const launch = () =>
-    startHome(process.argv[2], process.argv[3], { loopbackPairing: true });
+    startHome(process.argv[2], process.argv[3], {
+      loopbackPairing: true,
+      ...(appsOnly && {
+        access: () => 'drafts',
+        localInference: {
+          discoverModels: async () => ['Fixture'],
+          streamChat: async ({onText}) => { onText('Clear skies'); return 'Clear skies'; },
+        },
+      }),
+    });
   let home = await launch();
   const rows = [
     {
@@ -793,6 +802,10 @@ async function main() {
       const [device] = (await api('devices')).devices;
       assert.ok(device.edit && !device.noteVersions && !device.appliances);
       await grantStudy(device);
+      assert.ok(!device.gyroChat);
+      await home.chat({op:'models', provider:'lmstudio'});
+      assert.ok((await home.chat({op:'connect', provider:'lmstudio', model:'Fixture'})).connected);
+      await api('devices', {op:'gyroChat', id:device.id, enabled:true});
       assert.ok(!device.buildApps);
       await api('devices', { op: 'buildApps', id: device.id, enabled: true });
       await api('devices', { op: 'noteVersions', id: device.id, enabled: true });
@@ -860,6 +873,7 @@ async function main() {
           assert.equal(saved.text, 'Silver\n[[' + settings.path + ']]');
           assert.equal(saved.links[0].id, settings.id);
           const matches = await api('note-targets?query=Lanterns');
+          assert.deepEqual((await home.chat({op:'history'})).topic.turns, ['Forecast','Clear skies']);
           const lanterns = matches.items.filter(item => item.title === 'Lanterns');
           assert.equal(lanterns.length, 1, 'One saved Library app survives removing its shortcut');
           revision = (await api('shelf')).revision;
