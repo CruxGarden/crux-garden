@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { PlasmaIcon, type PlasmaItem } from './PlasmaIcon';
 
 type Point = { x: number; y: number };
-type Node = { id: string; title: string };
+type Node = PlasmaItem & { id: string; title: string };
 const rest = { x: 0, y: 0, zoom: 1, turn: 0, tilt: 0.42 };
 const clamp = (v: number, limit: number) =>
   Math.max(-limit, Math.min(limit, v));
@@ -230,7 +231,9 @@ export function Neighborhood({
           style={{ left: cx + '%', top: cy + '%' }}
           aria-label={'Inspect ' + item.title}
           onClick={inspect}
-        />
+        >
+          <PlasmaIcon item={item} />
+        </button>
         {points.map((p) => (
           <button
             key={p.id}
@@ -246,6 +249,7 @@ export function Neighborhood({
             aria-label={p.title}
             onClick={() => go(p.id)}
           >
+            <PlasmaIcon item={p} />
             <span>
               {p.title.length > 12 ? (
                 <>

@@ -1,59 +1,14 @@
-import { useId, useRef } from 'react';
+import { useRef } from 'react';
+import { PlasmaIcon, type PlasmaItem } from './PlasmaIcon';
 import type { Projection } from './navigation';
 
-type Entry = { id: string; title: string; garden: boolean };
+type Entry = PlasmaItem & { id: string; title: string };
 type Props = {
   entries: Entry[];
   graph: Projection;
   project: (change: Partial<Projection>) => void;
   go: (id: string) => void;
 };
-
-// A stable silhouette follows the same Crux across views and renames.
-function Bloom({ item }: { item: Entry }) {
-  const key = useId();
-  const seed = Array.from(item.id).reduce(
-    (s, c) => (31 * s + c.charCodeAt(0)) >>> 0,
-    0,
-  );
-  const lobes = (item.garden ? 6 : 3) + (seed % 3);
-  return (
-    <svg viewBox="-60 -60 120 120" aria-hidden="true" className="atlas-bloom">
-      <defs>
-        <linearGradient id={key + 'leaf'} x2="1" y2="1">
-          <stop stopColor="var(--quiet)" />
-          <stop offset=".52" stopColor="var(--ink)" />
-          <stop offset="1" stopColor="var(--glow)" />
-        </linearGradient>
-        <radialGradient id={key + 'light'} cx=".36" cy=".27" r=".78">
-          <stop stopColor="var(--ink)" />
-          <stop offset=".5" stopColor="var(--quiet)" />
-          <stop offset=".85" stopColor="var(--glow)" />
-          <stop offset="1" stopColor="var(--ink)" />
-        </radialGradient>
-        <g id={key + 'petal'} stroke={'url(#' + key + 'leaf)'} fill="none">
-          {Array.from({ length: 10 }, (_, k) => (
-            <path
-              key={k}
-              strokeWidth={k ? 0.28 : 0.78}
-              d={`M0 0 Q${-31 + k * 3} -28 4 -51 C${30 - k * 2} -44 20 -14 0 0`}
-            />
-          ))}
-        </g>
-      </defs>
-      <g transform={'rotate(' + (seed % 360) + ')'}>
-        {Array.from({ length: lobes }, (_, k) => (
-          <use
-            key={k}
-            href={'#' + key + 'petal'}
-            transform={`rotate(${(k * 360) / lobes}) scale(${k % 2 === 0 ? 1 : 0.77})`}
-          />
-        ))}
-      </g>
-      <circle r={item.garden ? 13 : 10} fill={'url(#' + key + 'light)'} />
-    </svg>
-  );
-}
 
 export function AtlasCollection({ entries, graph, project, go }: Props) {
   const row = useRef<HTMLDivElement>(null);
@@ -87,7 +42,7 @@ export function AtlasCollection({ entries, graph, project, go }: Props) {
         <div className="atlas-shelf" data-list={!!graph.list}>
           {entries.map((e) => (
             <button key={e.id} onClick={() => go(e.id)}>
-              <Bloom item={e} />
+              <PlasmaIcon item={e} />
               <span>{e.title}</span>
             </button>
           ))}
@@ -170,7 +125,7 @@ export function AtlasCollection({ entries, graph, project, go }: Props) {
               aria-current={!step}
               onClick={() => (step ? turn(step) : go(e.id))}
             >
-              <Bloom item={e} />
+              <PlasmaIcon item={e} />
               <span>{e.title}</span>
             </button>
           );

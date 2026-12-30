@@ -954,6 +954,7 @@ Rectangle {
                     width:112; height:width
                     scale:node.extent/width
                     sourceComponent:AtlasSculpture {
+                        contours: Palette.daylight.icons.figures[node.figure] || Palette.daylight.icons.figures.generic
                         objectName:"atlasShape_"+node.figure
                         readonly property real phase:(win.embedded ? win.homeScene.fieldTime : win.seconds)*.35+node.identity*1.72
                         readonly property real angle:Math.sin(win.yaw)*22+11*Math.sin(phase)

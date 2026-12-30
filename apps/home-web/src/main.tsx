@@ -6,6 +6,7 @@ import { Account } from './Account';
 import { Household } from './Household';
 import { expiredMessage } from './useHomeRead';
 import { useHomeNavigation } from './navigation';
+import { PlasmaIcon, PlasmaFinishes } from './PlasmaIcon';
 import { Plasma, surfaceStyle, lightingAt } from './Plasma';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -19,6 +20,7 @@ type Item = {
   parent: string | null;
   title: string;
   garden: boolean;
+  symbol?: string;
   text?: string;
   displayText?: string;
   links?: Link[];
@@ -574,6 +576,7 @@ function App() {
         await importFiles(() => dropped(e.dataTransfer));
       }}
     >
+      <PlasmaFinishes />
       <Plasma light={light.scene} weather={weather} />
       {over && (
         <div className="drop-hint">
@@ -704,19 +707,7 @@ function App() {
               aria-pressed={atlas}
               onClick={() => setAtlas(!atlas)}
             >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <ellipse cx="12" cy="12" rx="4.5" ry="10" />
-                <path d="M2 12h20" />
-              </svg>{' '}
+              <PlasmaIcon item="atlas" />{' '}
               Atlas
             </button>
             {!exploring &&
@@ -855,15 +846,7 @@ function App() {
                         aria-current={(indicated ?? current.id) === i.id}
                         onClick={() => select(i.id)}
                       >
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                          <path
-                            d={
-                              i.garden
-                                ? 'M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z'
-                                : 'M5 3H15L19 7V21H5Z M9 11H15 M9 15H14'
-                            }
-                          />
-                        </svg>
+                        <PlasmaIcon item={i} />
                         <span>{i.title}</span>
                       </button>
                     );

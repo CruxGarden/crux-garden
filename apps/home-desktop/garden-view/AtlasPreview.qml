@@ -153,10 +153,12 @@ Rectangle {
                     Loader {
                         id:appIcon
                         anchors.fill:parent
-                        active:!!pane.item.role && !!Palette.daylight.icons.apps[pane.item.role]
+                        readonly property string symbol: pane.item.role || pane.item.builder || (pane.item.garden?"folder":"file")
+                        active:!pane.item.version && !!host.homeScene?.atlasArtwork &&
+                               !!Palette.daylight.icons.apps[symbol] && !host.finishColors.classic
                         sourceComponent:host.homeScene?.atlasArtwork ?? null
                         Binding {
-                            target:appIcon.item; property:"role"; value:pane.item.role || ""
+                            target:appIcon.item; property:"role"; value:appIcon.symbol
                             when:!!appIcon.item
                         }
                     }

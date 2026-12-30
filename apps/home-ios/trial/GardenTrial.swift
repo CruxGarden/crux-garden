@@ -54,7 +54,7 @@ private struct Sample {
 private let ink = LightingStyle.night.color(\.ink)
 private let well = LightingStyle.night.color(\.field)
 
-private let hues = [
+let plasmaHues = [
     Color(red: 0.56, green: 0.91, blue: 0.85), Color(red: 0.59, green: 0.73, blue: 0.98),
     Color(red: 0.98, green: 0.81, blue: 0.53), Color(red: 0.84, green: 0.71, blue: 0.99),
     Color(red: 0.91, green: 0.60, blue: 0.56), Color(red: 0.67, green: 0.89, blue: 0.61)
@@ -64,11 +64,23 @@ struct Pearl: View {
     let item: GardenItem
     let diameter: CGFloat
 
+    var style: LightingStyle = .night
+
     var body: some View {
-        // Keep the sample swatches. Paired Cruxes use the Plasma pearl.
-        let key = Int(item.id).map { abs($0 % hues.count) } ?? 0
-        let tint = hues[key]
-        Circle()
+        if let symbol = item.symbol {
+            PlasmaMark(symbol: symbol, folder: item.garden, style: style)
+                .frame(width: diameter * 1.32, height: diameter * 1.32)
+                .frame(width: diameter, height: diameter)
+                .accessibilityHidden(true)
+        } else {
+            samplePearl
+        }
+    }
+
+    private var samplePearl: some View {
+        let key = Int(item.id).map { abs($0 % plasmaHues.count) } ?? 0
+        let tint = plasmaHues[key]
+        return Circle()
             .fill(RadialGradient(stops: [
                 .init(color: .white, location: 0), .init(color: tint, location: 0.33),
                 .init(color: Color(red: 0.16, green: 0.33, blue: 0.39), location: 0.78),
@@ -420,7 +432,7 @@ private struct Waves: View {
                     let point = CGPoint(x: u * size.width, y: (0.5 + wave) * size.height)
                     if x == 0 { path.move(to: point) } else { path.addLine(to: point) }
                 }
-                let tint = hues[seed % hues.count]
+                let tint = plasmaHues[seed % plasmaHues.count]
                 context.stroke(path, with: .color(tint.opacity(0.22 + t * 0.52)), lineWidth: 0.75)
             }
         }.background(well)
@@ -531,7 +543,7 @@ struct PearlGraph: View {
           // Give the center its own target so a single linked pearl never
           // inherits the whole graph as its VoiceOver activation area.
           Button(action: inspect) {
-            Pearl(item: current, diameter: 49)
+            Pearl(item: current, diameter: 49, style: style)
               .frame(width: 52, height: 52).contentShape(Circle())
           }.accessibilityLabel(current.id == "search" ? "Show matches in Files" : "Inspect " + current.title)
             .offset(x: center.x - 26, y: center.y - 26)
@@ -541,7 +553,7 @@ struct PearlGraph: View {
             Button {
               select(node.id)
             } label: {
-              Pearl(item: node, diameter: 26 * points[index].1)
+              Pearl(item: node, diameter: 26 * points[index].1, style: style)
                 .frame(width: 52, height: 52).contentShape(Circle())
                 .overlay {
                   Text(node.title).lineLimit(1).truncationMode(.middle).font(

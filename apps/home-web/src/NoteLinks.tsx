@@ -1,16 +1,8 @@
 import { useState } from 'react';
 import { useHomeRead } from './useHomeRead';
+import compact from '../../home-scene/plasma-compact.json';
 
-const icons = {
-  home: 'M3 10L12 3L21 10V21H15V14H9V21H3Z',
-  folder: 'M3 5H10L12 8H21V20H3Z',
-  note: 'M5 3H19V16L14 21H5ZM14 21V16H19M9 8H15M9 12H15',
-  app: 'M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z',
-  settings: 'M3 7H8M12 7H21M3 17H13M17 17H21M8 4H12V10H8ZM13 14H17V20H13Z',
-  version: 'M3 4V10H9M3 10A9 9 0 1 1 5 18M12 7V12L15 14',
-  file: 'M5 3H14L19 8V21H5ZM14 3V8H19',
-  unavailable: 'M5 5L19 19M5 19L19 5',
-};
+const icons = compact.links;
 export type Target = {
   id: string;
   kind: keyof typeof icons;

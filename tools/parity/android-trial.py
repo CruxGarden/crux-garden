@@ -1528,7 +1528,7 @@ def clock_fixture(work):
     for source in ('apps/home-web', 'packages', 'node_modules'):
         (work / source).symlink_to(ROOT / source, target_is_directory=True)
     for name in ('home-desktop/garden-view/sample.json', 'home-scene/plasma.frag',
-                 'home-scene/lighting.json', 'home-scene/solar.json'):
+                 'home-scene/lighting.json', 'home-scene/solar.json', 'home-scene/plasma-icons.json'):
         (apps / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / 'apps' / name, apps / name)
     panel = apps / 'home-android/trial/CalendarPanel.kt'

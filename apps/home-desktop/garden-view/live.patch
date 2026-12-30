@@ -1263,15 +1263,6 @@
              x: win.settingsDetail ? 57 : 26; y: 20
              text: win.settingsDetail ? sheet.names[win.choiceRow] : "Settings"
              font.pixelSize: win.sky.topicTitle
-@@ -1116,7 +1844,7 @@
-                     visible: !win.settingsDetail || entry.category===1 || entry.category===2 || entry.category===4
-                     x: 15; anchors.verticalCenter: parent.verticalCenter; width: 20
-                     inkColor: win.mint
--                    pathData: !win.settingsDetail ? sheet.marks.categories[entry.category] :
-+                    pathData: !win.settingsDetail ? (entry.category===5 ? "M9 6L3 12L9 18 M15 6L21 12L15 18" : sheet.marks.categories[entry.category]) :
-                         entry.category===1 ? sheet.marks.cards[index] :
-                         entry.category===2 ? sheet.marks.light[index] : entry.category===4 ? sheet.marks.weather[index] : ""
-                 }
 @@ -1189,7 +1917,7 @@
              delegate: ControlFrost {
                  id: action
@@ -1356,7 +1347,7 @@
                          y: row*height+win.sky.lift*(1-opacity)
                          Image {
                              id: mark
-@@ -1545,7 +2276,22 @@
+@@ -1545,7 +2276,23 @@
                              width: win.icons.focus.iconSize; height: width
                              y: 20-win.icons.focus.lift*appTile.emphasis
                              scale: 1+win.icons.focus.focusScale*appTile.emphasis
@@ -1365,6 +1356,7 @@
 +                                width: parent.width*1.16; height: width
 +                                active: appTile.personal
 +                                sourceComponent: AtlasSculpture {
++                                    contours: win.icons.figures.app
 +                                    readonly property real tilt: appTile.emphasis
 +                                    function refresh() {
 +                                        const a=Palette.swatches[0], b=Palette.swatches[1]
@@ -1579,7 +1571,7 @@
 +        hovered: globeTap.containsMouse; pressed: globeTap.pressed; keyboard: globeTap.activeFocus
 +        Icon {
 +            anchors.centerIn: parent; width: 21; inkColor: atlasButton.ink
-+            pathData: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M2.5 12h19 M12 2.5C6.6 7 6.6 17 12 21.5C17.4 17 17.4 7 12 2.5Z"
++            pathData: win.icons.compact.atlas
 +        }
 +        Tap {
 +            id: globeTap
@@ -1760,26 +1752,3 @@
              }
          }
          Label {
---- a/Palettes.js
-+++ b/Palettes.js
-@@ -116,4 +116,13 @@
-     let art=""
-     switch(id) {
-+    case 9:
-+        art=face("M9 34 Q9 19 24 19 H76 Q91 19 91 34 V60 Q91 75 76 75 H52 L32 88 V75 H24 Q9 75 9 60 Z")
-+           +twin(bead(35,39,8)+face("M21 62 Q21 50 35 50 Q49 50 49 62 Z","light"))
-+        break
-+    case 8:
-+        art=face("M26 61 C3 60 3 31 25 29 C31 7 65 6 71 31 C95 29 99 61 75 61 Z")
-+           +face("M44 36 H56 V54 H68 L50 73 L32 54 H44 Z","light")
-+           +line("M23 68 V75 Q23 83 31 83 H69 Q77 83 77 75 V68",4)
-+        break
-     case 0:
-         art=face("M12 71 L8 29 Q7 19 17 19 H34 C42 19 42 29 51 29 H81 Q89 29 88 37 L86 71 Q86 80 77 80 H21 Q13 80 12 71 Z","shade")
-@@ -220,5 +225,5 @@
-     apps: {
-         files: appMark(0), photos: appMark(1), music: appMark(2), films: appMark(3),
--        calendar: appMark(4), games: appMark(5), books: appMark(6), smartHome: appMark(7),
-+        calendar: appMark(4), games: appMark(5), books: appMark(6), smartHome: appMark(7), migrate: appMark(8), visit: appMark(9),
-         generic: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="320" height="320">'+

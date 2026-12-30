@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 30 · Media resume and companion checks.** Browser, iPhone and Android now keep up to 32 positions per session. Reloading a verified original can restore the position without starting playback. [Scope and remaining trials](ROADMAP.md#december-30-cross-platform-review) · [Parity assignments](tools/parity/BASELINE.md). There are 244 required assignments. The 12 strict web Atlas checks, five web Files checks, 12 phone Files logic checks, five original-access checks, both native compilers and iPhone simulator tour passed. The phone tour used a simulated model and local Kiwix responses. It opened the saved reply in Atlas, returned to Gyro, turned pages, reopened results and checked access withdrawal. Phone position tests cover logic, with decoding still to exercise on devices. The Android tour is running separately. No combined matrix sign-off.
+**December 30 · Companion workflow evidence.** The Plasma catalog now gives 26 roles distinct silhouettes. Desktop, web and both paired clients use the same shapes. A title cannot choose a tool or grant access. Generated Qt masks and Atlas rendered at 32, 40, 64, 108 and 256 pixels at three angles. Both Mac architectures passed the device, startup with AI Off and companion checks. Passed 23 browser unit tests, eight bundled Atlas and Files journeys, 12 companion and paired Library checks, 44 desktop Python tests and workspace verification. For the earlier [8bdc4ef2](https://github.com/CruxGarden/crux-garden/commit/8bdc4ef2e0bf4da3bf8279f70ea9b3ca3756cce4) changes, strict web visits passed 20/20 on a complete rerun. The first run timed out opening Saved contacts. The hosted x86-64 OS job passed. Hosted ARM64 and Home results are pending. No release or PR #11 change.
 
 The local browser run passed 55 of 60, including the original hosted regressions. Five later cold starts failed before the first action. All five passed in the eight-case rerun after separating initial Files readiness from interaction timing. The 21 web peer checks passed. Clean install and workspace verification passed, as did 44 desktop Python tests. No merge, release, physical trial or PR #11 change.
 
@@ -1490,6 +1490,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 ## Home MVP completion plan
 
 ### December 30 cross-platform review
+
+**Plasma icon review.** [Twenty-six shared marks](experiments/plasma-daylight/README.md#plasma-icons) use the same geometry in Qt, the local browser and both paired clients. Settings, Files and note links use simplified paths at control sizes. Native controls, Classic, and the animated Gyro retain their own renderers. At 32–256 pixels, check the silhouette and the gaps around its pearl at rest and on either side of Orbit. Review across lighting presets on a real television and phones before visual sign-off.
 
 Use the [required assignments](tools/parity/BASELINE.md) and [test guide](tools/parity/README.md) together. A check in the plan describes an obligation. Only a result on the tested revision counts as evidence.
 

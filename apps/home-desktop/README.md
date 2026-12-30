@@ -20,6 +20,8 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 
 Open **Mood → Interface** to switch between Plasma and Classic. Classic has a still teal desktop. Start opens destinations, the taskbar hides and restores the current window, and **Start → Mood** gets you back. Plasma keeps its own light, weather and icon choices. Changing the interface leaves your projects where they are.
 
+In Plasma, the same [shapes](../../experiments/plasma-daylight/README.md#plasma-icons) identify tools in Apps and Atlas. A speech bubble with a pearl marks Connect. A stack of three layers marks Library. The same shapes appear in the browser and on paired phones. Naming a folder Music keeps the folder symbol.
+
 With a [local template collection](../../tools/home-moods/README.md), choose **Mood → Templates** and open a thumbnail. Arrow keys move between destinations. Enter opens one. Choose **Mood → Interface** to go back to Plasma. The template sets up the Home launcher, artwork, type and surfaces. Deeper workspaces keep their own controls. The choice is local to this installation.
 
 The collection includes six professional designs. Office uses a sidebar. Ledger has number keys 1 through 7. Edition and Boardroom use a numbered index. Blueprint and Research use a grid. All six open the same destinations and can run without external artwork.

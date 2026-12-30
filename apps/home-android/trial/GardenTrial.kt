@@ -24,6 +24,7 @@ class GardenTrial : Activity() {
     private val items get() = nav.entries
     private lateinit var sample: JSONArray
     private var scene: Understory? = null
+    private val marks by lazy { PlasmaMarks(assets) }
     private val palettes by lazy {
         JSONObject(assets.open("lighting.json").bufferedReader().use { it.readText() })
     }
@@ -318,6 +319,12 @@ class GardenTrial : Activity() {
     private fun pearl(item: GardenItem, radius: Float) = object : View(this) {
         override fun onDraw(canvas: Canvas) {
             Plasma.pearl(canvas, width/2f, height/2f, density * radius, item.id)
+        }
+    }
+
+    private fun mark(symbol: String) = object : View(this) {
+        override fun onDraw(canvas: Canvas) {
+            marks.draw(canvas, symbol, this@GardenTrial.style, width/2f, height/2f, min(width, height)*.84f)
         }
     }
 
@@ -1563,6 +1570,11 @@ class GardenTrial : Activity() {
         val data=snapshot
         if(data!=null){
             val rows=data.getJSONArray("items")
+            // Keep artwork separate from navigation, grants and tool dispatch.
+            val symbols = (0 until rows.length()).associate { i ->
+                val row = rows.getJSONObject(i)
+                row.getString("id") to marks.symbol(row)
+            }
             val all=List(rows.length()){i->
                 val o=rows.getJSONObject(i)
                 val tags=o.optJSONArray("tags")?:JSONArray()
@@ -1697,11 +1709,11 @@ class GardenTrial : Activity() {
                 }
                 if (visible.isEmpty()) page.addView(label("Nothing here yet",17,style.quiet))
                 else {
-                    if (liveMode=="Orbit") page.addView(orbit(visible, ::enter), full, wrap)
+                    if (liveMode=="Orbit") page.addView(orbit(visible, symbols, ::enter), full, wrap)
                     else for(child in visible) {
                         page.addView(row().apply {
                             action(child.title) { enter(child) }
-                            addView(pearl(child,10f),dp(48),dp(48))
+                            addView(mark(symbols.getValue(child.id)),dp(48),dp(48))
                             addView(label(child.title,17).apply { maxLines=2 },LinearLayout.LayoutParams(0,wrap,1f))
                             minimumHeight=dp(52)
                         },full,wrap)
@@ -1719,7 +1731,7 @@ class GardenTrial : Activity() {
                 val visible=children.drop(group).take(6)
                 val parent=if(detail!=null) item.parent?.let{byId[it]} else null
                 val near=if(parent!=null && parent !in visible) listOf(parent)+visible else visible
-                page.addView(neighborhood(center,near){next->
+                page.addView(neighborhood(center,near,symbols){next->
                     if(!pending && next!=center) exchange{readLive(next.id,mode="Graph",follow=true)}
                     else if(!pending && filter.isNotEmpty()){
                         // A search center represents this shelf, not a Crux with its own Meta page.
@@ -1944,7 +1956,7 @@ class GardenTrial : Activity() {
                     val cell=row().apply{
                         isSelected = child.id == data.optJSONObject("shelf")?.optString("revealed")
                         if (isSelected) revealedRow = this
-                        addView(pearl(child,10f),dp(48),dp(52))
+                        addView(mark(symbols.getValue(child.id)),dp(48),dp(52))
                         val title=column().apply {
                             addView(label(child.title,18))
                             if(trail.isNotEmpty())addView(label(trail,14,style.quiet))
@@ -1986,7 +1998,7 @@ class GardenTrial : Activity() {
     }
 
     // Keep the swipe local. Only opening a pearl enters a new location.
-    private fun orbit(items: List<GardenItem>, open: (GardenItem) -> Unit): View {
+    private fun orbit(items: List<GardenItem>, symbols: Map<String, String>, open: (GardenItem) -> Unit): View {
         val strip = row()
         var index = items.indexOfFirst { it.id == front }.coerceAtLeast(0)
         val card = column().apply { gravity = Gravity.CENTER }
@@ -1997,7 +2009,7 @@ class GardenTrial : Activity() {
             front = child.id
             title.text = child.title
             card.removeAllViews()
-            card.addView(pearl(child,42f),full,dp(148))
+            card.addView(mark(symbols.getValue(child.id)),full,dp(148))
             card.addView(title,full,dp(58))
             card.action("Open " + child.title, graphNode=true) { open(child) }
             if(delta!=0 && android.animation.ValueAnimator.areAnimatorsEnabled()) {
@@ -2073,7 +2085,7 @@ class GardenTrial : Activity() {
 
     /** One hop, with a distinct line for references across branches. */
     private fun neighborhood(center: GardenItem, nearby:List<GardenItem> = nav.neighborhood,
-                             tap:((GardenItem)->Unit)?=null): View {
+                             symbols: Map<String, String> = emptyMap(), tap:((GardenItem)->Unit)?=null): View {
         val nodes = nearby + center
         val prefs = getPreferences(MODE_PRIVATE)
         var spatial = prefs.getBoolean("atlasSpatial", true)
@@ -2213,7 +2225,9 @@ class GardenTrial : Activity() {
                 }
                 for ((i, point) in points.withIndex()) {
                     val radius = if (i == nearby.size) 25f else 13f*depth[i]
-                    Plasma.pearl(canvas,point.x,point.y,radius*density,nodes[i].id)
+                    val symbol = symbols[nodes[i].id]
+                    if (symbol == null) Plasma.pearl(canvas,point.x,point.y,radius*density,nodes[i].id)
+                    else marks.draw(canvas, symbol, this@GardenTrial.style, point.x, point.y, radius*density*2.4f)
                 }
             }
         }

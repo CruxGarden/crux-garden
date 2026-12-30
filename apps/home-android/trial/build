@@ -14,7 +14,7 @@ compiler=(kotlinc)
 if [[ -n ${KOTLINC:-} ]]; then compiler=(bash "$KOTLINC"); fi
 mkdir "$out/assets" "$out/dex"
 cp apps/home-desktop/garden-view/sample.json "$out/assets/"
-cp apps/home-scene/plasma.frag apps/home-scene/lighting.json apps/home-scene/solar.json "$out/assets/"
+cp apps/home-scene/plasma.frag apps/home-scene/lighting.json apps/home-scene/solar.json apps/home-scene/plasma-icons.json "$out/assets/"
 "$trial/visit-tink" "$out/tink.jar"
 cp "$trial/Tink-LICENSE.txt" "$out/assets/"
 node "$trial/build-visits.mjs" "$out/assets"

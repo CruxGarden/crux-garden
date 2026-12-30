@@ -202,7 +202,7 @@ if __name__ == "__main__":
         for name in ("apps/home-web", "packages", "node_modules"):
             (work / name).symlink_to(ROOT / name, target_is_directory=True)
         for name in ("home-desktop/garden-view/sample.json", "home-scene/plasma.frag",
-                     "home-scene/lighting.json", "home-scene/solar.json"):
+                     "home-scene/lighting.json", "home-scene/solar.json", "home-scene/plasma-icons.json"):
             dest = work / "apps" / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / "apps" / name, dest)

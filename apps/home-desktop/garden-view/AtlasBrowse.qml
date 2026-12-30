@@ -1,4 +1,5 @@
 import QtQuick
+import "Palettes.js" as Palette
 import "Classic.js" as Classic
 import Crux.Map 1.0
 import QtQuick.Controls as C
@@ -110,6 +111,7 @@ Rectangle {
             }
             contentItem:Item {
                 AtlasSculpture {
+                    contours: Palette.daylight.icons.figures[kind] || Palette.daylight.icons.figures.generic
                     id:glyph
                     visible:!pane.host.finishColors.classic
                     width:64-24*pane.compact; height:width

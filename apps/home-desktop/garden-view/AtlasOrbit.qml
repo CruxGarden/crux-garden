@@ -149,6 +149,7 @@ Item {
             background:Item {}
             contentItem:Item {
                 AtlasSculpture {
+                    contours: Palette.daylight.icons.figures[tool.modelData.kind] || Palette.daylight.icons.figures.generic
                     id:form
                     width:tool.size; height:width
                     anchors.horizontalCenter:parent.horizontalCenter

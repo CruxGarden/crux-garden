@@ -280,14 +280,15 @@ private struct Shelf: Decodable {
   }
   struct Row: Decodable, Identifiable {
     let id, title: String
-    let parent, text, displayText: String?
+    let parent, text, displayText, symbol: String?
     let links: [NoteDestination]?
     let garden, canCreate, modifiable: Bool
     let tags: [String]?
     let star: Bool?
     let openable, linked, original: Bool?
     var pearl: GardenItem {
-      GardenItem(id: id, title: title, parent: parent, garden: garden, links: [])
+      GardenItem(id: id, title: title, parent: parent, garden: garden, links: [],
+                 symbol: symbol ?? (garden ? "folder" : "file"))
     }
   }
   let revision, focus: String
@@ -1308,7 +1309,7 @@ struct LinkedHome: View {
             browse(child.id, follow: true)
           } label: {
             HStack {
-              Pearl(item: child.pearl, diameter: 18)
+              Pearl(item: child.pearl, diameter: 18, style: style)
               VStack(alignment: .leading, spacing: 3) {
                 Text(child.title)
                 if !path.isEmpty { PlasmaButtonDetail(text: path) }
@@ -1392,7 +1393,7 @@ struct LinkedHome: View {
               browse(child.id, 0, "", child.garden ? 3 : 2, follow: true)
             } label: {
               VStack(spacing: 22) {
-                Pearl(item: child.pearl, diameter: 84)
+                Pearl(item: child.pearl, diameter: 84, style: style)
                 Text(child.title).font(.headline).lineLimit(2)
               }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Open " + child.title).tag(child.id)
@@ -1405,7 +1406,7 @@ struct LinkedHome: View {
             browse(child.id, 0, "", child.garden ? 4 : 2, follow: true)
           } label: {
             HStack {
-              Pearl(item: child.pearl, diameter: 18)
+              Pearl(item: child.pearl, diameter: 18, style: style)
               Text(child.title).lineLimit(2)
               Spacer()
               Image(systemName: "chevron.forward")

@@ -71,6 +71,7 @@ struct GardenItem: Identifiable {
     var modifiable = false
     var canCreate = false
     var tags: [String] = []
+    var symbol: String? = nil  // Artwork only. Navigation uses the item ID.
 }
 
 /// Local navigation over a snapshot. Moves are in-memory proposals only.

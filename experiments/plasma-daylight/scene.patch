@@ -2989,7 +2989,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,330 @@
+@@ -5,2 +5,282 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -3091,84 +3091,40 @@
 +// The SVG is a three-channel mask. Red gives a face its tone, green
 +// identifies inset detail and blue traces the narrow edge. One reusable
 +// texture per role keeps the artwork stable while the Mood changes.
-+function appMark(id) {
-+    const tone={body:"#8a0000",shade:"#260000",fold:"#ca0000",light:"#92ff00"}
-+    function path(d,fill,width) {
-+        const stroke=fill ? "#6800ff" : "#80fb00"
-+        return '<path d="'+d+'" fill="'+(tone[fill] || "none")+'" stroke="'+stroke+'" stroke-width="'+width+'"/>'
-+    }
-+    function face(d,fill="body") { return path(d,fill,1.05) }
-+    function line(d,w=1.6) {return path(d,"",w)}
-+    function bead(x,y,r) {
-+        return '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="#80ff00"/>'
-+    }
-+    function twin(part) {return part+'<g transform="translate(100 0) scale(-1 1)">'+part+'</g>'}
++function appMark(layers) {
++    const tones = {body:"#8a0000",shade:"#260000",fold:"#ca0000",light:"#92ff00"}
 +    let art=""
-+    switch(id) {
-+    case 0:
-+        art=face("M12 71 L8 29 Q7 19 17 19 H34 C42 19 42 29 51 29 H81 Q89 29 88 37 L86 71 Q86 80 77 80 H21 Q13 80 12 71 Z","shade")
-+           +path("M18 53 L17 38 Q17 34 22 34 H76 Q81 34 81 38 L80 54 Z","light",1)
-+           +face("M14 72 L9 50 Q8 44 15 44 H40 Q45 44 50 41 Q53 39 60 39 H88 Q95 39 93 47 L86 73 Q85 81 76 81 H23 Q16 81 14 72 Z")
-+        break
-+    case 1:
-+        art=face("M7 30 L65 13 Q72 11 74 18 L87 61 Q89 67 83 69 L24 86 Q18 88 16 81 L3 38 Q1 32 7 30 Z","fold")
-+           +face("M18 38 Q18 31 25 31 H88 Q95 31 95 38 V75 Q95 82 88 82 H25 Q18 82 18 75 Z","shade")
-+           +bead(73,46,7)
-+           +path("M19 66 L37 47 Q40 44 43 47 L74 81 H25 Q19 81 19 74 Z","body",1.3)
-+           +path("M38 81 L62 57 Q65 54 68 57 L91 80 Q89 81 86 81 Z","fold",1.1)
-+        break
-+    case 2:
-+        art=face("M31 65 V31 Q31 25 38 23 L75 13 Q81 12 81 18 V65 C81 83 53 87 53 72 C53 63 64 59 75 59 V30 L37 40 V75 C37 91 10 95 10 80 C10 71 20 66 31 65 Z")
-+        break
-+    case 3:
-+        art=face("M15 35 L11 24 Q10 20 15 19 L80 9 Q85 8 86 13 L88 21 Z","fold")
-+           +face("M12 37 H88 V74 Q88 83 79 83 H21 Q12 83 12 74 Z")
-+           +path("M12 37 H88 V47 H12 Z","shade",1.1)
-+           +line("M25 37 L31 47 M42 37 L48 47 M59 37 L65 47 M75 37 L81 47 M23 20 L31 30 M40 17 L48 27 M57 14 L65 24 M73 12 L81 21",2.7)
-+           +face("M44 55 Q44 52 47 54 L61 62 Q64 64 61 66 L47 74 Q44 76 44 73 Z","light")
-+        break
-+    case 4:
-+        art=face("M15 32 Q15 21 26 21 H74 Q85 21 85 32 V74 Q85 85 74 85 H26 Q15 85 15 74 Z")
-+           +path("M15 38 V32 Q15 21 26 21 H74 Q85 21 85 32 V38 Z","fold",1.1)
-+           +twin(face("M29 28 V15 Q29 11 32 11 Q35 11 35 15 V28 Q35 32 32 32 Q29 32 29 28 Z","light"))
-+        for(let j=0;j<3;j++) for(let k=0;k<4;k++)
-+            art+=bead(29+14*k,49+j*12,j===1&&k===2?5:1.9)
-+        break
-+    case 5:
-+        art=face("M7 67 Q11 29 24 25 Q31 21 41 26 Q50 30 59 26 Q70 21 77 25 Q89 30 93 67 C96 86 84 87 75 76 L65 65 H35 L25 76 C16 87 4 86 7 67 Z")
-+           +face("M24 36 H31 V43 H38 V50 H31 V57 H24 V50 H17 V43 H24 Z","light")
-+           +bead(72,38,3.4)+bead(80,46,3.4)+bead(64,46,3.4)+bead(72,54,3.4)
-+           +line("M46 36 H54",2)
-+        break
-+    case 6:
-+        art=face("M8 29 Q28 24 50 35 Q72 24 92 29 V82 Q72 76 50 85 Q28 76 8 82 Z","shade")
-+           +twin(face("M50 31 Q35 17 14 19 V74 Q34 72 50 82 Z","body")
-+           +line("M20 39 Q32 38 43 45 M20 47 Q32 46 43 53 M20 55 Q32 54 43 61",1.3))
-+           +path("M69 20 V36 L74 32 L79 35 V19 Z","light",.65)
-+        break
-+    case 7:
-+        art=face("M20 45 L50 19 L80 45 V76 Q80 84 72 84 H28 Q20 84 20 76 Z")
-+           +face("M8 46 L46 13 Q50 9 54 13 L92 46 Q95 49 91 53 Q88 56 85 54 L50 24 L15 54 Q12 56 9 53 Q5 49 8 46 Z","fold")
-+           +path("M40 68 Q33 47 63 44 Q64 72 40 68 Z","light",1)
-+           +line("M37 75 Q40 66 43 63",2)
-+        break
++    for(const layer of layers) {
++        if(layer.finish==="pearl") {
++            art+='<circle cx="'+layer.x+'" cy="'+layer.y+'" r="'+layer.r+'" fill="#80ff00"/>'
++        } else {
++            const fill=tones[layer.finish] || "none"
++            const stroke=layer.finish==="line" ? "#80fb00" : "#6800ff"
++            art+='<path d="'+layer.d+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+layer.width+'"/>'
++        }
 +    }
 +    return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(
 +        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="320" height="320">'
 +        +'<g stroke-linecap="round" stroke-linejoin="round">'+art+'</g></svg>')
 +}
-+
++function appMasks(figures) {
++    const masks={}
++    for(const name of Object.keys(figures)) masks[name]=appMark(figures[name])
++    return masks
++}
 +
 +// Resolve the Plasma icon set once. Only data goes into the Mood,
 +// so names, SVG artwork and the focus treatment can travel together.
 +daylight.icons = {
 +    name: "Plasma",
 +    settings: {
++        bluetooth: "M5 6 L18 17 L12 22 V2 L18 7 L5 18",
++        wifi: "M2 8 Q12 0 22 8 M5 12 Q12 6 19 12 M8 16 Q12 12 16 16 M11.5 20 H12.5",
 +        next: "M9 5 L16 12 L9 19", close:"M5 5 L19 19 M5 19 L19 5", tick:"M4 12 L10 18 L21 6",
-+        categories: ["M3 4 H21 V20 H3 Z M10 4 V20","M3 4 H21 V17 H3 Z M12 17 V21 M8 21 H16",
++        categories: ["M6 4 H18 Q21 4 21 7 V17 Q21 20 18 20 H6 Q3 20 3 17 V7 Q3 4 6 4 Z M10 4 V20","M6 4 H18 Q21 4 21 7 V14 Q21 17 18 17 H6 Q3 17 3 14 V7 Q3 4 6 4 Z M12 17 V21 M8 21 H16",
 +            "M17 12 A5 5 0 1 1 7 12 A5 5 0 1 1 17 12 M12 1 V3 M12 21 V23 M1 12 H3 M21 12 H23 M4 4 L6 6 M18 18 L20 20 M4 20 L6 18 M18 6 L20 4",
 +            "M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M21 17.5 A3.5 3.5 0 1 1 14 17.5 A3.5 3.5 0 1 1 21 17.5",
-+            "M6 16 A4 4 0 0 1 6 8 A6 6 0 0 1 18 10 A3 3 0 0 1 18 16 Z M8 19 L7 21 M14 19 L13 21"],
++            "M6 16 A4 4 0 0 1 6 8 A6 6 0 0 1 18 10 A3 3 0 0 1 18 16 Z M8 19 L7 21 M14 19 L13 21","M9 6 L3 12 L9 18 M15 6 L21 12 L15 18"],
 +        light: ["M21 12 A9 9 0 1 1 3 12 A9 9 0 1 1 21 12 M12 6 V12 L16 15",
 +            "M2 18 H22 M6 15 A6 6 0 0 1 18 15 M12 7 V2 M9 5 L12 2 L15 5",
 +            "M18 12 A6 6 0 1 1 6 12 A6 6 0 1 1 18 12 M12 1 V3 M12 21 V23 M1 12 H3 M21 12 H23",
@@ -3185,35 +3141,31 @@
 +            "M2 4 H22 V17 H10 L5 21 V17 H2 Z M7 10 H17"]
 +    },
 +    pigments: {files:"#4ddabb",photos:"#efa37c",music:"#eb87b4",films:"#65caff",
-+               calendar:"#fc8871",games:"#a899f9",books:"#fac265",smartHome:"#a1d66d"},
++               calendar:"#fc8871",games:"#a899f9",books:"#fac265",smartHome:"#a1d66d",
++               migrate:"#77c6eb",builder:"#93aaff",visit:"#7cdec7",moreApps:"#e5b0dd"},
 +    finishes: ["Mist", "Bloom", "Prism"],
 +    strength: [0.13, 0.66, 1.0],
 +    controls: {
-+        "focus": "M8 3 H5 Q3 3 3 5 V8 M16 3 H19 Q21 3 21 5 V8 M3 16 V19 Q3 21 5 21 H8 M21 16 V19 Q21 21 19 21 H16 M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12",
-+        "mic": "M8 6 A4 4 0 0 1 16 6 V12 A4 4 0 0 1 8 12 Z M5 11 V12 A7 7 0 0 0 19 12 V11 M12 19 V22",
-+        "stop": "M6 6 H18 V18 H6 Z",
-+        "history": "M3 5 V10 H8 M3 10 A9 9 0 1 1 4 17 M12 7 V12 L15 14",
++        "focus": "M8 3 H6 Q3 3 3 6 V8 M16 3 H18 Q21 3 21 6 V8 M3 16 V18 Q3 21 6 21 H8 M21 16 V18 Q21 21 18 21 H16 M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12",
++        "mic": "M8.5 6 A3.5 3.5 0 0 1 15.5 6 V12 A3.5 3.5 0 0 1 8.5 12 Z M5 11 V12 A7 7 0 0 0 19 12 V11 M12 19 V22",
++        "stop": "M8 5 H16 Q19 5 19 8 V16 Q19 19 16 19 H8 Q5 19 5 16 V8 Q5 5 8 5 Z",
++        "history": plasmaCompact.links.version,
 +        "back": "M15 5 L8 12 L15 19",
 +        "add": "M12 4 V20 M4 12 H20",
-+        "chat": "M5 4 H19 Q22 4 22 7 V15 Q22 18 19 18 H11 L5 22 V18 Q2 18 2 15 V7 Q2 4 5 4 Z M7 9 H17 M7 13 H14",
-+        "voice": "M2 10 V14 M7 6 V18 M12 3 V21 M17 7 V17 M22 10 V14",
++        "chat": "M2.5 11 C2.5 6 7 3 12 3 C17 3 21.5 6 21.5 11 C21.5 16 17 19 12 19 L7 21 V18 Q2.5 16 2.5 11 Z M7 11 Q9 7 12 11 Q15 15 17 11",
++        "voice": "M3 10 V14 M7.5 7 V17 M12 3 V21 M16.5 7 V17 M21 10 V14",
 +        "rename": "M4 16 L16 4 Q18 2 20 4 Q22 6 20 8 L8 20 L3 21 Z M14 6 L18 10",
 +        "send": "M12 21 V4 M5 11 L12 4 L19 11",
-+        "settings": "M3 5 H13 M18 5 H21 M3 12 H6 M11 12 H21 M3 19 H12 M17 19 H21 M18 5 A2.5 2.5 0 1 1 13 5 A2.5 2.5 0 1 1 18 5 M11 12 A2.5 2.5 0 1 1 6 12 A2.5 2.5 0 1 1 11 12 M17 19 A2.5 2.5 0 1 1 12 19 A2.5 2.5 0 1 1 17 19",
++        "settings": plasmaCompact.links.settings,
 +        "search": "M17.4 10.4 A7.2 7.2 0 1 1 3 10.4 A7.2 7.2 0 1 1 17.4 10.4 M15.8 15.8 L21 21",
 +        "task": "M22 12 A10 10 0 1 1 2 12 A10 10 0 1 1 22 12",
-+        "play": "M7 4 L20 12 L7 20 Z",
-+        "sound": "M2 10 V14 M6 6 V18 M10 3 V21 M14 8 V16 M18 5 V19 M22 10 V14",
-+        "pause": "M7 5 H10 V19 H7 Z M14 5 H17 V19 H14 Z"
++        "play": "M7 5 Q7 3 9 4 L20 11 Q21 12 20 13 L9 20 Q7 21 7 19 Z",
++        "sound": "M3 10 V14 M7.5 6 V18 M12 9 V15 M16.5 3 V21 M21 8 V16",
++        "pause": "M7 5 Q8.5 4 10 5 V19 Q8.5 20 7 19 Z M14 5 Q15.5 4 17 5 V19 Q15.5 20 14 19 Z"
 +    },
 +    focus: {"iconSize": 108.0, "lift": 6.0, "focusScale": 0.12, "focusSeconds": 0.16},
-+    apps: {
-+        files: appMark(0), photos: appMark(1), music: appMark(2), films: appMark(3),
-+        calendar: appMark(4), games: appMark(5), books: appMark(6), smartHome: appMark(7),
-+        generic: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="320" height="320">'+
-+            '<path d="M50 7 L91 50 L50 93 L9 50 Z" fill="#8a0000" stroke="#6800ff" stroke-width="2"/></svg>')
-+    }
++    figures: plasmaFigures, compact: plasmaCompact,
++    apps: appMasks(plasmaFigures)
 +}
 +
 +// A circular civil clock. Each row gives hour, material and solar elevation.

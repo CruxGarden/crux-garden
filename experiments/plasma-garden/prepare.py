@@ -83,6 +83,12 @@ for item, start, span in [
     key = f"readonly property real {item}Travel: "
     line, = [line.strip() for line in home.splitlines() if key in line]
     entrance.append((line, key + f"Math.max({line[len(key):]}, arriving({start},{span}))"))
+# Keep the shared artwork in the serializable Mood. Also used by standalone
+# readers of Palettes.js that do not load QML resources or a filesystem.
+figures = (root / "apps/home-scene/plasma-icons.json").read_text().strip()
+compact = (root / "apps/home-scene/plasma-compact.json").read_text().strip()
+edit(tv/"Palettes.js", [("var swatches =",
+    "var plasmaFigures = "+figures+"\nvar plasmaCompact = "+compact+"\nvar swatches =")])
 edit(tv/"Home.qml",entrance+[
     ("readonly property string issue: board.renderError", """readonly property string issue: board.renderError
         || (understory.status === ShaderEffect.Error ? understory.log || "Forest shader failed" : "")

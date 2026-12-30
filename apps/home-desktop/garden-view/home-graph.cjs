@@ -20,6 +20,14 @@ const catalog = [
   ['visit', 'Connect', 'apps'],
 ];
 
+// Compact clients get only a known visual role. Never forward an arbitrary
+// Builder payload or use the artwork choice to grant an action.
+const symbols = new Set(['home', ...catalog.map(([role]) => role), 'app', 'file', 'art', 'quiz', 'website']);
+function symbolFor(row) {
+  const kind = row.role || row.builder;
+  return symbols.has(kind) ? kind : undefined;
+}
+
 // Presentation filters only. An extension never grants permission to execute
 // or decode an imported file.
 const media = {
@@ -184,4 +192,4 @@ async function mapHome(db, scope, shell, rows, hidden, indexed = false) {
   }
   return { nodes: [...nodes.values()], edges };
 }
-module.exports = { installHome, mapHome, collectionFor, mediaSuffixes };
+module.exports = { installHome, mapHome, collectionFor, mediaSuffixes, symbolFor };

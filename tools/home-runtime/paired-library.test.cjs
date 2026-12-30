@@ -208,3 +208,30 @@ test('Home reviews phone imports and navigates Favorites in Files and Atlas', as
   await press('Favorites');
   await page.getByText('No results', { exact: true }).waitFor();
 });
+
+test('Compact Atlas sends known artwork names without assigning tools by title', async (t) => {
+  const { home, pair } = await fixture(t);
+  const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
+  const { send } = await pair('Phone', true);
+  const compact = id => send('/api/atlas?compact=1&id=' + id);
+  const apps = await compact(ids.apps);
+  for (const role of ['apps', 'music', 'photos', 'calendar']) {
+    const item = apps.items.find(row => row.id === ids[role]);
+    assert.equal(item?.symbol, role);
+    assert.equal(item.openable, false);
+    assert.equal(item.role, undefined);
+  }
+  const shelf = await send('/api/shelf?view=files');
+  const folder = await send('/api/shelf', {
+    op: 'create',
+    id: shelf.items[0].id,
+    revision: shelf.revision,
+    text: '',
+    garden: true,
+    title: 'Music',
+  });
+  const copy = (await compact(folder.focus)).items.find(row => row.id === folder.focus);
+  assert.equal(copy.garden, true);
+  assert.equal(copy.symbol, undefined);
+  assert.equal(copy.openable, true);
+});

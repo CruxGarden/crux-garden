@@ -9,7 +9,7 @@ import kotlin.random.Random
 internal object Plasma {
     private val highlight = Color.rgb(233, 248, 241)
     private val waterLine = Color.rgb(185, 239, 223)
-    private val hues = listOf("#90E9D9", "#97B9FA", "#F9CE88", "#D7B5FC", "#E99A90", "#ACE49C")
+    val hues = listOf("#90E9D9", "#97B9FA", "#F9CE88", "#D7B5FC", "#E99A90", "#ACE49C")
         .map(Color::parseColor)
 
     fun fill(color: Int, radius: Float) = GradientDrawable().apply {

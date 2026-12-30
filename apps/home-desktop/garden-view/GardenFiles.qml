@@ -1,4 +1,5 @@
 import QtQuick
+import "Palettes.js" as Palette
 import QtQuick.Controls as C
 import QtQuick.Dialogs as Native
 import "Library.js" as Lib
@@ -2429,24 +2430,24 @@ Item {
             Btn {
                 visible:!ui.selecting && (host.embedded || ui.chosen>0 || ui.trash || ui.favorites || ui.searching)
                 objectName:"filesBack"
-                vector:"M15 5 L8 12 L15 19"; hint:"Back"; onClicked:ui.back()
+                vector:Palette.daylight.icons.controls.back; hint:"Back"; onClicked:ui.back()
             }
             Btn {
-                id:more; visible:!ui.selecting && !ui.importing; vector:"M4 12h.5 M12 12h.5 M20 12h.5"; hint:"More actions"
+                id:more; visible:!ui.selecting && !ui.importing; vector:Palette.daylight.icons.compact.more; hint:"More actions"
                 onClicked:ui.menu("Options",ui.folder)
             }
-            Btn { visible:!ui.selecting && !ui.importing; vector:"M12 4v16 M4 12h16"; hint:"Add"; active:true; onClicked:ui.menu("New",ui.folder) }
+            Btn { visible:!ui.selecting && !ui.importing; vector:Palette.daylight.icons.controls.add; hint:"Add"; active:true; onClicked:ui.menu("New",ui.folder) }
         }
         Row {
             anchors.right:parent.right; anchors.rightMargin:pane.margin; y:bar.y; spacing:5
             visible:!ui.selecting
-            Btn { visible:!ui.importing && ui.canUndo && pane.width>440; vector:"M4 12a8 8 0 1 1 2 6 M4 5v7h7"; hint:"Undo"; onClicked:ui.undo() }
+            Btn { visible:!ui.importing && ui.canUndo && pane.width>440; vector:Palette.daylight.icons.compact.undo; hint:"Undo"; onClicked:ui.undo() }
             Btn {
                 objectName:"libraryAtlas"
                 visible:host.embedded && !host.navigator
                 enabled:ui.canShowAtlas
                 text:pane.width<355?"":"Atlas"
-                vector:pane.width<355?"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2C6 7 6 17 12 22C18 17 18 7 12 2":""
+                vector:pane.width<355?Palette.daylight.icons.compact.atlas:""
                 hint:"Open in Atlas"; onClicked:ui.showInAtlas(ui.chosen)
             }
             Btn {
@@ -2536,10 +2537,7 @@ Item {
                     objectName:"filesView"+modelData
                     hint:modelData; active:modelData===ui.mode; quiet:true
                     Accessible.checkable:true; Accessible.checked:active
-                    vector:["M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
-                            "M4 6h1 M9 6h11 M4 12h1 M9 12h11 M4 18h1 M9 18h11",
-                            "M3 5h18v14H3z M4 16l5-5 4 4 3-3 5 5 M15 9h1",
-                            "M3 5h18v14H3z M9 5v14 M15 5v14"][index]
+                    vector:Palette.daylight.icons.compact.views[index]
                     enabled:!ui.trash && !ui.busy && !shelf.reflow; onClicked:ui.layout(modelData)
                 }
             }
@@ -2588,12 +2586,12 @@ Item {
             anchors.bottom:parent.bottom; anchors.bottomMargin:10
             anchors.horizontalCenter:parent.horizontalCenter
             spacing:8
-            Btn { vector:"M15 5 L8 12 L15 19"; hint:"Previous page"
+            Btn { vector:Palette.daylight.icons.controls.back; hint:"Previous page"
                 enabled:!ui.busy && !!ui.page && ui.page.start>0
                 onClicked:ui.loadPage(host.currentId,ui.page.start-ui.page.limit) }
             Ink { anchors.verticalCenter:parent.verticalCenter
                 text:!ui.page?"":(ui.page.start+1)+"–"+(ui.page.start+ui.page.ids.length)+(ui.counting?"  ·  Counting…":" of "+ui.pageTotal) }
-            Btn { vector:"M9 5 L16 12 L9 19"; hint:"Next page"
+            Btn { vector:Palette.daylight.icons.settings.next; hint:"Next page"
                 enabled:!ui.busy && !!ui.page && (ui.counting || ui.page.start+ui.page.limit<ui.pageTotal)
                 onClicked:ui.loadPage(host.currentId,ui.page.start+ui.page.limit) }
         }

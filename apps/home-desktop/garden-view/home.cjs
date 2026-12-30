@@ -4,6 +4,7 @@ const { createServer } = require('node:http');
 const { randomBytes } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
+const { symbolFor } = require('./home-graph.cjs');
 const { openFiles, serve } = require('./file-owner.cjs');
 const { visitHistory, maxVisitBytes } = require('./visit-history.cjs');
 
@@ -18,6 +19,7 @@ function snapshot({ rows, revision, focus, shelf }, paired = false) {
       id: row.id,
       parent: rows[row.parent]?.id ?? null,
       title: row.title,
+      symbol: symbolFor(row),
       garden: row.garden,
       modifiable: row.modifiable === true,
       canCreate: row.canCreate === true,
@@ -55,6 +57,7 @@ function compactAtlas({ nodes, edges, window, detail, revision, place }, paired)
         modifiable: false,
         canCreate: false,
         ...(paired && id === focus && detail.file === 'original' && !detail.version && { original: true }),
+        symbol: symbolFor(row),
         linked: links.includes(id),
         tags: row.tags,
         openable: !row.version && (!row.role || row.role === 'library'),

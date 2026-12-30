@@ -2,6 +2,7 @@ import { Companion } from './Companion';
 import { DestinationPicker, LinkName, type Target } from './NoteLinks';
 import { AtlasAppEditor } from './AtlasAppEditor';
 import { createPortal } from 'react-dom';
+import { PlasmaIcon, type PlasmaItem } from './PlasmaIcon';
 import { AtlasCollection } from './AtlasCollection';
 import { NoteVersions } from './NoteVersions';
 import { AppPlayer } from './AppPlayer';
@@ -12,13 +13,11 @@ import { Neighborhood } from './Neighborhood';
 import { Fragment, useRef, useState } from 'react';
 import { unavailableAddress, useHomeRead } from './useHomeRead';
 
-type Node = {
+type Node = PlasmaItem & {
   id: string;
   title: string;
   parentId?: string;
-  role?: string;
   version?: boolean;
-  garden: boolean;
   note?: boolean;
 };
 type Branch = {
@@ -520,6 +519,7 @@ export function Atlas({
                 aria-current={view === 'Orbit' && n.id === front?.id}
                 onClick={() => go(n.id)}
               >
+                <PlasmaIcon item={n} />
                 {n.title}
                 {n.version && <small>Version</small>}
               </button>
