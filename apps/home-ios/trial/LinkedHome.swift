@@ -92,6 +92,7 @@ private struct Link: Codable {
         throw (try? JSONDecoder().decode(CalendarIssue.self, from: bytes))
           ?? CalendarIssue(error: "Check the schedule and try again.")
       case 400 where path == "/api/lights": throw SmartHomeIssue.stale
+      case 404 where path.hasPrefix("/api/atlas?") && path.contains("&address="): throw LinkError.unavailableAddress
       case 401, 403: throw LinkError.access
       case 409: throw LinkError.conflict
       default: throw LinkError.rejected
@@ -106,9 +107,10 @@ private struct Grant: Decodable {
   let manage: Bool?
 }
 private enum LinkError: LocalizedError {
-  case code, storage, access, conflict, rejected
+  case code, storage, access, conflict, rejected, unavailableAddress
   var errorDescription: String? {
     switch self {
+    case .unavailableAddress: return "This Atlas address is unavailable on this Home."
     case .code: return "Paste the full pairing code from Home."
     case .storage: return "Couldn’t save this device in Keychain. Revoke it in Home."
     case .access: return "This code expired or access was revoked. Pair again from Home."
@@ -172,6 +174,7 @@ private struct AtlasPlace: Decodable {
   }
   let home, library, apps, address: String
   let graft: String?
+  let exact: Bool?
   let shortcuts: [String]
   let app: App?
 }
@@ -629,6 +632,8 @@ struct LinkedHome: View {
   @State private var bin: Bin?
   @State private var confirming = false
   @State private var lastFile = ""
+  @State private var openingAddress = false
+  @State private var addressText = ""
   @State private var history = HomeHistory()
   // Independent of Back and Forward. Never persist a save ticket with the pairing.
   @State private var lastSave: Saved?
@@ -640,12 +645,19 @@ struct LinkedHome: View {
     guard let data else { return nil }
     return HomeVisit(
       id: data.focus, query: query, lastFile: lastFile, page: data.shelf?.start ?? 0, mode: mode,
-      group: graphStart, graft: data.place?.graft, front: front)
+      group: graphStart, graft: data.place?.graft,
+      address: data.place?.exact == true ? data.place?.address : nil, front: front)
   }
   private func revisit(forward: Bool) {
     guard let target = forward ? history.forward : history.back, let previous = location, let link else { return }
     perform {
-      try await read(link, target.id, target.page, target.query, target.mode, target.group, restoring: target)
+      do {
+        try await read(link, target.id, target.page, target.query, target.mode, target.group, restoring: target)
+      } catch LinkError.unavailableAddress {
+        // Skip only a confirmed stale entry. Leave the visible selection in place.
+        history.arrived(from: previous, at: previous, forward: forward)
+        throw LinkError.unavailableAddress
+      }
       if target.mode != 0 { lastFile = target.lastFile }
       if let current = location { history.arrived(from: previous, at: current, forward: forward) }
     }
@@ -660,7 +672,7 @@ struct LinkedHome: View {
       do {
         try await task()
       } catch {
-        lastSave = nil
+        if error as? LinkError != .unavailableAddress { lastSave = nil }
         if link != nil && (error is URLError || error as? LinkError == .access) {
           let rejected = error as? LinkError == .access
           if rejected {
@@ -692,16 +704,27 @@ struct LinkedHome: View {
   }
   private func read(
     _ home: Link, _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0,
-    _ group: Int = 0, restoring: HomeVisit? = nil, linkedGraft: String? = nil
+    _ group: Int = 0, restoring: HomeVisit? = nil, linkedAddress: String? = nil
   ) async throws {
     let q = filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
     let origin = data?.place
     let via = origin?.shortcuts.contains(id) == true ? origin?.apps : (data?.focus == id ? origin?.graft : nil)
-    let graft = restoring == nil ? (linkedGraft ?? via) : restoring?.graft
-    let context = graft?.addingPercentEncoding(withAllowedCharacters: .alphanumerics).map { "&graft=" + $0 } ?? ""
+    let exact = restoring == nil ? (linkedAddress ?? (data?.focus == id ? location?.address : nil)) : restoring?.address
+    let graft = restoring == nil ? via : restoring?.graft
+    let context: String
+    if let exact, view != 0, filter.isEmpty {
+      guard exact.hasPrefix("/garden/"), exact.utf8.count <= 256,
+        exact.range(of: "[^a-z0-9/?=&-]", options: .regularExpression) == nil,
+        let escaped = exact.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+      else { throw LinkError.unavailableAddress }
+      context = "&address=" + escaped
+    } else {
+      context = graft?.addingPercentEncoding(withAllowedCharacters: .alphanumerics).map { "&graft=" + $0 } ?? ""
+    }
     let endpoint = view == 0 || !filter.isEmpty ? "/api/shelf?view=files" : "/api/atlas?compact=1&place=1" + context
     let path = endpoint + "&id=" + id + "&start=" + String(start) + "&query=" + q
     let next: Shelf = try await home.call(path)
+    if exact != nil, view != 0, filter.isEmpty, next.place?.exact != true { throw LinkError.unavailableAddress }
     if next.revision != lastSave?.revision { lastSave = nil }
     interruption = nil
     retryVisit = nil
@@ -722,12 +745,12 @@ struct LinkedHome: View {
   }
   private func browse(
     _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0, follow: Bool = false,
-    group: Int = 0, linkedGraft: String? = nil
+    group: Int = 0, linkedAddress: String? = nil
   ) {
     guard let link else { return }
     let previous = location
     perform {
-      try await read(link, id, start, filter, view, group, linkedGraft: linkedGraft)
+      try await read(link, id, start, filter, view, group, linkedAddress: linkedAddress)
       if follow { history.follow(from: previous, to: location) }
     }
   }
@@ -1135,7 +1158,7 @@ struct LinkedHome: View {
         Button {
           if let id = entry.id {
             let view = entry.kind == "note" && entry.context == nil ? 0 : 2
-            browse(id, 0, "", view, follow: true, linkedGraft: entry.context?.graftId)
+            browse(id, 0, "", view, follow: true, linkedAddress: entry.context == nil ? nil : entry.path)
           }
         } label: {
           Label(entry.label, systemImage: entry.icon)
@@ -1356,10 +1379,21 @@ struct LinkedHome: View {
                 }
               }
             }
+            Button("Open address") { addressText = ""; openingAddress = true }
             Button("Copy address") { UIPasteboard.general.string = place.address }
           } label: {
             Label(place.graft != nil ? "Via Apps" : "Go to", systemImage: "globe")
           }.buttonStyle(PlasmaButton(style: style, compact: true))
+          .alert("Open Atlas address", isPresented: $openingAddress) {
+            TextField("Atlas address", text: $addressText)
+              .textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Open") {
+              let path = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
+              addressText = ""
+              browse("", 0, "", 2, follow: true, linkedAddress: path)
+            }
+            Button("Cancel", role: .cancel) { addressText = "" }
+          }
           Spacer()
           if let app = place.app {
             Button("Run app") { playing = true }.buttonStyle(PlasmaButton(style: style))
@@ -1464,7 +1498,10 @@ struct LinkedHome: View {
       Button("Retry connection") {
         let visit = retryVisit
         browse(visit?.id ?? "", visit?.page ?? 0, visit?.query ?? "", visit?.mode ?? 0,
-               group: visit?.group ?? 0)
+               group: visit?.group ?? 0, linkedAddress: visit?.address)
+      }
+      if retryVisit?.address != nil {
+        Button("Return to Library") { browse("") }
       }
       Button("Forget on this phone", role: .destructive, action: forget)
     }

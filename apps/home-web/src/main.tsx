@@ -846,6 +846,7 @@ function App() {
                     term,
                     start,
                     graph.focus,
+                    graph.address,
                     graph.group,
                   ])}
                   results={
@@ -1061,7 +1062,7 @@ function App() {
                               onClick={() => {
                                 if (link.unavailable) return;
                                 if (link.kind === 'note' && !link.context) select(link.id, false);
-                                else followLink(link.id, link.context?.graftId);
+                                else followLink(link.id, link.context ? link.path : undefined);
                               }}>
                               <LinkName item={link}/>
                             </button>)}

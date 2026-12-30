@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 export const expiredMessage =
   'Open this page again from Files in Crux Garden Home.';
 
+export const unavailableAddress = 'This Atlas address is unavailable on this Home.';
+
 // This retry path only issues GETs. A save whose response was lost may
 // already have committed, so writes always require an explicit action.
 export function useHomeRead<T>(
@@ -31,6 +33,10 @@ export function useHomeRead<T>(
           set({ url: path, error: expiredMessage });
           return;
         }
+        if (res.status === 404 && path.startsWith('/api/atlas?') && path.includes('&address=')) {
+          set({ url: path, error: unavailableAddress });
+          return;
+        }
         if (!res.ok) throw Error();
         const data: T = await res.json();
         // The owner can report a folder error in an otherwise valid response.
@@ -57,7 +63,7 @@ export function useHomeRead<T>(
     recovery: error && (
       <p role="alert">
         {error}{' '}
-        {error !== expiredMessage && (
+        {error !== expiredMessage && error !== unavailableAddress && (
           <button
             type="button"
             onClick={() => {

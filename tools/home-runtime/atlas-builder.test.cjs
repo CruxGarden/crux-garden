@@ -47,6 +47,7 @@ async function profile(t) {
   return {
     home,
     pin: (id) => write({ action: 'addToApps', id }),
+    unpin: (id) => write({ action: 'removeFromApps', id }),
     read: async (id) => (await command({ action: 'read', id })).project,
     save: async (draft) => (await write({ ...draft, action: 'save' })).project,
     invite: async (id) => (await write({ action: 'invite', id })).inviteId,
@@ -418,6 +419,24 @@ test(
     await click(places, 'Copy address');
     await places.getByText('Address copied').waitFor();
     assert.deepEqual(await page.evaluate(() => window.copies), [route]);
+    const atlas = page.getByRole('region', { name: 'Atlas', exact: true });
+    const enter = places.getByLabel('Open Atlas address');
+    await enter.fill('https://example.invalid/');
+    await places.getByText(/Use a local address/).waitFor();
+    const scoped = route + '&gate=' + original.parentId;
+    await enter.fill(scoped + '&gate=' + original.parentId);
+    await places.getByText(/unavailable on this Home/).waitFor();
+    await enter.fill(scoped);
+    await click(places, 'Open ' + original.title);
+    await button(places, 'Via Apps').waitFor();
+    assert.equal(await page.locator('.app-page').count(), 0);
+    await click(atlas, 'Back');
+    await click(atlas, 'Forward');
+    await click(places, 'Address');
+    const canonical = address + '?gate=' + original.parentId + '&' + route.split('?')[1];
+    assert.equal(await page.locator('.atlas-address').textContent(), canonical);
+    await click(atlas, 'Back');
+    await button(places, 'Via Apps').waitFor();
     await click(page, 'Run app');
     await click(page, 'Increase Stars');
     await click(page, 'Meta');
@@ -435,6 +454,18 @@ test(
       (await owner.projects()).map((x) => x.id),
       [original.id],
     );
+    // A saved history entry cannot turn into an unscoped visit after unpin.
+    await enter.fill(canonical);
+    await click(places, 'Open ' + original.title);
+    await button(places, 'Via Apps').waitFor();
+    await click(places, 'Library');
+    await button(places, 'Address').waitFor();
+    await owner.unpin(original.id);
+    await click(atlas, 'Back');
+    await atlas.getByRole('alert').filter({ hasText: /unavailable on this Home/ }).waitFor();
+    assert.equal(await button(atlas, 'Run app').count(), 0);
+    await click(atlas, 'Back');
+    await button(places, 'Address').waitFor();
   },
 );
 
@@ -606,6 +637,20 @@ test(
     await atlas.getByRole('heading', { name: 'Field notes' }).waitFor();
     await click(atlas, 'Address');
     assert.equal(await atlas.locator('.atlas-address').textContent(), address);
+    const paste = atlas.getByLabel('Open Atlas address');
+    const selected = address + '?gate=' + library + '&growth=' + ids[6];
+    await paste.fill(selected);
+    await button(atlas, 'Open Draft 7').waitFor();
+    await paste.press('Enter');
+    await atlas.getByText('Saved version', { exact: true }).waitFor();
+    await click(atlas, 'Graph');
+    await click(atlas, 'Address');
+    assert.equal(await atlas.locator('.atlas-address').textContent(), selected);
+    await click(atlas, 'Back');
+    await atlas.getByRole('heading', { name: 'Field notes' }).waitFor();
+    await click(atlas, 'Forward');
+    await click(atlas, 'Address');
+    assert.equal(await atlas.locator('.atlas-address').textContent(), selected);
     assert.equal(new URL(page.url()).search, '');
   },
 );

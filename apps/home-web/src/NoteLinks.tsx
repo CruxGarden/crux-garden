@@ -11,13 +11,13 @@ const icons = {
   file: 'M5 3H14L19 8V21H5ZM14 3V8H19',
   unavailable: 'M5 5L19 19M5 19L19 5',
 };
-type Target = {
+export type Target = {
   id: string;
   kind: keyof typeof icons;
   path: string;
   title: string;
   location?: string;
-  context?: { graftId?: string };
+  context?: { gateId?: string; graftId?: string };
 };
 export type Link = ({ unavailable: true } | (Target & { unavailable?: false })) & { raw: string };
 type Results = { items: Target[]; more?: boolean; indexing?: boolean };

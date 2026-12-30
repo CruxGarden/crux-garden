@@ -7,7 +7,7 @@
       "level": "ui",
       "require": ["web"],
       "test": "app-graft",
-      "expect": "Launch a Library app through Apps. Keep the shortcut address across views and keep play state private.",
+      "expect": "Open a Library app through Apps or a pasted address. Keep Gate and Graft through Back and Forward, reject invalid paths and wait for Run app.",
       "expected": true
     },
     {
@@ -15,7 +15,7 @@
       "level": "pair",
       "require": ["ios->desktop", "android->desktop"],
       "test": "app-player",
-      "expect": "Open a real Home app through Apps. A page turn retains a counter, reopening resets it, and the project stays unchanged.",
+      "expect": "Paste an app address, verify its Gate and Graft through Back and Forward, then run it explicitly through Apps. Page turns retain a counter, reopening resets it and the project stays unchanged.",
       "expected": true
     },
     {
@@ -31,7 +31,7 @@
       "level": "ui",
       "require": ["web"],
       "test": "saved-versions",
-      "expect": "Find a named version on the second page of a note, check its address, then return to the same page or the current note.",
+      "expect": "Find a named version on the second page of a note, open it by address and preserve Gate and Growth through view changes and history.",
       "expected": true
     },
     {

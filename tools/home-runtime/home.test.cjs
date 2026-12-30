@@ -1700,6 +1700,14 @@ test('Atlas accepts a reachable Gate Crux, never an edge ID or an unrelated Crux
   for (const denied of [other, edge, randomUUID(), ''])
     assert.equal(await resolve({ ...path, gateId: denied }), null);
   assert.equal(await resolve({ ...path, gateId, graftId: other }), cruxId);
+  const localPath = '/garden/' + library + '/crux/' + cruxId + '?gate=' + gateId + '&graft=' + other;
+  const response = await fetch(new URL('/api/atlas?place=1&address=' + encodeURIComponent(localPath), profile.url),
+    { headers: profile.headers });
+  assert.equal(response.status, 200);
+  const { place } = await response.json();
+  assert.equal(place.address, localPath);
+  assert.equal(place.exact, true);
+  assert.equal(place.graft, undefined); // A general Graft is not an Apps launch.
   assert.equal(await resolve({ ...path, graftId: gateId }), null);
   assert.equal(await resolve({ ...path, gateId, graftId: other, growthId: other }), null);
   assert.equal(await resolve({ cruxId, gateId }), null);
@@ -3263,6 +3271,8 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
   const addresses = [
     '/api/atlas?id=' + id,
     '/api/atlas?compact=1&id=' + id,
+    '/api/atlas?place=1&compact=1&address=' +
+      encodeURIComponent('/garden/' + root + '/crux/' + id + '?gate=' + root),
     '/api/shelf?view=files&query=%23dawn',
     '/api/note-targets?query=First%20light',
   ];
@@ -8064,6 +8074,29 @@ test('Builder app Grafts launch one live Library Crux and survive a restart', as
   assert.deepEqual(shortcut.app, direct.app);
   assert.equal(shortcut.address, path + '?graft=' + ids.apps);
   assert.equal(shortcut.graft, ids.apps);
+  const openPath = async (address, suffix = '', status = 200) => {
+    const url = new URL('/api/atlas?place=1&address=' + encodeURIComponent(address) + suffix, profile.url);
+    const res = await fetch(url, { headers: profile.headers });
+    assert.equal(res.status, status);
+    if (status === 200) return res.json();
+  };
+  const viaBoth = path + '?gate=' + parentId + '&graft=' + ids.apps;
+  assert.equal((await openPath('/garden/' + ids.home)).window.focus, ids.home);
+  const located = await openPath(shortcut.address + '&gate=' + parentId, '&compact=1');
+  assert.equal(located.focus, id);
+  assert.equal(located.place.address, viaBoth);
+  assert.equal(located.place.graft, ids.apps);
+  assert.equal(!!located.place.app, true);
+  await openPath(path, '&id=' + ids.home, 404);
+  await openPath(path, '&graft=' + ids.apps, 400);
+  await openPath(path, '?gate=' + ids.home, 400);
+  await openPath(path, '&growth=' + id, 400);
+  await openPath(path, '&address=' + path, 400);
+  await openPath('https://example.invalid/', '', 400);
+  for (const bad of [path + '?gate=' + ids.home, path + '?graft=' + ids.home,
+      viaBoth + '&gate=' + parentId, path + '?growth=' + id, '/garden/' + id,
+      path.replace(parentId, ids.apps), path + '?start=1'])
+    await openPath(bad, '', 404);
   assert.equal(shortcut.app.body, undefined);
   const address = { gardenId: parentId, cruxId: id, graftId: ids.apps };
   const resolve = async (revision) => (await send('map', { revision, address })).result.resolved;
@@ -8082,6 +8115,7 @@ test('Builder app Grafts launch one live Library Crux and survive a restart', as
   assert.equal(removed.project.pinned, false);
   assert.deepEqual(await shelf(), []);
   assert.notEqual(await resolve(removed.revision), id);
+  await openPath(viaBoth, '&compact=1', 404);
   const stale = await view(id, '&compact=1&graft=' + ids.apps);
   assert.equal(stale.address, path);
   assert.equal(stale.app, undefined);

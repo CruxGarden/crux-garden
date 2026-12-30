@@ -813,13 +813,23 @@ async function startHome(
     }
     if (path === '/api/atlas' || path === '/api/destinations') {
       if (req.method !== 'GET') return send(405);
+      const address = params.get('address');
+      if (address !== null && (
+        path !== '/api/atlas' || params.get('place') !== '1' ||
+        // The whole address is one encoded field. Never truncate a raw query
+        // or mistake a dimension of the pasted address for an outer option.
+        req.url.lastIndexOf('?') !== path.length ||
+        [...params.keys()].some(key => !['id', 'start', 'place', 'address', 'compact', 'query'].includes(key)) ||
+        ['id', 'place', 'address'].some(key => params.getAll(key).length > 1) ||
+        !address.startsWith('/garden/') || address.length > 256
+      )) return send(400);
       try {
         const result = await betweenItems(() =>
           phone && !phone.allowed()
             ? null
             : path === '/api/atlas'
               ? owner.atlasPage(id, start, params.get('place') === '1'
-                  ? { graft: params.get('graft') } : undefined)
+                  ? { graft: params.get('graft'), address } : undefined)
               : owner.request({
                   op: 'folders',
                   id,
@@ -830,6 +840,7 @@ async function startHome(
                 }),
         );
         if (!result || (phone && !phone.allowed())) return send(403);
+        if (address !== null && (result.unavailable || !result.place)) return send(404);
         const compact = path === '/api/atlas' && params.get('compact') === '1';
         const data = compact ? compactAtlas(result, !!phone) : result;
         if (!phone && !compact && personal && !tv && data.place)

@@ -1,3 +1,4 @@
+import { LinkName, type Target } from './NoteLinks';
 import { AtlasAppEditor } from './AtlasAppEditor';
 import { createPortal } from 'react-dom';
 import { AtlasCollection } from './AtlasCollection';
@@ -8,7 +9,7 @@ import { OriginalPreview } from './OriginalPreview';
 import type { Projection } from './navigation';
 import { Neighborhood } from './Neighborhood';
 import { Fragment, useRef, useState } from 'react';
-import { useHomeRead } from './useHomeRead';
+import { unavailableAddress, useHomeRead } from './useHomeRead';
 
 type Node = {
   id: string;
@@ -24,6 +25,7 @@ type Branch = {
   revision?: string;
   place?: {
     address: string;
+    exact?: boolean;
     home: string;
     library: string;
     apps: string;
@@ -195,8 +197,22 @@ function GroupPager({
     </div>
   );
 }
-function AtlasAddress({ path }: { path: string }) {
+function AtlasAddress({ path, token, revision, visit }: {
+  path: string;
+  token: string;
+  revision: string;
+  visit: (id: string, address: string) => void;
+}) {
   const [message, report] = useState('');
+  const [draft, change] = useState('');
+  const query = draft.trim();
+  // Only offer a local path for resolution. Home verifies placement and scope.
+  const local = query.length <= 256 && /^\/garden\/[a-z0-9/?=&-]+$/.test(query);
+  const { data, recovery } = useHomeRead<{ items: Target[] }>(
+    local ? '/api/note-targets?' + new URLSearchParams({ query }) : undefined,
+    token, revision,
+  );
+  const target = data?.items.find(item => item.path === query);
   async function copy() {
     try {
       // The owner provides a local Crux path. The browser URL can contain a session token.
@@ -210,7 +226,24 @@ function AtlasAddress({ path }: { path: string }) {
     <>
       <code className="atlas-address">{path}</code>
       <button onClick={copy}>Copy address</button>
-      <span role="status">{message}</span>
+      {message && <span role="status">{message}</span>}
+      <input
+        aria-label="Open Atlas address" placeholder="Paste an Atlas address"
+        autoComplete="off" autoCapitalize="none" spellCheck={false}
+        value={draft} onChange={event => change(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && target && !event.nativeEvent.isComposing)
+            visit(target.id, query);
+        }}
+      />
+      {recovery}
+      {target && (
+        <button className="primary" onClick={() => visit(target.id, query)}>
+          Open <LinkName item={target} />
+        </button>
+      )}
+      {query && !local && <span role="status">Use a local address starting with /garden/.</span>}
+      {data && !target && <span role="status">{unavailableAddress}</span>}
     </>
   );
 }
@@ -269,12 +302,20 @@ export function Atlas({
   const offset = matches?.shelf?.start ?? 0;
   const params = new URLSearchParams({ id: focus, start: String(requested) });
   params.set('place', '1');
-  if (graph.graft) params.set('graft', graph.graft);
+  if (graph.address) params.set('address', graph.address);
+  else if (graph.graft) params.set('graft', graph.graft);
   const { data: branch, recovery } = useHomeRead<Branch>(
     matches ? undefined : '/api/atlas?' + params,
     token,
     revision + "/" + refresh,
   );
+  if (graph.address && (recovery || (branch && !branch.place?.exact))) {
+    return <div className="atlas" role="region" aria-label="Atlas">
+      {recovery || <p role="alert">{unavailableAddress}</p>}
+      {back && <button onClick={back}>Back</button>}
+      {forward && <button onClick={forward}>Forward</button>}
+    </div>;
+  }
   if (recovery) return recovery;
   const source: Branch | undefined = matches
     ? {
@@ -328,7 +369,7 @@ export function Atlas({
           ? view
           : 'Graph';
     project(
-      { focus: id, graft, group: 0, front: undefined, view: next },
+      { focus: id, graft, address: undefined, group: 0, front: undefined, view: next },
       true,
       collection && group.includes(id) ? id : undefined,
     );
@@ -414,7 +455,14 @@ export function Atlas({
           <button aria-expanded={address} onClick={() => showAddress(!address)}>
             Address
           </button>
-          {address && <AtlasAddress key={place.address} path={place.address} />}
+          {address && (
+            <AtlasAddress key={place.address} path={place.address} token={token} revision={revision}
+              visit={(id, path) => {
+                showAddress(false);
+                play(false);
+                project({ focus: id, address: path, graft: undefined, group: 0, front: undefined, view: 'Meta' }, true);
+              }} />
+          )}
         </div>
       )}
       {!!place?.shortcuts.length && (
@@ -502,7 +550,7 @@ export function Atlas({
             app={place.app ? { id: item.id, title: item.title, pinned: place.app.pinned } : undefined}
             changed={(action, id) => {
               if (action === 'create') go(id, true);
-              else if (action === 'removeFromApps' && graph.graft) project({ graft: undefined });
+              else if (action === 'removeFromApps' && place.graft) project({ graft: undefined, address: undefined });
               else refreshBranch(value => value + 1);
             }} />
       )}

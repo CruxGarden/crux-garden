@@ -478,7 +478,14 @@ async function atlasPages(
     const id = await resolveAddress(address);
     if (!id) return;
     const item = await target(id);
-    if (item) return { ...item, ...(options && { context }) };
+    if (!item || !options) return item;
+    // The current owner supplies both identity and canonical dimension order.
+    // A wrapped note may follow a move, so rebuild from the resolved placement.
+    const params = new URLSearchParams();
+    if (address.gateId) params.set('gate', address.gateId);
+    if (address.graftId) params.set('graft', address.graftId);
+    if (address.growthId) params.set('growth', address.growthId);
+    return { ...item, path: item.path.split('?')[0] + '?' + params, context };
   }
   async function noteTargets(query, start) {
     if (query.startsWith('/')) {
@@ -1561,6 +1568,7 @@ async function atlasPages(
     noteLinks,
     noteAttachments,
     resolveAddress,
+    resolveLink,
     visible,
     visibleOriginal,
     visibleWithin,

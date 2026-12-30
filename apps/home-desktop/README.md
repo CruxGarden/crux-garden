@@ -1041,7 +1041,11 @@ Select a result for its usual preview options. **Back** returns to your filtered
 
 ### Local Atlas addresses
 
-In the local browser, choose **Address → Copy address**. If the browser blocks copying, select the displayed address and copy it manually. On a paired phone, use **Go to → Copy address**. In a note, choose **Add link** and paste the address. This local path identifies the current item, including a selected version or Apps shortcut. It gives the recipient no additional access.
+In the local browser, choose **Address → Copy address**. If the browser blocks copying, select the displayed address and copy it manually. On a paired phone, use **Go to → Copy address**.
+
+To open a copied address, choose **Address** in the browser or **Go to → Open address** in Graph or Meta on a paired phone. Paste the path and choose **Open**. Check the destination before choosing **Run app** or taking another action. Back and Forward remember the version or shortcut. If the address is unavailable, find the item again in Atlas and copy its current address.
+
+To include the same destination in a note, choose **Add link** and paste the address. This local path identifies the current item, including a selected version or Apps shortcut. It gives the recipient no additional access.
 
 In Easy Mode the location shows names. For example, select **Trip** in **Trip › Birch.jpg** to open the folder, then **Library** to go up again. **Back** retraces the places you visited, even when you arrived directly from a link.
 

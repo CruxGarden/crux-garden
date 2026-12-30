@@ -60,6 +60,16 @@ if args[1] == "tags" {
     history.follow(from: graph, to: files)
     precondition(history.forward == nil && history.back == graph)
     history = HomeHistory()
+    var exact = meta
+    exact.address = "/garden/base/crux/note?gate=origin&growth=version"
+    history.follow(from: graph, to: meta)
+    history.follow(from: meta, to: exact)
+    precondition(history.back == meta)
+    history.arrived(from: exact, at: meta, forward: false)
+    precondition(history.forward == exact)
+    history.arrived(from: meta, at: meta, forward: true)
+    precondition(history.forward == nil && history.back == graph)
+    history = HomeHistory()
     for page in 0..<55 {
         let visit = HomeVisit(id: graph.id, query: "", lastFile: graph.id,
                               page: page * 24, mode: 1, group: 0)

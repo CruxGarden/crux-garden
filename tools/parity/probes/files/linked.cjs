@@ -158,7 +158,7 @@ async function main() {
         fs.rmSync(scratch, { recursive: true, force: true });
       }
     }
-    let original;
+    let original, appPath;
     const builder = async (value) => {
       const {result} = await home.navigate({ v: 1, op: 'builder', id: 1, value, revision });
       assert.ifError(result.error);
@@ -166,7 +166,7 @@ async function main() {
       return result.project;
     };
     if (appsOnly) {
-      await home.navigate({ v:1, op:'hello', id:0 });
+      const { ids } = await home.navigate({ v:1, op:'hello', id:0 });
       const {result: saved} = await home.navigate({
         v: 1, id: 2, op: 'mark', cruxId: note.focus, title: 'Early light', revision,
       });
@@ -178,6 +178,7 @@ async function main() {
         body:'# Game\n= Stars\n[ ] Ready\n> Rules\n# Rules\nCount the stars.\n> Game' });
       original = await builder({ action:'addToApps', id:original.id });
       assert.equal(original.pinned, true);
+      appPath = '/garden/' + id + '/crux/' + original.id + '?gate=' + id + '&graft=' + ids.apps;
     }
     // Cross both the 24-connection Atlas page and the 96-hit search page.
     for (let i = 1; !householdOnly && !lightingOnly && !accessOnly && !replayOnly && !calendarOnly && !repeatedHour && !reviewOnly && !previewOnly && !appsOnly && i <= 98; i++) {
@@ -775,12 +776,21 @@ async function main() {
           return authorize(false);
         }]);
     }
+    let addressReads = 0;
+    function observeAddress({ request, response }) {
+      if (!request.socket.encrypted || !request.url.startsWith('/api/atlas?') || response.statusCode !== 200) return;
+      const params = new URL(request.url, 'https://home.invalid').searchParams;
+      if (params.get('address') === appPath && (!params.get('id') || params.get('id') === original.id))
+        addressReads++;
+    }
     if (appsOnly) steps.splice(1, steps.length - 1, ['allow-versions', async () => {
       const [device] = (await api('devices')).devices;
       assert.ok(device.edit && !device.noteVersions && !device.appliances);
       await grantStudy(device);
       await api('devices', { op: 'noteVersions', id: device.id, enabled: true });
       await api('devices', { op: 'calendar', id: device.id, enabled: true });
+      finished.subscribe(observeAddress);
+      return appPath;
     }]);
     let pending = false;
     control.on('request', async (req, res) => {
@@ -825,6 +835,8 @@ async function main() {
           ['Trial'],
         );
         if (appsOnly) {
+          finished.unsubscribe(observeAddress);
+          assert.ok(addressReads >= 2, 'Resolve the same Gate and Graft on initial open and Forward');
           assert.deepEqual(writes, [], 'Review and Cancel must leave the Study light alone');
           const versions = await api('atlas?compact=1&id=' + note.focus);
           const later = versions.items.find(item => item.title === 'Morning');

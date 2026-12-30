@@ -465,6 +465,8 @@ class GardenTrial : Activity() {
     private val countPoll = Runnable { updateDueCount() }
     private enum class Interruption { OFFLINE, REVOKED }
     private var interruption:Interruption?=null
+    private class UnavailableAddress : Exception()
+    private var retryAddress: String? = null
 
     private fun paintDueCount() {
         val badge = countBadge ?: return
@@ -575,7 +577,7 @@ class GardenTrial : Activity() {
         HomeLink.forget(this)
         visits.clear();front=null;group=0;liveId="";liveMode="Files";at=0
         link=null;snapshot=null;connected=false;lastFile="";filter=""
-        directory=null;bin=null;interruption=null
+        directory=null;bin=null;interruption=null;retryAddress=null
         render()
     }
     private var group=0
@@ -592,8 +594,13 @@ class GardenTrial : Activity() {
                 homeOptions?.isEnabled = true
                 val error=result.exceptionOrNull()
                 if(error!=null){
-                    link?.history?.clear()
                     val status=(error as? HomeLink.Failure)?.status
+                    if (error is UnavailableAddress) {
+                        showLive()
+                        Toast.makeText(this, "This Atlas address is unavailable on this Home.", Toast.LENGTH_LONG).show()
+                        return@runOnUiThread
+                    }
+                    link?.history?.clear()
                     val revoked=status==401 || status==403
                     val interrupted=link!=null && (revoked || error is java.io.IOException)
                     val message=when(status){
@@ -605,6 +612,8 @@ class GardenTrial : Activity() {
                     if(interrupted){
                         // Keep only enough state to retry the last read. Never replay a write.
                         interruption=if(revoked)Interruption.REVOKED else Interruption.OFFLINE
+                        if (revoked) retryAddress = null
+                        else if (snapshot != null) retryAddress = location()?.address
                         snapshot=null;bin=null;directory=null
                         if(revoked){
                             filesDue.forget()
@@ -699,34 +708,74 @@ class GardenTrial : Activity() {
         dialog.show()
     }
 
-    private fun location() = snapshot?.let { HomeVisit(liveId,at,filter,liveMode,group,lastFile,
-            it.optJSONObject("place")?.optString("graft")?.ifEmpty { null }, front) }
+    private fun location() = snapshot?.let {
+        val place = it.optJSONObject("place")
+        HomeVisit(liveId, at, filter, liveMode, group, lastFile,
+            place?.optString("graft")?.ifEmpty { null }, front,
+            place?.takeIf { p -> p.optBoolean("exact") }?.getString("address"))
+    }
+    private fun openAddress() {
+        val input = EditText(this).apply {
+            hint = "Atlas address"
+            isSaveEnabled = false
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Open Atlas address").setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Open") { _, _ ->
+                val path = input.text.toString().trim()
+                exchange { readLive(mode="Meta", follow=true, linkedAddress=path) }
+            }.showStyled(style)
+    }
     private fun revisit(forward:Boolean) = exchange {
         val target=(if(forward) visits.forward else visits.back) ?: return@exchange
         val previous=location() ?: return@exchange
-        readLive(target.id,target.page,target.query,target.mode,restoreGroup=target.group,restoring=target)
+        try {
+            readLive(target.id,target.page,target.query,target.mode,restoreGroup=target.group,restoring=target)
+        } catch (failure: UnavailableAddress) {
+            visits.arrived(previous, previous, forward)
+            throw failure
+        }
         if(target.mode!="Files")lastFile=target.file
         location()?.let { visits.arrived(previous,it,forward) }
     }
     private fun readLive(id:String="",start:Int=0,query:String="",mode:String="Files",
-                         follow:Boolean=false,restoreGroup:Int=0,restoring:HomeVisit?=null,linkedGraft:String?=null) {
+                         follow:Boolean=false,restoreGroup:Int=0,restoring:HomeVisit?=null,linkedAddress:String?=null) {
         val previous=location()
         val place=snapshot?.optJSONObject("place")
         val pins=place?.optJSONArray("shortcuts")
         val via=when {
             restoring!=null -> restoring.graft
-            linkedGraft!=null -> linkedGraft
             pins!=null && (0 until pins.length()).any{pins.optString(it)==id} -> place.optString("apps")
             id==previous?.id -> previous.graft
             else -> null
         }
-        val path=if(mode=="Files" || query.isNotEmpty())"/api/shelf?view=files"
-            else "/api/atlas?compact=1&place=1"+(via?.let{"&graft="+android.net.Uri.encode(it)} ?: "")
+        val exact = when {
+            mode == "Files" || query.isNotEmpty() -> null
+            restoring != null -> restoring.address
+            linkedAddress != null -> linkedAddress
+            id == previous?.id -> previous.address
+            else -> null
+        }
+        val path = when {
+            mode == "Files" || query.isNotEmpty() -> "/api/shelf?view=files"
+            exact != null -> {
+                if (exact.length > 256 || !exact.matches(Regex("/garden/[a-z0-9/?=&-]+"))) throw UnavailableAddress()
+                "/api/atlas?compact=1&place=1&address=" + android.net.Uri.encode(exact)
+            }
+            else -> "/api/atlas?compact=1&place=1"+(via?.let{"&graft="+android.net.Uri.encode(it)} ?: "")
+        }
         val url=path+"&id="+android.net.Uri.encode(id)+"&start="+start+"&query="+android.net.Uri.encode(query)
         val owner = checkNotNull(link)
         fun page() = readDirectoryPage(url) { path ->
             check(!isDestroyed && link === owner)
-            owner.call(path)
+            try {
+                owner.call(path)
+            } catch (failure: HomeLink.Failure) {
+                if (exact != null && failure.status == 404) throw UnavailableAddress()
+                throw failure
+            }
         }
         var data = page()
         var polls=0
@@ -735,8 +784,10 @@ class GardenTrial : Activity() {
             Thread.sleep(150)
             data = page()
         }
+        if (exact != null && data.optJSONObject("place")?.optBoolean("exact") != true) throw UnavailableAddress()
         data.getJSONArray("items")
         link!!.history.current(data.opt("revision"))
+        retryAddress = null
         liveId=data.getString("focus")
         if(mode=="Files")lastFile=liveId
         at=data.optJSONObject("shelf")?.optInt("start")?:0
@@ -1200,7 +1251,8 @@ class GardenTrial : Activity() {
             }else{
                 page.addView(label("Home unavailable",24));gap()
                 page.addView(label("Check that Home is running and connected to your network.",17));gap()
-                control("Retry connection"){exchange{readLive(liveId,at,filter,liveMode,restoreGroup=group)}}
+                control("Retry connection"){exchange{readLive(liveId,at,filter,liveMode,restoreGroup=group,linkedAddress=retryAddress)}}
+                if (retryAddress != null) control("Return to Library") { exchange { readLive() } }
                 control("Forget on this phone"){if(!pending)forget()}
             }
             mount();return
@@ -1314,6 +1366,7 @@ class GardenTrial : Activity() {
                     place.optJSONArray("shortcuts")?.let { pins ->
                         for(i in 0 until pins.length())byId[pins.getString(i)]?.let { destination(it.title,it.id) }
                     }
+                    menu.menu.add("Open address").setOnMenuItemClickListener { openAddress(); true }
                     menu.menu.add("Copy address").setOnMenuItemClickListener {
                         getSystemService(android.content.ClipboardManager::class.java)
                             .setPrimaryClip(android.content.ClipData.newPlainText("Atlas",place.getString("address")))
@@ -1487,10 +1540,10 @@ class GardenTrial : Activity() {
                     if(entries!=null)for(i in 0 until entries.length()){
                         val entry=entries.getJSONObject(i)
                         val target=entry.optString("id")
-                        val graft=entry.optJSONObject("context")?.optString("graftId")?.takeIf {it.isNotEmpty()}
+                        val path = if (entry.isNull("context")) null else entry.getString("path")
                         val button=noteButton(entry){
                             val view = if(entry.optString("kind")=="note" && entry.isNull("context")) "Files" else "Meta"
-                            if(target.isNotEmpty())exchange{readLive(target,mode=view,follow=true,linkedGraft=graft)}
+                            if(target.isNotEmpty())exchange{readLive(target,mode=view,follow=true,linkedAddress=path)}
                         }
                         button.isEnabled=target.isNotEmpty()
                         page.addView(button,full,dp(50))

@@ -3449,8 +3449,17 @@ async function openFiles(
       // an arbitrary navigation packet, destination role or a filesystem path.
       async atlasPage(id, start, context) {
         const atlas = await projection();
+        // Resolve a pasted path and read its projection under one owner turn.
+        // Never fall back to the default Library for a stale address.
+        const exact = context?.address != null;
+        const target = exact ? await atlas.resolveLink(context.address) : undefined;
+        if (exact) {
+          if (!target || (id && target.id !== id)) return { unavailable: true };
+          id = target.id;
+        }
         const branch = await atlas.branch(id || root, start);
         const focus = branch.window.focus;
+        if (exact && (focus !== id || !shell)) return { unavailable: true };
         const detail = await atlas.detail(focus);
         const result = { ...branch, detail, revision };
         if (!context || !shell || !detail) return result;
@@ -3467,12 +3476,13 @@ async function openFiles(
         const path = focus === home ? '/garden/' + home : '/garden/' + parent + '/crux/' + subject;
         const place = {
           home, library, apps,
-          address: path + (node.version ? '?growth=' + focus : ''),
+          address: target?.path ?? path + (node.version ? '?growth=' + focus : ''),
+          ...(exact && { exact: true }),
           shortcuts: focus === apps ? branch.nodes.filter(n => n.pinned).map(n => n.id) : [],
         };
         if (node.builder === 'app' && !node.version && focus === id &&
             !pending && !staged && visibleUntil === undefined) {
-          const via = context.graft === apps;
+          const via = (exact ? target.context?.graftId : context.graft) === apps;
           const { project } = await builderProjects({
             value: { action: via ? 'launch' : 'read', id: focus },
           }, { db, scope, root, library, apps, projection, request, revision, nameOf });
@@ -3484,7 +3494,7 @@ async function openFiles(
               place.app = { pages, pinned: project.pinned };
               if (via) {
                 place.graft = apps;
-                place.address += '?graft=' + apps;
+                if (!exact) place.address += '?graft=' + apps;
               }
             }
           }

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import shlex
 import subprocess
 import tempfile
 import time
@@ -622,7 +623,7 @@ def connected(runtime, screen):
         pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
         if APPS_ONLY:
-            owner.step('allow-versions')
+            app_path = owner.step('allow-versions')
             action('Search', wait_for_text('Search'))
             action('Name, note or #tag', wait_for_text('Search files'))
             call('shell', 'input', 'text', 'Dew')
@@ -683,6 +684,24 @@ def connected(runtime, screen):
             action('Cancel', screen('gyro-review', 'Review light', 'Turn on Study?'))
             action('Close', wait_for_text('Close'))
             wait_for_text('Ask about Smart Home')
+            def open_address(path):
+                action('Go to', wait_for_text('Go to'))
+                action('Open address', wait_for_text('Open address'))
+                action('Atlas address', wait_for_text('Open Atlas address'))
+                call('shell', 'input', 'text', shlex.quote(path))
+                action('Open')
+
+            open_address(app_path + '&gate=' + app_path.split('/')[2])
+            wait_for_text('Ask about Smart Home')
+            open_address(app_path)
+            for visit_number in range(2):
+                visit = wait_for_text('Via Apps')
+                if any(n['text'] == 'Stars' for n in visit):
+                    raise ValueError('Pasting an address launched the app')
+                action('Back', visit)
+                gyro = wait_for_text('Ask about Smart Home')
+                if visit_number == 0:
+                    action('Forward', gyro)
             for name in ('Graph', 'Go to', 'Apps', 'Go to', 'Night sky', 'Meta', 'Run app'):
                 action(name,wait_for_text(name))
                 time.sleep(.5)

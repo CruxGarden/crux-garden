@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 export type Projection = {
   focus?: string;
   graft?: string;
+  address?: string;
   group: number;
   view: 'Graph' | 'Meta' | 'Browse' | 'Orbit';
   front?: string;
@@ -84,9 +85,9 @@ export function useHomeNavigation() {
   return {
     ...current,
     select,
-    followLink: (focus: string, graft?: string) =>
+    followLink: (focus: string, address?: string) =>
       navigate({ ...current, query: '', start: 0, atlas: true,
-        graph: { ...graph, focus, graft, view: 'Meta' } }, true),
+        graph: { ...graph, focus, address, view: 'Meta' } }, true),
     setAtlas: (atlas: boolean) => navigate({ ...current, atlas }),
     page: (start: number, group = 0) =>
       navigate({ ...current, start, graph: { ...graph, group } }),

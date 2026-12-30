@@ -55,6 +55,17 @@ fun main(args: Array<String>) {
         history.follow(graph, files)
         check(history.forward == null && history.back == graph)
         history.clear()
+        // The same Crux in another context is a distinct stop. A stale
+        // Forward entry is skipped without adding a copy of the current page.
+        val exact = meta.copy(address = "/garden/base/crux/note?gate=origin&growth=version")
+        history.follow(graph, meta)
+        history.follow(meta, exact)
+        check(history.back == meta)
+        history.arrived(exact, meta, false)
+        check(history.forward == exact)
+        history.arrived(meta, meta, true)
+        check(history.forward == null && history.back == graph)
+        history.clear()
         for (page in 0 until 55) history.follow(graph.copy(page = page * 24), meta)
         for (page in 54 downTo 5) {
             val target = checkNotNull(history.back)

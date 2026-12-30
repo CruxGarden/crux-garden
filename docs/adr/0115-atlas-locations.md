@@ -60,6 +60,8 @@ A note’s **Meta** view groups marked Growth Cruxes under **Versions**. Each sa
 
 An authenticated client can request `place=1` with its normal Atlas neighborhood read. The owner resolves the current identity, parent, version and any Apps shortcut against the visible projection. A stale Apps link loses its shortcut context and offers no playback. Switching between Graph and Meta preserves the location. Address display and copying are explicit actions. Copy only the path supplied by Home. A browser session URL can include an access token.
 
+For a pasted local path or a contextual note link, send the entire path as one encoded `address` parameter with `place=1`. The owner resolves the path and projects the same authorized Crux in one read. Only a response with `place.exact` confirms the visit. A stale explicit address fails even if the base Crux is still accessible. Visits retain the path through Back and Forward and resolve it again each time. Only an Apps Graft earns the Via Apps label. Opening any address stops at navigation and requires a separate action to run a tool.
+
 For a local App visible in Library the owner projects the current page labels and closed set of controls. The compact response and web client share that model. A client never receives a command channel or a filesystem path through this projection. Desktop Home owns shortcut writes. See [collaboration](0117-atlas-collaboration.md) for visitor permissions.
 
 ## One location across views

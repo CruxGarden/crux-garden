@@ -47,7 +47,7 @@ final class NavigationTests: XCTestCase {
     }
     try await pair("invite")
     if "FIXTURE_APPS" == "1" {
-      _ = try await step("allow-versions")
+      let appPath = try await step("allow-versions")
       try tap("Orbit")
       let list = app.buttons["collection-toggle"]
       XCTAssertTrue(list.waitForExistence(timeout: 8))
@@ -114,6 +114,23 @@ final class NavigationTests: XCTestCase {
       try tap("Cancel")
       XCTAssertTrue(app.buttons["Turn on Study"].waitForExistence(timeout: 8))
       try tap("Done")
+      XCTAssertTrue(app.buttons["Ask about Smart Home"].waitForExistence(timeout: 8))
+      try tap("Go to")
+      try tap("Open address")
+      let path = app.alerts.textFields.firstMatch
+      XCTAssertTrue(path.waitForExistence(timeout: 8))
+      path.tap()
+      path.typeText(appPath)
+      app.alerts.buttons["Open"].tap()
+      XCTAssertTrue(app.buttons["Via Apps"].waitForExistence(timeout: 8))
+      XCTAssertTrue(app.buttons["Run app"].exists)
+      XCTAssertFalse(app.buttons["Increase Stars"].exists)
+      try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Ask about Smart Home"].waitForExistence(timeout: 8))
+      try tap("linkedForward")
+      XCTAssertTrue(app.buttons["Via Apps"].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.buttons["Increase Stars"].exists)
+      try tap("linkedBack")
       XCTAssertTrue(app.buttons["Ask about Smart Home"].waitForExistence(timeout: 8))
       try tap("Graph")
       try tap("Go to")
