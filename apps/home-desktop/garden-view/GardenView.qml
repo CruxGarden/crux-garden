@@ -857,8 +857,10 @@ Rectangle {
                 Behavior on light { LightChange {} }
                 readonly property real dist:Math.hypot(p.x-q.x,p.y-q.y)
                 visible:width>0 && light>0
-                x:p.x; y:p.y-height/2
-                width:dist
+                readonly property real inset:mapArea.clearance[edge.from] || 0
+                x:p.x + (dist ? (q.x-p.x)*inset/dist : 0)
+                y:p.y + (dist ? (q.y-p.y)*inset/dist : 0) - height/2
+                width:Math.max(0,dist-inset-(mapArea.clearance[edge.to] || 0))
                 height:span
                 transformOrigin:Item.Left
                 rotation:Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI
@@ -896,14 +898,18 @@ Rectangle {
             return list
         }
         property var slotsById: ({})
+        // Keep threads out of the glass. Only the featured models need room.
+        property var clearance: ({})
         function placeLabels() {
-            const nodes=[]
+            const nodes=[], radii={}
             for (let j=0;j<pearls.count;j++) {
                 const n=pearls.itemAt(j)
                 if (!n || !win.screenPoints[n.identity]) continue
+                if (n.featured) radii[n.identity]=n.extent/2
                 nodes.push({id:n.identity,x:n.x,y:n.y,r:n.reach,w:n.caption.width,h:n.caption.height,
                             lit:n.lit,previous:n.caption.previous})
             }
+            if (featured.length || Object.keys(clearance).length) clearance=radii
             slotsById=Graph.labelSlots(nodes,win.current,win.hot,width,height)
         }
         Repeater {
@@ -932,7 +938,7 @@ Rectangle {
                 readonly property real size:(identity===0 ? 29 : group ? 22 : 14)*
                     Math.max(.76,Math.min(1.65,win.fit*p.k*Math.sqrt(win.zoom)))*
                     (1+emphasis*(win.mood.graph.focusScale-1))
-                readonly property string figure: dataRow.role==="home" ? "" : dataRow.role ||
+                readonly property string figure: dataRow.role ||
                     dataRow.builder || (group?"folder":dataRow.note?"file":"")
                 readonly property bool featured:!!figure && mapArea.featured.includes(identity)
                 property real extent:focusNode ?

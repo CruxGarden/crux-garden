@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { PlasmaIcon, type PlasmaItem } from './PlasmaIcon';
 
 type Point = { x: number; y: number };
@@ -24,6 +24,7 @@ export function Neighborhood({
   setSpatial: (value: boolean) => void;
 }) {
   const [camera, setCamera] = useState(rest);
+  const clearance = useId();
   const sky = useRef<HTMLDivElement>(null);
   const touches = useRef(new Map<number, Point>());
   const origin = useRef<Point>({ x: 0, y: 0 });
@@ -217,14 +218,22 @@ export function Neighborhood({
           e.preventDefault();
         }}
       >
-        <svg
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          {points.map((p) => (
-            <line key={p.id} x1={cx} y1={cy} x2={p.x} y2={p.y} />
-          ))}
+        <svg aria-hidden="true">
+          {/* Keep clearances round in screen space on wide and narrow graphs. */}
+          <defs>
+            <mask id={clearance} maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+              <rect width="100%" height="100%" fill="white" />
+              <circle cx={cx + '%'} cy={cy + '%'} r="1.6rem" fill="black" />
+              {points.map((p) => (
+                <circle key={p.id} cx={p.x + '%'} cy={p.y + '%'} r={1.15 * p.depth + 'rem'} fill="black" />
+              ))}
+            </mask>
+          </defs>
+          <g mask={`url(#${clearance})`}>
+            {points.map((p) => (
+              <line key={p.id} x1={cx + '%'} y1={cy + '%'} x2={p.x + '%'} y2={p.y + '%'} />
+            ))}
+          </g>
         </svg>
         <button
           className="pearl core"

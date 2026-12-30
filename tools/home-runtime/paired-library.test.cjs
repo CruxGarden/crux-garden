@@ -214,6 +214,12 @@ test('Compact Atlas sends known artwork names without assigning tools by title',
   const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
   const { send } = await pair('Phone', true);
   const compact = id => send('/api/atlas?compact=1&id=' + id);
+  const root = await compact(ids.home);
+  for (const role of ['home', 'gyro', 'mood', 'settings', 'library', 'apps']) {
+    const item = root.items.find(row => row.id === ids[role]);
+    assert.equal(item?.symbol, role);
+    assert.equal(item.role, undefined);
+  }
   const apps = await compact(ids.apps);
   for (const role of ['apps', 'music', 'photos', 'calendar']) {
     const item = apps.items.find(row => row.id === ids[role]);

@@ -13,7 +13,11 @@ const interactive = { deviceScaleFactor: 0.35 };
 
 async function openFiles(page, home) {
   await page.goto(home.url);
-  // As in Atlas, separate cold scene startup from the first interaction.
+  await waitForFiles(page);
+}
+
+async function waitForFiles(page) {
+  // A full reload starts a new scene too. Keep the normal action timeout.
   await page.getByRole('button', { name: 'New Garden', exact: true }).waitFor({ timeout: 30000 });
 }
 
@@ -302,6 +306,19 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   await pearl.scrollIntoViewIfNeeded();
   const first = await pearl.boundingBox();
   const center = await sky.locator('.core').boundingBox();
+  // Each translucent icon has clear space around it, in screen coordinates.
+  const clear = sky.locator('mask circle');
+  assert.equal(await clear.count(), await sky.locator('.pearl').count());
+  for (const [index, icon] of [[0, sky.locator('.core')], [1, pearl]]) {
+    const gap = await clear.nth(index).evaluate((circle) => {
+      const { x, y } = circle.ownerSVGElement.getBoundingClientRect();
+      return { x: x + circle.cx.baseVal.value, y: y + circle.cy.baseVal.value, r: circle.r.baseVal.value };
+    });
+    const mark = await icon.locator('.atlas-bloom').boundingBox();
+    assert.ok(2 * gap.r > mark.width && 2 * gap.r > mark.height);
+    assert.ok(Math.abs(gap.x - mark.x - mark.width / 2) < 1);
+    assert.ok(Math.abs(gap.y - mark.y - mark.height / 2) < 1);
+  }
   const x = first.x + first.width / 2,
     y = first.y + first.height / 2;
   await page.mouse.move(x, y);
@@ -356,6 +373,7 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   await press('Confirm trash');
   await page.getByText('Moved Sunlight.txt', { exact: false }).waitFor();
   await page.reload();
+  await waitForFiles(page);
   await press('Trash');
   await press('Restore');
   await press('Confirm restore');

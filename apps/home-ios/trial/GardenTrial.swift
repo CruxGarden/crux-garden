@@ -61,6 +61,7 @@ let plasmaHues = [
 ]
 
 struct Pearl: View {
+    static let markScale: CGFloat = 1.32
     let item: GardenItem
     let diameter: CGFloat
 
@@ -69,7 +70,7 @@ struct Pearl: View {
     var body: some View {
         if let symbol = item.symbol {
             PlasmaMark(symbol: symbol, folder: item.garden, style: style)
-                .frame(width: diameter * 1.32, height: diameter * 1.32)
+                .frame(width: diameter * Pearl.markScale, height: diameter * Pearl.markScale)
                 .frame(width: diameter, height: diameter)
                 .accessibilityHidden(true)
         } else {
@@ -534,16 +535,25 @@ struct PearlGraph: View {
           )
         }
         ZStack(alignment: .topLeading) {
+          let focusDiameter: CGFloat = 49
+          let neighborDiameter: CGFloat = 26
           Path { path in
-            for (point, _) in points {
-              path.move(to: center)
-              path.addLine(to: point)
+            // Stop outside the translucent silhouettes, even when zoomed out.
+            let start = current.symbol == nil ? 0 : focusDiameter * Pearl.markScale / 2
+            for (index, (point, depth)) in points.enumerated() {
+              let end = neighbors[index].symbol == nil ? 0 : neighborDiameter * depth * Pearl.markScale / 2
+              let dx = point.x - center.x
+              let dy = point.y - center.y
+              let length = hypot(dx, dy)
+              guard length > start + end else { continue }
+              path.move(to: CGPoint(x: center.x + dx * start / length, y: center.y + dy * start / length))
+              path.addLine(to: CGPoint(x: point.x - dx * end / length, y: point.y - dy * end / length))
             }
           }.stroke(style.color(\.rest), lineWidth: 1)
           // Give the center its own target so a single linked pearl never
           // inherits the whole graph as its VoiceOver activation area.
           Button(action: inspect) {
-            Pearl(item: current, diameter: 49, style: style)
+            Pearl(item: current, diameter: focusDiameter, style: style)
               .frame(width: 52, height: 52).contentShape(Circle())
           }.accessibilityLabel(current.id == "search" ? "Show matches in Files" : "Inspect " + current.title)
             .offset(x: center.x - 26, y: center.y - 26)
@@ -553,7 +563,7 @@ struct PearlGraph: View {
             Button {
               select(node.id)
             } label: {
-              Pearl(item: node, diameter: 26 * points[index].1, style: style)
+              Pearl(item: node, diameter: neighborDiameter * points[index].1, style: style)
                 .frame(width: 52, height: 52).contentShape(Circle())
                 .overlay {
                   Text(node.title).lineLimit(1).truncationMode(.middle).font(

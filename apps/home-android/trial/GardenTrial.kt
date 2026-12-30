@@ -2216,18 +2216,27 @@ class GardenTrial : Activity() {
                 }
                 project()
             }
+            private fun radius(i: Int) = (if (i == nearby.size) 25f else 13f * depth[i]) * density
+            private fun markRadius(i: Int) = if (symbols[nodes[i].id] == null) 0f else radius(i) * 1.2f
             override fun onDraw(canvas: Canvas) {
                 val focus = points.last()
+                val start = markRadius(nearby.size)
                 for ((i, item) in nearby.withIndex()) {
                     val point = points[i]
                     paint.color = if (item.id == center.parent || item.parent == center.id) this@GardenTrial.style.active else this@GardenTrial.style.quiet
-                    canvas.drawLine(focus.x,focus.y,point.x,point.y,paint)
+                    // Keep the links outside the artwork even as the camera turns.
+                    val end = markRadius(i)
+                    val dx = point.x - focus.x
+                    val dy = point.y - focus.y
+                    val length = hypot(dx, dy)
+                    if (length <= start + end) continue
+                    canvas.drawLine(focus.x + dx * start / length, focus.y + dy * start / length,
+                        point.x - dx * end / length, point.y - dy * end / length, paint)
                 }
                 for ((i, point) in points.withIndex()) {
-                    val radius = if (i == nearby.size) 25f else 13f*depth[i]
                     val symbol = symbols[nodes[i].id]
-                    if (symbol == null) Plasma.pearl(canvas,point.x,point.y,radius*density,nodes[i].id)
-                    else marks.draw(canvas, symbol, this@GardenTrial.style, point.x, point.y, radius*density*2.4f)
+                    if (symbol == null) Plasma.pearl(canvas,point.x,point.y,radius(i),nodes[i].id)
+                    else marks.draw(canvas, symbol, this@GardenTrial.style, point.x, point.y, markRadius(i) * 2)
                 }
             }
         }
