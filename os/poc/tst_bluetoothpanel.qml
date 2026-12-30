@@ -222,7 +222,9 @@ Item {
             verify(right.y + right.height <= grid.height + 1)
             for (const input of panel.detected) {
                 const indicator = control("Input_" + input)
-                const label = indicator.children[0]
+                // ControlFrost also owns a Loader for the Classic border.
+                const label = indicator.children.find(child => child instanceof Text)
+                verify(!!label, input)
                 verify(label.paintedWidth <= indicator.width && label.paintedHeight <= indicator.height, input)
             }
             tryVerify(() => scroll.contentHeight > 0 && scroll.contentHeight <= scroll.height)
