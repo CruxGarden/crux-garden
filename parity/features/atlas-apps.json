@@ -119,7 +119,7 @@
       "level": "ui",
       "require": ["web"],
       "test": "offline-reading",
-      "expect": "Turn pages of a long offline Wikipedia article in both directions and return to the search. Read past 90,000 characters without splitting Unicode pairs. Reject invalid pages, cross-device access and withdrawn permission.",
+      "expect": "Turn pages of a long offline Wikipedia article in both directions and return to the search. After a failed page turn, show the error beside the retry button. Read past 90,000 characters without splitting Unicode pairs. Replace the local edition while reading. Keep the query, discard old results and require a fresh search. Reject invalid pages, cross-device access and withdrawn permission.",
       "expected": true
     },
     {
@@ -127,7 +127,7 @@
       "level": "pair",
       "require": ["ios->desktop", "android->desktop"],
       "test": "linked-offline-reading",
-      "expect": "Open a shared offline article on the paired phone. Turn forward, go back, return to the search results and reopen. Withdraw access on Home and refuse the next page before reading the source.",
+      "expect": "Open a shared offline article on the paired phone. Turn forward, go back, return to the search results and reopen. Replace the edition and recover by searching again with the same query. Withdraw access on Home and refuse the next page before reading the source.",
       "expected": true
     },
     {
@@ -135,7 +135,7 @@
       "level": "ui",
       "require": ["web"],
       "test": "atlas-collaboration",
-      "expect": "Two personal Homes invite from Atlas. Share only after joining, freeze reviewed edits, preserve the original identity, keep a separate guest copy and check private play state and independent music parts. After an unconfirmed save, retain the reviewed content and private name until the owner explicitly retries or cancels.",
+      "expect": "Two personal Homes invite from Atlas. Share only after joining, freeze reviewed edits, preserve the original identity, keep a separate guest copy and check private play state and independent music parts. If a peer leaves during a save, retain the reviewed content and private name for explicit retry or cancellation in this visit. Keep the latest shared draft separate.",
       "expected": true
     },
     {

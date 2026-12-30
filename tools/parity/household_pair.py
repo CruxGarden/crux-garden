@@ -35,6 +35,52 @@ def build_kit(work):
     return kit
 
 
+def failure_location(client, trial, error):
+    # Preserve a source line for a simulator assertion without exposing
+    # any log text or invitation in a public Parity report.
+    log = trial / 'build.log'
+    where = ''
+    if client == 'ios' and log.is_file():
+        build = log.read_text(errors='replace')
+        match = re.search(r'NavigationTests[.]swift:([0-9]{1,5}):(?:[0-9]+:)? error:', build)
+        if match:
+            where = f' at PairedTests.swift line {match[1]}'
+        elif ('sandbox-exec: sandbox_apply: Operation not permitted' in build and
+              "external macro implementation type 'SwiftUIMacros." in build):
+            where = ' while starting the SwiftUI macro sandbox'
+    if client == 'android':
+        source = r'android-trial[.]py", line ([0-9]{1,5}), in '
+        match = re.search(source + r'(?:submit|calendar_view|replay_note|file_access|revoked_review)\b', str(error))
+        if not match:
+            match = re.search(source + r'connected\b', str(error))
+        # Long tracebacks can push connected() outside the retained tail.
+        # Keep just the source location of the first visible UI check.
+        if not match:
+            match = re.search(source + r'(?:editor_bounds|zone|calendar_colors|smart_colors|'
+                              r'check_regions|frame_pixels|check_colors|wait_for_text|screen|action)\b',
+                              str(error))
+        if match:
+            where = f' at android-trial.py line {match[1]}'
+        # Report only fixed categories. Exceptions can contain the entire
+        # accessibility tree, a local path or the text of an unsaved note.
+        if isinstance(error, subprocess.TimeoutExpired):
+            where += ' (runner timed out)'
+        else:
+            for marker, category in (
+                ('TimeoutError: Android tour deadline reached', 'tour timed out'),
+                ('RuntimeError: Android accessibility tree unavailable', 'accessibility unavailable'),
+                ('RuntimeError: Could not capture a complete Android display frame', 'capture failed'),
+                ('ValueError: Calendar count did not update in ', 'calendar count did not settle'),
+                ('ValueError: Expected ', 'unexpected screen'),
+                ('ValueError: Missing ', 'missing control or color'),
+                ('subprocess.TimeoutExpired:', 'device command timed out'),
+            ):
+                if '\n' + marker in str(error):
+                    where += f' ({category})'
+                    break
+    return where
+
+
 def observe(work, target, *, kit=None, repeated_hour=False, review_only=False,
             lighting_only=False, files=False, access=False, preview=False, household_only=False):
     calendar_only = target in ('ios', 'android')
@@ -64,48 +110,7 @@ def observe(work, target, *, kit=None, repeated_hour=False, review_only=False,
                      GARDEN_REVIEW_TRIAL='1' if review_only else '0',
                      **{f'GARDEN_{client.upper()}_OUTPUT': str(trial)})
     except (RuntimeError, subprocess.TimeoutExpired) as error:
-        # Preserve a source line for a simulator assertion without exposing
-        # any log text or invitation in a public Parity report.
-        log = trial / 'build.log'
-        where = ''
-        if client == 'ios' and log.is_file():
-            build = log.read_text(errors='replace')
-            match = re.search(r'NavigationTests[.]swift:(\d+):(?:\d+:)? error:', build)
-            if match:
-                where = f' at PairedTests.swift line {match[1]}'
-            elif ('sandbox-exec: sandbox_apply: Operation not permitted' in build and
-                  "external macro implementation type 'SwiftUIMacros." in build):
-                where = ' while starting the SwiftUI macro sandbox'
-        if client == 'android':
-            source = r'android-trial[.]py", line ([0-9]{1,5}), in '
-            match = re.search(source + r'(?:submit|calendar_view|replay_note|file_access|revoked_review)\b', str(error))
-            if not match:
-                match = re.search(source + r'connected\b', str(error))
-            # Long tracebacks can push connected() outside the retained tail.
-            # Keep just the source location of the first visible UI check.
-            if not match:
-                match = re.search(source + r'(?:editor_bounds|zone|calendar_colors|smart_colors|'
-                                  r'check_regions|frame_pixels|check_colors|wait_for_text|screen|action)\b',
-                                  str(error))
-            if match:
-                where = f' at android-trial.py line {match[1]}'
-            # Report only fixed categories. Exceptions can contain the entire
-            # accessibility tree, a local path or the text of an unsaved note.
-            if isinstance(error, subprocess.TimeoutExpired):
-                where += ' (runner timed out)'
-            else:
-                for marker, category in (
-                    ('TimeoutError: Android tour deadline reached', 'tour timed out'),
-                    ('RuntimeError: Android accessibility tree unavailable', 'accessibility unavailable'),
-                    ('RuntimeError: Could not capture a complete Android display frame', 'capture failed'),
-                    ('ValueError: Calendar count did not update in ', 'calendar count did not settle'),
-                    ('ValueError: Expected ', 'unexpected screen'),
-                    ('ValueError: Missing ', 'missing control or color'),
-                    ('subprocess.TimeoutExpired:', 'device command timed out'),
-                ):
-                    if '\n' + marker in str(error):
-                        where += f' ({category})'
-                        break
+        where = failure_location(client, trial, error)
         raise RuntimeError(f'{client} paired trial failed{where}. Run the native trial locally for diagnostics.') from None
     if repeated_hour:
         timestamps = single(output, 'CALENDAR_HOUR ')

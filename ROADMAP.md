@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 30 · Keep a private review and recover offline reading.** On `codex/home-library`, if a Connect peer leaves during a save, the personal browser keeps the reviewed copy and its private name for this visit. The newer shared draft stays separate. Only the owner can retry or cancel. Ending the session releases permission to edit the original. In the offline Wikipedia reader, a failed page turn keeps the article. Web shows the failure beside the retry button. Changing a query or edition removes stale hits. If Home replaces an edition, web, iPhone and Android keep only the query until the reader searches again. Loss of permission clears even that query.
+
 **December 30 · Files checks by client.** The pinned Parity CLI sent two phone models to the desktop and web Files runners. The web run failed before reporting any shared results. Keep the five common Files checks on all clients and run playback positions and import batches under `phone-files` on iOS and Android. All 248 assignments retain their original workflow, client and test level. The Mac call fixture also passes the OpenSSL path through Bash to Qt.
 
 **December 30 · Orbit lighting.** Daniel chose the darker and softer live forest. Only the Orbit background changes, to 74% brightness with blur scaled to 0.75% of screen width. Qt applies it to each Atlas pane and to Builder while choosing a tool. Web and both phone clients keep controls sharp. Other views restore the original light.
@@ -1507,7 +1509,7 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Files checks.** [Shared actions](parity/features/personal-files.json) run on every client. [Phone playback and imports](parity/features/phone-files.json) exercise both native implementations. Use the [Files commands](tools/parity/README.md#files-and-previews) to check each group. The reviewed baseline retains 77 logic, 111 interface, 59 paired and one physical TV assignment.
 
-**Interruption checks.** [Phone import sizes](parity/features/personal-files.json) and [Connect recovery](parity/features/atlas-apps.json) cover changing source files, a missed save reply during live edits, an invitation arriving before the greeting and unconfirmed chat. The branch has local implementation and targeted automated coverage for the workflows below. Keep the remaining physical trials separate from this result.
+**Interruption checks.** [Phone import sizes](parity/features/phone-files.json) and [Connect and Wikipedia recovery](parity/features/atlas-apps.json) cover changing source files, a peer leaving during a pending private save, a replaced local edition, an invitation arriving before the greeting and unconfirmed chat. The branch has local implementation and targeted automated coverage for the workflows below. Keep the remaining physical trials separate from this result.
 
 **Plasma icon review.** [Twenty-six shared marks](experiments/plasma-daylight/README.md#plasma-icons) use the same geometry in Qt, the local browser and both paired clients. Settings, Files and note links use simplified paths at control sizes. Native controls, Classic, and the animated Gyro retain their own renderers. Graph lines stop clear of featured icons, including Home. At 32–256 pixels, check each silhouette and its openings at rest and on either side of Orbit. Only Gyro carries a glowing pearl. Review across lighting presets on a real television and phones before visual sign-off.
 

@@ -272,6 +272,9 @@ test(
     );
     await click(b, 'End session');
     await released;
+    await button(a, 'Save copy').waitFor();
+    assert.equal(await button(a, 'Save changes').count(), 0);
+    await click(a.locator('.builder-save'), 'Cancel');
     await a.getByText('Keep the last Builder draft').click();
     await click(a, 'Keep in Library');
     await a.locator('.builder-recovery summary').last().click();
@@ -281,6 +284,7 @@ test(
     );
     assert.equal(await button(a, 'Review changes').count(), 0);
     await check();
+    await click(a.locator('.builder-recovery'), 'Cancel');
     // Dropping the remote browser entirely must not discard the last local
     // draft or promote a recovery copy to write access.
     await click(a, 'Build together');
@@ -297,6 +301,45 @@ test(
       'A new draft before the connection dropped.',
     );
     assert.equal(await button(a, 'Review changes').count(), 0);
+  },
+);
+
+test(
+  'A private Library copy survives the other person leaving before the save reply',
+  { timeout: 60000 },
+  async (t) => {
+    const seed = { kind: 'file', title: 'The garden', body: 'Before sunset.' };
+    const { a, b, guest, actions, check } = await pair(t, seed);
+    await waitText(b, seed.body);
+    await click(b, 'Keep in Library');
+    const name = 'My evening notes';
+    const field = b.getByLabel('Name in Library');
+    await field.fill(name);
+    await content(a).fill('After sunset.');
+    await waitText(b, 'After sunset.');
+    const held = Promise.withResolvers();
+    await b.route('**/api/builder-project', (route) => held.resolve(route), { times: 1 });
+    await click(b, 'Save copy');
+    const route = await held.promise;
+    await check();
+    assert.ok(!(await b.evaluate(() => JSON.stringify(window.framesSent))).includes(name));
+    await click(a, 'Leave visit');
+    await b.locator('.builder-recovery > summary').waitFor();
+    assert.equal(await field.count(), 1);
+    assert.equal(await field.inputValue(), name);
+    assert.equal(await button(b, 'Save copy').isDisabled(), true);
+    await route.abort();
+    await b.getByText(/Save unconfirmed/).waitFor();
+    assert.deepEqual(await guest.projects(), []);
+    assert.equal(actions.filter(([, action]) => action === 'save').length, 1);
+    await click(b, 'Save copy');
+    await b.getByText(/Saved .* to your Library/).waitFor();
+    const [saved] = await guest.projects();
+    assert.equal(saved.title, name);
+    assert.equal((await guest.read(saved.id)).body, seed.body);
+    await b.locator('.builder-recovery > summary').click();
+    await click(b, 'Keep in Library');
+    assert.equal(await b.locator('.builder-recovery pre').textContent(), 'After sunset.');
   },
 );
 

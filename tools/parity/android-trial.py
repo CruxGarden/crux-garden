@@ -746,10 +746,20 @@ def connected(runtime, screen):
                 raise ValueError('Wikipedia lost the search')
             action('Mountain lake', results)
             wait_for_text('Page 1 of 2')
+            owner.step('replace-books')
+            turn_page()
+            changed = wait_for_text('That edition changed. Search again to use an available edition.')
+            if any(n['text'] in ('Mountain lake', 'Back to results') for n in changed):
+                raise ValueError('Wikipedia kept a stale edition')
+            if not any(n['text'] == 'Lake' and n['class'].endswith('EditText') for n in changed):
+                raise ValueError('Wikipedia lost the search on edition change')
+            action('Search', changed)
+            action('New mountain lake', wait_for_text('New mountain lake'))
+            wait_for_text('Page 1 of 2')
             owner.step('revoke-books')
             turn_page()
             denied = wait_for_text('Ask the owner to share Wikipedia in Devices on Home.')
-            if any(n['text'] in ('Lake', 'Mountain lake', 'Back to results') for n in denied):
+            if any(n['text'] in ('Lake', 'Mountain lake', 'New mountain lake', 'Back to results') for n in denied):
                 raise ValueError('Wikipedia retained content after access was withdrawn')
             action('Close', denied)
             wait_for_text('Ask about Smart Home')

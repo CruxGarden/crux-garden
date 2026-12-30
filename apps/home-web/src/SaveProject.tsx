@@ -1,4 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { KeepDraft } from './MobileArchive';
 import type { Voice } from './jam';
 import {
@@ -22,9 +30,51 @@ type Props = Creation & {
   locked?: boolean;
 };
 
+// A peer can end Builder while the owner is naming a copy or waiting for
+// Home's reply. Only the private review lives as long as the visit. The
+// original grant stays with the mounted editor.
+function useReview() {
+  return useState<{
+    source?: string;
+    copy?: Creation;
+    name: string;
+    pending: boolean;
+    message: string;
+  }>({ name: '', pending: false, message: '' });
+}
+const Review = createContext<ReturnType<typeof useReview> | null>(null);
+
+export function VisitReview({
+  children,
+  token,
+}: {
+  children: ReactNode;
+  token?: string;
+}) {
+  const state = useReview();
+  const [{ source, copy, message }] = state;
+  return (
+    <Review.Provider value={state}>
+      {children}
+      {!source && copy && <LibraryReview token={token} {...copy} detached />}
+      {!source && !copy && message && <small role="status">{message}</small>}
+    </Review.Provider>
+  );
+}
+
+export function SaveProject(props: Props) {
+  if (typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__) {
+    const { kind, title, body, voice, locked } = props;
+    return (
+      <KeepDraft creation={{ kind, title, body, voice }} locked={locked} />
+    );
+  }
+  return <LibraryReview {...props} />;
+}
+
 // A review freezes exactly what the local author chose. Later edits from the
 // peer cannot change the text being approved or select the destination.
-export function SaveProject({
+function LibraryReview({
   token,
   kind,
   title,
@@ -32,29 +82,43 @@ export function SaveProject({
   voice,
   original,
   locked,
-}: Props) {
-  const [copy, review] = useState<Creation | null>(null);
+  detached,
+}: Props & { detached?: boolean }) {
+  const id = useId();
+  const [state, review] = useContext(Review)!;
+  const mine = state.source === (detached ? undefined : id);
+  const copy = mine ? state.copy : undefined;
+  const { name, pending } = state;
   const [target, setTarget] = useState<Original>();
-  const [name, rename] = useState('');
-  const [pending, saving] = useState(false);
-  const [message, notify] = useState('');
+  const notify = (message: string) => review((last) => ({ ...last, message }));
+  const saving = (pending: boolean) => review((last) => ({ ...last, pending }));
   const area = useRef<HTMLDivElement>(null);
+  useLayoutEffect(
+    () => () => {
+      review((last) =>
+        last.source === id && last.copy ? { ...last, source: undefined } : last,
+      );
+    },
+    [id, review],
+  );
   useLayoutEffect(() => {
     if (copy) {
       area.current?.focus({ preventScroll: true });
       area.current?.scrollIntoView({ block: 'center' });
     }
   }, [copy, target]);
-  if (typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__)
-    return (
-      <KeepDraft creation={{ kind, title, body, voice }} locked={locked} />
-    );
   if (!token) return null;
+  if (state.copy && !mine)
+    return <small>Finish the earlier Library review first.</small>;
   function begin(destination?: Original) {
     setTarget(destination);
-    rename(title);
-    review({ kind, body, title, voice });
-    notify('');
+    review({
+      source: id,
+      copy: { kind, body, title, voice },
+      name: title,
+      pending: false,
+      message: '',
+    });
   }
   async function save() {
     if (
@@ -101,7 +165,7 @@ export function SaveProject({
       const result = await response.json();
       if (target ? result?.saved !== true : !result?.id || !result.parentId)
         throw Error();
-      review(null);
+      review((last) => ({ ...last, copy: undefined, name: '' }));
       notify(
         target
           ? 'Saved changes to “' + target.title + '”.'
@@ -162,7 +226,10 @@ export function SaveProject({
                 value={name}
                 disabled={pending}
                 maxLength={120}
-                onChange={(event) => rename(event.target.value)}
+                onChange={(event) => {
+                  const name = event.target.value;
+                  review((last) => ({ ...last, name }));
+                }}
               />
               <button
                 disabled={
@@ -179,8 +246,7 @@ export function SaveProject({
           <button
             disabled={pending}
             onClick={() => {
-              review(null);
-              notify('');
+              review({ name: '', pending: false, message: '' });
             }}
           >
             Cancel
@@ -211,7 +277,7 @@ export function SaveProject({
           </button>
         </>
       )}
-      {message && <small role="status">{message}</small>}
+      {mine && state.message && <small role="status">{state.message}</small>}
     </div>
   );
 }

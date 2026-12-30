@@ -1049,7 +1049,7 @@ Choose **Files & navigation** for direct instructions. Try “Open Library”, �
 
 #### Search Wikipedia
 
-With an indexed Wikipedia edition running in Kiwix Serve on Home, use **Offline Wikipedia** under Gyro or Books. Choose **Share Wikipedia** in Devices to enable this separately for a phone. Enter a search, choose an edition if needed, and select an article for a text view. Use **Next page** and **Previous page** to read a long article. **Back to results** keeps the search. Search again if a result expires. Home checks sharing on each page.
+With an indexed Wikipedia edition running in Kiwix Serve on Home, use **Offline Wikipedia** under Gyro or Books. Choose **Share Wikipedia** in Devices to enable this separately for a phone. Enter a search, choose an edition if needed, and select an article for a text view. Use **Next page** and **Previous page** to read a long article. **Back to results** keeps the search. If a page fails to load, try again from the same page. If Home replaces the edition, the old article and results disappear. Check the search text and choose **Search** again. A sharing refusal clears the search too. Home checks sharing on every page.
 
 #### Import and find favorites
 
@@ -1060,6 +1060,8 @@ Choose **Favorite** on an editable Library item to mark it across clients. Open 
 #### Visit and build together
 
 Two compatible phones can paste a direct or local invitation, connect and agree to work together in Builder. Blocking Builder leaves the call and messages open. On a phone, choose **Keep messages** or **Keep draft**, review the copy, name it, then choose **Save on this device**. Open **Saved visits** on that device to read or delete it. Copies stay on this device. Anyone using the app there can see them. Each device can keep 50 copies. The review shows up to 200 recent messages within the 48,000-byte limit. Your sent messages appear in saved copies only after delivery is confirmed. If the other device cannot send receipts, you can still keep received messages. Use a separate copy for a draft.
+
+In the personal Home browser, review a Library copy before saving it. If the other person leaves while you are naming the copy or waiting for a save, the chosen version stays in this visit. For **Save unconfirmed**, check your Library before retrying. **Keep the last Builder draft** lets you review later changes separately. Closing the visit discards any unsaved review.
 
 To continue in another visit, choose **Build together → Saved drafts**. Select a copy, check the draft and the recipient, then choose **Send invitation**. The other person sees the project type first. The draft is shared when they join. Your saved copy stays unchanged. To keep the next revision, save a new copy.
 

@@ -4,10 +4,31 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import atlas_apps
 from household_pair import calendar_pair, check_calendar, observe, review_result
 
 
 class HouseholdPairTests(unittest.TestCase):
+    @patch('atlas_apps.build_kit', return_value=Path('/kit'))
+    @patch('atlas_apps.run')
+    def test_atlas_keeps_only_the_source_location_and_failure_category(self, run, _kit):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            trial = work / 'trial'
+            trial.mkdir()
+            (trial / 'build.log').write_text('NavigationTests.swift:201:12: error: invitation text')
+            run.side_effect = RuntimeError('private note')
+            with self.assertRaises(RuntimeError) as error:
+                atlas_apps.observe(work, 'ios->desktop')
+            self.assertEqual(str(error.exception),
+                             'ios paired app check failed at PairedTests.swift line 201')
+            run.side_effect = RuntimeError(
+                '  File "/private/android-trial.py", line 745, in connected\nValueError: Expected private title')
+            with self.assertRaises(RuntimeError) as error:
+                atlas_apps.observe(work, 'android->desktop')
+            self.assertEqual(str(error.exception),
+                             'android paired app check failed at android-trial.py line 745 (unexpected screen)')
+
     @patch('household_pair.run')
     def test_previews_require_independent_owner_and_phone_observations(self, run):
         for target in ('android->desktop', 'ios->desktop'):

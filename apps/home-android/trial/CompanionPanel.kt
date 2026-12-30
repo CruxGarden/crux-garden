@@ -3,6 +3,7 @@ package garden.crux.home
 import android.app.Activity
 import android.text.InputFilter
 import android.widget.*
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal class CompanionPanel(
@@ -15,8 +16,7 @@ internal class CompanionPanel(
     private var generation = 0
     private var history: JSONObject? = null
     private var topic: JSONObject? = null
-    private var results: JSONObject? = null
-    private var edition = ""
+    private val offline = OfflineReader<JSONArray, JSONArray, JSONObject>()
     private var draft = ""
 
     init {
@@ -30,8 +30,7 @@ internal class CompanionPanel(
         generation++
         history = null
         topic = null
-        results = null
-        edition = ""
+        offline.clear()
         draft = ""
         notice.text = ""
         body.removeAllViews()
@@ -48,6 +47,14 @@ internal class CompanionPanel(
         if (op in listOf("plan","confirm","choose","send","saveReply")) packet.put("session",history?.getString("session"))
         args.forEach { packet.put(it.first,it.second) }
         val ticket = ++generation
+        val offset = if (offline.article != null) scroll.scrollY else null
+        fun showResponse(reply: JSONObject = JSONObject()) {
+            draw(reply)
+            // Preserve the reading position only when a page turn failed.
+            if (offset != null && !reply.has("article") && offline.article != null) scroll.post {
+                if (active && generation == ticket && offline.article != null) scroll.scrollTo(0, offset)
+            }
+        }
         notice.text = "Working…"
         refresh.isEnabled = false
         body.removeAllViews()
@@ -64,19 +71,24 @@ internal class CompanionPanel(
                             else "Ask the owner to share Gyro in Devices on Home."
                     } else notice.text = if (wiki) "Check your connection to Home."
                         else "Check History or Library before trying again."
-                    draw()
+                    showResponse()
                     return@runOnUiThread
                 }
-                if (reply.has("destination")) {
-                    visit(reply.getString("destination"))
-                    return@runOnUiThread
+                if (wiki) {
+                    offline.receive(reply.optBoolean("editionChanged"),
+                        reply.optString("edition").takeIf { it.isNotEmpty() }, reply.optJSONArray("editions"),
+                        reply.optJSONArray("hits"), reply.optJSONObject("article"))
+                } else {
+                    if (reply.has("destination")) {
+                        visit(reply.getString("destination"))
+                        return@runOnUiThread
+                    }
+                    if (reply.has("topics")) history = reply
+                    reply.optJSONObject("topic")?.let { topic = it; draft = "" }
+                    if (reply.has("message")) draft = ""
                 }
-                if (reply.has("topics")) history = reply
-                reply.optJSONObject("topic")?.let { topic = it; draft = "" }
-                if (reply.has("hits")) { results = reply; edition = reply.optString("edition") }
-                if (reply.has("message")) draft = ""
                 notice.text = reply.optString("error",reply.optString("message"))
-                draw(reply)
+                showResponse(reply)
             }
         }.start()
     }
@@ -93,7 +105,7 @@ internal class CompanionPanel(
         hint = if (wiki) "Search Wikipedia" else "Message or Library command"
         contentDescription = hint
         filters = arrayOf(InputFilter.LengthFilter(if (wiki) 160 else 2000))
-        setText(draft)
+        setText(if (wiki) offline.query else draft)
         body.addView(this)
     }
 
@@ -102,11 +114,11 @@ internal class CompanionPanel(
         body.removeAllViews()
         scroll.scrollTo(0,0)
         if (wiki) {
-            reply.optJSONObject("article")?.let { article ->
+            offline.article?.let { article ->
                 val page = article.optInt("page", 1)
                 val pages = article.optInt("pages", 1)
                 fun turn(to: Int) = send("article", "token" to article.getString("token"), "page" to to)
-                button("Back to results") { draw() }
+                button("Back to results") { offline.article = null; notice.text = ""; draw() }
                 line(article.getString("title"))
                 if (pages > 1) line("Page $page of $pages")
                 if (page > 1) button("Previous page") { turn(page - 1) }
@@ -116,18 +128,30 @@ internal class CompanionPanel(
             }
             val query = field()
             fun search() {
-                draft = query.text.toString().trim()
-                if (draft.isNotEmpty()) send("search","text" to draft,"edition" to edition)
+                val text = offline.query.trim()
+                if (text.isNotEmpty()) send("search","text" to text,"edition" to offline.edition)
+                else draw()
             }
             button("Search") { search() }
-            results?.optJSONArray("editions")?.let { books ->
+            offline.editions?.let { books ->
                 for (i in 0 until books.length()) {
                     val book = books.getJSONObject(i)
-                    if (book.getString("id") == edition) line(book.getString("title"))
-                    else button(book.getString("title")) { edition = book.getString("id"); search() }
+                    if (book.getString("id") == offline.edition) line(book.getString("title"))
+                    else button(book.getString("title")) { offline.edition = book.getString("id"); search() }
                 }
             }
-            results?.optJSONArray("hits")?.let { hits ->
+            val firstHit = body.childCount
+            query.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    if (query.parent !== body) return
+                    offline.query = s?.toString().orEmpty()
+                    if (offline.hits == null && body.childCount > firstHit)
+                        body.removeViews(firstHit, body.childCount - firstHit)
+                }
+            })
+            offline.hits?.let { hits ->
                 if (hits.length() == 0) line("No articles found.")
                 for (i in 0 until hits.length()) {
                     val hit = hits.getJSONObject(i)

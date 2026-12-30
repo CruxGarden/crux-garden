@@ -38,6 +38,7 @@
 		EC7888947979EA1AE8C102E7 /* GyroReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0349860A7294141878D39B /* GyroReview.swift */; };
 		ABA888947979EA1AE8C102B2 /* Understory.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D392 /* Understory.swift */; };
 		85A93A96461A46B4AE6CBBDF /* OrbitForest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 815D284A1E554C03919EEB6B /* OrbitForest.swift */; };
+		837A4C14D9604BDAA6F5B1AD /* OfflineReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B099DADA6D5C433BA3422DB3 /* OfflineReader.swift */; };
 		D74E9FA3BC0ECBDD1AF3CAD3 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F72B274597A8425C3C625A4 /* Foundation.framework */; };
 /* End PBXBuildFile section */
 
@@ -79,6 +80,7 @@
 		EC0349860A7294141878D39B /* GyroReview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GyroReview.swift; sourceTree = "<group>"; };
 		ACA349860A7294141878D392 /* Understory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Understory.swift; sourceTree = "<group>"; };
 		815D284A1E554C03919EEB6B /* OrbitForest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OrbitForest.swift; sourceTree = "<group>"; };
+		B099DADA6D5C433BA3422DB3 /* OfflineReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OfflineReader.swift; sourceTree = "<group>"; };
 		6F72B274597A8425C3C625A4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		E2193B1ADB46981781C9E4A4 /* sample.json */ = {isa = PBXFileReference; includeInIndex = 1; name = sample.json; path = "../../home-desktop/garden-view/sample.json"; sourceTree = "<group>"; };
 		ACA349860A7294141878D393 /* lighting.json */ = {isa = PBXFileReference; includeInIndex = 1; name = lighting.json; path = "../../home-scene/lighting.json"; sourceTree = "<group>"; };
@@ -153,6 +155,7 @@
 				EC0349860A7294141878D39B /* GyroReview.swift */,
 				ACA349860A7294141878D392 /* Understory.swift */,
 				815D284A1E554C03919EEB6B /* OrbitForest.swift */,
+				B099DADA6D5C433BA3422DB3 /* OfflineReader.swift */,
 				E2193B1ADB46981781C9E4A4 /* sample.json */,
 				ACA349860A7294141878D393 /* lighting.json */,
 				85A349860A7294141878D393 /* solar.json */,
@@ -312,6 +315,7 @@
 				EC7888947979EA1AE8C102E7 /* GyroReview.swift in Sources */,
 				ABA888947979EA1AE8C102B2 /* Understory.swift in Sources */,
 				85A93A96461A46B4AE6CBBDF /* OrbitForest.swift in Sources */,
+				837A4C14D9604BDAA6F5B1AD /* OfflineReader.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

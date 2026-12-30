@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from household_pair import build_kit
+from household_pair import build_kit, failure_location
 from probes import run
 
 
@@ -13,7 +13,7 @@ def observe(work, target):
     runtime = str(build_kit(work) / 'src/runtime')
     if target == 'web':
         report = run('node', '--test', '--test-reporter=tap',
-                     '--test-name-pattern=^(Atlas invitation scopes|An Atlas music invitation|Atlas app drafts|Web Atlas |Web note links|Atlas app commands)',
+                     '--test-name-pattern=^(Atlas invitation scopes|A private Library copy survives|An Atlas music invitation|Atlas app drafts|Web Atlas |Web note links|Atlas app commands)',
                      'tools/home-runtime/atlas-builder.test.cjs', HOME_RUNTIME=runtime)
         report += '\n' + run('node', '--test', '--test-reporter=tap',
                             '--test-name-pattern=^(Atlas saves, compares|Share Builder requires)',
@@ -30,7 +30,7 @@ def observe(work, target):
                                  ('Atlas app drafts', 'Web Atlas opens the same app')),
                 'atlas-collaboration': all(any(name in line for line in passed) for name in
                                            ('Atlas invitation scopes', 'An Atlas music invitation', 'Atlas app drafts',
-                                            'Confirmed peers opt into Builder')),
+                                            'Confirmed peers opt into Builder', 'A private Library copy survives')),
                 'visit-continuity': all(any(name in line for line in passed) for name in
                                         ('companion visits negotiate', 'mobile companions exchange')),
                 'atlas-views': all(any(name in line for line in passed) for name in
@@ -56,8 +56,9 @@ def observe(work, target):
         run(sys.executable, '-B', f'tools/parity/{client}-trial.py',
             timeout=810, GARDEN_PAIRED_RUNTIME=runtime, GARDEN_APPS_TRIAL='1',
             **{f'GARDEN_{client.upper()}_OUTPUT': str(folder)})
-    except (RuntimeError, subprocess.TimeoutExpired):
-        raise RuntimeError(f'{client} paired app check failed') from None
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        where = failure_location(client, folder, error)
+        raise RuntimeError(f'{client} paired app check failed{where}') from None
     return {'app-player': (folder / 'app-player.png').is_file(),
             'linked-app-author': (folder / 'app-author.png').is_file(),
             'linked-gyro-chat': all((folder / name).is_file() for name in ('gyro-chat.png', 'gyro-note.png')),

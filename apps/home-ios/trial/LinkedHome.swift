@@ -1847,7 +1847,7 @@ private struct CompanionReply: Decodable {
     let page, pages: Int?
   }
   let session, provider, model, message, destination, createdId, error, edition: String?
-  let cloud: Bool?
+  let cloud, editionChanged: Bool?
   let topics: [Topic]?
   let topic: Topic?
   let review: Review?
@@ -1869,9 +1869,7 @@ private struct PairedReader: View {
   @State private var topic: CompanionReply.Topic?
   @State private var proposal: CompanionReply?
   @State private var createdId: String?
-  @State private var results: CompanionReply?
-  @State private var article: CompanionReply.Article?
-  @State private var edition = ""
+  @State private var offline = OfflineReader<[CompanionReply.Edition], [CompanionReply.Hit], CompanionReply.Article>()
   @State private var message = ""
   @State private var text = ""
   @State private var share = false
@@ -1883,8 +1881,7 @@ private struct PairedReader: View {
     topic = nil
     createdId = nil
     proposal = nil
-    results = nil
-    article = nil
+    offline.clear()
     text = ""
     share = false
     message = ""
@@ -1904,6 +1901,12 @@ private struct PairedReader: View {
       do {
         let reply: CompanionReply = try await link.call(wiki ? "/api/offline" : "/api/gyro", body: packet)
         guard !Task.isCancelled else { return }
+        if wiki {
+          offline.receive(changed: reply.editionChanged == true, selected: reply.edition,
+                          books: reply.editions, results: reply.hits, page: reply.article)
+          message = reply.error ?? ""
+          return
+        }
         if let error = reply.error { message = error; return }
         if let id = reply.destination { visit(id); return }
         if reply.topics != nil { model = reply; topic = nil; text = "" }
@@ -1914,8 +1917,6 @@ private struct PairedReader: View {
           text = ""
         }
         if reply.review != nil || reply.choice != nil { proposal = reply }
-        if let selected = reply.edition { results = reply; edition = selected }
-        article = reply.article
       } catch LinkError.access {
         guard !Task.isCancelled else { return }
         clear()
@@ -1929,8 +1930,8 @@ private struct PairedReader: View {
   }
 
   @ViewBuilder private var encyclopedia: some View {
-    if let article {
-      Button("Back to results") { self.article = nil }
+    if let article = offline.article {
+      Button("Back to results") { offline.article = nil; message = "" }
       Text(article.title).font(.title2)
       if let token = article.token, let page = article.page, let pages = article.pages {
         Text("Page \(page) of \(pages)")
@@ -1943,15 +1944,15 @@ private struct PairedReader: View {
         Button("Next page") { send("article", ["token": token, "page": page + 1]) }
       }
     } else {
-      TextField("Search Wikipedia", text: $text).textFieldStyle(.roundedBorder)
-      if let editions = results?.editions {
-        Picker("Edition", selection: $edition) {
+      TextField("Search Wikipedia", text: $offline.query).textFieldStyle(.roundedBorder)
+      if let editions = offline.editions {
+        Picker("Edition", selection: $offline.edition) {
           ForEach(editions) { Text($0.title).tag($0.id) }
         }
       }
-      Button("Search") { send("search", ["text": text, "edition": edition]) }
-        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 160)
-      if edition == results?.edition, let hits = results?.hits {
+      Button("Search") { send("search", ["text": offline.query, "edition": offline.edition]) }
+        .disabled(offline.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || offline.query.utf16.count > 160)
+      if let hits = offline.hits {
         if hits.isEmpty { Text("No articles found.") }
         ForEach(hits, id: \.token) { hit in
           Button(hit.title) { send("article", ["token": hit.token]) }
@@ -2035,7 +2036,7 @@ private struct PairedReader: View {
         LazyVStack(alignment: .leading, spacing: 14) {
           if wiki { encyclopedia } else { conversation }
         }.disabled(pending != nil)
-      }.id(article.map { $0.page ?? 1 }).scrollDismissesKeyboard(.interactively)
+      }.id(offline.article.map { $0.page ?? 1 }).scrollDismissesKeyboard(.interactively)
     }.padding().foregroundStyle(style.color(\.ink)).background(style.color(\.panel))
       .buttonStyle(PlasmaButton(style: style))
       .onAppear { if !wiki { send("list") } }

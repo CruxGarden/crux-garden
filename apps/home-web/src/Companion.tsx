@@ -16,6 +16,7 @@ type Reply = {
   error?: string;
   message?: string;
   edition?: string;
+  editionChanged?: boolean;
   editions?: { id: string; title: string }[];
   hits?: { title: string; detail: string; token: string }[];
   article?: {
@@ -79,8 +80,14 @@ function Reader({
   const [share, consent] = useState(false);
   const page = article?.page ?? 1;
   const pages = article?.pages ?? 1;
-  const turnPage = (number: number) =>
-    request('article', { token: article?.token, page: number });
+  const [forward, setForward] = useState(false);
+  const turnPage = (number: number) => {
+    setForward(number > page);
+    void request('article', { token: article?.token, page: number });
+  };
+  // Put a failed turn beside its retry button, even on a long page.
+  const atEnd = !!article && forward && (busy || !!notice);
+  const status = <p role="status">{busy ? 'Working…' : notice}</p>;
 
   async function request(op: string, data: Record<string, unknown> = {}) {
     if (active.current) return;
@@ -119,6 +126,11 @@ function Reader({
       if (!res.ok) throw Error();
       const reply: Reply = await res.json();
       if (controller.signal.aborted) return;
+      if (wiki && reply.editionChanged) {
+        display(undefined);
+        list({});
+        select('');
+      }
       if (reply.error) return report(reply.error);
       if (reply.destination) {
         close();
@@ -162,7 +174,11 @@ function Reader({
   }
   useEffect(() => {
     if (wiki) {
-      if (!busy && (article || notice)) panel.current?.scrollTo(0, 0);
+      if (atEnd)
+        panel.current
+          ?.querySelector('[role="status"]')
+          ?.scrollIntoView({ block: 'nearest' });
+      else if (!busy && (article || notice)) panel.current?.scrollTo(0, 0);
       return;
     }
     const panelRoot = panel.current;
@@ -174,7 +190,7 @@ function Reader({
       const targets = panelRoot?.querySelectorAll('.companion-turn');
       targets?.[targets.length - 1]?.scrollIntoView({ block: 'start' });
     }
-  }, [wiki, topic, pending, notice, busy, article]);
+  }, [wiki, topic, pending, notice, busy, article, atEnd]);
   useEffect(() => {
     panel.current?.showModal();
     if (!wiki) void request('list');
@@ -195,7 +211,7 @@ function Reader({
         <h2>{wiki ? 'Offline Wikipedia' : (topic?.name ?? 'Gyro')}</h2>
         <button onClick={close}>Close</button>
       </div>
-      <p role="status">{busy ? 'Working…' : notice}</p>
+      {!atEnd && status}
       <fieldset disabled={busy}>
         {createdId && (
           <button
@@ -210,7 +226,13 @@ function Reader({
         {wiki ? (
           article ? (
             <>
-              <button onClick={() => display(undefined)}>
+              <button
+                onClick={() => {
+                  display(undefined);
+                  setForward(false);
+                  report('');
+                }}
+              >
                 Back to results
               </button>
               <h2>{article.title}</h2>
@@ -232,6 +254,7 @@ function Reader({
               {page < pages && (
                 <button onClick={() => turnPage(page + 1)}>Next page</button>
               )}
+              {atEnd && status}
             </>
           ) : (
             <>
@@ -245,7 +268,10 @@ function Reader({
                   aria-label="Search Wikipedia"
                   value={text}
                   maxLength={160}
-                  onChange={(e) => edit(e.target.value)}
+                  onChange={(e) => {
+                    edit(e.target.value);
+                    if (results.hits) list({ ...results, hits: undefined });
+                  }}
                 />
                 {results.editions && (
                   <select

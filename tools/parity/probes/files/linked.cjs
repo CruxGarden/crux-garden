@@ -41,16 +41,17 @@ async function main() {
   let offset = 0;
   Date.now = () => realNow() + offset;
   let articleReads = 0;
-  const readKiwix = kiwix(() => {
+  function readArticle() {
     articleReads++;
     return shores();
-  }, 'Mountain lake');
+  }
+  let edition = kiwix(readArticle, 'Mountain lake');
   const launch = () =>
     startHome(process.argv[2], process.argv[3], {
       loopbackPairing: true,
       ...(appsOnly && {
         access: () => 'drafts',
-        readKiwix,
+        readKiwix: (path) => edition(path),
         localInference: {
           discoverModels: async () => ['Fixture'],
           streamChat: async ({onText}) => { onText('Clear skies'); return 'Clear skies'; },
@@ -863,9 +864,13 @@ async function main() {
       assert.equal(gyro.location, 'Home');
       finished.subscribe(observeAddress);
       return appPath;
+    }], ['replace-books', () => {
+      assert.equal(articleReads, 4, 'Read the article, turn forward and back, then reopen it');
+      edition = kiwix(readArticle, 'New mountain lake', '12345678-89ab-cdef-0123-456789abcdef');
+      return 'ok';
     }], ['revoke-books', async () => {
       const [device] = (await api('devices')).devices;
-      assert.equal(articleReads, 4, 'Read the article, turn forward and back, then reopen it');
+      assert.equal(articleReads, 5, 'Open the replacement only after searching again');
       await api('devices', { op: 'offlineBooks', id: device.id, enabled: false });
       return 'ok';
     }]);
@@ -914,7 +919,7 @@ async function main() {
         if (appsOnly) {
           finished.unsubscribe(observeAddress);
           assert.equal(devices[0].offlineBooks, false);
-          assert.equal(articleReads, 4, 'Revoked page request never reached the local edition');
+          assert.equal(articleReads, 5, 'Revoked page request never reached the local edition');
           assert.ok(nameReads >= 2, 'Recheck the selected Gyro identity and path on open and Forward');
           assert.ok(addressReads >= 2, 'Resolve the same Gate and Graft on initial open and Forward');
           assert.deepEqual(writes, [], 'Review and Cancel must leave the Study light alone');

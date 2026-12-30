@@ -121,6 +121,15 @@ function paginate(text) {
 }
 function reader(get = local) {
   const offered = new Map();
+  function editionChanged(client, id) {
+    // Never follow a replacement silently or revive this client's old hits.
+    for (const [token, item] of offered)
+      if (item.client === client && item.book.id === id) offered.delete(token);
+    return {
+      editionChanged: true,
+      error: 'That edition changed. Search again to use an available edition.',
+    };
+  }
   return async function lookup(input, client, valid) {
     try {
       const { op, text, token } = input;
@@ -135,12 +144,9 @@ function reader(get = local) {
         const { page = 1 } = input;
         if (!Number.isSafeInteger(page) || page < 1) throw Error();
         const item = offered.get(token);
-        if (
-          !item ||
-          client !== item.client ||
-          !books.some((x) => x.id === item.book.id && x.path === item.book.path)
-        )
-          throw Error();
+        if (!item || client !== item.client) throw Error();
+        if (!books.some((x) => x.id === item.book.id && x.path === item.book.path))
+          return editionChanged(client, item.book.id);
         const html = await get(
           '/raw/' +
             item.book.path.slice(9) +
@@ -177,10 +183,7 @@ function reader(get = local) {
       const book = input.edition
         ? books.find((x) => x.id === input.edition)
         : books[0];
-      if (input.edition && !book)
-        return {
-          error: 'That edition changed. Reopen Wikipedia to choose another.',
-        };
+      if (input.edition && !book) return editionChanged(client, input.edition);
       if (!book)
         return { error: 'Set up an indexed Wikipedia edition on Home.' };
       if (typeof text !== 'string' || !text.trim() || text.length > 160)

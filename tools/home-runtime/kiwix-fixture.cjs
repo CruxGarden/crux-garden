@@ -12,10 +12,10 @@ function shores() {
   );
 }
 
-function kiwix(content = shores, title = 'Lake') {
+function kiwix(content = shores, title = 'Lake', id = '01234567-89ab-cdef-0123-456789abcdef') {
   return async (path) => {
     if (path.startsWith('/catalog/'))
-      return '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>urn:uuid:01234567-89ab-cdef-0123-456789abcdef</id><title>English</title><category>wikipedia</category><tags>_ftindex:yes</tags><link type="text/html" href="/content/encyclopedia" /></entry></feed>';
+      return `<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>urn:uuid:${id}</id><title>English</title><category>wikipedia</category><tags>_ftindex:yes</tags><link type="text/html" href="/content/encyclopedia" /></entry></feed>`;
     if (path.startsWith('/search?') && path.endsWith('&pattern=Lake'))
       return `<rss><channel><item><title>${title}</title><link>/content/encyclopedia/Lake</link></item></channel></rss>`;
     assert.equal(path, '/raw/encyclopedia/content/Lake');

@@ -248,7 +248,14 @@ test('Offline Wikipedia binds selections to one client and shows inert text from
     title: 'Lake',
     text: 'Sky & water',
   });
+  const previous = edition;
   edition = '12345678-89ab-cdef-0123-456789abcdef';
+  const stale = { op: 'search', text: 'Lake', edition: previous };
+  assert.equal((await read(article, 'other', active)).editionChanged, undefined);
+  assert.equal((await read(article, 'phone', active)).editionChanged, true);
+  assert.equal((await read(stale, 'phone', active)).editionChanged, true);
+  // Bringing back an old catalog must not revive the discarded selection.
+  edition = previous;
   assert.ok((await read(article, 'phone', active)).error);
   assert.equal(seen.filter((p) => p.startsWith('/raw/')).length, 1);
 });
@@ -419,9 +426,12 @@ test(
   { timeout: 45000 },
   async (t) => {
     const { visitBrowser, closeVisitBrowser } = require('./visit-fixtures.cjs');
+    let replaced = false;
+    const original = kiwix();
+    const replacement = kiwix(shores, 'New lake', '12345678-89ab-cdef-0123-456789abcdef');
     const { home } = await fixture(t, {
       access: () => 'drafts',
-      readKiwix: kiwix(),
+      readKiwix: (path) => (replaced ? replacement : original)(path),
     });
     const browser = await visitBrowser(t);
     t.after(() => closeVisitBrowser(browser));
@@ -447,6 +457,18 @@ test(
       .click();
     await button('Lake').click();
     await page.getByText('First shore', { exact: true }).waitFor();
+    // An interrupted turn should let readers retry from the same place.
+    await page.route('**/api/offline', (route) => route.abort(), { times: 1 });
+    await button('Next page').click();
+    const notice = page.getByText('Check your connection to Home.');
+    await notice.waitFor();
+    for (const control of [notice, button('Next page')]) {
+      assert.ok(await control.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const dialog = element.closest('dialog').getBoundingClientRect();
+        return rect.top >= dialog.top && rect.bottom <= dialog.bottom;
+      }), 'The failed turn and retry should be visible together');
+    }
     await button('Next page').click();
     await page.getByText('Page 2 of 2', { exact: true }).waitFor();
     await page.getByText('Second shore', { exact: true }).waitFor();
@@ -460,6 +482,21 @@ test(
     );
     await button('Lake').click();
     await page.getByText('First shore', { exact: true }).waitFor();
+    replaced = true;
+    await button('Next page').click();
+    await page.getByText('That edition changed. Search again to use an available edition.').waitFor();
+    assert.equal(await button('Back to results').count(), 0);
+    assert.equal(await button('Lake').count(), 0);
+    assert.equal(await page.getByLabel('Search Wikipedia').inputValue(), 'Lake');
+    const search = page.getByRole('dialog').getByRole('button', { name: 'Search', exact: true });
+    await search.click();
+    await button('New lake').waitFor();
+    await page.getByLabel('Search Wikipedia').fill('River');
+    assert.equal(await button('New lake').count(), 0);
+    await page.getByLabel('Search Wikipedia').fill('Lake');
+    await search.click();
+    await button('New lake').click();
+    await page.getByText('First shore', { exact: true }).waitFor();
     await page.route('**/api/offline', (route) =>
       route.fulfill({ status: 403 }),
     );
@@ -471,7 +508,7 @@ test(
       await page.getByText('First shore', { exact: true }).count(),
       0,
     );
-    assert.equal(await button('Lake').count(), 0);
+    assert.equal(await button('New lake').count(), 0);
     assert.equal(await page.getByLabel('Search Wikipedia').inputValue(), '');
   },
 );

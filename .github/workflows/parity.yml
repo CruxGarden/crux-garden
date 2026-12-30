@@ -70,6 +70,12 @@ jobs:
           "$RUNNER_TEMP/ios-review"
           kotlinc apps/home-android/trial/ReviewUpload.kt apps/home-android/tests/ReviewUploadCheck.kt -include-runtime -d "$RUNNER_TEMP/android-review.jar"
           java -jar "$RUNNER_TEMP/android-review.jar"
+      - name: Check offline reader recovery and revocation without devices
+        run: |
+          swiftc apps/home-ios/trial/OfflineReader.swift apps/home-ios/tests/OfflineReaderCheck.swift -o "$RUNNER_TEMP/ios-reader"
+          "$RUNNER_TEMP/ios-reader"
+          kotlinc apps/home-android/trial/OfflineReader.kt apps/home-android/tests/OfflineReaderCheck.kt -include-runtime -d "$RUNNER_TEMP/android-reader.jar"
+          java -jar "$RUNNER_TEMP/android-reader.jar"
       - name: Check paired Calendar count expiry and revocation without devices
         run: |
           swiftc apps/home-ios/trial/CalendarDueCount.swift apps/home-ios/tests/CalendarDueCountCheck.swift -o "$RUNNER_TEMP/ios-count"

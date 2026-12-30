@@ -40,7 +40,7 @@ import { VisitGroups } from './VisitGroups';
 import { useFamilyRelay } from './FamilyRelay';
 import { FamilyConnection, loadPass, type RelayPass } from './FamilyConnection';
 import type { WaitingTV } from './waitingTV';
-import { SaveProject, type Creation } from './SaveProject';
+import { SaveProject, VisitReview, type Creation } from './SaveProject';
 import { SessionBuilder } from './SessionBuilder';
 import { PeerCall } from './PeerCall';
 
@@ -987,30 +987,30 @@ export function Visit({
         />
       )}
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
-        ready &&
-        !interruption &&
-        blocked !== active && (
-          <SessionBuilder
-            recover={recover}
-            music={active.jam}
-            project={active.project}
-            token={token}
-            block={stopBuilder}
-            recipient={recipient}
-            inviteId={inviteId}
-          />
-        )}
-      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
-        (ready || endedOnOwner) &&
-        recovery && (
-          <details key={recovery.id} className="builder-recovery">
-            <summary>Keep the last Builder draft</summary>
-            <p>
-              Check the copy before leaving. The last changes may have reached
-              only one person.
-            </p>
-            <SaveProject token={token} {...recovery.draft} />
-          </details>
+        (ready || endedOnOwner) && (
+          <VisitReview token={token}>
+            {ready && !interruption && blocked !== active && (
+              <SessionBuilder
+                recover={recover}
+                music={active.jam}
+                project={active.project}
+                token={token}
+                block={stopBuilder}
+                recipient={recipient}
+                inviteId={inviteId}
+              />
+            )}
+            {recovery && (
+              <details key={recovery.id} className="builder-recovery">
+                <summary>Keep the last Builder draft</summary>
+                <p>
+                  Check the copy before leaving. The last changes may have reached
+                  only one person.
+                </p>
+                <SaveProject token={token} {...recovery.draft} />
+              </details>
+            )}
+          </VisitReview>
         )}
       {(ready || (endedOnOwner && lines.length > 0)) && (
         <div role="log" aria-label="Visit messages" ref={bottom}>
