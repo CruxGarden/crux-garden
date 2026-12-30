@@ -156,7 +156,7 @@ function companion({ chat, owner, run, changed }) {
             operation,
             name,
             ...(names || []),
-            folder && 'From: ' + folder,
+            folder && 'Folder: ' + folder,
             destinationParent && 'Destination: ' + destinationParent,
             value,
           ]

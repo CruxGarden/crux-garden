@@ -125,7 +125,8 @@ test(
     await input.fill('Create a note called Picnic: Bring apples.');
     await click('Files & navigation');
     await page
-      .getByText(/Bring apples/)
+      .locator('.companion-turn')
+      .filter({ hasText: 'Bring apples.' })
       .first()
       .waitFor();
     await click('Confirm change');

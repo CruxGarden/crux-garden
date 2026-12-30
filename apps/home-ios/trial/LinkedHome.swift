@@ -1990,7 +1990,8 @@ private struct PairedReader: View {
       HStack {
         Text(wiki ? "Offline Wikipedia" : topic?.name ?? "Gyro").font(.title2)
         Spacer()
-        Button("Close") { dismiss() }
+        Button("Done") { dismiss() }
+          .accessibilityIdentifier("readerDone")
       }
       if pending != nil { ProgressView() }
       if !message.isEmpty { Text(message) }

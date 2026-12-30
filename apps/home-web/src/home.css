@@ -1459,4 +1459,10 @@ dialog.atlas-editor {
 .atlas-editor textarea { resize: vertical; }
 
 .companion-turn { white-space: pre-wrap; overflow-wrap: anywhere; }
-.atlas-editor fieldset { border: none; min-width: 0; padding: 0; }
+.companion-heading { display: flex; align-items: center; gap: 1rem; justify-content: space-between; }
+.companion-heading h2 { margin-block: .5rem; overflow-wrap: anywhere; }
+.companion [role='status']:empty { margin: 0; }
+.companion button + button { margin-inline-start: .4rem; }
+.companion textarea { height: 5rem; }
+.companion details { margin-block-start: .75rem; }
+.companion summary { cursor: pointer; }

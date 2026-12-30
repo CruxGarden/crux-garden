@@ -156,7 +156,8 @@ final class NavigationTests: XCTestCase {
       chat.name = "gyro-chat"
       chat.lifetime = .keepAlways
       add(chat)
-      try tap("Close")
+      try tap("readerDone")
+      XCTAssertTrue(app.buttons["readerDone"].waitForNonExistence(timeout: 8))
       try tap("Go to")
       try tap("Open address")
       let path = app.alerts.textFields.firstMatch

@@ -117,7 +117,7 @@ function Reader({
         display(undefined);
       }
       if (reply.article) display(reply.article);
-      panel.current?.scrollTo(0, 0);
+      if (wiki || reply.topics) panel.current?.scrollTo(0, 0);
     } catch {
       if (!controller.signal.aborted)
         report(
@@ -133,6 +133,18 @@ function Reader({
     }
   }
   useEffect(() => {
+    if (wiki) return;
+    const panelRoot = panel.current;
+    if (notice || busy)
+      panelRoot
+        ?.querySelector('[role="status"]')
+        ?.scrollIntoView({ block: 'nearest' });
+    else if (topic || pending.review || pending.choice) {
+      const targets = panelRoot?.querySelectorAll('.companion-turn');
+      targets?.[targets.length - 1]?.scrollIntoView({ block: 'start' });
+    }
+  }, [wiki, topic, pending, notice, busy]);
+  useEffect(() => {
     panel.current?.showModal();
     if (!wiki) void request('list');
     return () => {
@@ -144,11 +156,14 @@ function Reader({
   return (
     <dialog
       ref={panel}
-      className="connections atlas-editor"
+      className="connections atlas-editor companion"
       onClose={close}
       aria-label={wiki ? 'Offline Wikipedia' : 'Gyro'}
     >
-      <button onClick={close}>Close</button>
+      <div className="companion-heading">
+        <h2>{wiki ? 'Offline Wikipedia' : (topic?.name ?? 'Gyro')}</h2>
+        <button onClick={close}>Close</button>
+      </div>
       <p role="status">{busy ? 'Working…' : notice}</p>
       <fieldset disabled={busy}>
         {wiki ? (
@@ -164,7 +179,6 @@ function Reader({
             </>
           ) : (
             <>
-              <h2>Offline Wikipedia</h2>
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -210,7 +224,6 @@ function Reader({
           )
         ) : (
           <>
-            <h2>{topic?.name ?? 'Gyro'}</h2>
             <button
               onClick={() => {
                 edit('');
@@ -280,6 +293,7 @@ function Reader({
                 <>
                   <textarea
                     aria-label="Message or Library command"
+                    placeholder="Ask Gyro or enter a Library command"
                     maxLength={2000}
                     value={text}
                     onChange={(e) => {
@@ -321,10 +335,18 @@ function Reader({
                   >
                     Files &amp; navigation
                   </button>
-                  <p>
-                    Try “Open Library” or “Create a note called Picnic: Bring
-                    apples.” You’ll review changes first.
-                  </p>
+                  <details>
+                    <summary>How to work with files</summary>
+                    <p>
+                      Type a request, then choose Files &amp; navigation. You’ll
+                      review any changes first.
+                    </p>
+                    <ul>
+                      <li>Open Library</li>
+                      <li>Create a note called Picnic: Bring apples.</li>
+                      <li>Show Picnic in Atlas</li>
+                    </ul>
+                  </details>
                 </>
               )
             )}
