@@ -296,6 +296,7 @@ async function startHome(
     loopbackPairing = false,
     scheduleFolderCheck = setInterval,
     localInference,
+    readKiwix,
     managedLocal,
     personalOpenAI,
     account,
@@ -436,7 +437,7 @@ async function startHome(
   );
   const originals = require('./original-reader.cjs').originalReader(owner, betweenItems);
   const companion = require('./gyro-companion.cjs').companion({ chat, owner, run, changed });
-  const offline = require('./offline-reader.cjs').reader();
+  const offline = require('./offline-reader.cjs').reader(readKiwix);
   const grants = serialQueue();
   function betweenItems(task) {
     if (!queue) return run(task);

@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { fixture } = require('./paired-fixture.cjs');
+const { kiwix, shores } = require('./kiwix-fixture.cjs');
 
 test('A paired phone continues owner chat and approves only its own Library changes', async (t) => {
   const instruction = 'Create a folder called News';
@@ -340,19 +341,46 @@ test('Revoking Gyro mid-answer prevents saving a late response or granting acces
   await result;
   assert.deepEqual((await phone.send('/api/gyro', { op: 'list' })).topics, []);
 });
+
 function encyclopedia(content) {
   const {
     reader,
   } = require('../../apps/home-desktop/garden-view/offline-reader.cjs');
-  return reader(async (path) => {
-    if (path.startsWith('/catalog/'))
-      return '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>urn:uuid:01234567-89ab-cdef-0123-456789abcdef</id><title>English</title><category>wikipedia</category><tags>_ftindex:yes</tags><link type="text/html" href="/content/encyclopedia" /></entry></feed>';
-    if (path.startsWith('/search?'))
-      return '<rss><channel><item><title>Lake</title><link>/content/encyclopedia/Lake</link></item></channel></rss>';
-    assert.equal(path, '/raw/encyclopedia/content/Lake');
-    return content();
-  });
+  return reader(kiwix(content));
 }
+
+test('Offline Wikipedia on a read-only phone needs its own grant and rejects old selections after sharing again', async (t) => {
+  let reads = 0;
+  const { home, pair } = await fixture(t, {
+    readKiwix: kiwix(() => {
+      reads++;
+      return shores();
+    }),
+  });
+  await home.chat({ op: 'off' });
+  const phone = await pair('Reader', false);
+  const read = (packet, status) => phone.send('/api/offline', packet, status);
+  const search = { op: 'search', text: 'Lake' };
+  await read(search, 403);
+  await phone.allow('offlineBooks', true);
+  await phone.send('/api/gyro', { op: 'list' }, 403);
+  const { hits } = await read(search);
+  const request = { op: 'article', token: hits[0].token };
+  assert.match((await read(request)).article.text, /^First shore/);
+  const next = { ...request, page: 2 };
+  assert.match((await read(next)).article.text, /^Second shore/);
+  await phone.allow('offlineBooks', false);
+  await read(next, 403);
+  await phone.allow('offlineBooks', true);
+  assert.ok((await read(next)).error);
+  assert.equal(reads, 2);
+  const fresh = await read(search);
+  assert.notEqual(fresh.hits[0].token, request.token);
+  assert.equal(
+    (await read({ ...next, token: fresh.hits[0].token })).article.page,
+    2,
+  );
+});
 
 test('Offline Wikipedia pages past the excerpt, validates every turn and keeps Unicode intact', async () => {
   const body = 'x'.repeat(11999) + '🌊'.repeat(90000) + ' the end';
@@ -391,7 +419,10 @@ test(
   { timeout: 45000 },
   async (t) => {
     const { visitBrowser, closeVisitBrowser } = require('./visit-fixtures.cjs');
-    const { home } = await fixture(t, { access: () => 'drafts' });
+    const { home } = await fixture(t, {
+      access: () => 'drafts',
+      readKiwix: kiwix(),
+    });
     const browser = await visitBrowser(t);
     t.after(() => closeVisitBrowser(browser));
     const page = await browser.newPage({
@@ -399,24 +430,6 @@ test(
       deviceScaleFactor: 0.35,
     });
     page.setDefaultTimeout(8500);
-    const read = encyclopedia(
-      () =>
-        '<p>First shore</p><p>' +
-        'lake '.repeat(2397) +
-        '</p><p>Second shore</p><p>' +
-        'water '.repeat(500) +
-        '</p>',
-    );
-    let revoked = false;
-    await page.route('**/api/offline', async (route) => {
-      if (revoked) return route.fulfill({ status: 403 });
-      const json = await read(
-        route.request().postDataJSON(),
-        'browser',
-        () => true,
-      );
-      await route.fulfill({ json });
-    });
     const button = (name) =>
       page.getByRole('button', { name, exact: true }).first();
     await page.goto(home.url);
@@ -447,7 +460,9 @@ test(
     );
     await button('Lake').click();
     await page.getByText('First shore', { exact: true }).waitFor();
-    revoked = true;
+    await page.route('**/api/offline', (route) =>
+      route.fulfill({ status: 403 }),
+    );
     await button('Next page').click();
     await page
       .getByText('Ask the owner to share Wikipedia in Devices on Home.')

@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 30 · Media resume and companion checks.** Browser, iPhone and Android now keep up to 32 positions per session. Reloading a verified original can restore the position without starting playback. [Scope and remaining trials](ROADMAP.md#december-30-cross-platform-review) · [Parity assignments](tools/parity/BASELINE.md). There are 244 required assignments. The 12 strict web Atlas checks, five web Files checks, 12 phone Files logic checks, five original-access checks, both native compilers and iPhone simulator tour passed. The phone tour used a simulated model and local Kiwix responses. It opened the saved reply in Atlas, returned to Gyro, turned pages, reopened results and checked access withdrawal. Phone position tests cover logic, with decoding still to exercise on devices. The Android tour is running separately. No combined matrix sign-off.
+
+The local browser run passed 55 of 60, including the original hosted regressions. Five later cold starts failed before the first action. All five passed in the eight-case rerun after separating initial Files readiness from interaction timing. The 21 web peer checks passed. Clean install and workspace verification passed, as did 44 desktop Python tests. No merge, release, physical trial or PR #11 change.
+
 **December 30 · Return to a shared draft.** In a new phone visit choose **Build together → Saved drafts**, review one copy and invite again. A dropped visit keeps local review open. Unsent text and unconfirmed messages stay out of the saved conversation. See [the walkthrough](apps/home-desktop/README.md#visit-and-build-together) and [the decision](docs/adr/0117-atlas-collaboration.md#resuming-a-visit-on-a-phone). Two Chromium peers exercised a rejected send, lost receipt, new visit, consent, editing, interruption and draft recovery. The Swift and Kotlin archive checks and both bundled phone entry checks passed. Native transport passed in both directions on loopback. The planned unrelated-network case keeps the strict pair gate open. No physical call or release.
 
 **December 30 · TV startup and web Atlas.** The generated TV call notice used unsupported Label padding. The device scene failed at Home.qml line 863 before the fix. With per-edge padding, Qt 6.9.3 on macOS passed device controls, startup recovery with AI Off and companion checks on arm64 and x86_64. Basic and Fusion kept the same notice dimensions. In the bundled browser, distinct React keys prevent a duplicate Builder editor after Find. One Files toolbar keeps the last location visible at 320 pixels. CI runs the two software-rendered browser suites in sequence. All previously failing scenarios passed locally. Hosted Linux and physical TVs need separate evidence. Keep PR #11 and releases separate.
@@ -1484,6 +1488,21 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 **Later.** Let people design, save and share their own Moods through deeper editing in the Mood Builder. Keep the shared Theme Tokens and Mood package model intact. A simpler launch surface should preserve the existing ability to edit, export and import those values. Keep legibility, focus and reduced motion available in every configuration.
 
 ## Home MVP completion plan
+
+### December 30 cross-platform review
+
+Use the [required assignments](tools/parity/BASELINE.md) and [test guide](tools/parity/README.md) together. A check in the plan describes an obligation. Only a result on the tested revision counts as evidence.
+
+| Household workflow | Where it works | What still needs a trial |
+| --- | --- | --- |
+| Find and edit Library work | Desktop, local browser and authorized phones can navigate Atlas, edit notes, use Favorites and open supported originals. Earlier note text, imports and originals have separate phone grants. | Real phone file pickers, large imports and hardware decoders. |
+| Read and resume | Web and paired readers page through long local Wikipedia articles. Browser and phone players keep up to 32 positions within one session after authorized reads. Desktop keeps its own verified playback history across launches. | Real editions and codec coverage on household devices. |
+| Talk to Gyro | Home owns model selection, permissions and history. Companions can save a reviewed reply and open the resulting note by identity. Offline reading works with AI Off. | Real model and microphone trials require consent. |
+| Visit and build | Personal desktop opens Connect in its browser for collaborative editing with owner review. Phones can edit a shared draft during a visit, review a local copy and invite again. Personal app editing on a paired phone needs Share Builder. | Calls and transfers between actual devices on unrelated networks, recovery and relay consent. |
+| Operate the computer | Installed game launch, system installation, credential setup and desktop project replacement stay on the owning Home. TV calls keep personal chats and saved drafts off the shared screen. | Remote-only TV and controller journeys on installed systems. |
+
+Live Connect chat and saved local copies cover the visit workflow. [Persistent account messaging](parity/features/messages.json) remains proposed. Release qualification, distribution, hosted services and any changes to PR #11 are separate.
+
 
 **December 27 · [Saved contacts](apps/home-desktop/README.md#return-call-without-a-service).** Implemented remote naming, per-contact ringing, silencing, forgetting and authenticated callback in the TV helper. [ADR 0114](docs/adr/0114-garden-visits.md) records the consent boundary, mobile scope and browser differences. [Parity](tools/parity/README.md#direct-contacts-and-ringing) tracks the native logic and phone transport. An installed run of this revision and two independent homes still need evidence.
 

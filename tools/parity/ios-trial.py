@@ -135,7 +135,7 @@ def main():
                    "lighting-Midnight", "lighting-Local time", "lighting-Night",
                    "weather-Snow", "weather-Clear", "atlas-detail"}
     if runtime and apps_only:
-        pending = {"app-player", "app-author", "note-history", "gyro-review", "gyro-chat"}
+        pending = {"app-player", "app-author", "note-history", "gyro-review", "gyro-chat", "gyro-note", "offline-reading"}
     elif runtime and preview_only:
         pending = {"file-preview"}
     elif runtime and access_only:

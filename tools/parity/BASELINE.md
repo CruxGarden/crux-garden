@@ -4,17 +4,17 @@ This table records **required checks**. See the [run guide](README.md) for evide
 A dash means there is no assignment here. A phone-to-Home test runs separately from a phone-only check.
 Unassigned proposals are listed for review. They contribute no passes.
 
-## 240 required checks
+## 244 required checks
 
 | Client or connection | Required |
 | --- | ---: |
 | Android | 21 |
-| Android → Desktop | 27 |
+| Android → Desktop | 28 |
 | Desktop | 72 |
 | iOS | 21 |
 | iOS → Android | 1 |
-| iOS → Desktop | 27 |
-| Web | 71 |
+| iOS → Desktop | 28 |
+| Web | 73 |
 
 ## [Join a TV visit from a phone](../../parity/features/assisted-visits.json)
 
@@ -33,6 +33,9 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-atlas-apps-13 · library-access | ui | – | yes | – | – | – |
 | AC-atlas-apps-14 · linked-gyro-chat | pair | – | – | – | – | android->desktop, ios->desktop |
 | AC-atlas-apps-15 · offline-reading | ui | – | yes | – | – | – |
+| AC-atlas-apps-16 · linked-offline-reading | pair | – | – | – | – | android->desktop, ios->desktop |
+| AC-atlas-apps-17 · atlas-collaboration | ui | – | yes | – | – | – |
+| AC-atlas-apps-18 · visit-continuity | ui | – | yes | – | – | – |
 | AC-atlas-apps-2 · app-player | pair | – | – | – | – | android->desktop, ios->desktop |
 | AC-atlas-apps-3 · atlas-views | ui | – | yes | – | – | – |
 | AC-atlas-apps-4 · saved-versions | ui | – | yes | – | – | – |

@@ -159,6 +159,54 @@ final class NavigationTests: XCTestCase {
       try tap("Save reply as note")
       try tap("Confirm change")
       XCTAssertTrue(app.staticTexts["Library updated."].waitForExistence(timeout: 8))
+      try tap("Open in Atlas")
+      XCTAssertTrue(app.buttons["readerDone"].waitForNonExistence(timeout: 8))
+      XCTAssertTrue(app.staticTexts["Gyro reply"].firstMatch.waitForExistence(timeout: 8))
+      XCTAssertTrue(app.buttons["Show in folder"].waitForExistence(timeout: 8))
+      let savedReply = XCTAttachment(screenshot: app.screenshot())
+      savedReply.name = "gyro-note"
+      savedReply.lifetime = .keepAlways
+      add(savedReply)
+      try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Talk to Gyro"].waitForExistence(timeout: 8))
+      try tap("Offline Wikipedia")
+      let search = app.textFields["Search Wikipedia"]
+      XCTAssertTrue(search.waitForExistence(timeout: 8))
+      search.tap()
+      search.typeText("Lake")
+      try tap("Search")
+      try tap("Mountain lake")
+      XCTAssertTrue(app.staticTexts["Page 1 of 2"].waitForExistence(timeout: 8))
+      func turnPage() throws {
+        let next = app.buttons["Next page"]
+        for _ in 0..<16 {
+          if next.exists && next.isHittable { break }
+          app.swipeUp(velocity: .fast)
+        }
+        try tap("Next page")
+      }
+      try turnPage()
+      XCTAssertTrue(app.staticTexts["Page 2 of 2"].waitForExistence(timeout: 8))
+      let secondShore = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Second shore")).firstMatch
+      XCTAssertTrue(secondShore.waitForExistence(timeout: 8))
+      let article = XCTAttachment(screenshot: app.screenshot())
+      article.name = "offline-reading"
+      article.lifetime = .keepAlways
+      add(article)
+      try tap("Previous page")
+      XCTAssertTrue(app.staticTexts["Page 1 of 2"].waitForExistence(timeout: 8))
+      try tap("Back to results")
+      XCTAssertTrue(search.waitForExistence(timeout: 8))
+      XCTAssertEqual(search.value as? String, "Lake")
+      try tap("Mountain lake")
+      XCTAssertTrue(app.staticTexts["Page 1 of 2"].waitForExistence(timeout: 8))
+      _ = try await step("revoke-books")
+      try turnPage()
+      XCTAssertTrue(app.staticTexts["Ask the owner to share Wikipedia in Devices on Home."].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.buttons["Back to results"].exists)
+      XCTAssertFalse(app.buttons["Mountain lake"].exists)
+      XCTAssertTrue(search.waitForExistence(timeout: 8))
+      XCTAssertNotEqual(search.value as? String, "Lake")
       try tap("readerDone")
       XCTAssertTrue(app.buttons["readerDone"].waitForNonExistence(timeout: 8))
       try tap("Go to")

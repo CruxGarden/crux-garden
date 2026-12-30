@@ -111,7 +111,7 @@
       "level": "pair",
       "require": ["ios->desktop", "android->desktop"],
       "test": "linked-gyro-chat",
-      "expect": "With explicit permission, ask Home a question from Gyro and reopen the saved answer by title. Review and save the reply as a note. Home checks the conversation and verifies that only the answer appears in the Library.",
+      "expect": "With explicit permission, ask Home a question from Gyro and reopen the saved answer by title. Review and save the reply as a note. Open it in Atlas and go Back to Gyro. Home checks the conversation and verifies that only the answer appears in the Library.",
       "expected": true
     },
     {
@@ -120,6 +120,30 @@
       "require": ["web"],
       "test": "offline-reading",
       "expect": "Turn pages of a long offline Wikipedia article in both directions and return to the search. Read past 90,000 characters without splitting Unicode pairs. Reject invalid pages, cross-device access and withdrawn permission.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-16",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "linked-offline-reading",
+      "expect": "Open a shared offline article on the paired phone. Turn forward, go back, return to the search results and reopen. Withdraw access on Home and refuse the next page before reading the source.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-17",
+      "level": "ui",
+      "require": ["web"],
+      "test": "atlas-collaboration",
+      "expect": "Two personal Homes invite from Atlas. Share only after joining, freeze reviewed edits, preserve the original identity, keep a separate guest copy and check private play state and independent music parts.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-18",
+      "level": "ui",
+      "require": ["web"],
+      "test": "visit-continuity",
+      "expect": "Run the shared phone visit page between two Chromium peers. Review and reopen a saved draft with fresh consent, block further invitations and keep chatting. After a lost receipt and disconnect, keep unsent text and uncertain messages out of the saved conversation. Check explicit file transfers and both directions of text.",
       "expected": true
     }
   ]

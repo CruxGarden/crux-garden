@@ -714,7 +714,44 @@ def connected(runtime, screen):
             action('Forecast', wait_for_text('Forecast'))
             action('Save reply as note', screen('gyro-chat', 'Clear skies', 'Save reply as note'))
             action('Confirm change', wait_for_text('Confirm change'))
-            action('Close', wait_for_text('Library updated.'))
+            action('Open in Atlas', wait_for_text('Library updated.'))
+            action('Back', screen('gyro-note', 'Gyro reply', 'Save version'))
+            action('Offline Wikipedia', wait_for_text('Talk to Gyro'))
+            action('Search Wikipedia', wait_for_text('Search Wikipedia'))
+            call('shell', 'input', 'text', 'Lake')
+            action('Search', wait_for_text('Lake'))
+            action('Mountain lake', wait_for_text('Mountain lake'))
+
+            def turn_page():
+                # Scroll the full page with normal flings. Don't tap while it
+                # is still moving or assume any fixed number of text lines.
+                for _ in range(16):
+                    call('shell', 'input', 'swipe', '520', '1880', '520', '420', '95')
+                    time.sleep(.55)
+                    visible = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+                    if any(n['text'] == 'Next page' for n in visible):
+                        action('Next page', visible)
+                        return
+                raise ValueError('Could not reach Next page')
+
+            wait_for_text('Page 1 of 2')
+            turn_page()
+            second = screen('offline-reading', 'Page 2 of 2', 'Previous page')
+            if not any(n['text'].startswith('Second shore') for n in second):
+                raise ValueError('Missing second page text')
+            action('Previous page', second)
+            action('Back to results', wait_for_text('Page 1 of 2'))
+            results = wait_for_text('Mountain lake')
+            if not any(n['text'] == 'Lake' and n['class'].endswith('EditText') for n in results):
+                raise ValueError('Wikipedia lost the search')
+            action('Mountain lake', results)
+            wait_for_text('Page 1 of 2')
+            owner.step('revoke-books')
+            turn_page()
+            denied = wait_for_text('Ask the owner to share Wikipedia in Devices on Home.')
+            if any(n['text'] in ('Lake', 'Mountain lake', 'Back to results') for n in denied):
+                raise ValueError('Wikipedia retained content after access was withdrawn')
+            action('Close', denied)
             wait_for_text('Ask about Smart Home')
             def open_address(path):
                 action('Go to', wait_for_text('Go to'))

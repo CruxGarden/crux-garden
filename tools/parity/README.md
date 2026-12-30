@@ -8,7 +8,11 @@ upstream and the Home requirements, adapters and SDK setup here.
 
 ### Builder apps across clients
 
-The **atlas-apps** checks now include a paired Gyro exchange. A disposable Home injects a simulated local model. Each phone sends a question, opens History and reads back the saved response. Each phone reviews the answer and saves it as a note. The final check compares the actual Home transcript and verifies the Library copy contains only the answer. Web opens the saved reply through the confirmation in Gyro, returns through Atlas and runs a file command. Paired HTTPS checks verify distinct IDs for two notes with the same title, alongside upload, favorites and Gyro permission checks. The offline reading check uses a local Kiwix fixture. It verifies in-browser page changes and return to search results. The Home check reconstructs over 100,000 UTF-16 units of text, including emoji, and rejects invalid pages, a different device and withdrawn permission during reading. Home reads at most 4 MiB of source per request and serves up to 12,000 UTF-16 units per page. Selections expire after ten minutes of inactivity or eviction from the 256-entry list. A passing fixture does not measure real inference, speech, codecs or physical device performance.
+The **atlas-apps** checks use a disposable Home with a simulated local model. Each phone sends a question, reopens the answer from History, reviews it and saves it as a note. **Open in Atlas** must reach that note and **Back** must return to Gyro. Home checks the transcript and verifies the Library copy contains only the answer. Web also returns from Atlas to run a file command. Paired HTTPS checks distinguish two notes with the same title by ID and verify upload, favorites and Gyro permissions.
+
+Web and both phones search a synthetic local Wikipedia edition, turn a page forward and back, return to the same search and reopen the article. Each phone loses its Wikipedia grant before the next page. The phone must clear the article, results and query, and Home must refuse the request before reading the source. The web trial simulates that refusal. Paired HTTPS checks show that read-only access works with AI off and that granting access again requires a fresh search. Home reconstructs over 100,000 UTF-16 units of text, including emoji, and rejects invalid pages, a different device and withdrawn permission during reading. Home reads at most 4 MiB of source per request and serves up to 12,000 UTF-16 units per page. Selections expire after ten minutes of inactivity or eviction from the 256-entry list. These fixtures leave real inference, speech, codecs and physical device performance unverified.
+
+AC-atlas-apps-17 uses two personal Homes in Chromium for reviewed edits to an original, a guest copy, private play and shared music. AC-atlas-apps-18 exercises the isolated phone visit page with two Chromium peers and a simulated device archive. Both are web assignments. Swift and Android archive checks and the native transport tests cover separate layers. Neither web result certifies a phone call on hardware.
 
 Use the SDK and Home runtime setup below. Each check uses temporary Homes. The WebRTC exercise needs Chromium and the paired tests need the corresponding simulator or emulator.
 
@@ -173,8 +177,10 @@ For the separate paired UI trials, choose **Weather** beside Lighting. Check the
 - **Swift iOS** typechecks against the iPhoneOS SDK with Xcode. The model runs
   on macOS. **Kotlin Android** runs the model on the JVM. Install a JDK and
   kotlinc or set KOTLINC to Android Studio's compiler shell script.
-- Mobile clients still need screens and device tests. [Messaging](../../parity/features/messages.json)
-  is planned. Use synthetic accounts for its delivery and privacy tests.
+- Paired UI trials exercise the SwiftUI and Android screens with disposable Homes.
+  [Persistent account messaging](../../parity/features/messages.json) remains a proposal.
+  Connect uses live invitations and explicitly saved local copies. It has no account
+  inbox with automatic thread storage or replay across visits.
 
 ## Garden navigation on phones
 
@@ -749,6 +755,12 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 ## Check Garden visits
 
 ### Files and previews
+
+AC-personal-files-9 reopens a 17 MiB silent WAV at its last position in the local browser with a fresh stream URL. It verifies paused playback, Start over, completion and stream cleanup. AC-personal-files-12 runs the position model used by each phone reader. Check that the same item resumes at 12 seconds, a new revision starts at zero, completion clears the entry and access withdrawal invalidates a late close. These logic checks do not exercise the device decoder.
+
+```sh
+npm run --silent parity -- check --feature personal-files --level logic --target ios --target android --strict
+```
 
 Run `npm run parity -- check --feature personal-files --target web --level ui --strict` to cover saved Note copies and on-demand Office text and silent media through the local browser. Run `npm run parity -- check --feature files-preview --target 'ios->desktop' --level pair --strict` on a simulator host or substitute `'android->desktop'` for the emulator. Use one mobile trial at a time. The phone must show the refusal, display approved text and image content, and clear the preview after withdrawal. From Apps, the phone opens Music, Films, Books and Photos separately. Searching Music for a movie title must return no matches. Back and Forward must restore the filtered list and the tool. The three synthetic audio, movie and book filenames exercise discovery only. The text and PNG exercise actual preview access. The disposable owner independently records denied, approved and revoked checks without logging contents.
 

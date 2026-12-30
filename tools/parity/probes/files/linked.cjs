@@ -5,6 +5,7 @@ const { randomBytes } = require('node:crypto');
 const { channel } = require('node:diagnostics_channel');
 const { join } = require('node:path');
 const assert = require('node:assert/strict');
+const { kiwix, shores } = require('../../../home-runtime/kiwix-fixture.cjs');
 const { startHome } = require(join(process.argv[2], 'home.cjs'));
 
 async function main() {
@@ -21,11 +22,17 @@ async function main() {
   const realNow = Date.now;
   let offset = 0;
   Date.now = () => realNow() + offset;
+  let articleReads = 0;
+  const readKiwix = kiwix(() => {
+    articleReads++;
+    return shores();
+  }, 'Mountain lake');
   const launch = () =>
     startHome(process.argv[2], process.argv[3], {
       loopbackPairing: true,
       ...(appsOnly && {
         access: () => 'drafts',
+        readKiwix,
         localInference: {
           discoverModels: async () => ['Fixture'],
           streamChat: async ({onText}) => { onText('Clear skies'); return 'Clear skies'; },
@@ -802,7 +809,8 @@ async function main() {
       const [device] = (await api('devices')).devices;
       assert.ok(device.edit && !device.noteVersions && !device.appliances);
       await grantStudy(device);
-      assert.ok(!device.gyroChat);
+      assert.ok(!device.gyroChat && !device.offlineBooks);
+      await api('devices', { op: 'offlineBooks', id: device.id, enabled: true });
       await home.chat({op:'models', provider:'lmstudio'});
       assert.ok((await home.chat({op:'connect', provider:'lmstudio', model:'Fixture'})).connected);
       await api('devices', {op:'gyroChat', id:device.id, enabled:true});
@@ -814,6 +822,11 @@ async function main() {
       assert.equal(gyro.location, 'Home');
       finished.subscribe(observeAddress);
       return appPath;
+    }], ['revoke-books', async () => {
+      const [device] = (await api('devices')).devices;
+      assert.equal(articleReads, 4, 'Read the article, turn forward and back, then reopen it');
+      await api('devices', { op: 'offlineBooks', id: device.id, enabled: false });
+      return 'ok';
     }]);
     let pending = false;
     control.on('request', async (req, res) => {
@@ -859,6 +872,8 @@ async function main() {
         );
         if (appsOnly) {
           finished.unsubscribe(observeAddress);
+          assert.equal(devices[0].offlineBooks, false);
+          assert.equal(articleReads, 4, 'Revoked page request never reached the local edition');
           assert.ok(nameReads >= 2, 'Recheck the selected Gyro identity and path on open and Forward');
           assert.ok(addressReads >= 2, 'Resolve the same Gate and Graft on initial open and Forward');
           assert.deepEqual(writes, [], 'Review and Cancel must leave the Study light alone');
