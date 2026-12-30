@@ -1063,7 +1063,7 @@ Two compatible phones can paste a direct or local invitation, connect and agree 
 
 To continue in another visit, choose **Build together → Saved drafts**. Select a copy, check the draft and the recipient, then choose **Send invitation**. The other person sees the project type first. The draft is shared when they join. Your saved copy stays unchanged. To keep the next revision, save a new copy.
 
-If the other person leaves or the connection drops, review the conversation and **Last shared draft** before closing. Copy any **Unsent draft** you want to keep. **Delivery unknown** means the other person might have received the message. Neither kind of message goes into a saved conversation. Closing the visit clears unsaved work.
+If the other person leaves or the connection drops while you’re reviewing a draft, your chosen version and private copy name stay on screen. Save or cancel that review first. Then open **Last shared draft** to check any later edits before closing. Copy any **Unsent draft** you want to keep. **Delivery unknown** means the other person might have received the message. Neither kind of message goes into a saved conversation. Closing the visit clears unsaved work.
 
 Keep Home open on the phone to receive a saved direct call. Android also offers a short notification-backed wait. Do not rely on ringing with the app closed or the phone locked.
 

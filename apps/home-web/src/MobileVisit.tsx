@@ -184,23 +184,19 @@ export function MobileVisit({
             <button onClick={block}>Turn off Builder for this visit</button>
           </details>
         ))}
-      {/* An invitation may arrive before the file channel's hello.
-          Keep the listeners ready inside the hidden section. */}
-      {!ended && !blocked && (
-        <SessionBuilder
-          music={peer.jam}
-          project={peer.project}
-          recipient={visitor}
-          recover={recover}
-          block={block}
-        />
-      )}
-      {last && (
-        <details className="visit-recovery">
-          <summary>Last shared draft</summary>
-          <MobileCopy creation={last} />
-        </details>
-      )}
+      <MobileCopy last={last}>
+        {/* An invitation may arrive before the file channel's hello.
+            Keep the listeners ready inside the hidden section. */}
+        {!ended && !blocked && (
+          <SessionBuilder
+            music={peer.jam}
+            project={peer.project}
+            recipient={visitor}
+            recover={recover}
+            block={block}
+          />
+        )}
+      </MobileCopy>
     </section>
   );
 }

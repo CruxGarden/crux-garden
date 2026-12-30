@@ -566,21 +566,39 @@ test(
     await click(next, 'Join Builder');
     await content(next).waitFor();
     assert.equal(await content(next).inputValue(), 'Opening together');
+    // A local review belongs to the visit. Closing the remote editor must
+    // not silently replace it with the last edit or save anything.
+    const visitTitle = await next.getByLabel('Project title').inputValue();
+    await click(fresh, 'Keep draft');
+    const privateName = 'Private first version';
+    await fresh.getByLabel('Saved copy name').fill(privateName);
+    assert.equal(await next.getByLabel('Saved copy name').count(), 0);
+    assert.equal(await next.getByLabel('Project title').inputValue(), visitTitle);
     await content(next).fill('Another chapter');
     await fresh.waitForFunction(
       () => document.querySelector('textarea[aria-label="Project content"]')?.value === 'Another chapter',
     );
+    assert.equal(await next.getByLabel('Project title').inputValue(), visitTitle);
     await click(next, 'Leave visit');
     await fresh.getByText('Visit ended', { exact: true }).waitFor();
+    assert.equal(await fresh.getByLabel('Saved copy name').count(), 1);
+    assert.equal(await fresh.getByLabel('Saved copy name').inputValue(), privateName);
+    assert.equal(copies.size, 1);
+    await click(fresh, 'Save on this device');
+    await fresh.getByText(/Saved on this device/).waitFor();
+    const reviewed = [...copies.values()][1];
+    assert.equal(reviewed.name, privateName);
+    assert.equal(reviewed.snapshot.creation.body, 'Opening together');
     await fresh.getByText('Last shared draft').click();
     await click(fresh, 'Keep draft');
     await fresh.getByText('Another chapter', { exact: true }).waitFor();
     await click(fresh, 'Cancel');
-    assert.equal(copies.size, 1);
+    assert.equal(copies.size, 2);
     assert.equal([...copies.values()][0].snapshot.creation.body, 'Opening together');
     await fresh.close();
     await next.close();
     const dialer = await open(false);
+    assert.equal(await dialer.getByLabel('Saved copy name').count(), 0);
     await click(dialer, 'Direct visit');
     await click(dialer, 'Add another TV');
     await click(dialer, 'Enter direct code');

@@ -1,4 +1,11 @@
-import { createContext, useContext, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { ProjectSnapshot } from './AtlasInvitation';
 import type { Creation } from './SaveProject';
 
@@ -52,17 +59,43 @@ const bytes = (value: unknown) =>
   new TextEncoder().encode(JSON.stringify(value)).length;
 const limit = 48000;
 
+// The editor can disappear when either peer leaves. Keep one private draft
+// review in the visit, separate from chat and the latest shared revision.
+const DraftContext = createContext<((creation: Creation) => void) | null>(null);
+
+export function KeepDraft({
+  creation,
+  locked,
+}: {
+  creation: Creation;
+  locked?: boolean;
+}) {
+  const begin = useContext(DraftContext);
+  if (!begin) return null;
+  return (
+    <button disabled={locked} onClick={() => begin(creation)}>
+      Keep draft
+    </button>
+  );
+}
+
 export function MobileCopy(
   props:
     | { lines: Line[]; delivered: number }
-    | { creation: Creation; locked?: boolean },
+    | { children: ReactNode; last?: Creation },
 ) {
   const [review, setReview] = useState<{ id: string; snapshot: Snapshot }>();
   const [name, rename] = useState('');
   const archive = useArchive();
   const [pending, busy] = useState(false);
   const [status, notify] = useState('');
-  function begin() {
+  const area = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!review) return;
+    area.current?.focus({ preventScroll: true });
+    area.current?.scrollIntoView({ block: 'nearest' });
+  }, [review]);
+  function begin(creation?: Creation) {
     notify('');
     let snapshot: Snapshot;
     if ('lines' in props) {
@@ -85,10 +118,11 @@ export function MobileCopy(
       snapshot = { messages: messages.reverse() };
       rename('Conversation');
     } else {
-      snapshot = { creation: props.creation };
+      if (!creation) return;
+      snapshot = { creation };
       if (bytes(snapshot) > limit)
         return notify('This draft is too large to save on the phone.');
-      rename(props.creation.title.trim().slice(0, 80) || 'Our project');
+      rename(creation.title.trim().slice(0, 80) || 'Our project');
     }
     setReview({ id: crypto.randomUUID(), snapshot });
   }
@@ -105,13 +139,17 @@ export function MobileCopy(
       busy(false);
     }
   }
-  return (
-    <div className="builder-copy" data-review={!!review || undefined}>
-      {!review ? (
-        <button disabled={'locked' in props && props.locked} onClick={begin}>
-          {'lines' in props ? 'Keep messages' : 'Keep draft'}
-        </button>
-      ) : (
+  const panel = (
+    <div
+      className="builder-copy"
+      data-review={!!review || undefined}
+      ref={area}
+      tabIndex={-1}
+    >
+      {!review && 'lines' in props && (
+        <button onClick={() => begin()}>Keep messages</button>
+      )}
+      {review && (
         <>
           <p>
             Save only this copy on this device? Anyone using the app here can
@@ -145,6 +183,19 @@ export function MobileCopy(
       )}
       {status && <p role="status">{status}</p>}
     </div>
+  );
+  if ('lines' in props) return panel;
+  return (
+    <DraftContext.Provider value={review ? null : begin}>
+      {props.children}
+      {!review && props.last && (
+        <details className="visit-recovery">
+          <summary>Last shared draft</summary>
+          <KeepDraft creation={props.last} />
+        </details>
+      )}
+      {(review || status) && panel}
+    </DraftContext.Provider>
   );
 }
 

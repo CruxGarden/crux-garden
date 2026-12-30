@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { MobileCopy } from './MobileArchive';
+import { KeepDraft } from './MobileArchive';
 import type { Voice } from './jam';
 import {
   ownerRequest,
@@ -47,7 +47,7 @@ export function SaveProject({
   }, [copy, target]);
   if (typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__)
     return (
-      <MobileCopy creation={{ kind, title, body, voice }} locked={locked} />
+      <KeepDraft creation={{ kind, title, body, voice }} locked={locked} />
     );
   if (!token) return null;
   function begin(destination?: Original) {

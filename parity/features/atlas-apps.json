@@ -143,7 +143,7 @@
       "level": "ui",
       "require": ["web"],
       "test": "visit-continuity",
-      "expect": "Run the shared phone visit page between two Chromium peers. Review and reopen a saved draft with fresh consent, block further invitations and keep chatting. When a receipt is lost or unsupported, keep unconfirmed text out of the saved conversation. Preserve the first received message even if it arrives before the greeting. Check explicit file transfers and both directions of text.",
+      "expect": "Run the shared phone visit page between two Chromium peers. Review and reopen a saved draft with fresh consent, block further invitations and keep chatting. When a receipt is lost or unsupported, keep unconfirmed text out of the saved conversation. Preserve the first received message even if it arrives before the greeting. Keep a pending local draft review and its private name through a disconnect, separately from the final shared edit. Save only on confirmation. Check explicit file transfers and both directions of text.",
       "expected": true
     }
   ]
