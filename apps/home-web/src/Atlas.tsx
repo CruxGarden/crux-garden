@@ -591,7 +591,7 @@ export function Atlas({
         <OriginalPreview item={item} token={token} revision={revision} />
       )}
       {meta ? (
-        <dl className="facts" key={item.id}>
+        <dl className="facts" key={'facts:' + item.id}>
           <dt>Kind</dt>
           <dd>
             {matches

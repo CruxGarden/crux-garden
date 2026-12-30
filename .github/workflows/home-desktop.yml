@@ -95,7 +95,8 @@ jobs:
           export HOME_RUNTIME="$RUNNER_TEMP/kit/src/runtime"
           node --jitless --test apps/home-desktop/garden-view/visit-transport.test.cjs
           node --test tools/home-runtime/companion.test.cjs tools/home-runtime/paired-library.test.cjs
-          node --test tools/home-runtime/browser.test.cjs tools/home-runtime/atlas-builder.test.cjs
+          # Both suites draw Plasma on the runner's software GPU.
+          node --test --test-concurrency=1 tools/home-runtime/browser.test.cjs tools/home-runtime/atlas-builder.test.cjs
           node --test --test-concurrency=1 apps/home-web/tests/*.test.cjs
           node --test tools/home-runtime/household-access.test.cjs
           TV_PILOT_BIN="$RUNNER_TEMP" node --test tools/home-runtime/tv-connect-server.test.cjs tools/home-runtime/tv-gardens.test.cjs tools/home-runtime/tv-installed.test.cjs tools/home-runtime/tv-pilot.test.cjs

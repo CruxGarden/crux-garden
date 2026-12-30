@@ -611,7 +611,7 @@
 +        anchors.top: parent.top
 +        anchors.topMargin: win.height*.04
 +        text: "Incoming TV call · Return Home to review"
-+        horizontalPadding: 20; verticalPadding: 10
++        padding: 10; leftPadding: 20; rightPadding: 20
 +        background: ControlFrost { bright:false; resting:true; mood:win.finishColors
 +            keyboard:false; hovered:false; pressed:false }
 +        color: background.ink

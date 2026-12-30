@@ -732,75 +732,75 @@ function App() {
           </nav>
           <div className="panes" inert={saving && !editing}>
             <section aria-label="Files" hidden={!!draft}>
-              {!exploring && (
-                <div className="actions">
-                  {!atlas && back && <button onClick={back}>Back</button>}
-                  {!atlas && forward && (
-                    <button onClick={forward}>Forward</button>
-                  )}
-                  <button className="primary" onClick={() => create(false)}>
-                    New Crux
-                  </button>
-                  <button onClick={() => create(true)}>New Garden</button>
-                  {!atlas && !term && folder?.canCreate && (
-                    <>
-                      <input
-                        hidden
-                        key={folder.id + ':' + garden.revision}
-                        ref={pickerInput}
-                        type="file"
-                        multiple
-                        onChange={e => {
-                          const files = Array.from(e.currentTarget.files ?? []);
-                          e.currentTarget.value = '';
-                          if (files.length)
-                            void importFiles(async () => files.map(file => ({ file, path: file.name })));
-                        }}
-                      />
-                      <button disabled={saving || uploading} onClick={() => pickerInput.current?.click()}>
-                        Import files
-                      </button>
-                    </>
-                  )}
-                  <Trash
-                    token={key}
-                    revision={garden.revision}
-                    restore={(row, revision) =>
-                      edit({
-                        ...row,
-                        op: 'restore',
-                        text: '',
-                        garden: false,
-                        revision,
-                      })
-                    }
-                  />
-                  {(['undo', 'redo'] as const).map((op) => {
-                    const action = history?.[op];
-                    return action ? (
-                      <button
-                        key={op}
-                        disabled={saving || uploading}
-                        onClick={() =>
-                          void submit({ op, revision: garden.revision })
-                        }
-                      >
-                        {op === 'undo' ? 'Undo' : 'Redo'} {changeNames[action]}
-                      </button>
-                    ) : null;
-                  })}
-                </div>
-              )}
-              {mediaTitle ? (
-                <div className="actions">
-                  <strong>{mediaTitle}</strong>
-                  <button onClick={() => search('')}>Clear filter</button>
-                </div>
-              ) : (
-                <div className="actions">
+              <div className="actions">
+                {!exploring && (
+                  <>
+                    {!atlas && back && <button onClick={back}>Back</button>}
+                    {!atlas && forward && (
+                      <button onClick={forward}>Forward</button>
+                    )}
+                    <button className="primary" onClick={() => create(false)}>
+                      New Crux
+                    </button>
+                    <button onClick={() => create(true)}>New Garden</button>
+                    {!atlas && !term && folder?.canCreate && (
+                      <>
+                        <input
+                          hidden
+                          key={folder.id + ':' + garden.revision}
+                          ref={pickerInput}
+                          type="file"
+                          multiple
+                          onChange={e => {
+                            const files = Array.from(e.currentTarget.files ?? []);
+                            e.currentTarget.value = '';
+                            if (files.length)
+                              void importFiles(async () => files.map(file => ({ file, path: file.name })));
+                          }}
+                        />
+                        <button disabled={saving || uploading} onClick={() => pickerInput.current?.click()}>
+                          Import files
+                        </button>
+                      </>
+                    )}
+                    <Trash
+                      token={key}
+                      revision={garden.revision}
+                      restore={(row, revision) =>
+                        edit({
+                          ...row,
+                          op: 'restore',
+                          text: '',
+                          garden: false,
+                          revision,
+                        })
+                      }
+                    />
+                    {(['undo', 'redo'] as const).map((op) => {
+                      const action = history?.[op];
+                      return action ? (
+                        <button
+                          key={op}
+                          disabled={saving || uploading}
+                          onClick={() =>
+                            void submit({ op, revision: garden.revision })
+                          }
+                        >
+                          {op === 'undo' ? 'Undo' : 'Redo'} {changeNames[action]}
+                        </button>
+                      ) : null;
+                    })}
+                  </>
+                )}
+                {mediaTitle ? (
+                  <>
+                    <strong>{mediaTitle}</strong>
+                    <button onClick={() => search('')}>Clear filter</button>
+                  </>
+                ) : (
                   <button onClick={() => search('is:favorite', true)}>Favorites</button>
-                </div>
-              )}
+                )}
+              </div>
               <input
                 type="search"
                 aria-label={mediaTitle ? 'Search ' + mediaTitle : 'Search Files'}

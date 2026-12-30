@@ -376,6 +376,16 @@ test(
   },
 );
 
+// Keep full CSS viewports and the live scene, with the same software GPU
+// budget as the paired checks. The dedicated Plasma test uses native scale.
+const interactive = { reducedMotion: 'reduce', deviceScaleFactor: 0.35 };
+
+async function openHome(page, home) {
+  await page.goto(home.url);
+  // Cold shader compilation is separate from the interaction budget.
+  await button(page, 'Atlas').waitFor({ timeout: 30000 });
+}
+
 test(
   'Web Atlas opens the same app from Apps and Library and restores its route',
   { timeout: 45000 },
@@ -389,12 +399,9 @@ test(
     await owner.pin(original.id);
     const browser = await visitBrowser(t);
     t.after(() => closeVisitBrowser(browser));
-    const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 0.5 });
+    const page = await browser.newPage(interactive);
     page.setDefaultTimeout(6500);
-    await page.goto(owner.home.url);
-    // Initial Plasma compilation can outlast an ordinary interaction on
-    // software rendering hosts. Wait for startup without repeating input.
-    await button(page, 'Atlas').waitFor({ timeout: 30000 });
+    await openHome(page, owner.home);
     await click(page, 'Atlas');
     const places = page.getByRole('group', { name: 'Places', exact: true });
     await click(places, 'Apps');
@@ -486,15 +493,11 @@ test(
     }
     const browser = await visitBrowser(t);
     t.after(() => closeVisitBrowser(browser));
-    const page = await browser.newPage({
-      reducedMotion: 'reduce',
-      deviceScaleFactor: 0.5,
-    });
+    const page = await browser.newPage(interactive);
     page.setDefaultTimeout(6500);
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(owner.home.url);
-    await button(page, 'Atlas').waitFor({ timeout: 30000 });
+    await openHome(page, owner.home);
     await click(page, 'Atlas');
     const atlas = page.getByRole('region', { name: 'Atlas' });
     const places = atlas.getByRole('group', { name: 'Places', exact: true });
@@ -623,13 +626,9 @@ test(
     }
     const browser = await visitBrowser(t);
     t.after(() => closeVisitBrowser(browser));
-    const page = await browser.newPage({
-      reducedMotion: 'reduce',
-      deviceScaleFactor: 0.5,
-    });
+    const page = await browser.newPage(interactive);
     page.setDefaultTimeout(6000);
-    await page.goto(home.url);
-    await button(page, 'Atlas').waitFor({ timeout: 30000 });
+    await openHome(page, home);
     await click(page, 'Atlas');
     const atlas = page.getByRole('region', { name: 'Atlas', exact: true });
     await click(atlas, 'Browse');
@@ -698,10 +697,9 @@ test('Web note links show the current icon and name, open Atlas and return to th
   assert.ifError(destination.error);
   const browser = await visitBrowser(t);
   t.after(() => closeVisitBrowser(browser));
-  const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 0.5 });
+  const page = await browser.newPage(interactive);
   page.setDefaultTimeout(8000);
-  await page.goto(home.url);
-  await button(page, 'Atlas').waitFor({ timeout: 30000 });
+  await openHome(page, home);
   await click(page, 'Research log');
   await click(page, 'Edit note');
   await click(page, 'Add link');
@@ -745,9 +743,9 @@ test('Web Atlas builds an app, edits the same Crux and manages its shortcut', { 
   const owner = await profile(t);
   const browser = await visitBrowser(t);
   t.after(() => closeVisitBrowser(browser));
-  const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 0.5 });
+  const page = await browser.newPage(interactive);
   page.setDefaultTimeout(8000);
-  await page.goto(owner.home.url);
+  await openHome(page, owner.home);
   await click(page, 'Atlas');
   const places = page.getByRole('group', { name: 'Places', exact: true });
   await click(places, 'Apps');
@@ -763,6 +761,10 @@ test('Web Atlas builds an app, edits the same Crux and manages its shortcut', { 
   const [project] = await owner.projects();
   assert.equal(project.title, 'Field trip');
   assert.equal((await owner.read(project.id)).body, '# Sky\n= Birds');
+  // Inserting and removing the finder must not leave a stale editor in Meta.
+  await click(page, 'Find in Atlas');
+  await click(page, 'Cancel search');
+  assert.equal(await page.getByRole('group', { name: 'Builder', exact: true }).count(), 1);
   await click(page, 'Add to Apps');
   await button(page, 'Remove from Apps').waitFor();
   await click(places, 'Apps');
@@ -843,9 +845,9 @@ test('Web Atlas centers a tag on just its matches and returns to Meta', { timeou
   assert.equal(drop.status, 201);
   const browser = await visitBrowser(t);
   t.after(() => closeVisitBrowser(browser));
-  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  const page = await browser.newPage(interactive);
   page.setDefaultTimeout(8000);
-  await page.goto(home.url);
+  await openHome(page, home);
   const atlas = page.getByRole('region', { name: 'Atlas', exact: true });
   await click(page, 'Atlas');
   await click(atlas, 'Browse');
@@ -890,9 +892,9 @@ test('Web Atlas shows a file on page two and returns to the filtered graph', { t
   const target = second.items.find(row => row.id === second.shelf.ids.at(-1));
   const browser = await visitBrowser(t);
   t.after(() => closeVisitBrowser(browser));
-  const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 1040, height: 620 } });
+  const page = await browser.newPage({ ...interactive, viewport: { width: 1040, height: 620 } });
   page.setDefaultTimeout(8000);
-  await page.goto(home.url);
+  await openHome(page, home);
   const atlas = page.getByRole('region', { name: 'Atlas', exact: true });
   const search = page.getByLabel('Search Files', { exact: true });
   await search.fill(target.title);
@@ -943,10 +945,9 @@ test('Web Atlas rechecks a named result after a move without opening a namesake'
   await create(await create(studio, 'Notes', true), 'Workshop', false);
   const browser = await visitBrowser(t);
   t.after(() => closeVisitBrowser(browser));
-  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  const page = await browser.newPage(interactive);
   page.setDefaultTimeout(8000);
-  await page.goto(home.url);
-  await button(page, 'Atlas').waitFor({ timeout: 30000 });
+  await openHome(page, home);
   await click(page, 'Atlas');
   const atlas = page.getByRole('region', { name: 'Atlas', exact: true });
   await click(atlas, 'Find in Atlas');
@@ -1011,9 +1012,9 @@ test('Web Atlas opens tools only by installed role and explicit user action', { 
   assert.ok(drop.ok, String(drop.status));
   const browser = await visitBrowser(t);
   t.after(() => closeVisitBrowser(browser));
-  const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 0.5 });
+  const page = await browser.newPage(interactive);
   page.setDefaultTimeout(8000);
-  await page.goto(home.url);
+  await openHome(page, home);
   const files = page.getByRole('region', { name: 'Files' });
   const atlas = page.getByRole('region', { name: 'Atlas', exact: true });
   const links = page.getByRole('group', { name: 'Note links' });
