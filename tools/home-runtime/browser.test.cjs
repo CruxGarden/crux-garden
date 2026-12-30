@@ -10,6 +10,13 @@ const fs = require('node:fs'),
 // Software WebGL on headless runners can spend an action timeout drawing
 // full-resolution Plasma. The separate scene test retains native resolution.
 const interactive = { deviceScaleFactor: 0.35 };
+
+async function openFiles(page, home) {
+  await page.goto(home.url);
+  // As in Atlas, separate cold scene startup from the first interaction.
+  await page.getByRole('button', { name: 'New Garden', exact: true }).waitFor({ timeout: 30000 });
+}
+
 test('browser keeps the local edit across conflicts and refreshes desktop updates', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-browser-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -24,7 +31,7 @@ test('browser keeps the local edit across conflicts and refreshes desktop update
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.setDefaultTimeout(6500);
-    await page.goto(home.url);
+    await openFiles(page, home);
     const button = (name) =>
       page.getByRole('button', { name, exact: true }).click();
     await button('New Garden');
@@ -112,7 +119,7 @@ test('Devices explains a profile mismatch without displaying old names', async (
   home = await open();
   const page = await browser.newPage(interactive);
   page.setDefaultTimeout(8000);
-  await page.goto(home.url);
+  await openFiles(page, home);
   await page.getByRole('button', { name: 'Devices' }).click();
   await page.getByText(/Pair each phone again/).waitFor();
   assert.equal(await page.getByText('Other owner phone').count(), 0);
@@ -143,8 +150,7 @@ test('mixed drops stop before conflicts and verify a retry even if Home loses th
     reducedMotion: 'reduce',
   });
   page.setDefaultTimeout(8000);
-  await page.goto(home.url);
-  await page.getByText('New Garden').waitFor();
+  await openFiles(page, home);
   const session = await page.context().newCDPSession(page);
   let posts = 0;
   const prompts = [];
@@ -232,8 +238,7 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   });
   const page = await browser.newPage(interactive);
   page.setDefaultTimeout(8000);
-  await page.goto(home.url);
-  await page.getByText('New Garden').waitFor();
+  await openFiles(page, home);
   page.on('dialog', (dialog) => dialog.accept());
   const dataTransfer = await page.evaluateHandle(() => {
     const data = new DataTransfer();
@@ -1133,8 +1138,7 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(home.url);
-  await page.getByText('New Garden').waitFor();
+  await openFiles(page, home);
   await page.getByLabel('Lighting').selectOption('Night');
   await page.locator('main[data-light=night]').waitFor();
   const scene = await page
@@ -1256,8 +1260,7 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(home.url);
-  await page.getByText('New Garden').waitFor();
+  await openFiles(page, home);
   await page.getByLabel('Lighting').selectOption('Midnight');
   await page.locator('main[data-light=midnight]').waitFor();
   const scene = await page.locator('canvas.understory').elementHandle();
@@ -2873,7 +2876,7 @@ async function audibleCalendar(t) {
   async function calendar() {
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
-    await page.goto(home.url);
+    await openFiles(page, home);
     await page.getByRole('button', { name: /^Calendar/ }).click();
     await page.getByText('No upcoming items.').waitFor();
     return page;
@@ -3200,8 +3203,7 @@ test('Files preview plays verified local audio and video only on request', async
     if (req.url().endsWith('/api/visit-file'))
       reads.push(req.postDataJSON().name);
   });
-  await page.goto(home.url);
-  await page.getByText('New Garden').waitFor();
+  await openFiles(page, home);
   const doc = fs.readFileSync(
     join(
       process.env.HOME_RUNTIME,
@@ -3363,8 +3365,7 @@ test('Files preview shows inert code and small images in Files and Atlas Meta', 
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('dialog', (d) => d.accept());
-  await page.goto(home.url);
-  await page.getByText('New Garden').waitFor();
+  await openFiles(page, home);
   const code = '<img src="/should-never-load"><script>throw Error()</script>';
   const dataTransfer = await page.evaluateHandle((html) => {
     const data = new DataTransfer();
@@ -3447,7 +3448,7 @@ test('Files history reverses saved changes, preserves typing undo and stops at a
     }
   });
   const button = (name) => page.getByRole('button', { name, exact: true });
-  await page.goto(home.url);
+  await openFiles(page, home);
   await button('New Crux').click();
   await page.getByLabel('Name').fill('Leaf');
   await page.getByLabel('Note').fill('First verse');
@@ -3522,7 +3523,7 @@ async function activityCalendar(t) {
 
 test('Calendar retries an uncertain Gyro timer only after review, preserving the original countdown', async (t) => {
   const { home, agenda, page } = await activityCalendar(t);
-  await page.goto(home.url);
+  await openFiles(page, home);
   const button = (name) => page.getByRole('button', { name, exact: true });
   await button('Calendar').click();
   const writes = [];
@@ -3583,7 +3584,7 @@ test('Month view follows active and finished deliveries from Activity', async (t
     { title: 'Afternoon tea' },
   );
   const before = await agenda({ op: 'list' });
-  await page.goto(home.url);
+  await openFiles(page, home);
   await page.getByRole('button', { name: /^Calendar/ }).click();
   const dialog = page.getByRole('dialog');
   const button = (name) => dialog.getByRole('button', { name, exact: true });
@@ -3643,7 +3644,7 @@ test('Month view opens the next date from skipped activity without changing the 
     title: 'Weekend walk',
     at: Date.now() + 2 * 86400000,
   });
-  await page.goto(home.url);
+  await openFiles(page, home);
   const button = (name) => page.getByRole('button', { name, exact: true });
   await button('Calendar').click();
   await button('Activity').click();
@@ -3771,7 +3772,7 @@ test('Month view and Agenda filter by Home’s due state without changing delive
   ])
     await agenda({ op: 'add', kind, title, at: base + minutes * 60000 });
   const before = await agenda({ op: 'list' });
-  await page.goto(home.url);
+  await openFiles(page, home);
   await page.getByRole('button', { name: /^Calendar/ }).click();
   const dialog = page.getByRole('dialog');
   const button = (name) => dialog.getByRole('button', { name, exact: true });
@@ -4386,7 +4387,7 @@ test('Files saves a verified note copy from search and cancels stale downloads',
   const copy = button('Save a copy');
   const text =
     'First line\n🌱 A garden in 雨\n<script>throw Error()</script>\n';
-  await page.goto(home.url);
+  await openFiles(page, home);
   await button('New Crux').click();
   await page.getByLabel('Name').fill('Garden sketch.html');
   await page.getByLabel('Note').fill(text);
