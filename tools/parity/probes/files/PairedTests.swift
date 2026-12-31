@@ -240,6 +240,7 @@ final class NavigationTests: XCTestCase {
       try tap("Graph")
       try tap("Go to")
       try tap("Apps")
+      XCTAssertTrue(app.staticTexts["Apps"].waitForExistence(timeout: 8))
       try tap("Go to")
       try tap("Night sky")
       XCTAssertTrue(app.buttons["Via Apps"].waitForExistence(timeout: 8))
@@ -496,8 +497,14 @@ final class NavigationTests: XCTestCase {
           throw NSError(domain: stage, code: 1)
         }
       }
-      edit.tap()
-      edit.typeText("Fog")
+      func prepend(_ prefix: String, to original: String) throws {
+        try requireDraft(original, stage: "Loaded note")
+        // The centre of the three-line editor can put the caret after
+        // the text. Choose the start of the first line, then type once.
+        edit.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.15)).tap()
+        edit.typeText(prefix)
+      }
+      try prepend("Fog", to: "Silver")
       try requireDraft("FogSilver", stage: "Entered draft")
       XCUIDevice.shared.press(.home)
       app.activate()
@@ -514,8 +521,7 @@ final class NavigationTests: XCTestCase {
       XCTAssertTrue(app.staticTexts["Golden"].waitForExistence(timeout: 10))
       try tap("Edit note")
       XCTAssertTrue(edit.waitForExistence(timeout: 5))
-      edit.tap()
-      edit.typeText("Forest")
+      try prepend("Forest", to: "Golden")
       try requireDraft("ForestGolden", stage: "Updated draft")
       try tap("Save")
       XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))
@@ -595,6 +601,7 @@ final class NavigationTests: XCTestCase {
       try await pair("history")
       XCTAssertFalse(app.buttons["linkedBack"].exists)
       try tap("Dewdrop")
+      XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 10))
       try tap("Details")
       XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 10))
       _ = try await step("revoke-history")

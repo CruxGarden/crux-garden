@@ -153,7 +153,7 @@ class InstalledPair(unittest.TestCase):
             tv = self.ui["Screen"](Path(scratch), Mock(), controller)
             def check(name, pattern, *args, **kwargs):
                 if name == "Apps":
-                    self.assertRegex("Visit\nfamily", pattern)
+                    self.assertRegex("Connect", pattern)
                     self.assertNotRegex("Home", pattern)
                     self.assertNotRegex("Library", pattern)
                     self.assertNotRegex("Apps", pattern)

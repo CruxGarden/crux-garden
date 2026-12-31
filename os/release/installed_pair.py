@@ -148,7 +148,7 @@ class Screen:
 
     def home(self, saved):
         if not saved:
-            self.expect('Welcome', r'Welcome to Crux Garden|Explore Home', timeout=180)
+            self.expect('Welcome', r'\bWelcome\b|Explore Home', timeout=180)
             self.press('down', 'down', 'down', 'ret')
         else:
             # The breadcrumb shows only Home at startup. Right moves
@@ -159,7 +159,7 @@ class Screen:
                 time.sleep(2)
                 self.press('right')
                 try:
-                    self.expect('Apps', r'Visit\s*family', timeout=24)
+                    self.expect('Apps', r'\bConnect\b', timeout=24)
                     break
                 except MissingScreen:
                     if attempt == 5 or self.process.poll() is not None:

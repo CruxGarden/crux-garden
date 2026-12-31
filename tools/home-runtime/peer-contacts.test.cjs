@@ -1639,7 +1639,7 @@ test(
                     url = await page.getByLabel('One-time TV link').inputValue();
                   }
                   await button(page, 'Use Home app').click();
-                  await page.getByText('Open Apps → Visit family in Home.').waitFor();
+                  await page.getByText('Open Apps → Connect in Home.').waitFor();
                   assert.equal(await page.getByLabel('One-time TV link').count(), 0);
                   assert.ok(actions.includes('home'));
                   assert.equal(actions.includes('link'), !direct);
@@ -1855,7 +1855,7 @@ test(
             await b.waitForFunction(() => window.alerts.length === 1);
             assert.deepEqual(await b.evaluate(() => window.alerts), [
               {
-                title: 'Crux Garden',
+                title: 'Visit',
                 settings: { body: 'A visit request is waiting.', silent: true },
                 closed: false,
               },
@@ -2187,7 +2187,7 @@ test(
                 assert.deepEqual(offers, []);
                 const enable = async (stage) => {
                   await button(a, 'Allow Home controls').click();
-                  await a.getByText('Open Apps → Visit family in Home. Your call stays here.').waitFor();
+                  await a.getByText('Open Apps → Connect in Home. Your call stays here.').waitFor();
                   const packet = offers.shift();
                   assert.deepEqual(packet, { key: packet.key, offer: true, stage });
                   return action => home.control({ key: packet.key, action })?.stage;

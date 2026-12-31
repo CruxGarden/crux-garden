@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 // A route owns a surface, never the scene behind it. Destinations awaiting
@@ -80,4 +81,32 @@ export function changeRoute(commit: () => void) {
   }
   if (typeof node.getAnimations === 'function' && typeof CSSAnimation !== 'undefined') void sequential(node, commit);
   else commit();
+}
+
+// Interpolate a live view in place when input must keep reaching its
+// controls. A View Transition snapshot would swallow the next pointerdown.
+// Reverse from the current frame and follow the same clock as page changes.
+export function useRouteProgress(active: boolean) {
+  const target = Number(active);
+  const current = useRef(target);
+  const [progress, setProgress] = useState(target);
+  useLayoutEffect(() => {
+    const from = current.current;
+    if (from === target) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const duration = Number(getComputedStyle(document.documentElement).getPropertyValue('--route-ms'));
+    const start = performance.now();
+    let frame = 0;
+    function update() {
+      const t = reduced.matches || document.hidden || !(duration > 0)
+        ? 1
+        : Math.min(1, (performance.now() - start) / duration);
+      current.current = target + (from - target) * (1 - t) ** 3;
+      setProgress(current.current);
+      if (t < 1) frame = requestAnimationFrame(update);
+    }
+    update();
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
+  return progress;
 }

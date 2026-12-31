@@ -21,6 +21,8 @@ Resolve the location through Home before exposing its actions. Keep the live sce
 | iPhone | [RouteMotion](../../../../apps/home-ios/trial/GardenTrial.swift) keyed by page | ToolbarIcon |
 | Android | [RouteMotion](../../../../apps/home-android/trial/RouteMotion.kt) mounted by page | toolbarIcon |
 
+On the web, use `changeRoute` to replace a page. For a live control such as the graph camera, use `useRouteProgress` to interpolate the existing view. The graph must receive a drag immediately, even on the first frame after switching mode. Both paths read `--route-ms` from [route motion](../../../../apps/home-web/src/routeMotion.css) and honor reduced motion.
+
 Keep typing, scrolling, selecting and live refreshes immediate. Hand input to the destination only. Clear private views on revocation. Check Back midway through travel, a second visit to the same page, reduced motion and permission loss.
 
 ### Finding your place in the Garden

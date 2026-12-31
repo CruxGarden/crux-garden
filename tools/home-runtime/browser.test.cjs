@@ -327,7 +327,10 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   await page.mouse.up();
   // A drag that starts on a pearl must never follow a link on release.
   assert.ok(Math.abs((await pearl.boundingBox()).x - first.x) > 15);
+  // Drag as soon as the mode is selected, including during interpolation.
+  // The graph must retain hit testing throughout the camera change.
   await press('2D');
+  await page.getByRole('button', { name: '2D', pressed: true }).waitFor();
   await page.mouse.move(center.x + 20, center.y + 20);
   await page.mouse.down();
   await page.mouse.move(center.x + 55, center.y + 40, { steps: 4 });
@@ -336,6 +339,7 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
     Math.abs((await sky.locator('.core').boundingBox()).x - center.x - 35) < 2,
   );
   await press('3D');
+  await page.getByRole('button', { name: '3D', pressed: true }).waitFor();
   await press('Reset');
   assert.ok(Math.abs((await pearl.boundingBox()).x - first.x) < 1);
   await press('Zoom in');

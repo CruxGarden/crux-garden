@@ -122,12 +122,12 @@ export function useHomeNavigation(holdingDraft = false) {
       history.replaceState({ item: next.selected, visit }, '', '/');
     }
     remember(visit, next);
-    // A continuous interaction (typing or spinning Orbit) owns its own
+    // A continuous interaction (typing, camera movement or spinning Orbit) owns its own
     // motion. Only discrete changes of destination, page or view transition.
     const route = follow || next.atlas !== current.atlas ||
       next.selected !== current.selected || next.start !== current.start ||
       next.graph.view !== current.graph.view || next.graph.group !== current.graph.group ||
-      next.graph.list !== current.graph.list || next.graph.spatial !== current.graph.spatial;
+      next.graph.list !== current.graph.list;
     if (route && !holdingDraft) changeRoute(() => show(next));
     else show(next);
   }

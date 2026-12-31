@@ -642,7 +642,7 @@ export function VisitRequest({
             : asked
               ? 'Someone on the TV wants to accept this visit.'
               : native === 'selected'
-                ? 'Open Apps → Visit family in Home.'
+                ? 'Open Apps → Connect in Home.'
                 : native === 'tv'
                   ? 'TV linked.'
                   : 'TV browser connected.'}

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useRouteProgress } from './routeMotion';
 import { PlasmaIcon, type PlasmaItem } from './PlasmaIcon';
 
 type Point = { x: number; y: number };
@@ -83,10 +84,13 @@ export function Neighborhood({
   const { turn, tilt, x, y, zoom } = camera;
   const cx = 50 + x * 100,
     cy = 46 + y * 100;
+  const projection = useRouteProgress(spatial);
+  // Retain the 3D camera while taking the shortest turn to the flat view.
+  const rotation = Math.atan2(Math.sin(turn), Math.cos(turn)) * projection;
   const points = near.map((node, i) => {
     const angle =
-      (2 * Math.PI * i) / near.length - Math.PI / 2 + (spatial ? turn : 0);
-    const t = spatial ? tilt : 0;
+      (2 * Math.PI * i) / near.length - Math.PI / 2 + rotation;
+    const t = tilt * projection;
     const depth = 1 / (1 - 0.3 * Math.sin(angle) * Math.sin(t));
     return {
       ...node,

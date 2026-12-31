@@ -689,7 +689,7 @@ test(
       await b.getByLabel('Visit message', { exact: true }).fill(draft);
       await button(a, 'Leave visit').click();
       await button(b, 'Start over').waitFor();
-      await b.getByText(/didn’t confirm every message/).waitFor();
+      await b.getByText(/Some messages are unconfirmed/).waitFor();
       assert.equal(await button(b, 'Accept file').count(), 0);
       assert.equal(await button(b, 'Decline file').count(), 0);
       const log = b.getByRole('log', { name: 'Visit messages' });
@@ -718,7 +718,7 @@ test(
       await button(b, 'Join visit').click();
       await button(b, 'Start over').waitFor();
       assert.equal(await b.getByText('Save conversation').count(), 0);
-      assert.equal(await b.getByText(/didn’t confirm every message/).count(), 0);
+      assert.equal(await b.getByText(/Some messages are unconfirmed/).count(), 0);
       for (const page of [b, a]) {
         await page.reload();
         await page.getByRole('button', { name: 'Visit', exact: true }).click();

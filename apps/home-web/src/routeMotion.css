@@ -1,7 +1,8 @@
 @media (prefers-reduced-motion: no-preference) {
   :root {
     view-transition-name: none;
-    --route-duration: 260ms;
+    --route-ms: 260;
+    --route-duration: calc(var(--route-ms) * 1ms);
     --route-curve: cubic-bezier(0.22, 0.68, 0.32, 1);
   }
   [data-route-surface] { view-transition-name: workspace; }
