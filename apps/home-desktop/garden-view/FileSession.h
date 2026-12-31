@@ -214,6 +214,7 @@ class FileSession final : public QObject {
     Q_PROPERTY(bool cloudModel READ cloudModel NOTIFY modelChanged)
     Q_PROPERTY(bool localModel READ localModel NOTIFY modelChanged)
 public:
+    std::function<void(QProcessEnvironment&)> authorizeProfile;
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
         connect(&display,&VisitDisplaySession::changed,this,[this] {
             if (screen.linked() && !display.available()) screen.cancel();
@@ -639,6 +640,9 @@ public:
         env.remove("NODE_DEBUG"); env.remove("NODE_TLS_REJECT_UNAUTHORIZED");
         // An inherited environment must never select a Home.
         env.remove("CRUX_HOME_EXPECTED_PROFILE");
+        env.remove("CRUX_PEOPLE_ROOT");
+        env.remove("CRUX_PEOPLE_TICKET");
+        if (authorizeProfile) authorizeProfile(env);
         if (QCoreApplication::arguments().contains("--check-home-navigation")) {
             env.remove("CRUX_FAMILY_MEETING_FILE");
             env.remove("CRUX_HOME_LIVEKIT_SERVER");

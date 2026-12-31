@@ -1,0 +1,414 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { randomUUID } = require("node:crypto");
+const { openPeople } = require("./people.cjs");
+function fixture(t) {
+  const root = fs.mkdtempSync(join(tmpdir(), "home-people-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  let now = 1;
+  const open = () => openPeople(root, () => now);
+  const p = open();
+  t.after(() => p.close());
+  const sign = (name, pin = "312843") =>
+    p.control({
+      op: "create",
+      name,
+      pin,
+      authorizer: p.list().last,
+      pinForCurrent: "312843",
+    });
+  return { root, open, p, sign, advance: (ms) => (now += ms) };
+}
+test("first profile keeps the existing Home. Every unlock requires its own PIN", (t) => {
+  const { root, p, sign, open } = fixture(t);
+  fs.mkdirSync(join(root, "Home-v1"));
+  fs.writeFileSync(join(root, "Home-v1", "untouched"), "hello");
+  assert.deepEqual(p.list().people, []);
+  const a = sign("Anna"),
+    b = sign("Ben", "478312");
+  assert.equal(a.directory, join(root, "Home-v1"));
+  assert.notEqual(b.directory, a.directory);
+  assert.equal(
+    fs.readFileSync(join(root, "Home-v1", "untouched"), "utf8"),
+    "hello",
+  );
+  const next = open();
+  try {
+    assert.equal(next.list().last, b.id);
+    assert.deepEqual(next.list().people, [
+      { id: a.id, name: "Anna" },
+      { id: b.id, name: "Ben" },
+    ]);
+    assert.ok(next.control({ op: "unlock", id: b.id, pin: "312843" }).error);
+    assert.ok(
+      next.control({ op: "create", name: "Spoof", pin: "123456" }).error,
+    );
+    assert.equal(
+      next.control({ op: "unlock", id: a.id, pin: "312843" }).id,
+      a.id,
+    );
+    assert.equal(p.list().last, a.id);
+  } finally {
+    next.close();
+  }
+});
+test("a missing profile directory cannot make a protected library look unclaimed", (t) => {
+  const root = fs.mkdtempSync(join(tmpdir(), "home-profile-recovery-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const home = join(root, "Home-v1");
+  fs.mkdirSync(home);
+  fs.writeFileSync(join(home, "untouched"), "original");
+  const index = openPeople(root);
+  const owner = index.control({ op: "create", name: "Anna", pin: "312843" });
+  index.close();
+  const folder = join(root, "Profiles-v1");
+  fs.renameSync(folder, folder + ".offline");
+  assert.throws(() => openPeople(root), /Restore the profile index/);
+  assert.equal(fs.existsSync(folder), false);
+  const other = join(root, "unrelated");
+  fs.mkdirSync(other);
+  const replacement = openPeople(other);
+  replacement.control({ op: "create", name: "Anna", pin: "999999" });
+  replacement.close();
+  fs.renameSync(join(other, "Profiles-v1"), folder);
+  assert.throws(() => openPeople(root), /Restore the profile index/);
+  fs.renameSync(folder, join(other, "Profiles-v1"));
+  fs.renameSync(folder + ".offline", folder);
+  const recovered = openPeople(root);
+  assert.equal(recovered.list().last, owner.id);
+  recovered.close();
+  assert.equal(fs.readFileSync(join(home, "untouched"), "utf8"), "original");
+});
+test("PIN retries survive restart, names are unique, no path from the caller", (t) => {
+  const { p, sign, advance, open } = fixture(t);
+  assert.ok(sign("Anna", "123").error);
+  const a = sign("Anna");
+  assert.ok(sign("  ANNA ").error);
+  const bad = { op: "unlock", id: a.id, pin: "000000" };
+  for (let i = 0; i < 5; i++) assert.ok(p.control(bad).error);
+  const next = open();
+  try {
+    const good = { ...bad, pin: "312843" };
+    assert.ok(next.control(good).error);
+    advance(60000);
+    assert.equal(next.control(good).id, a.id);
+    assert.ok(next.control({ ...good, id: "../Home-v1" }).error);
+  } finally {
+    next.close();
+  }
+});
+test("owner session is tied to an unlocked profile and pinned library fingerprint", (t) => {
+  const { p, sign } = fixture(t);
+  const a = sign("Anna");
+  assert.throws(() => p.session(a.directory, "wrong"));
+  const active = p.session(a.directory, a.ticket);
+  assert.deepEqual(active.me, { name: "Anna", id: a.id });
+  active.confirm("a".repeat(64));
+  assert.throws(() => active.confirm("b".repeat(64)));
+  const b = sign("Ben");
+  assert.throws(() => p.session(a.directory, a.ticket));
+  assert.throws(() => p.session(a.directory, b.ticket));
+  assert.ok(p.session(b.directory, b.ticket));
+});
+test("local audience, separate histories, group delivery, duplicate sends, no sender spoofing", (t) => {
+  const { p, sign } = fixture(t);
+  const [a, b, c, d] = ["A", "B", "C", "D"].map((n) => sign(n));
+  function user(u) {
+    const auth = p.control({ op: "unlock", id: u.id, pin: "312843" });
+    return p.session(auth.directory, auth.ticket).chat;
+  }
+  const req = {
+    op: "send",
+    text: "private",
+    to: b.id,
+    requestId: randomUUID(),
+  };
+  const chat = user(a);
+  assert.ok(chat({ ...req, from: c.id }).error);
+  assert.ok(chat({ ...req, to: "foreign" }).error);
+  assert.equal(chat(req).messages.length, 1);
+  assert.equal(chat(req).messages.length, 1);
+  assert.ok(chat({ ...req, text: "changed" }).error);
+  assert.ok(chat({ ...req, to: "home" }).error);
+  assert.equal(
+    chat({ ...req, to: "home", requestId: randomUUID(), text: "all" }).messages
+      .length,
+    1,
+  );
+  assert.equal(
+    chat({ ...req, to: [c.id, b.id], requestId: randomUUID(), text: "team" })
+      .messages.length,
+    1,
+  );
+  const read = (fn, to) => fn({ op: "read", to }).messages;
+  const second = user(b);
+  assert.ok(chat(req).error);
+  assert.equal(second({ op: "list" }).threads.length, 3);
+  assert.equal(
+    second({ op: "list" }).threads.find((x) => x.to === a.id).unread,
+    1,
+  );
+  assert.equal(read(second, a.id)[0].from, a.id);
+  assert.equal(
+    second({ op: "list" }).threads.find((x) => x.to === a.id).unread,
+    0,
+  );
+  assert.equal(read(second, [c.id, a.id])[0].text, "team");
+  const fourth = user(d);
+  assert.deepEqual(
+    fourth({ op: "list" }).threads.map((item) => item.name),
+    ["Home"],
+  );
+  assert.equal(read(fourth, a.id).length, 0);
+  assert.equal(read(fourth, [a.id, b.id, c.id]).length, 0);
+  assert.equal(read(fourth, "home")[0].text, "all");
+  assert.ok(fourth({ op: "read", to: [d.id, a.id] }).error);
+});
+
+test("locations partition the same recipients and never grant access to a private title", (t) => {
+  const { p, sign } = fixture(t);
+  const [a, b, c] = ["River", "Willow", "Oak"].map((n) => sign(n));
+  function unlock(id) {
+    const u = p.control({ op: "unlock", id, pin: "312843" });
+    return p.session(u.directory, u.ticket);
+  }
+  const first = unlock(a.id);
+  const scope = randomUUID();
+  const other = randomUUID();
+  const titles = new Map([
+    [scope, "Private"],
+    [other, "Private"],
+  ]);
+  const request = {
+    op: "send",
+    to: b.id,
+    scope,
+    text: "First",
+    requestId: randomUUID(),
+  };
+  assert.ok(first.chat(request).error);
+  const { room } = first.chat(request, titles);
+  assert.ok(room);
+  assert.equal(first.chat(request, titles).messages.length, 1);
+  assert.ok(first.chat({ ...request, scope: other }, titles).error);
+  assert.equal(
+    first.chat({ op: "list", scope: other }, titles).threads.length,
+    0,
+  );
+  assert.equal(first.chat({ op: "read", to: b.id }).messages.length, 0);
+  titles.set(scope, "Renamed");
+  assert.equal(
+    first.chat({ op: "list" }, titles).threads[0].scopeTitle,
+    "Renamed",
+  );
+  assert.deepEqual(first.locations(), [scope]);
+  const second = unlock(b.id);
+  const inbox = second.chat({ op: "list" }, titles);
+  assert.equal(inbox.threads[0].room, room);
+  assert.equal(inbox.threads[0].scopeTitle, undefined);
+  assert.ok(!JSON.stringify(inbox).includes(scope));
+  assert.equal(second.chat({ op: "list", scope }, titles).threads.length, 0);
+  assert.ok(second.chat({ op: "read", to: a.id, scope, room }, titles).error);
+  assert.equal(
+    second.chat({
+      op: "send",
+      to: a.id,
+      room,
+      text: "Reply",
+      requestId: randomUUID(),
+    }).messages.length,
+    2,
+  );
+  const third = unlock(c.id);
+  assert.ok(third.chat({ op: "read", to: a.id, room }).error);
+  assert.equal(third.chat({ op: "list" }).threads.length, 0);
+  assert.equal(
+    unlock(a.id).chat({ op: "read", to: b.id, scope }, titles).messages[1].text,
+    "Reply",
+  );
+});
+
+test("New makes independent threads with identical membership, with stable retries", (t) => {
+  const { p, sign } = fixture(t);
+  const other = sign("Willow");
+  const a = sign("River");
+  const person = p.session(a.directory, a.ticket);
+  const scope = randomUUID(),
+    titles = new Map([[scope, "Library"]]);
+  for (const to of [other.id, "home"]) {
+    for (const at of [{}, { scope }]) {
+      const send = {
+        op: "send",
+        start: true,
+        to,
+        ...at,
+        text: "First",
+        requestId: randomUUID(),
+      };
+      const first = person.chat(send, titles);
+      assert.ok(first.room);
+      assert.equal(person.chat(send, titles).room, first.room);
+      const second = person.chat(
+        { ...send, text: "Next", requestId: randomUUID() },
+        titles,
+      );
+      assert.ok(second.room);
+      assert.notEqual(first.room, second.room);
+      assert.equal(
+        person.chat({ op: "read", room: first.room, to }).messages.length,
+        1,
+      );
+      assert.equal(
+        person.chat({ op: "read", room: second.room, to }).messages[0].text,
+        "Next",
+      );
+      assert.ok(person.chat({ ...send, room: second.room }, titles).error);
+    }
+  }
+  assert.equal(person.chat({ op: "list" }, titles).threads.length, 8);
+  assert.equal(person.chat({ op: "list", scope }, titles).threads.length, 4);
+  assert.equal(
+    person.chat({ op: "list", scope }, titles).threads[0].subject,
+    "Next",
+  );
+});
+test("scoped Gyro only receives typed text and filters private history", async (t) => {
+  const { p, sign } = fixture(t);
+  const a = sign("River");
+  const person = p.session(a.directory, a.ticket);
+  const scope = randomUUID(),
+    other = randomUUID(),
+    topic = { id: randomUUID(), revision: "1" };
+  const received = [];
+  const { withLocations } = require("./gyro-companion.cjs");
+  let active = true;
+  const request = withLocations(
+    async (body) => {
+      received.push(body);
+      return body.op === "list"
+        ? { topics: [topic, { id: randomUUID() }] }
+        : { topic };
+    },
+    {
+      person,
+      owner: {
+        conversationTitles: (ids) => new Map(ids.map((id) => [id, "Private"])),
+      },
+      run: (fn) => fn(),
+      chat: { companion: () => active },
+    },
+  );
+  const call = (body) => request(body, null, () => true);
+  const send = {
+    op: "send",
+    scope,
+    text: "Question",
+    topicId: "",
+    revision: "",
+    session: "a",
+    share: false,
+  };
+  assert.equal((await call(send)).topic.id, topic.id);
+  assert.ok(!("scope" in received[0]));
+  assert.deepEqual((await call({ op: "list", scope })).topics, [topic]);
+  assert.deepEqual((await call({ op: "list", scope: other })).topics, []);
+  assert.ok(
+    (await call({ ...send, scope: other, topicId: topic.id, revision: "1" }))
+      .error,
+  );
+  active = false;
+  assert.ok((await call(send)).error);
+  assert.equal(received.length, 3);
+});
+
+test("two addressed models see only reviewed text, once each, and never save private history", async (t) => {
+  const { p, sign } = fixture(t);
+  const other = sign("Sam"),
+    account = sign("River");
+  const person = p.session(account.directory, account.ticket);
+  const { chatSession } = require("./gyro-chat.cjs");
+  let enabled = true;
+  const requests = [];
+  const engine = chatSession(
+    {
+      history: async () => ({ topics: [] }),
+      save: () => assert.fail("private history"),
+    },
+    () => enabled,
+    (fn) => fn(),
+    {
+      discoverModels: async () => ["small", "large"],
+      streamChat: async ({ model, messages }) => {
+        requests.push({ model, messages });
+        return "Reply " + model;
+      },
+    },
+  );
+  t.after(() => engine.close());
+  const provider = "ollama";
+  await engine.handle({ op: "models", provider });
+  await engine.handle({ op: "connect", provider, model: "small" });
+  const agents = engine.agents();
+  assert.equal(agents.length, 2);
+  const to = other.id;
+  const first = person.chat({
+    op: "send",
+    start: true,
+    to,
+    text: "First",
+    requestId: randomUUID(),
+  });
+  const { room } = first;
+  const send = (text) =>
+    person.chat({ op: "send", to, room, text, requestId: randomUUID() });
+  const privateLine = send("Unselected private message").messages[1];
+  const last = send("Third").messages[2];
+  const ask = {
+    op: "ask",
+    to,
+    room,
+    requestId: randomUUID(),
+    agent: agents[0].id,
+    confirm: true,
+    messageIds: [last.id, first.messages[0].id],
+  };
+  const submit = (body) => person.ask(body, engine, () => true);
+  assert.ok((await submit({ ...ask, confirm: false })).error);
+  assert.ok((await submit({ ...ask, messageIds: [randomUUID()] })).error);
+  assert.ok((await submit({ ...ask, agent: "stale" })).error);
+  assert.ok((await submit({ ...ask, room: randomUUID() })).error);
+  assert.equal(requests.length, 0);
+  const reply = await submit(ask);
+  assert.equal(
+    reply.messages?.at(-1).text,
+    "Reply small",
+    JSON.stringify(reply),
+  );
+  assert.equal(reply.messages.at(-1).agent, true);
+  assert.deepEqual(await submit(ask), reply);
+  assert.ok((await submit({ ...ask, messageIds: [privateLine.id] })).error);
+  const next = { ...ask, requestId: randomUUID(), agent: agents[1].id };
+  const second = await submit(next);
+  assert.equal(second.messages.at(-1).text, "Reply large");
+  assert.equal(requests.length, 2);
+  for (const { messages } of requests) {
+    assert.deepEqual(
+      messages.filter((m) => m.role !== "system"),
+      [{ role: "user", content: "First\n\nThird" }],
+    );
+    assert.ok(!JSON.stringify(messages).includes(privateLine.text));
+  }
+  enabled = false;
+  assert.deepEqual(engine.agents(), []);
+  assert.ok((await submit({ ...ask, requestId: randomUUID() })).error);
+  assert.equal(requests.length, 2);
+  const signed = p.control({ op: "unlock", id: other.id, pin: "312843" });
+  const reader = p.session(signed.directory, signed.ticket);
+  assert.equal(
+    reader.chat({ op: "read", room, to: account.id }).messages.at(-1).name,
+    "ollama · large",
+  );
+});

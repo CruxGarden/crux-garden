@@ -1,0 +1,130 @@
+import Foundation
+
+@main
+enum ProfileSpaceCheck {
+  static func main() throws {
+    func decode(_ value: String) throws -> ProfileReply {
+      try JSONDecoder().decode(ProfileReply.self, from: Data(value.utf8))
+    }
+    let directory = try decode("""
+      {"me":{"id":"a","name":"Ash"},"people":[{"id":"a","name":"Ash"},
+        {"id":"b","name":"Bay"},{"id":"c","name":"Cy"}],
+        "threads":[{"to":["b","c"],"name":"Bay, Cy","text":"Hello","unread":2,"at":42}]}
+      """)
+    precondition(ChatChoice.nearby.party == .person && ChatChoice.nearby.location == .local)
+    precondition(ChatChoice.connected.location == .remote && ChatChoice.connected.party == .person)
+    precondition(ChatChoice.agent(cloud: true).location == .remote)
+    precondition(ChatChoice.agent(cloud: false).location == .local)
+    precondition(ChatChoice.agent(cloud: nil).location == nil)
+    for ids: Set<String> in [[], ["a"], ["a", "b"], ["home"], ["unknown"]] {
+      precondition(LocalAudience.selected(ids, in: directory) == nil)
+    }
+    let team = LocalAudience.selected(["c", "b"], in: directory)!
+    let direct = LocalAudience.selected(["b"], in: directory)!
+    let home = LocalAudience.person("home")
+    precondition(team == directory.threads?.first?.to && directory.threads?.first?.unread == 2)
+    let drafts = [team: "Group", direct: "Private", home: "All"]
+    precondition(drafts[directory.threads!.first!.to] == "Group" && drafts[direct] == "Private")
+    precondition(direct.request()?["to"] as? String == "b" && home.request()?["to"] as? String == "home")
+    precondition(team.request()?["to"] as? [String] == ["b", "c"])
+    let recent = ConversationRead(me: "a", target: nil, generation: 2)
+    precondition(recent.packet?.count == 1 && recent.packet?["op"] as? String == "list")
+    precondition(recent.accepts(directory))
+    precondition(!ConversationRead(me: "b", target: nil, generation: 2).accepts(directory))
+    let groupChat = Conversation(to: team, route: .global)
+    let opened = ConversationRead(me: "a", target: groupChat, generation: 3)
+    precondition(opened.packet?["op"] as? String == "read" && Set(opened.packet!.keys) == ["op", "to"])
+    let response = try decode(#"{"to":["b","c"],"messages":[]}"#)
+    precondition(opened.accepts(response) && !opened.accepts(directory))
+    precondition(!ConversationRead(me: "a", target: Conversation(to: direct, route: .global), generation: 3).accepts(response))
+    precondition(opened != ConversationRead(me: "a", target: groupChat, generation: 4))
+    let threads = try decode("""
+      {"threads":[{"to":"b","name":"Bay","text":"1","unread":0},
+        {"to":"b","room":"first","scopeTitle":"Plans","name":"Bay","text":"2","unread":1},
+        {"to":"b","room":"second","subject":"Tea","name":"Bay","text":"3","unread":0}]}
+      """).threads!
+    let global = Conversation(to: direct, route: .global)
+    let first = threads[1].chat
+    let second = threads[2].chat
+    precondition(global == threads[0].chat && Set([global, first, second]).count == 3)
+    precondition(threads[1].label == "Bay · Plans" && threads[2].label == "Bay" && threads[2].subject == "Tea")
+    let scoped = ConversationRead(me: "a", target: nil, generation: 1, scope: "stable")
+    precondition(scoped.packet as? [String: String] == ["op": "list", "scope": "stable"])
+    for to in [home, direct, team] {
+      let draft = Conversation.start(to, scope: "stable")
+      precondition(draft.isDraft && draft.request() == nil)
+      precondition(ConversationRead(me: "a", target: draft, generation: 1).packet == nil)
+      let send = draft.request("Hi")!
+      precondition(send["scope"] as? String == "stable" && send["start"] as? Bool == true)
+      precondition(Set(send.keys) == ["op", "to", "scope", "start", "text", "requestId"])
+      let retry = draft.request("Hi")!
+      precondition(send["requestId"] as? String == retry["requestId"] as? String)
+      let second = Conversation.start(to, scope: "stable")
+      precondition(draft != second && send["requestId"] as? String != second.request("Hi")?["requestId"] as? String)
+    }
+    let new = Conversation.start(direct, scope: nil)
+    precondition(new != global && new.request("Hi")?["scope"] == nil)
+    let empty = try decode(#"{"to":"b","messages":[]}"#)
+    let assigned = try decode(#"{"to":"b","room":"first","messages":[]}"#)
+    precondition(new.resolved(empty) == nil && new.resolved(empty, sent: true) == nil)
+    precondition(new.resolved(assigned, sent: true) == first && first.resolved(assigned) == first)
+    precondition(first.resolved(empty) == nil && second.resolved(assigned) == nil && global.resolved(assigned) == nil)
+    let poll = ConversationRead(me: "a", target: first, generation: 5, scope: "stable")
+    precondition(poll.packet as? [String: String] == ["op": "read", "to": "b", "room": "first"])
+    precondition(Set(first.request("Hi")!.keys) == ["op", "to", "room", "text", "requestId"])
+    for op in ["list", "topic", "send"] {
+      precondition(ChatChoice.scopedAgent(op, id: "stable") == ["op": op, "scope": "stable"])
+    }
+    for op in ["plan", "saveReply", "choose", "confirm", "visit"] {
+      precondition(ChatChoice.scopedAgent(op, id: "stable") == nil)
+    }
+    let mixed = try decode("""
+      {"messages":[{"id":"1","from":"a","name":"Ash","text":"One"},
+        {"id":"2","from":"b","name":"Bay","text":"Private"},
+        {"id":"3","from":"agent","name":"Amber","text":"Three","agent":true}],
+        "agents":[{"id":"1","name":"Amber","remote":false},{"id":"2","name":"Blue","remote":true}]}
+      """)
+    let lines = mixed.messages!, agents = mixed.agents!
+    let choice = AgentSelection(lines: lines.filter { $0.id != "2" }, agents: agents)
+    precondition(lines.last?.label == "Agent · Amber" && agents.last?.label == "Blue · Remote")
+    precondition(choice.ready && choice.prompt == "One\n\nThree")
+    let requests = choice.requests(in: first)
+    precondition(requests.compactMap { $0["agent"] as? String } == ["1", "2"])
+    precondition(Set(requests.compactMap { $0["requestId"] as? String }).count == 2)
+    for packet in requests {
+      precondition(Set(packet.keys) == ["op","to","agent","messageIds","room","requestId","confirm"])
+      precondition(packet["op"] as? String == "ask" && packet["confirm"] as? Bool == true)
+      precondition(packet["messageIds"] as? [String] == ["1", "3"])
+      precondition(packet["room"] as? String == "first")
+    }
+    precondition(choice.requests(in: new).isEmpty && choice.requests(in: global)[0]["room"] == nil)
+    precondition(!AgentSelection(lines: lines, agents: []).ready && !AgentSelection(lines: [], agents: agents).ready)
+    let long = ProfileReply.Line(id: "long", from: "a", name: "A", text: String(repeating: "x", count: 1996), agent: nil)
+    precondition(!AgentSelection(lines: [lines[0], long], agents: agents).ready)
+    let context = "App · Gallery"
+    precondition(ChatChoice.adding(context, to: "") == context)
+    precondition(ChatChoice.adding(context, to: "Discuss") == "Discuss\n" + context)
+    precondition(ChatChoice.adding(context, to: String(repeating: "x", count: 1999)) == nil)
+    let sent = team.request("Hello")!
+    precondition(sent["text"] as? String == "Hello")
+    precondition(Set(sent.keys) == ["op", "to", "text", "requestId"])
+    precondition(UUID(uuidString: sent["requestId"] as! String) != nil)
+    precondition(sent["requestId"] as? String != team.request("Hello")?["requestId"] as? String)
+    precondition(team.request(" ") == nil && team.request(String(repeating: "🪴", count: 1001)) == nil)
+    let shared = try decode("""
+      {"revision":"r","folder":{"id":"f","title":"Shared","parent":null},
+       "rows":[{"id":"n","title":"A","kind":"note","by":"Ash"}],
+       "note":{"id":"n","title":"A","text":"one","by":"Ash"}}
+      """)
+    let save = shared.write("save", title: "A", text: "two")!
+    precondition(save["id"] as? String == "n" && save["revision"] as? String == "r")
+    precondition(Set(save.keys) == ["op", "id", "title", "text", "revision"])
+    let folder = shared.write("folder", title: "Plans", text: "")!
+    precondition(folder["id"] as? String == "f" && folder["text"] == nil)
+    precondition(shared.write("note", title: "New", text: "")?["id"] as? String == "f")
+    precondition(shared.write("import", title: "A", text: "") == nil)
+    precondition(shared.write("save", title: "", text: "") == nil)
+    precondition(shared.write("note", title: "A", text: String(repeating: "x", count: 16001)) == nil)
+    print("iPhone profile message and Shared requests passed")
+  }
+}

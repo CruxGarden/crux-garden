@@ -1,6 +1,6 @@
 // Home owns the model connection. The same Home owner serializes database operations,
 // never the network wait. A completed question and answer commit together.
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const local = require('./gyro-inference.cjs');
 
 const personal = require('./openai-session.cjs');
@@ -964,7 +964,8 @@ function chatSession(
       selection &&
         selection.provider === provider &&
         selection.model &&
-        selection.model === model,
+        (selection.model === model ||
+          (job.addressed && !selection.cloud && selection.models.includes(model))),
       'Choose an installed model.',
     );
     const selected = selection;
@@ -1013,7 +1014,7 @@ function chatSession(
     );
     // Avoid paying for a reply we already know cannot fit. The write
     // transaction still checks again in case capacity changed meanwhile.
-    if (!topicId) await serial(() => store.checkCapacity());
+    if (!topicId && !job.addressed) await serial(() => store.checkCapacity());
     // Keep recent complete exchanges within a bounded context budget.
     const recent = [];
     let bytes = 0;
@@ -1086,6 +1087,9 @@ function chatSession(
         answer.trim() &&
         Buffer.byteLength(answer) <= 32768,
     );
+    // The caller owns this one reply. Never append selected group messages
+    // to private Gyro history or create a second personal topic.
+    if (job.addressed) return {answer};
     return serial(async () => {
       job.committing = true;
       const result = await store.save({
@@ -1162,7 +1166,7 @@ function chatSession(
       tagging && imports
         ? AbortSignal.any([controller.signal, imports.tagSignal])
         : controller.signal;
-    const job = { id: packet?.id, controller, signal, client: context.client, valid: context.valid };
+    const job = { id: packet?.id, controller, signal, client: context.client, valid: context.valid, addressed: context.addressed };
     active = job;
     job.done = execute(packet, emit, job)
       .catch((e) => {
@@ -1206,8 +1210,26 @@ function chatSession(
       });
     return job.done;
   }
+  // Only an already connected provider is eligible. An ID dies when the
+  // connection changes. A room cannot configure a provider or select billing.
+  function agents() {
+    if (device || closed || !allowed() || !selection?.model) return [];
+    const {provider,model,models,cloud,session}=selection;
+    return [...new Set(cloud ? [model] : models)].map(name=>({
+      id:createHash('sha256').update(JSON.stringify([session,name])).digest('hex'),
+      name:provider+' · '+name,remote:!!cloud,model:name,
+    }));
+  }
   return {
     handle,
+    agents:()=>agents().map(({model,...item})=>item),
+    async address(id,prompt,valid) {
+      const agent=agents().find(item=>item.id===id);
+      if (!agent || !valid()) return {error:'Choose a connected agent.'};
+      return handle({id:randomUUID(), op:'send',provider:selection.provider,model:agent.model,
+        topicId:'',name:'Conversation',prompt,confirm:true}, undefined,
+        {client:Symbol(),valid,addressed:true});
+    },
     companion() {
       if (closed || device || !allowed()) return;
       if (!selection?.model) return {};

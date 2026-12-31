@@ -833,6 +833,13 @@ dialog.visit {
   max-width: 92vw;
   overflow-wrap: anywhere;
 }
+.visit-pane dialog.visit {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+}
 .visit-heading,
 .peer-files > div,
 .peer-call {
@@ -1500,3 +1507,92 @@ dialog.atlas-editor {
 .companion textarea { height: 5rem; }
 .companion details { margin-block-start: .75rem; }
 .companion summary { cursor: pointer; }
+
+dialog.gyro-drawer {
+  position: fixed;
+  z-index: 4;
+  inset: .8rem .8rem .8rem auto;
+  width: min(26rem, calc(100vw - 1.6rem));
+  max-width: none;
+  max-height: calc(100dvh - 1.6rem);
+  height: calc(100dvh - 1.6rem);
+  margin: 0;
+  padding: 1.2rem;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+@media (min-width: 70.01rem) {
+  main:has(.gyro-drawer[open]):not(:has(.atlas-editor[open])) {
+    padding-inline: max(2vw, (100vw - 100rem) / 2) max(28rem, (100vw - 44rem) / 2);
+  }
+  dialog.atlas-editor:has(.gyro-drawer[open]) {
+    inset-inline-end: 28rem;
+    max-width: calc(100vw - 31rem);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gyro-drawer[open], .shared[open] { animation: arrive var(--ease); }
+}
+.gyro-drawer .companion-heading {
+  position: sticky;
+  top: -1.2rem;
+  z-index: 1;
+  background: var(--panel);
+}
+.gyro-drawer .actions { gap: .35rem; margin-block: 1rem; }
+.gyro-drawer .companion-heading h2 { flex: 1; }
+.visit-slot:empty { display: none; }
+.visit-slot > dialog.visit:not(:has(> .peer-call[data-focused], > .builder-session[data-wide])) {
+  position: static;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+}
+.visit-slot > dialog.visit:has(> .peer-call[data-focused], > .builder-session[data-wide]) {
+  position: fixed;
+  inset: 0;
+}
+.visit-slot .visit-heading { justify-content: space-between; }
+.visit-slot .visit-heading h2 { margin-block: .5rem; }
+.gyro-drawer .companion-heading .tool-label { inset-inline-start: auto; transform: none; }
+.gyro-context { display: flex; align-items: center; gap: .6rem; color: var(--quiet); }
+.gyro-context .tool-label { display: none; }
+.gyro-context > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gyro-drawer .actions button { margin: 0; padding-inline: .85rem; }
+.gyro-drawer .local-people label { margin: .3rem 0; }
+.gyro-drawer .message-selection {
+  max-height: 46dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.gyro-drawer .ask-agents label { margin-block: .75rem; }
+.gyro-drawer .ask-agents label span { min-width: 0; }
+.gyro-drawer .ask-agents input[type="checkbox"] { flex: none; }
+.gyro-drawer .ask-agents small { display: block; }
+.gyro-drawer [role='log'] { overflow: auto; max-height: 38dvh; }
+.gyro-drawer .companion-turn { margin-block: .8rem; }
+.gyro-drawer .companion-turn small { margin-inline-start: .35rem; }
+.gyro-drawer small, .shared small { color: var(--quiet); }
+.shared-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
+.shared-row .row { min-width: 0; }
+.shared-row small { flex: none; max-width: 35%; }
+.recent-thread { justify-content: space-between; }
+.recent-thread > span { min-width: 0; }
+.recent-thread small {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.recent-thread strong {
+  background: var(--active);
+  color: var(--active-ink);
+  border-radius: var(--pill);
+  padding: .25rem .55rem;
+  font-size: .85rem;
+  white-space: nowrap;
+}

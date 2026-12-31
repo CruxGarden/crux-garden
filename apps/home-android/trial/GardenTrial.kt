@@ -75,6 +75,8 @@ class GardenTrial : Activity() {
     }
     private val familyVisits by lazy { PhoneVisits(this) { style } }
     private var resumed = false
+    private var returnToPlayer: (() -> Unit)? = null
+    private var playerTitle: String? = null
     private var noteCopy: NoteCopy? = null
     private var originalReader: OriginalReader? = null
     private val playbackPositions = PlaybackPositions()
@@ -106,6 +108,8 @@ class GardenTrial : Activity() {
     }
     override fun onPause() {
         resumed = false
+        returnToPlayer = null
+        playerTitle = null
         motion.clear()
         closePreview()
         familyVisits.pause()
@@ -247,8 +251,36 @@ class GardenTrial : Activity() {
     private fun openCalendar(ask: Boolean = false) = openPanel { host, owner, colors, close ->
         CalendarPanel(host, owner, colors, close, filesDue, ask)
     }
-    private fun openReader(wiki: Boolean) = openPanel { host, owner, colors, close ->
-        CompanionPanel(host, owner, colors, close, wiki) { id ->
+    private fun switchGyro(local: Boolean, scope: String?) {
+        household?.clear()
+        household = null
+        if (local) openProfile(false, scope) else openReader(false, scope)
+    }
+
+    private fun visitFromGyro() {
+        // The isolated Visit dialog takes focus. HouseholdPanel clears private
+        // content, then revalidates its own grant on return.
+        familyVisits.open()
+    }
+
+    private fun openGyro() {
+        if (link?.profileName == null) openReader(false) else openProfile(false)
+    }
+
+    private val focusTitle get() = playerTitle ?: shelfRow(liveId)?.optString("title")
+
+    private fun openProfile(shared: Boolean, scope: String? = null) = openPanel(
+        if (shared) "shared" else if (scope != null) "conversations" else "people"
+    ) { host, owner, colors, close ->
+        ProfilePanel(host, owner, colors, close, shared, focusTitle, scope,
+            { switchGyro(false, scope) }, ::visitFromGyro)
+    }
+
+    private fun openReader(wiki: Boolean, scope: String? = null) = openPanel(if (wiki) "wiki" else "agent") { host, owner, colors, close ->
+        CompanionPanel(host, owner, colors, close, wiki, focusTitle, scope,
+            { switchGyro(true, scope) }, ::visitFromGyro) { id ->
+            returnToPlayer = null
+            playerTitle = null
             motion.clear()
             household?.clear()
             household = null
@@ -258,7 +290,7 @@ class GardenTrial : Activity() {
     private fun openDevices(ask: Boolean = false) = openPanel { host, owner, colors, close ->
         SmartHomePanel(host, owner, colors, close, ask)
     }
-    private fun openPanel(factory: (Activity,HomeLink,LightingStyle,() -> Unit) -> HouseholdPanel) {
+    private fun openPanel(route: String = "household", factory: (Activity,HomeLink,LightingStyle,() -> Unit) -> HouseholdPanel) {
         val owner = link ?: return
         if(pending || !exploring || household != null) return
         hideDueCount()
@@ -267,7 +299,7 @@ class GardenTrial : Activity() {
         hero = false
         layoutForest()
         household = factory(this,owner,style,::closePanel).also {
-            motion.mount(it, PageRoute("household", null, snapshot?.optString("revision")), resumed)
+            motion.mount(it, PageRoute(route, null, snapshot?.optString("revision")), resumed)
             it.resume()
         }
     }
@@ -277,7 +309,11 @@ class GardenTrial : Activity() {
         household?.clear()
         household = null
         // Check the Files grant separately on return, even after a household grant ends.
-        refreshVisit()
+        val resume = returnToPlayer
+        returnToPlayer = null
+        playerTitle = null
+        val visit = location() ?: return
+        exchange(ready = resume) { readVisit(visit) }
     }
 
     private fun back() {
@@ -439,6 +475,15 @@ class GardenTrial : Activity() {
             header.addView(toolbarIcon("Back", "←") { back() }, dp(48), dp(48))
         }
         header.addView(Space(this), LinearLayout.LayoutParams(0,1,1f))
+        val gyro = toolbarIcon("Open Gyro", android.R.drawable.ic_dialog_email) {}
+        gyro.setOnClickListener {
+            style.choices(gyro) {
+                item("Agent") { connect { openReader(false) } }
+                item(ChatChoice.nearby.title) { connect { openProfile(false) } }
+                item(ChatChoice.connected.title) { familyVisits.open() }
+            }
+        }
+        header.addView(gyro, dp(48), dp(48))
         if (!nav.previewing) {
             val more = toolbarIcon("File actions", "⋯") {}
             more.setOnClickListener { actions(more) }
@@ -448,7 +493,8 @@ class GardenTrial : Activity() {
                 state.map = it == HomeView.ATLAS
                 render()
             }
-            header.addView(modes, dp(172), wrap)
+            val room = resources.configuration.screenWidthDp - 40 - 48 * (header.childCount - 1)
+            header.addView(modes, dp(room.coerceIn(104, 172)), wrap)
         }
         page.addView(header, full, dp(56))
         gap(if (hero) 154 else 36)
@@ -926,14 +972,14 @@ class GardenTrial : Activity() {
         exchange(ready = {
             val app = snapshot?.optJSONObject("place")?.optJSONObject("app")
             val item = shelfRow(visit.id)
-            if (app != null && item != null && liveId == visit.id) playApp(item.getString("title"), app)
+            if (app != null && item != null && liveId == visit.id) playApp(item.getString("title"), app, allowGyro = true)
             else Toast.makeText(this, "This app is no longer available.", Toast.LENGTH_LONG).show()
         }) { readVisit(visit) }
     }
 
     // Only Home's closed, literal control vocabulary is rendered. The dialog
     // owns every value, so playing never mutates a Library Crux.
-    private fun playApp(title:String, app:JSONObject) {
+    private fun playApp(title:String, app:JSONObject, allowGyro: Boolean = false) {
         val pages=app.optJSONArray("pages") ?: return
         if(pages.length() !in 1..24) return
         val sheet=LinearLayout(this).apply {
@@ -954,7 +1000,25 @@ class GardenTrial : Activity() {
                 sheet.addView(pill(text,run=action),full,dp(52))
             }
             if(history.isNotEmpty())button("Previous page"){ turn(history.removeAt(history.lastIndex)) }
-            sheet.addView(label(current.optString("title"),22))
+            val heading = row()
+            val pageName = current.optString("title")
+            heading.addView(label(pageName, 22), LinearLayout.LayoutParams(0, wrap, 1f))
+            if (allowGyro) heading.addView(toolbarIcon("Open Gyro", android.R.drawable.ic_dialog_email) {
+                if (!pending && exploring && household == null && resumed) {
+                    val previous = liveId
+                    val revision = snapshot?.optString("revision")
+                    val owner = link
+                    playerTitle = "$title · $pageName"
+                    returnToPlayer = {
+                        if (link === owner && previous == liveId && snapshot?.optString("revision") == revision &&
+                            snapshot?.optJSONObject("place")?.optJSONObject("app")?.toString() == app.toString())
+                            dialog.show()
+                    }
+                    dialog.dismiss()
+                    openGyro()
+                }
+            }, dp(48), dp(48))
+            sheet.addView(heading, full, wrap)
             for(i in 0 until minOf(100,blocks.length())) {
                 val block=blocks.optJSONObject(i) ?: continue
                 val key=index*100+i
@@ -1219,8 +1283,8 @@ class GardenTrial : Activity() {
             if(created)visits.follow(previous,location())
         }
     }
-    private fun connect() {
-        if(link!=null){connected=true;exchange{readLive()};return}
+    private fun connect(ready: (() -> Unit)? = null) {
+        if(link!=null){connected=true;exchange(ready=ready){readLive()};return}
         val code=EditText(this).apply {
             hint="Pairing code"
             inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -1230,7 +1294,7 @@ class GardenTrial : Activity() {
             .setMessage("On the same Wi-Fi, open Home in your desktop browser. Choose Devices and paste your private code here.")
             .setView(code).setNegativeButton("Cancel",null)
             .setPositiveButton("Pair device"){_,_->val value=code.text.toString()
-                exchange { link=HomeLink.pair(this,value);connected=true;readLive() }
+                exchange(ready=ready) { link=HomeLink.pair(this,value);connected=true;readLive() }
             }.showStyled(style)
     }
     private fun TextView.leadingIcon(resource: Int) {
@@ -1522,6 +1586,7 @@ class GardenTrial : Activity() {
                     }.also { addView(it, wrap, dp(40)) }
                 }
                 addView(trailing, LinearLayout.LayoutParams(0, dp(48), 1f))
+                addView(toolbarIcon("Open Gyro", android.R.drawable.ic_dialog_email, ::openGyro), dp(48), dp(48))
                 val options = toolbarIcon("Home options", "⋯") {}
                 homeOptions = options
                 options.setOnClickListener {
@@ -1703,6 +1768,11 @@ class GardenTrial : Activity() {
                 maxLines=2
                 ellipsize=android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0,wrap,1f))
+            if (liveMode == "Files" && item.garden && item.parent == null && filter.isEmpty()) {
+                heading.addView(pill("Shared") { openProfile(true) }.apply {
+                    leadingIcon(android.R.drawable.ic_menu_share)
+                }, wrap, dp(48))
+            }
             page.addView(heading)
             gap()
             val openable=rows.getJSONObject(focusIndex).optBoolean("openable",true)
@@ -1762,6 +1832,11 @@ class GardenTrial : Activity() {
                     }
                     choice(3, "Copy address") { copyAddress() }
                     menu.show()
+                }
+                if (detail?.opt("version") == false && data.opt("focus") == item.id) {
+                    heading.addView(toolbarIcon("Conversations", android.R.drawable.ic_menu_send) {
+                        if (snapshot === data && liveId == item.id) openProfile(false, item.id)
+                    }, dp(48), dp(48))
                 }
                 heading.addView(go, dp(48), dp(48))
                 if (place.optJSONObject("app") != null) {

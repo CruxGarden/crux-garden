@@ -27,12 +27,15 @@ test('Home assigns the four clients independently and keeps pair tests in integr
   assert.equal(byRole.integration.criteria.filter(c => c.level === 'pair').length, 2);
 });
 
-test('planned messaging cannot be mistaken for a passing check', () => {
+test('local messaging UI checks do not claim paired delivery or privacy coverage', () => {
   const plan = run(0, 'plan', '--feature', 'messages', '--level', 'pair');
   const directions = new Set(plan.rows.map(r => r.target));
   assert.equal(directions.size, 12);
   assert.ok(directions.has('ios->android') && directions.has('android->ios'));
-  const report = run(1, 'check', '--feature', 'messages', '--strict');
+  const ui = run(0, 'plan', '--feature', 'messages', '--level', 'ui');
+  assert.deepEqual(ui.rows.filter(r => r.required).map(r => r.test).sort(),
+    ['compose', 'group', 'independent', 'rejection', 'scope', 'shared']);
+  const report = run(1, 'check', '--feature', 'messages', '--level', 'pair', '--strict');
   assert.equal(report.gate, false);
   assert.equal(report.selectedComplete, false);
   assert.ok(report.rows.every(r => r.status === 'planned'));

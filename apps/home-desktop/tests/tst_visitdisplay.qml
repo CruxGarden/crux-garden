@@ -8,6 +8,7 @@ Item {
     width:720; height:540
     property bool systemStill:true
     property bool active:true
+    property var conversations:null
     property string outfitFamily:"Helvetica"
     readonly property var sky:Palette.daylight
     readonly property var finishColors:Palette.surfaces(Palette.solar(12.5),0,0,0)
@@ -68,6 +69,7 @@ Item {
             display.close()
             tryCompare(display,"visible",false)
             display.link=null
+            root.conversations=null
             link.cancel()
             root.systemStill=true
         }
@@ -113,6 +115,34 @@ Item {
             keyClick(Qt.Key_Return)
             exited()
             compare(service.actions.length,0)
+        }
+        function test_dockedVideo() {
+            root.conversations={visitWidth:332}
+            display.link=link
+            show("liveVideo")
+            compare(display.x,display.parent.width-332)
+            compare(display.y,0)
+            compare(display.height,display.parent.height)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            focused("Watch")
+            keyClick(Qt.Key_Select)
+            link.receiving=true
+            link.player.active=true
+            tryCompare(display,"picture",true)
+            compare(display.movieWidth,0)
+            verify(link.player.sink.visible)
+            verify(link.player.sink.height>0)
+            verify(display.contentItem.y>=link.player.sink.height+link.player.sink.y)
+            root.conversations={visitWidth:400}
+            tryCompare(display,"x",display.parent.width-400)
+            compare(display.width,400)
+            verify(link.requested && !link.micState && !link.cameraState)
+            notice.open()
+            tryCompare(display,"visible",false)
+            compare(service.exits,1)
+            verify(!link.requested && !link.receiving && !display.picture)
+            compare(service.actions,[])
         }
         function test_linkedTV_data() {
             return [{tag:"Back"},{tag:"window"},{tag:"another popup"}]

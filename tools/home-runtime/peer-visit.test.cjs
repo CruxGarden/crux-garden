@@ -179,7 +179,10 @@ test(
         assert(!page.url().includes('#'));
       } else {
         await page.goto(url.href);
-        await page.getByRole('button', { name: 'Visit', exact: true }).click();
+        await page.getByRole('button', { name: 'Open Gyro', exact: true }).click();
+        const drawer = page.getByRole('dialog', {name:'Gyro'});
+        await drawer.getByRole('button', {name:'Connected people'}).click();
+        await drawer.getByRole('dialog', {name:'Visit'}).waitFor();
       }
       homes.set(page, { home, dir });
       return page;

@@ -21,6 +21,7 @@ def observe(work, feature, target="web"):
     else:
         run("node", "tools/home-runtime/build.mjs", kit / "src")
     pattern = {
+        "messages": ".",
         "home-account": "^Home vault browser",
         "personal-files": "^Files (preview|history|saves a verified note|and Atlas follow the right parent)",
         "calendar": "^(Month view|Home uses Qt surfaces)",
@@ -32,6 +33,7 @@ def observe(work, feature, target="web"):
         "weather": "^Weather follows",
     }[feature]
     prefix = {
+        "messages": "# PROFILE_UI ",
         "home-account": "# ACCOUNT_UI ",
         "weather": "# WEATHER_UI ",
         "personal-files": "# FILES_UI ",
@@ -39,7 +41,8 @@ def observe(work, feature, target="web"):
     try:
         output = run("node", "--test", "--test-reporter=tap",
                      "--test-name-pattern=" + pattern,
-                     "tools/home-runtime/browser.test.cjs",
+                     ("tools/home-runtime/profile-web.test.cjs" if feature=="messages" else
+                      "tools/home-runtime/browser.test.cjs"),
                      HOME_RUNTIME=str(kit / "src/runtime"), GARDEN_QT_OWNER_PROBE=bridge)
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         # Browser errors can echo a launch fragment or invitation.

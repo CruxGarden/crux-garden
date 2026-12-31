@@ -8,8 +8,9 @@ import org.json.JSONObject
 
 internal class CompanionPanel(
     host: Activity, owner: HomeLink, style: LightingStyle, close: () -> Unit,
-    private val wiki: Boolean, private val visit: (String) -> Unit
-) : HouseholdPanel(host, owner, style, if (wiki) "Offline Wikipedia" else "Gyro", close) {
+    private val wiki: Boolean, private val focusTitle: String?, private val scope: String?,
+    local: () -> Unit, connected: () -> Unit, private val visit: (String) -> Unit
+) : HouseholdPanel(host, owner, style, if (wiki) "Offline Wikipedia" else "Agent", close) {
     override val hasDialog = false
     private val body = LinearLayout(host).apply { orientation = VERTICAL }
     private val scroll = ScrollView(host).apply { addView(body) }
@@ -20,6 +21,10 @@ internal class CompanionPanel(
     private var draft = ""
 
     init {
+        if (!wiki) panel.addView(LinearLayout(host).apply {
+            addView(control(ChatChoice.nearby.title, local), weight())
+            addView(control(ChatChoice.connected.title, connected), weight())
+        })
         panel.addView(notice)
         panel.addView(scroll, LayoutParams(full, 0, 1f))
         if (!wiki) refresh.asToolbarIcon("History", "◷")
@@ -43,7 +48,10 @@ internal class CompanionPanel(
 
     private fun send(op: String, vararg args: Pair<String, Any>) {
         if (!active || !refresh.isEnabled) return
-        val packet = JSONObject().put("op",op)
+        val packet = if (scope != null) {
+            if (wiki) return
+            ChatChoice.scopedAgent(op, scope) ?: return
+        } else JSONObject().put("op",op)
         if (op in listOf("plan","confirm","choose","send","saveReply")) packet.put("session",history?.getString("session"))
         args.forEach { packet.put(it.first,it.second) }
         val ticket = ++generation
@@ -79,7 +87,7 @@ internal class CompanionPanel(
                         reply.optString("edition").takeIf { it.isNotEmpty() }, reply.optJSONArray("editions"),
                         reply.optJSONArray("hits"), reply.optJSONObject("article"))
                 } else {
-                    if (reply.has("destination")) {
+                    if (scope == null && reply.has("destination")) {
                         visit(reply.getString("destination"))
                         return@runOnUiThread
                     }
@@ -102,7 +110,7 @@ internal class CompanionPanel(
         isSaveEnabled = false
         setTextColor(style.ink)
         setHintTextColor(style.quiet)
-        hint = if (wiki) "Search Wikipedia" else "Message or Library command"
+        hint = if (wiki) "Search Wikipedia" else if (scope == null) "Message or Library command" else "Message"
         contentDescription = hint
         filters = arrayOf(InputFilter.LengthFilter(if (wiki) 160 else 2000))
         setText(if (wiki) offline.query else draft)
@@ -161,8 +169,10 @@ internal class CompanionPanel(
             }
             return
         }
+        owner.profileName?.let { line(it) }
+        focusTitle?.let { line(it) }
         val status = history ?: return
-        if (reply.has("createdId")) {
+        if (scope == null && reply.has("createdId")) {
             button("Open in Atlas") { visit(reply.getString("createdId")) }
         }
         button("New chat") { topic = null; draft = ""; notice.text = ""; draw() }
@@ -174,13 +184,13 @@ internal class CompanionPanel(
                 line(turns.getString(i))
             }
         }
-        reply.optJSONObject("review")?.let {
+        if (scope == null) reply.optJSONObject("review")?.let {
             line(it.getString("summary"))
             button("Confirm change") { send("confirm","token" to it.getString("token")) }
             button("Cancel") { draw() }
             return
         }
-        reply.optJSONObject("choice")?.let { choice ->
+        if (scope == null) reply.optJSONObject("choice")?.let { choice ->
             val items = choice.getJSONArray("options")
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
@@ -193,9 +203,10 @@ internal class CompanionPanel(
         }
         if (status.has("session")) {
             val provider = status.getString("provider")
-            line(provider + " · " + status.getString("model"))
+            val agent = ChatChoice.agent(status.opt("cloud") as? Boolean)
+            line(agent.title + " · " + provider + " · " + status.getString("model"))
             val input = field()
-            val save = topic?.let { chat ->
+            val save = topic?.takeIf { scope == null }?.let { chat ->
                 control("Save reply as note") {
                     send("saveReply", "topicId" to chat.getString("id"), "revision" to chat.getString("revision"))
                 }.also {
@@ -218,17 +229,23 @@ internal class CompanionPanel(
                 }
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             })
+            if (scope == null) focusTitle?.let { context ->
+                button("Add context") {
+                    val next = ChatChoice.adding(context, input.text.toString())
+                    if (next == null) notice.text = "Message is too long."
+                    else { input.setText(next); input.setSelection(next.length) }
+                }
+            }
             button("Send") {
                 draft = input.text.toString().trim()
                 if (cloud && !share.isChecked) notice.text = "Review cloud sharing first."
                 else if (draft.isNotEmpty()) send("send","text" to draft,"share" to share.isChecked,
                     "topicId" to (topic?.getString("id") ?: ""),"revision" to (topic?.getString("revision") ?: ""))
             }
-            button("Files & navigation") {
+            if (scope == null) button("Files & navigation") {
                 draft = input.text.toString().trim()
                 if (draft.isNotEmpty()) send("plan","text" to draft)
             }
-            line("Try “Open Library” or “Create a note called Picnic: Bring apples.” You’ll review changes first.")
         } else line("Choose a model on Home to start chatting.")
         if (topic == null) {
             val entries = status.getJSONArray("topics")

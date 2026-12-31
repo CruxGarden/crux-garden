@@ -144,14 +144,14 @@ if(HOME_GARDEN_VIEW)
   set(view "${CMAKE_CURRENT_SOURCE_DIR}/garden-view")
   find_package(Git REQUIRED)
   if(HOME_SERVICE)
-    set(filesPatch "${view}/live.patch")
+    set(filesPatch "${view}/live.patch" "${view}/conversations.patch")
   else()
     set(filesPatch "${view}/home.patch")
   endif()
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${filesPatch}")
-  execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --whitespace=error "${filesPatch}"
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${filesPatch})
+  execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --whitespace=error ${filesPatch}
     WORKING_DIRECTORY "${scene}" COMMAND_ERROR_IS_FATAL ANY)
-  target_sources(crux-home PRIVATE garden-view/FileSession.h garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h garden-view/VisitPlayback.h garden-view/VisitMicrophone.h garden-view/VisitCamera.h garden-view/PearlField.h garden-view/AtlasSculpture.h garden-view/GraphWarmup.h)
+  target_sources(crux-home PRIVATE garden-view/ProfileGate.h garden-view/FileSession.h garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h garden-view/VisitPlayback.h garden-view/VisitMicrophone.h garden-view/VisitCamera.h garden-view/PearlField.h garden-view/AtlasSculpture.h garden-view/GraphWarmup.h)
   set(HOME_FILES_API "" CACHE PATH "Development Files local runtime")
   if(HOME_FILES_API)
     find_program(FILES_NODE node REQUIRED)
@@ -159,7 +159,7 @@ if(HOME_GARDEN_VIEW)
       FILES_NODE="${FILES_NODE}" FILES_HOST="${view}/file-owner.cjs")
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
-    FILES "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
+    FILES "${view}/ProfileGate.qml" "${view}/ConversationDock.qml" "${view}/SharedFolder.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
           "${view}/WorkHome.qml" "${view}/MoodArt.qml" "${view}/ArtHome.qml" "${view}/MoodGallery.qml" "${view}/Classic.js" "${view}/ClassicDesktop.qml" "${view}/ClassicWindow.qml"
           "${view}/ClassicBevel.qml" "${view}/ClassicTile.qml" "${view}/ClassicButton.qml"
           "${view}/classic/monitor.png" "${view}/classic/weave.png"

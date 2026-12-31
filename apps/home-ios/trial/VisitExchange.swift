@@ -14,6 +14,7 @@ final class VisitExchange: ObservableObject {
   // another visit opens. Closing a visit invalidates all of its old UI.
   private(set) var visitID = UUID()
   @Published private(set) var presented = false
+  private(set) var inChat = false
   @Published var selectingProfile = false
   @Published private(set) var review: VisitMeetingProfile?
   struct Wait {
@@ -140,10 +141,11 @@ final class VisitExchange: ObservableObject {
     guard active, presented, visitID == id, assisted else { return nil }
     return meeting?.grant(address)
   }
-  func open() {
+  func open(inChat: Bool = false) {
     guard active, waiting == nil, !presented, review == nil, !selectingProfile else { return }
     stopWatching()
     if incoming == nil { reset() }
+    self.inChat = inChat
     presented = true
   }
   func close(ifCurrent id: UUID? = nil) {
@@ -157,6 +159,7 @@ final class VisitExchange: ObservableObject {
     stopWatching()
     reset()
     presented = false
+    inChat = false
     monitor()
   }
   private func reset() {

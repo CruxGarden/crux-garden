@@ -1,0 +1,183 @@
+package garden.crux.home
+
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal class ChatChoice private constructor(val party: Party, val location: Location?) {
+    enum class Party { AGENT, PERSON }
+    enum class Location { LOCAL, REMOTE }
+
+    val title get() = when (party) {
+        Party.AGENT -> when (location) {
+            Location.LOCAL -> "Local agent"
+            Location.REMOTE -> "Remote agent"
+            null -> "Agent"
+        }
+        Party.PERSON -> if (location == Location.REMOTE) "Connected people" else "Local people"
+    }
+
+    companion object {
+        // Resolve the ID only on the paired Home. No commands in an item chat.
+        fun scopedAgent(op: String, id: String): JSONObject? =
+            if (id.isNotEmpty() && op in setOf("list", "topic", "send"))
+                JSONObject().put("op", op).put("scope", id)
+            else null
+
+        fun adding(context: String, draft: String): String? =
+            (draft + (if (draft.isEmpty()) "" else "\n") + context)
+                .takeIf { context.isNotEmpty() && it.length <= 2000 }
+
+        val nearby = ChatChoice(Party.PERSON, Location.LOCAL)
+        val connected = ChatChoice(Party.PERSON, Location.REMOTE)
+        fun agent(cloud: Boolean?) = ChatChoice(Party.AGENT,
+            cloud?.let { if (it) Location.REMOTE else Location.LOCAL })
+    }
+}
+
+/** No sender, grant, or profile path can be supplied by a phone. */
+internal class LocalAudience private constructor(private val ids: List<String>) {
+    companion object {
+        val home = LocalAudience(listOf("home"))
+
+        fun recent(thread: JSONObject, people: Map<String, String>, me: String): LocalAudience? {
+            val to = thread.opt("to")
+            if (to == "home") return home
+            val ids = when (to) {
+                is String -> setOf(to)
+                is JSONArray -> (0 until to.length()).map { to.getString(it) }.toSet()
+                else -> return null
+            }
+            return selected(ids, people, me)?.takeIf { it.matches(thread) }
+        }
+
+        fun selected(ids: Set<String>, people: Map<String, String>, me: String): LocalAudience? {
+            if (ids.isEmpty() || me in ids || "home" in ids || !people.keys.containsAll(ids)) return null
+            return LocalAudience(ids.sorted())
+        }
+    }
+
+    override fun equals(other: Any?) = other is LocalAudience && other.ids == ids
+    override fun hashCode() = ids.hashCode()
+
+    fun label(people: Map<String, String>) =
+        if (this === home) "Everyone at Home" else ids.joinToString(", ") { people.getValue(it) }
+
+    fun request(text: String? = null): JSONObject {
+        val packet = JSONObject().put("op", if (text == null) "read" else "send")
+        if (ids.size == 1) packet.put("to", ids.single()) else packet.put("to", JSONArray(ids))
+        if (text != null) {
+            require(text.isNotBlank() && text.length <= 2000)
+            packet.put("text", text).put("requestId", UUID.randomUUID().toString())
+        }
+        return packet
+    }
+
+    fun matches(reply: JSONObject): Boolean {
+        if (ids.size == 1) return reply.opt("to") == ids.single()
+        val to = reply.optJSONArray("to") ?: return false
+        return to.length() == ids.size && ids.indices.all { ids[it] == to.opt(it) }
+    }
+}
+
+/** A draft is local. Reuse its first request ID on retry. Only the paired Home
+ * sees the Atlas ID and only on the first send, never on an existing room. */
+internal data class Conversation(val to: LocalAudience, val route: Route) {
+    sealed interface Route {
+        object Global : Route
+        data class Draft(val requestId: UUID, val scope: String?) : Route
+        data class Room(val id: String) : Route
+    }
+    companion object {
+        fun list(scope: String?) = JSONObject().put("op", "list").put("scope", scope)
+
+        fun recent(to: LocalAudience, thread: JSONObject): Conversation? {
+            if (!thread.has("room")) return Conversation(to, Route.Global)
+            val id = thread.opt("room") as? String ?: return null
+            return if (id.isEmpty()) null else Conversation(to, Route.Room(id))
+        }
+
+        fun start(to: LocalAudience, scope: String?) = Conversation(to, Route.Draft(UUID.randomUUID(), scope))
+    }
+
+    fun request(text: String? = null): JSONObject = to.request(text).apply {
+        when (route) {
+            Route.Global -> Unit
+            is Route.Draft -> {
+                require(text != null)
+                put("start", true).put("requestId", route.requestId.toString()).put("scope", route.scope)
+            }
+            is Route.Room -> put("room", route.id)
+        }
+    }
+
+    fun resolved(reply: JSONObject, sent: Boolean = false): Conversation? {
+        if (!to.matches(reply) || reply.optJSONArray("messages") == null) return null
+        val chat = recent(to, reply) ?: return null
+        return when (route) {
+            is Route.Draft -> chat.takeIf { sent && it.route is Route.Room }
+            else -> chat.takeIf { it == this }
+        }
+    }
+
+    fun roomTitle(thread: JSONObject?) = thread?.opt("scopeTitle") as? String
+}
+
+internal data class AgentChoice(val id: String, val name: String, val remote: Boolean) {
+    val label get() = name + if (remote) " · Remote" else " · Local"
+}
+
+/** Freeze the displayed order before asking anyone. No agent answer can become
+ * an input to another agent unless the user selects it in a later review. */
+internal class AgentSelection(lines: JSONArray, selected: Set<String>, val agents: List<AgentChoice>) {
+    private val chosen = (0 until lines.length()).map { lines.getJSONObject(it) }
+        .filter { it.getString("id") in selected }
+    val prompt = chosen.joinToString("\n\n") { it.getString("text") }
+    val ready = agents.isNotEmpty() && chosen.isNotEmpty() && chosen.size == selected.size && prompt.length <= 2000
+
+    fun requests(chat: Conversation): List<JSONObject> {
+        if (!ready || chat.route is Conversation.Route.Draft) return emptyList()
+        return agents.map { agent ->
+            chat.request().put("op", "ask").put("agent", agent.id)
+                .put("messageIds", JSONArray(chosen.map { it.getString("id") }))
+                .put("confirm", true).put("requestId", UUID.randomUUID().toString())
+        }
+    }
+}
+
+/** Bound to one visible profile, audience and action. Polls are always read-only. */
+internal data class ConversationRead(val me: String, val target: Conversation?, val generation: Int,
+                                     val scope: String? = null) {
+    init { require(target?.route !is Conversation.Route.Draft) }
+    fun packet() = target?.request() ?: Conversation.list(scope)
+    fun accepts(reply: JSONObject) = if (target == null)
+        reply.optJSONObject("me")?.opt("id") == me && reply.optJSONArray("people") != null
+    else target.resolved(reply) != null
+}
+
+/** Reuse only a contiguous suffix of the current immutable message window. */
+internal data class MessageWindow(val removed: Int, val kept: Int) {
+    companion object {
+        fun between(previous: JSONArray, next: JSONArray): MessageWindow {
+            val first = next.optJSONObject(0)?.optString("id")
+            val start = (0 until previous.length()).firstOrNull {
+                previous.getJSONObject(it).getString("id") == first
+            } ?: return MessageWindow(previous.length(), 0)
+            val kept = previous.length() - start
+            if (kept > next.length() || (0 until kept).any {
+                previous.getJSONObject(start + it).getString("id") != next.getJSONObject(it).getString("id")
+            }) return MessageWindow(previous.length(), 0)
+            return MessageWindow(start, kept)
+        }
+    }
+}
+
+internal fun sharedWrite(page: JSONObject, op: String, title: String, text: String): JSONObject? {
+    if (op !in setOf("note", "folder", "save") || title.isBlank() || title.length > 80 || text.length > 16000)
+        return null
+    val target = page.optJSONObject(if (op == "save") "note" else "folder") ?: return null
+    val packet = JSONObject().put("op", op).put("id", target.getString("id"))
+        .put("revision", page.getString("revision")).put("title", title)
+    if (op != "folder") packet.put("text", text)
+    return packet
+}

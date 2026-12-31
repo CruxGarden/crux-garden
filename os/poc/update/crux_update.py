@@ -229,32 +229,33 @@ def stage(history, check):
     return seq
 
 
-def ready_processes():
+def console_signals():
     # Never open files from the console as root. Match an empty, regular
     # marker to a live Home process, ignoring other sessions and symlinks.
     # A late or unusable tmpfiles directory must not abort the health loop.
     try:
         directory = READY_DIR.lstat()
     except OSError:
-        return set()
+        return set(), set()
     if not stat.S_ISDIR(directory.st_mode) or directory.st_mode & 0o022:
-        return set()
+        return set(), set()
     result = subprocess.run(["pgrep", "-x", "-u", "greetd", "gyro"],
                             stdout=subprocess.PIPE, text=True)
     if result.returncode != 0:
-        return set()
-    ready = set()
+        return set(), set()
+    ready, locked = set(), set()
     for pid in result.stdout.splitlines():
         if not re.fullmatch(r"[1-9][0-9]*", pid):
             continue
-        try:
-            marker = (READY_DIR / f"ready-{pid}").lstat()
-        except OSError:
-            continue
-        if (stat.S_ISREG(marker.st_mode) and marker.st_size == 0 and
-                marker.st_nlink == 1 and marker.st_uid == directory.st_uid):
-            ready.add(pid)
-    return ready
+        for name, found in (("ready", ready), ("locked", locked)):
+            try:
+                marker = (READY_DIR / f"{name}-{pid}").lstat()
+            except OSError:
+                continue
+            if (stat.S_ISREG(marker.st_mode) and marker.st_size == 0 and
+                    marker.st_nlink == 1 and marker.st_uid == directory.st_uid):
+                found.add(pid)
+    return ready - locked, locked
 
 
 def rollback_target(st, history):
@@ -275,9 +276,14 @@ def confirm(history):
     current = digest(st, "booted")
     require(current in (pending["before"], pending["target"]), "Unrecognized deployment")
     if current == pending["target"]:
-        previous = set()
+        previous, waiting = set(), set()
         for _ in range(90):
-            ready = ready_processes()
+            ready, locked = console_signals()
+            if waiting & locked:
+                # A working PIN screen is not an unlocked Library. Release
+                # the lock and allow a fresh startup deadline after unlock.
+                return "locked"
+            waiting = locked
             if previous & ready:
                 break
             previous = ready
@@ -315,9 +321,14 @@ def main():
     action = parser.parse_args().action
     os.umask(0o077)
     STATE.mkdir(exist_ok=True, mode=0o700)
+    while run_locked(action) == "locked":
+        while console_signals()[1]:
+            time.sleep(10)
+
+
+def run_locked(action):
     with (STATE / "lock").open("w") as lock:
-        # Confirmation runs once per boot. Allow a short status command to
-        # finish, leaving three minutes for Home inside the five-minute unit.
+        # Allow a short status command to finish before checking Home.
         retries = 30 if action == "confirm" else 0
         for attempt in range(retries + 1):
             try:
@@ -333,7 +344,7 @@ def main():
             print(json.dumps(history, indent=2), flush=True)
             subprocess.run(["bootc", "status"], check=True)
         elif action == "confirm":
-            confirm(history)
+            return confirm(history)
         elif action == "rollback":
             rollback_target(status(), history)
             subprocess.run(["bootc", "rollback"], check=True)

@@ -289,6 +289,7 @@ async function startHome(
     demo = false,
     device = false,
     expectedProfile,
+    person,
     tvHome,
     meetingFile,
     forwarderBinary,
@@ -355,7 +356,23 @@ async function startHome(
           changed,
         )
       : undefined;
-  const tv = tvHome === undefined
+  // A claimed library cannot fall back to an unprofiled service if the
+  // launcher omits its private profile credentials.
+  if (!person && require('./people.cjs').requiresUnlock(directory))
+    throw Error('Unlock your profile.');
+  let closing = false;
+  function unlocked() {
+    try {
+      return !closing && (!person || person.active());
+    } catch {
+      // A missing or unavailable profile index cannot authorize a request.
+      return false;
+    }
+  }
+  if (person && (!unlocked() || (expectedProfile && person.expected && expectedProfile !== person.expected)))
+    throw Error('Unlock your profile.');
+  expectedProfile ??= person?.expected;
+  const tv = tvHome === undefined || person?.original === false
     ? undefined
     : require('./tv-profile.cjs').tvProfile(tvHome, directory, expectedProfile);
   const owner = await openFiles(
@@ -381,6 +398,7 @@ async function startHome(
   // allowing the first Home page to count towards OS update health.
   try {
     tv?.confirm(owner.profile);
+    person?.confirm(owner.profile);
   } catch (error) {
     await owner.close();
     throw error;
@@ -440,7 +458,9 @@ async function startHome(
     personal && personalOpenAI && account,
   );
   const originals = require('./original-reader.cjs').originalReader(owner, betweenItems);
-  const companion = require('./gyro-companion.cjs').companion({ chat, owner, run, changed });
+  const gyro = require('./gyro-companion.cjs');
+  const companion = gyro.withLocations(gyro.companion({ chat, owner, run, changed }),
+    { person, owner, run, chat });
   const offline = require('./offline-reader.cjs').reader(readKiwix);
   const grants = serialQueue();
   function betweenItems(task) {
@@ -577,6 +597,52 @@ async function startHome(
     }
     return { error: 'Unsupported action.' };
   }
+  // Local conversations are data, never agent inputs. Membership is resolved
+  // by the owner and cannot be selected by a paired or connected device.
+  let shared;
+  async function localPeople(area, value, allowed, gyroAllowed) {
+    const valid = () => !!person?.active() && (!allowed || allowed());
+    const unavailable = {error:'Unlock your profile.'};
+    if (!valid() || !value || Array.isArray(value)) return unavailable;
+    if (area === 'scopedGyro' && !allowed && ['list','topic','send'].includes(value.op))
+      return companion(value, undefined, valid);
+    if (area === 'people') {
+      if (value.op==='agents' || value.op==='ask') {
+        const access=()=>valid() && (!gyroAllowed || gyroAllowed());
+        if (value.op==='agents') return {agents:access() ? chat.agents() : []};
+        return person.ask(value,chat,access);
+      }
+      const {scope}=value;
+      if (scope===undefined && value.op!=='list') return person.chat(value);
+      if (scope!==undefined && (typeof scope!=='string' || !scope || scope.length>128))
+        return {error:'Choose a location in Atlas.'};
+      try {
+        return await betweenItems(async () => {
+          if (!valid()) return unavailable;
+          const ids=scope===undefined ? person.locations() : [scope];
+          const titles=ids.length ? await owner.conversationTitles(ids) : new Map();
+          return valid() ? person.chat(value,titles) : unavailable;
+        });
+      } catch {
+        return {error:'Choose a location in Atlas.'};
+      }
+    }
+    if (area !== 'shared') return unavailable;
+    shared ??= require('./shared-folder.cjs').openSharedFolder({runtime,directory:person.shared});
+    try {
+      const folder = await shared;
+      if (!allowed && ['originals', 'shareFile', 'copyFile'].includes(value.op)) {
+        if (uploading || queue) return {error:'Finish the current transfer first.'};
+        const transfer = require('./shared-transfer.cjs').sharedTransfer;
+        const result = await run(() => transfer({owner,folder,input:value,person:person.me,valid}));
+        if (result.ok && value.op === 'copyFile') changed();
+        return result;
+      }
+      return valid() ? await folder.run(value,person.me,valid) : unavailable;
+    } catch {
+      return {error:'Shared is unavailable.'};
+    }
+  }
   const key = randomBytes(32).toString('hex');
   let origin;
   let uploading = false;
@@ -591,7 +657,10 @@ async function startHome(
     const booksRequest = path === '/api/offline';
     const localApp = path === '/api/atlas-app';
     const phoneDrop = phone && req.url === '/api/drop' && req.method === 'POST';
-    const allowed = gyroRequest ? phone?.gyroAllowed
+    const localArea = path === '/api/people' ? 'people' : path === '/api/shared' ? 'shared' : '';
+    const allowed = localArea === 'people' ? phone?.peopleAllowed
+      : localArea === 'shared' ? phone?.sharedAllowed
+      : gyroRequest ? phone?.gyroAllowed
       : booksRequest ? phone?.booksAllowed
       : phoneDrop ? phone.importsAllowed
       : localApp ? phone?.builderAllowed
@@ -600,10 +669,11 @@ async function startHome(
       : preview ? phone.previewsAllowed
       : controls ? () => phone.allowed() && phone.appliances?.allowed()
       : calendar ? phone.calendarAllowed : phone?.allowed;
+    const permitted = () => phone ? allowed() : unlocked();
     function send(status, body = '', type = 'text/plain') {
       // A grant may have changed while the owner was resolving a shelf,
       // Trash page or graph. Recheck immediately before writing any bytes.
-      if (phone && !allowed()) {
+      if (!permitted()) {
         status = 403;
         body = '';
       }
@@ -629,6 +699,11 @@ async function startHome(
         (req.headers.origin !== undefined && req.headers.origin !== origin))
     )
       return send(403);
+    if (!unlocked()) return send(403);
+    if (localArea) {
+      if (!person || !personal || tv || (phone ? !allowed?.() : req.headers.origin !== origin)) return send(403);
+      if (req.method !== 'POST' || req.url !== path) return send(400);
+    }
     if (!phone && path.startsWith('/api/playing/')) return originals.play(req, res, send);
     // Never dispatch display credentials to the owner or device API.
     if (!phone && displays && path.startsWith('/visit-control/')) {
@@ -649,7 +724,7 @@ async function startHome(
           (phone.manage && ['/api/trash', '/api/destinations'].includes(path)));
       const previewRead = (preview || original) && (req.method === 'GET' || req.method === 'HEAD');
       const householdPost = (calendar || controls) && req.method === 'POST';
-      if (!allowed() || (path !== '/api/shelf' && !phoneDrop && !read && !previewRead && !householdPost && !versions && !localApp && !gyroRequest && !booksRequest))
+      if (!allowed() || (path !== '/api/shelf' && !phoneDrop && !read && !previewRead && !householdPost && !versions && !localApp && !gyroRequest && !booksRequest && !localArea))
         return send(403);
     }
     if (
@@ -663,6 +738,8 @@ async function startHome(
         '/api/builder-project',
         '/api/atlas-app',
         '/api/gyro',
+        '/api/people',
+        '/api/shared',
         '/api/offline',
         '/api/visits',
         '/api/visit-contacts',
@@ -674,6 +751,7 @@ async function startHome(
         '/api/preview',
         '/api/original',
         '/api/shelf',
+        '/api/session',
         '/api/atlas',
         '/api/note-targets',
         '/api/note-version',
@@ -684,6 +762,11 @@ async function startHome(
       return send(404);
     if (!phone && req.headers.authorization !== 'Bearer ' + key)
       return send(401);
+    if (path === '/api/session') {
+      if (!person || phone) return send(403);
+      return send(req.method === 'HEAD' && req.url === path ? 204 : 405);
+    }
+    if (person && !phone && path === '/api/shelf') res.setHeader('X-Home-Profile', 'private');
     if (path === '/api/agenda/changes') {
       if (phone || !lights) return send(403);
       if (req.method !== 'GET') return send(405);
@@ -717,7 +800,7 @@ async function startHome(
           async ({ id, revision }, url) => {
             if (queue) return 409;
             return importTask(async () => {
-              if (phone && !allowed()) return 403;
+              if (!permitted()) return 403;
               if (owner.currentRevision() !== revision) return 409;
               const state = await owner.browserContext({ id });
               if (
@@ -725,7 +808,7 @@ async function startHome(
                 !snapshot(state).items.some((i) => i.id === id && i.canCreate)
               )
                 return 409;
-              if (phone && !allowed()) return 403;
+              if (!permitted()) return 403;
               const args = { id, windowed: true, browser: true };
               const inspect = await owner.request({
                 ...args,
@@ -738,7 +821,7 @@ async function startHome(
               try {
                 // After this point Home owns the confirmed copy. Never lock
                 // the permission queue for the duration of a large import.
-                if (phone && !allowed()) return 403;
+                if (!permitted()) return 403;
                 const copied = await owner.request({
                   ...args,
                   op: 'migrate',
@@ -942,6 +1025,8 @@ async function startHome(
           if ((size += chunk.length) > (jamming ? 1024 : visits ? maxVisitBytes : 81920)) return send(413);
           chunks.push(chunk);
         }
+        // A slow request may have started before the owner locked Home.
+        if (!permitted()) return send(403);
         input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (!input || typeof input !== 'object') return send(400);
       } catch {
@@ -949,9 +1034,18 @@ async function startHome(
       }
     } else if (req.method !== 'GET') return send(405);
     try {
+      if (localArea) {
+        if (Array.isArray(input)) return send(400);
+        const valid = () => !res.destroyed && !!person?.active() && (!phone || allowed());
+        if (!valid() || (phone && localArea === 'shared' && !phone.edit && !['list','open'].includes(input.op)))
+          return send(403);
+        const result = await localPeople(localArea, input, valid, phone?.gyroAllowed);
+        if (!valid()) return send(403);
+        return send(200, JSON.stringify(result), 'application/json');
+      }
       if (gyroRequest || booksRequest) {
         if (Array.isArray(input)) return send(400);
-        const valid = () => !res.destroyed && (!phone || allowed());
+        const valid = () => !res.destroyed && permitted();
         if (!valid()) return send(403);
         const result = gyroRequest
           ? await companion(input, phone, valid)
@@ -973,7 +1067,7 @@ async function startHome(
           return send(400);
         if (writing && (uploading || queue)) return send(409);
         const apply = async () => {
-          if (phone && !allowed()) return;
+          if (!permitted()) return;
           const { result } = await owner.navigate({
             v: 1, id: 0, op, cruxId, revision, ...(mark ? { title } : { snapshotId }),
           });
@@ -1017,7 +1111,7 @@ async function startHome(
             (create && typeof title !== 'string')) return send(400);
         if (uploading || queue) return send(409);
         const apply = async () => {
-          if ((phone && !allowed()) || revision !== owner.currentRevision()) return;
+          if (!permitted() || revision !== owner.currentRevision()) return;
           const invoke = async value => (await owner.navigate({
             v: 1, id: 0, op: 'builder', value, revision,
           })).result?.project;
@@ -1176,7 +1270,7 @@ async function startHome(
         return send(403);
       if (input && queue && input.op !== 'edit') return send(409);
       const apply = async () => {
-        if (phone && !phone.allowed()) return [403];
+        if (!permitted()) return [403];
         const result = await browserCommand(
           owner,
           input,
@@ -1220,6 +1314,8 @@ async function startHome(
     devicesChanged,
     browserLights?.appliances,
     !!personal && !tv,
+    person?.me.name,
+    unlocked,
   );
   const server = createServer(
     { requestTimeout: 300000, headersTimeout: 10000 },
@@ -1311,7 +1407,8 @@ async function startHome(
       }
       if (packet.op === 'household' && packet.v === 1 && !packet.browser &&
           typeof packet.id === 'string' && /^household-[0-9]{1,12}$/.test(packet.id)) {
-        return household(packet.area, packet.value).then(result => ({v:1,id:packet.id,result}));
+        const service = ['people','shared','scopedGyro'].includes(packet.area) ? localPeople : household;
+        return service(packet.area, packet.value).then(result => ({v:1,id:packet.id,result}));
       }
       if (packet.op === 'mountedLibrary')
         return betweenItems(async () => {
@@ -1429,7 +1526,9 @@ async function startHome(
           : draft;
       }),
     async close(quitAlerts = false, requestedAt) {
+      closing = true;
       closedIndex = true;
+      if (shared) await shared.then(folder => folder.close(), () => {});
       projects?.close();
       jam?.close();
       gardens?.close();
@@ -1493,12 +1592,32 @@ module.exports = {
   connectDrive: require('./drive-transport.cjs').connectDrive,
   connectDropbox: require('./dropbox-transport.cjs').connectDropbox,
 };
-if (require.main === module) {
+if (require.main === module && process.argv[2] === '--profiles') {
+  // Only read credentials from the private pipe, never argv or logs.
+  const index = require('./people.cjs').openPeople(process.argv[3]);
+  try {
+    const input = readFileSync(0,'utf8');
+    if (input.length > 2048) throw Error();
+    process.stdout.write(JSON.stringify(index.control(JSON.parse(input))));
+  } catch {
+    process.exitCode = 1;
+  } finally {
+    index.close();
+  }
+} else if (require.main === module) {
   console.log = console.info = console.debug = console.error;
   const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
   const policy = launchPolicy(process.argv.slice(3));
+  const location = process.env.CRUX_PEOPLE_ROOT;
+  const ticket = process.env.CRUX_PEOPLE_TICKET;
+  delete process.env.CRUX_PEOPLE_ROOT;
+  delete process.env.CRUX_PEOPLE_TICKET;
+  const index = location && require('./people.cjs').openPeople(location);
+  const person = index?.session(process.argv[2],ticket);
+  if (person) process.once('exit', () => index.close());
   const { device, dropboxId: clientId } = policy;
   startHome(__dirname, process.argv[2], {
+    person,
     meetingFile: process.env.CRUX_FAMILY_MEETING_FILE,
     forwarderBinary: process.env.CRUX_HOME_LIVEKIT_SERVER,
     serviceFile: process.env.CRUX_HOME_CALL_SERVICE_FILE,

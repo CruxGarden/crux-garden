@@ -18,8 +18,11 @@ C.Popup {
     readonly property bool previewing: camera==="preview"
     readonly property bool sharing: camera==="live"
     readonly property bool picture: watching && (previewing || (link?.player?.active ?? false))
-    readonly property real room: parent.width/scale-24
-    readonly property real movieWidth: picture && room>590 ? room-Math.min(410,room*0.4) : 0
+    // Use the conversation pane's footprint but retain the modal focus
+    // boundary. A standalone display can put video beside the controls.
+    readonly property real dockWidth: Math.min(parent.width,host.conversations?.visitWidth ?? 0)
+    readonly property real room: dockWidth ? dockWidth/scale : parent.width/scale-24
+    readonly property real movieWidth: picture && !dockWidth && room>590 ? room-Math.min(410,room*0.4) : 0
     readonly property string stage: session?.stage || "idle"
     readonly property bool busy: !!session?.busy
     readonly property bool videoControls: stage==="liveVideo" || stage==="mutedVideo"
@@ -42,14 +45,14 @@ C.Popup {
     clip: true
     closePolicy: C.Popup.NoAutoClose
     transformOrigin: Item.TopLeft
-    scale: Math.max(1,Math.min(parent.width/960,parent.height/540))
-    width: movieWidth ? room : Math.min(460,room)
+    scale: dockWidth && !host.visitOnTV ? 1 : Math.max(1,Math.min(parent.width/960,parent.height/540))
+    width: dockWidth || movieWidth ? room : Math.min(460,room)
     padding: width<340 ? 12 : 24
     leftPadding: padding + movieWidth
-    height: Math.min(parent.height/scale-24,Math.max(body.implicitHeight,movieWidth*9/16)+topPadding+padding)
-    x: (parent.width-width*scale)/2
-    y: (parent.height-height*scale)/2
-    background: Rectangle { color:panel.host.finishColors.panel; radius:panel.host.sky.sheetRadius }
+    height: dockWidth ? parent.height/scale : Math.min(parent.height/scale-24,Math.max(body.implicitHeight,movieWidth*9/16)+topPadding+padding)
+    x: dockWidth ? parent.width-dockWidth : (parent.width-width*scale)/2
+    y: dockWidth ? 0 : (parent.height-height*scale)/2
+    background: Rectangle { color:panel.host.finishColors.panel; radius:panel.dockWidth ? 0 : panel.host.sky.sheetRadius }
     Item {
         id:movie
         objectName:"visitMovie"

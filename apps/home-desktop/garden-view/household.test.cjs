@@ -1706,3 +1706,52 @@ test('private pipe returns only the requested alarm instants at EOF', async t =>
     assert.equal(run.stdout,input ? JSON.stringify({quitAlerts:[Math.ceil(at/1000)]})+'\n':'');
   }
 });
+
+test('profile members and Shared have separate revocable phone grants, independent of AI', async t => {
+  const location=fs.mkdtempSync(join(tmpdir(),'people-api-'));
+  const index=require('./people.cjs').openPeople(location);
+  const launch=index.control({op:'create',name:'Maya',pin:'642057'});
+  fs.mkdirSync(launch.directory,{mode:0o700});
+  const person=index.session(launch.directory,launch.ticket);
+  const home=await startHome(runtime,launch.directory,{person,loopbackPairing:true,access:()=> 'off'});
+  t.after(async()=>{await home.close();index.close();fs.rmSync(location,{recursive:true,force:true})});
+  const {origin,hash}=new URL(home.url);
+  const post=(area,body)=>fetch(origin+'/api/'+area,{method:'POST',headers:{
+    Origin:origin,'Content-Type':'application/json',Authorization:'Bearer '+hash.slice(1),
+  },body:JSON.stringify(body)});
+  const web=async(area,body)=>{
+    const r=await post(area,body);assert.equal(r.status,200);return r.json();
+  };
+  const atlas=await (await fetch(origin+'/api/atlas?place=1',{headers:{Authorization:'Bearer '+hash.slice(1)}})).json();
+  const scope=atlas.place.library;
+  assert.ok(scope);
+  const scoped=await web('people',{op:'send',scope,to:'home',text:'Library discussion',requestId:require('node:crypto').randomUUID()});
+  assert.ok(scoped.room);
+  assert.equal((await web('people',{op:'list',scope})).threads[0].scopeTitle,'Library');
+  assert.equal((await web('people',{op:'read',room:scoped.room,to:'home'})).messages[0].text,'Library discussion');
+  assert.ok((await web('people',{op:'list',scope:'missing'})).error);
+  const roster=await web('people',list);
+  assert.deepEqual(roster.me,{name:'Maya',id:launch.id});
+  assert.equal(JSON.stringify(roster).includes(launch.ticket),false);
+  const {call,token}=await pairPhone(web);
+  const d=(await (await fetch(origin+'/api/devices',{headers:{Authorization:'Bearer '+hash.slice(1)}})).json()).devices[0];
+  for(const area of ['people','shared']) {
+    const path='/api/'+area;
+    assert.equal((await call(path,token,list)).status,403);
+    await web('devices',{op:area,id:d.id,enabled:true});
+    const r=await call(path,token,list);
+    assert.equal(r.status,200);
+    assert.ok(JSON.parse(r.body)[area==='people'?'people':'rows']);
+    await web('devices',{op:area,id:d.id,enabled:false});
+    assert.equal((await call(path,token,list)).status,403);
+  }
+  const result=await home.navigate({op:'household',v:1,id:'household-17',area:'people',
+    value:{op:'send',to:'home',text:'Set a timer for five minutes',requestId:require('node:crypto').randomUUID()}});
+  assert.equal(result.result.messages[0].name,'Maya');
+  assert.equal((await web('people',{op:'read',to:'home'})).messages.length,1);
+  assert.equal((await web('agenda',list)).items.length,0);
+  assert.equal((await call('/api/gyro',token,list)).status,403);
+  index.control({op:'unlock',id:launch.id,pin:'642057'});
+  assert.equal((await post('people',list)).status,403);
+  assert.equal((await post('shared',list)).status,403);
+});

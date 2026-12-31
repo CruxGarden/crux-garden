@@ -985,6 +985,9 @@ async function openFiles(
       });
       return { op: 'syncTags', id, value: { labels: previous || [] } };
     }
+    // The native transfer is the only source of this symbol. A JSON create
+    // request cannot write an original, supply a path or change attribution.
+    const sharedOriginal = Symbol('shared original');
     async function commit(
       { op, id, value, expectedParent },
       reversing = false,
@@ -1006,6 +1009,35 @@ async function openFiles(
         const uuid = randomUUID(),
           title = nameOf(value.title),
           garden = !!value.garden;
+        if (value[sharedOriginal]) {
+          const { bytes, valid } = value[sharedOriginal];
+          const { put: entry } = put('original', bytes);
+          await db.execute(async ({ lifecycle, garden, fileContent }) => {
+            requireOk(valid());
+            await lifecycle.create({
+              ...scope,
+              id: uuid,
+              slug: uuid,
+              title,
+              kind: 'page',
+              meta: {
+                files: { file: 'original', art: 11, type: 'File', size: entry.size },
+              },
+            });
+            await garden.add({ ...scope, memberId: uuid, gardenId: id });
+            await fileContent.initialize(
+              {
+                cruxId: uuid,
+                expected: null,
+                edits: [{ put: entry }],
+                files: [{ fingerprint: entry.fingerprint, bytes }],
+              },
+              store,
+            );
+            requireOk(valid());
+          });
+          return { focus: uuid, inverse: [{ op: 'trash', id: uuid }] };
+        }
         const description = garden ? '' : String(value.description || '');
         requireOk(
           description.length <= 12000,
@@ -3467,6 +3499,9 @@ async function openFiles(
       indexSlice: async () => !!indexed && indexed.indexSlice(),
       // The loopback client may inspect one reachable branch. Never accept
       // an arbitrary navigation packet, destination role or a filesystem path.
+      async conversationTitles(ids) {
+        return (await projection()).conversationTitles(ids);
+      },
       async atlasPage(id, start, context) {
         const atlas = await projection();
         // Resolve a pasted path and read its projection under one owner turn.
@@ -3530,6 +3565,33 @@ async function openFiles(
         if (context.graft != null && place.graft !== context.graft)
           return { unavailable: true };
         return { ...result, place };
+      },
+      // Use the regular Files placement, revision, projection and undo path.
+      // The owner queues this operation alongside all other local writes.
+      async receiveShared(title, bytes, active) {
+        const reviewed = revision;
+        const valid = () =>
+          !!profile &&
+          !pending &&
+          !staged &&
+          visibleUntil === undefined &&
+          reviewed === revision &&
+          active() === true;
+        if (
+          !valid() ||
+          !(bytes instanceof Uint8Array) ||
+          !require('./shared-folder.cjs').shareable(title, bytes.length)
+        )
+          return false;
+        const result = await edit({
+          op: 'create',
+          windowed: true,
+          browser: true,
+          id: root,
+          revision,
+          value: { title, [sharedOriginal]: { bytes: Buffer.from(bytes), valid } },
+        });
+        return !result.error && !!result.focus;
       },
       // One reviewed original, never a note, an old version or a folder.
       async visitOriginal(cruxId, reviewed, name, size, stream = false) {

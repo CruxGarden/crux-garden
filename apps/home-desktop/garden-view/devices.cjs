@@ -70,6 +70,8 @@ async function devices(
   devicesChanged = () => {},
   appliances,
   allowPersonalTools = false,
+  profileName,
+  unlocked = () => true,
 ) {
   // A new grant for the same device must not revive an old action review.
   const grants = new WeakMap();
@@ -103,6 +105,8 @@ async function devices(
             typeof d.edit === 'boolean' &&
             (d.manage === undefined || typeof d.manage === 'boolean') &&
             (d.fileImports === undefined || typeof d.fileImports === 'boolean') &&
+            (d.people === undefined || typeof d.people === 'boolean') &&
+            (d.shared === undefined || typeof d.shared === 'boolean') &&
             (d.gyroChat === undefined || typeof d.gyroChat === 'boolean') &&
             (d.offlineBooks === undefined || typeof d.offlineBooks === 'boolean') &&
             (d.buildApps === undefined || typeof d.buildApps === 'boolean') &&
@@ -170,8 +174,9 @@ async function devices(
           res.writeHead(403);
           res.end();
         };
+        const active = () => live === server && unlocked();
         if (
-          server !== live ||
+          !active() ||
           req.headers.origin !== undefined ||
           req.headers['sec-fetch-site'] ||
           !/^Bearer [a-f0-9]{64}$/.test(req.headers.authorization || '')
@@ -205,7 +210,7 @@ async function devices(
             'Content-Type': 'application/json',
             'Cache-Control': 'no-store',
           });
-          return res.end(JSON.stringify({ token, edit, manage }));
+          return res.end(JSON.stringify({ token, edit, manage, profileName }));
         }
         const hash = digest(credential);
         const device = state?.devices.find((d) => d.hash === hash);
@@ -213,7 +218,7 @@ async function devices(
         if (req.url === '/api/drop' && req.method === 'POST' &&
             device.edit === true && device.fileImports === true) clearTimeout(timer);
         const allowed = () =>
-          live === server && state?.devices.some((d) => d.hash === hash);
+          active() && state?.devices.some((d) => d.hash === hash);
         if (!grants.has(device)) grants.set(device, Symbol());
         handle(req, res, {
           grant: grants.get(device),
@@ -226,29 +231,33 @@ async function devices(
           // Replacing the grant invalidates pending reads even
           // if the same phone is granted access again immediately.
           importsAllowed: () =>
-            live === server && device.edit === true && device.fileImports === true &&
+            active() && device.edit === true && device.fileImports === true &&
             state?.devices.includes(device),
-          gyroAllowed: () => live === server && allowPersonalTools &&
+          peopleAllowed: () => active() && allowPersonalTools && !!profileName &&
+            device.people === true && state?.devices.includes(device),
+          sharedAllowed: () => active() && allowPersonalTools && !!profileName &&
+            device.shared === true && state?.devices.includes(device),
+          gyroAllowed: () => active() && allowPersonalTools &&
             device.gyroChat === true && state?.devices.includes(device),
-          booksAllowed: () => live === server && allowPersonalTools &&
+          booksAllowed: () => active() && allowPersonalTools &&
             device.offlineBooks === true && state?.devices.includes(device),
           builderAllowed: () =>
-            live === server &&
+            active() &&
             device.edit === true &&
             allowPersonalTools && device.buildApps === true &&
             state?.devices.includes(device),
           versionsAllowed: () =>
-            live === server &&
+            active() &&
             device.noteVersions === true &&
             state?.devices.includes(device),
           originalsAllowed: () =>
-            live === server && device.originals === true && state?.devices.includes(device),
+            active() && device.originals === true && state?.devices.includes(device),
           previewsAllowed: () =>
-            live === server &&
+            active() &&
             device.previews === true &&
             state?.devices.includes(device),
           calendarAllowed: () =>
-            live === server &&
+            active() &&
             device.calendar === true &&
             state?.devices.includes(device),
         }).catch(() => res.destroy());
@@ -263,6 +272,7 @@ async function devices(
   }
   if (state) await start(state).catch(() => {}); // local Home must work away from this LAN
   async function manage(input) {
+    if (!unlocked()) throw Error();
     let code;
     if (input?.op === 'invite') {
       if (
@@ -283,6 +293,10 @@ async function devices(
           authorId,
         };
         await start(config);
+        if (!unlocked()) {
+          stop();
+          throw Error();
+        }
         state = config;
       }
       state.port = live.address().port;
@@ -320,10 +334,11 @@ async function devices(
       )
         throw Error();
       appliances.share(input);
-    } else if (['calendar', 'originals', 'previews', 'noteVersions', 'fileImports', 'buildApps', 'gyroChat', 'offlineBooks'].includes(input?.op)) {
+    } else if (['calendar', 'originals', 'previews', 'noteVersions', 'fileImports', 'buildApps', 'people', 'shared', 'gyroChat', 'offlineBooks'].includes(input?.op)) {
       const device = state?.devices.find((d) => d.id === input.id);
       if (!device || typeof input.enabled !== 'boolean') throw Error();
       if (input.op === 'fileImports' && input.enabled && !device.edit) throw Error();
+      if (['people', 'shared'].includes(input.op) && (!profileName || !allowPersonalTools)) throw Error();
       if (['gyroChat', 'offlineBooks'].includes(input.op) && !allowPersonalTools && input.enabled) throw Error();
       if (input.op === 'buildApps' && input.enabled && (!allowPersonalTools || !device.edit)) throw Error();
       if ((device[input.op] === true) !== input.enabled) {
@@ -361,12 +376,13 @@ async function devices(
       ...(pairAgain ? { pairAgain: true } : {}),
       code,
       devices:
-        state?.devices.map(({ id, name, edit, manage, calendar, originals, previews, noteVersions, fileImports, buildApps, gyroChat, offlineBooks }) => ({
+        state?.devices.map(({ id, name, edit, manage, calendar, originals, previews, noteVersions, fileImports, buildApps, people, shared, gyroChat, offlineBooks }) => ({
           id,
           name,
           edit,
           manage,
           ...(edit && fileImports === true ? { fileImports: true } : {}),
+          ...(allowPersonalTools && profileName ? { people: people === true, shared: shared === true } : {}),
           ...(allowPersonalTools ? { gyroChat: gyroChat === true, offlineBooks: offlineBooks === true } : {}),
           ...(allowPersonalTools && edit ? { buildApps: buildApps === true } : {}),
           ...(noteVersions === true ? { noteVersions: true } : {}),

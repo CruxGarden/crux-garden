@@ -8,6 +8,7 @@ Item {
     width:960; height:540
     property bool systemStill:true
     property bool active:true
+    property var conversations:null
     property string outfitFamily:"Helvetica"
     readonly property var sky:Palette.daylight
     readonly property var finishColors:Palette.surfaces(Palette.solar(12.5),0,0,0)
@@ -236,6 +237,7 @@ Item {
             panel.close()
             tryCompare(panel,"visible",false,1500)
             tryCompare(controls,"visible",false)
+            root.conversations=null
         }
         function item(name) { return findChild(panel.contentItem,"visitLink"+name) }
         function focused(name) { tryCompare(item(name),"activeFocus",true,500) }
@@ -2454,12 +2456,52 @@ Item {
             compare(service.launches,0)
             cancel()
         }
+        function test_tvPane() {
+            const window=root.Window.window,w=window.width,h=window.height
+            try {
+                window.width=1920
+                window.height=1080
+                root.conversations={visitWidth:768}
+                start()
+                const edge=popup=>{
+                    const item=popup.background
+                    const top=item.mapToItem(popup.parent,0,0)
+                    const bottom=item.mapToItem(popup.parent,item.width,item.height)
+                    compare(top.x,1152)
+                    compare(top.y,0)
+                    compare(bottom.x,1920)
+                    compare(bottom.y,1080)
+                }
+                edge(panel)
+                service.code="01234567"
+                service.state="compare"
+                keyClick(Qt.Key_Select)
+                compare(service.successes,0)
+                service.code=""
+                service.state="ready"
+                tryCompare(controls,"opened",true)
+                edge(controls)
+                verify(controls.activeFocus)
+                keyClick(Qt.Key_Back)
+                tryCompare(controls,"visible",false)
+                tryCompare(source,"activeFocus",true,500)
+            } finally {
+                window.width=w
+                window.height=h
+            }
+        }
         function test_keyboardApproval_data() {
-            return [{tag:"reduced",still:true},{tag:"animated",still:false}]
+            return [{tag:"reduced",still:true},{tag:"animated",still:false},{tag:"pane",still:false,dock:true}]
         }
         function test_keyboardApproval(data) {
+            if (data.dock) root.conversations={visitWidth:384}
             root.systemStill=data.still
             start()
+            if (data.dock) {
+                compare(panel.x,panel.parent.width-384)
+                compare(panel.y,0)
+                compare(panel.height,panel.parent.height)
+            }
             service.code="01234567"
             service.state="compare"
             compare(item("Code").text,"0123 4567")
@@ -2475,6 +2517,11 @@ Item {
             service.state="ready"
             tryCompare(controls,"opened",true)
             tryCompare(panel,"visible",false)
+            if (data.dock) {
+                compare(controls.x,controls.parent.width-384)
+                compare(controls.width,384)
+                compare(controls.height,controls.parent.height)
+            }
             verify(controls.activeFocus)
             compare(service.cancels,0)
             compare(service.successes,1)

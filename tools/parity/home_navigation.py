@@ -10,7 +10,11 @@ from probes import run
 
 
 def check_navigation(binary, qt, *flags, **env):
-    output = run(binary, '--check-home-navigation', *flags, QT_QPA_PLATFORM='offscreen',
+    return check_installed(binary, qt, '--check-home-navigation', *flags, **env)
+
+
+def check_installed(binary, qt, *flags, **env):
+    output = run(binary, *flags, QT_QPA_PLATFORM='offscreen',
                  QT_QUICK_BACKEND='software', QT_FORCE_STDERR_LOGGING='1',
                  DYLD_FRAMEWORK_PATH=str(qt / 'lib'), **env)
     # Home can finish its report before a QML binding fails during teardown.
@@ -48,7 +52,9 @@ def observe(work):
                               CRUX_MOOD_FOLDER=str(templates))
     if f'Local template count {len(layouts)}' not in output.splitlines():
         raise RuntimeError('Unexpected Mood template count')
-    return {**report, **created}
+    profiles = check_installed(binary, qt, '--check-profiles', '--ai-off', '--silent')
+    conversation, = [json.loads(line) for line in profiles.splitlines() if line.startswith('{')]
+    return {**report, **created, **conversation}
 
 
 if __name__ == '__main__':

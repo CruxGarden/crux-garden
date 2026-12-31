@@ -9,6 +9,7 @@ private struct Link: Codable {
   let token: String
   let edit: Bool
   let manage: Bool?
+  let profileName: String?
 
   init(_ code: String) throws {
     let fields = code.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: ":")
@@ -21,6 +22,7 @@ private struct Link: Codable {
     token = fields[4]
     edit = false
     manage = false
+    profileName = nil
   }
 
   init(_ invitation: Link, _ response: Grant) {
@@ -29,6 +31,7 @@ private struct Link: Codable {
     token = response.token
     edit = response.edit
     manage = response.manage
+    profileName = response.profileName
   }
   private static var query: [String: Any] {
     [
@@ -109,6 +112,7 @@ private struct Grant: Decodable {
   let token: String
   let edit: Bool
   let manage: Bool?
+  let profileName: String?
 }
 private enum LinkError: LocalizedError {
   case code, storage, access, conflict, rejected, unavailableAddress
@@ -189,6 +193,8 @@ struct AppPlayer: View {
   let app: AtlasPlace.App
   let title: String
   let style: LightingStyle
+  // Builder previews omit this action. Page content never receives a Home credential.
+  var openGyro: ((String) -> Void)?
   @Environment(\.dismiss) private var dismiss
   @State private var index = 0
   @State private var trail: [Int] = []
@@ -239,6 +245,11 @@ struct AppPlayer: View {
           .toolbar {
             ToolbarItem(placement: .cancellationAction) {
               if !trail.isEmpty { Button("Previous page") { index = trail.removeLast() } }
+            }
+            if let openGyro {
+              ToolbarItem(placement: .topBarTrailing) {
+                Button { openGyro(page.title) } label: { ToolbarIcon("Open Gyro", "bubble.left.and.bubble.right") }
+              }
             }
             ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
           }
@@ -587,10 +598,11 @@ struct LinkedHome: View {
   private var ink: Color { style.color(\.ink) }
   @State private var searching = false
   private enum Household: String, Identifiable {
-    case calendar, appliances, gyroTimer, gyroDevices, gyro, wikipedia
+    case calendar, appliances, gyroTimer, gyroDevices, gyro, people, conversations, shared, wikipedia
     var id: String { rawValue }
   }
   @State private var household: Household?
+  @State private var initialChat = true
   @Environment(\.scenePhase) private var phase
   @StateObject private var due = CalendarDueCount()
   private var showingCount: Bool {
@@ -609,6 +621,7 @@ struct LinkedHome: View {
   }
 
   static var paired: Bool { Link.load() != nil }
+  var startChat: ChatChoice?
   let close: () -> Void
   @State private var link = Link.load()
   @State private var playbackPositions = PlaybackPositions()
@@ -629,6 +642,8 @@ struct LinkedHome: View {
   private enum Connection: String { case offline, revoked, unavailable }
   @State private var interruption: Connection?
   @State private var playing = false
+  @State private var playerChat = false
+  @State private var playerTitle = ""
   @State private var retryVisit: HomeVisit?
   @State private var graphStart = 0
   @State private var front: String?
@@ -725,6 +740,8 @@ struct LinkedHome: View {
           findingInAtlas = false
           choices = nil
           lookup = ""
+          playerChat = false
+          playing = false
           interruption = rejected ? .revoked : .offline
           destination = nil
           bin = nil
@@ -785,8 +802,12 @@ struct LinkedHome: View {
     if next.revision != lastSave?.revision { lastSave = nil }
     interruption = nil
     retryVisit = nil
-    playing = false
     let samePlace = data?.focus == next.focus
+    // A return from Gyro can retain the running page only after Home
+    // confirms the same app, revision and exact visit.
+    if restoring == nil || !samePlace || data?.revision != next.revision || next.place?.app == nil {
+      playing = false
+    }
     data = next
     graphStart =
       next.focus == id && (next.shelf?.start ?? 0) == start && group < next.results.count
@@ -1133,6 +1154,7 @@ struct LinkedHome: View {
   }
 
   @ViewBuilder private var phoneOptions: some View {
+    if let name = link?.profileName { Label(name, systemImage: "person") }
     Button("Find in Atlas", systemImage: "magnifyingglass") { showFinder(true) }
     visitOptions
     Button("Smart Home", systemImage: "house") { household = .appliances }
@@ -1541,9 +1563,27 @@ struct LinkedHome: View {
       } label: {
         ToolbarIcon("Run app", "play.fill")
       }.buttonStyle(PlasmaButton(style: style, compact: true))
-        .sheet(isPresented: $playing) {
-          if let current = self.data?.current, let app = self.data?.place?.app {
-            AppPlayer(app: app, title: current.title, style: style)
+        .sheet(isPresented: $playing, onDismiss: {
+          playerChat = false
+          playerTitle = ""
+        }) {
+          if let current = self.data?.current, let app = self.data?.place?.app, let link {
+            AppPlayer(app: app, title: current.title, style: style, openGyro: { page in
+              playerTitle = current.title + " · " + page
+              playerChat = true
+            })
+            .disabled(busy)
+            .sheet(isPresented: $playerChat, onDismiss: {
+              playerTitle = ""
+              if playing, let visit = location { perform { try await readVisit(link, visit) } }
+            }) {
+              PairedReader(link: link, style: style, wiki: false, shared: false,
+                           local: link.profileName != nil, context: playerTitle, scope: nil) { id in
+                playing = false
+                playerChat = false
+                browse(id, 0, "", 2, follow: true)
+              }
+            }
           }
         }
     }
@@ -1569,6 +1609,10 @@ struct LinkedHome: View {
         Text(query.isEmpty ? item.title : (mediaTitle ?? query)).font(.title.weight(.medium)).lineLimit(2)
         Spacer()
         if mode == 0 {
+          if item.garden && item.parent == nil && query.isEmpty && !searching {
+            Button { household = .shared } label: { ToolbarIcon("Shared", "folder.badge.person.crop") }
+              .buttonStyle(PlasmaButton(style: style, compact: true))
+          }
           Button {
             searching.toggle()
           } label: {
@@ -1576,6 +1620,11 @@ struct LinkedHome: View {
           }
           .buttonStyle(PlasmaButton(style: style, compact: true))
         } else if let place = data.place {
+          if data.detail?.version == false {
+            Button { household = .conversations } label: {
+              ToolbarIcon("Conversations", "text.bubble")
+            }.buttonStyle(PlasmaButton(style: style, compact: true))
+          }
           atlasTools(data, place)
         }
       }
@@ -1724,7 +1773,7 @@ struct LinkedHome: View {
   }
 
   @ViewBuilder private var top: some View {
-    HStack {
+    HStack(spacing: 4) {
       Button(action: close) { ToolbarIcon("Close", "xmark") }
       .buttonStyle(PlasmaButton(style: style, compact: true))
       .disabled(!op.isEmpty || busy || findingInAtlas)
@@ -1743,6 +1792,12 @@ struct LinkedHome: View {
       Spacer()
       if busy { ProgressView() }
       if interruption == nil && link != nil && browsing {
+        Button { household = link?.profileName == nil ? .gyro : .people } label: {
+          ToolbarIcon("Open Gyro", "bubble.left.and.bubble.right")
+        }
+          .buttonStyle(PlasmaButton(style: style, compact: true))
+          .accessibilityIdentifier("openGyro")
+          .disabled(busy)
         let count = showingCount ? due.count : nil
         Button {
           household = .calendar
@@ -1829,12 +1884,26 @@ struct LinkedHome: View {
       .modifier(LocalLightingClock(mood: mood, hour: $localHour))
       .foregroundStyle(ink).tint(ink).buttonStyle(PlasmaButton(style: style))
       .interactiveDismissDisabled(!op.isEmpty || busy)
+      .onChange(of: data?.focus) {
+        if initialChat, let startChat, data != nil {
+          initialChat = false
+          household = startChat.party == .person ? .people : .gyro
+        }
+      }
       .sheet(item: $household) { area in
         if let link, interruption == nil {
           // Each area has its own grant. A denial here never unpairs Files.
           switch area {
-          case .gyro, .wikipedia:
-            PairedReader(link: link, style: style, wiki: area == .wikipedia) { id in
+          case .conversations:
+            if let data, data.place != nil, data.detail?.version == false, let item = data.current {
+              PairedReader(link: link, style: style, wiki: false, shared: false,
+                           local: true, context: item.title, scope: item.id) { _ in }
+                .id(item.id)
+            }
+          case .gyro, .people, .wikipedia, .shared:
+            PairedReader(link: link, style: style, wiki: area == .wikipedia, shared: area == .shared,
+                         local: area == .people,
+                         context: data?.current?.title, scope: nil) { id in
               household = nil
               browse(id, 0, "", 2, follow: true)
             }
@@ -1918,7 +1987,10 @@ private struct CompanionReply: Decodable {
 private struct PairedReader: View {
   let link: Link
   let style: LightingStyle
-  let wiki: Bool
+  let wiki, shared: Bool
+  @State var local: Bool
+  let context, scope: String?
+  @EnvironmentObject private var visits: VisitExchange
   let visit: (String) -> Void
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
@@ -1948,7 +2020,10 @@ private struct PairedReader: View {
   private func send(_ op: String, _ fields: [String: Any] = [:]) {
     guard pending == nil else { return }
     var packet = fields
-    packet["op"] = op
+    if let scope {
+      guard !wiki, !shared, !local, let route = ChatChoice.scopedAgent(op, id: scope) else { return }
+      for (key, value) in route { packet[key] = value }
+    } else { packet["op"] = op }
     if ["plan", "send", "choose", "confirm", "saveReply"].contains(op) { packet["session"] = model?.session }
     proposal = nil
     createdId = nil
@@ -1966,15 +2041,15 @@ private struct PairedReader: View {
           return
         }
         if let error = reply.error { message = error; return }
-        if let id = reply.destination { visit(id); return }
+        if scope == nil, let id = reply.destination { visit(id); return }
         if reply.topics != nil { model = reply; topic = nil; text = "" }
         if let chat = reply.topic { topic = chat; text = "" }
         if let receipt = reply.message {
-          createdId = reply.createdId
+          createdId = scope == nil ? reply.createdId : nil
           message = receipt
           text = ""
         }
-        if reply.review != nil || reply.choice != nil { proposal = reply }
+        if scope == nil, reply.review != nil || reply.choice != nil { proposal = reply }
       } catch LinkError.access {
         guard !Task.isCancelled else { return }
         clear()
@@ -2035,14 +2110,19 @@ private struct PairedReader: View {
       Button("Cancel") { proposal = nil }
     } else if let model, model.session != nil {
       Text([model.provider,model.model].compactMap { $0 }.joined(separator: " · ")).font(.footnote)
-      if let topic, text.isEmpty {
+      if scope == nil, let topic, text.isEmpty {
         Button("Save reply as note") {
           send("saveReply", ["topicId": topic.id, "revision": topic.revision])
         }
       }
-      TextField("Message or Library command", text: $text, axis: .vertical)
+      TextField(scope == nil ? "Message or Library command" : "Message", text: $text, axis: .vertical)
         .accessibilityIdentifier("gyro-message")
         .textFieldStyle(.roundedBorder).lineLimit(2...6).onChange(of: text) { share = false }
+      if scope == nil, let context {
+        let next = ChatChoice.adding(context, to: text)
+        Button("Add context", systemImage: "paperclip") { if let next { text = next; share = false } }
+          .disabled(next == nil).accessibilityHint("Add the current title to this draft")
+      }
       if model.cloud == true {
         Toggle("Send message and recent conversation to \(model.provider ?? "the cloud"). Charges may apply.", isOn: $share)
       }
@@ -2050,9 +2130,8 @@ private struct PairedReader: View {
         Button("Send") {
           send("send", ["text": text, "topicId": topic?.id ?? "", "revision": topic?.revision ?? "", "share": share])
         }.disabled(model.cloud == true && !share)
-        Button("Files & navigation") { send("plan", ["text": text]) }
-      }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 2000)
-      Text("Try “Open Library” or “Create a note called Picnic: Bring apples.” You’ll review changes first.").font(.footnote)
+        if scope == nil { Button("Files & navigation") { send("plan", ["text": text]) } }
+      }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.utf16.count > 2000)
     } else if model != nil {
       Text("Choose a model on Home to start chatting.")
     }
@@ -2078,13 +2157,65 @@ private struct PairedReader: View {
   }
 
   var body: some View {
+    if visits.inChat && visits.presented {
+      // The isolated peer sees no paired identity, selection or draft.
+      let id = visits.visitID
+      VisitSheet(visits: visits, id: id).preferredColorScheme(.dark)
+        .interactiveDismissDisabled()
+        .onDisappear { visits.close(ifCurrent: id) }
+    } else {
+      chat
+    }
+  }
+
+  private var chat: some View {
     VStack {
       HStack {
-        Text(wiki ? "Offline Wikipedia" : topic?.name ?? "Gyro").font(.title2)
+        if wiki || shared { Text(wiki ? "Offline Wikipedia" : "Shared").font(.title2) }
+        else {
+          Menu {
+            Button("Agent", systemImage: "sparkles") {
+              if local { local = false; send("list") }
+            }
+            Button(ChatChoice.nearby.title, systemImage: "person.2") {
+              if !local { clear(); local = true }
+            }
+            Button(ChatChoice.connected.title, systemImage: "video") { visits.open(inChat: true) }
+              .disabled(visits.waiting != nil)
+          } label: {
+            Label(local ? ChatChoice.nearby.title : ChatChoice.agent(cloud: model?.cloud).title,
+                  systemImage: local ? "person.2" : "sparkles")
+          }
+        }
         Spacer()
         Button { dismiss() } label: { ToolbarIcon("Done", "xmark") }
           .buttonStyle(PlasmaButton(style: style, compact: true))
           .accessibilityIdentifier("readerDone")
+      }
+      if !wiki && !shared && !local, let context, phase == .active {
+        Label(context, systemImage: "scope").lineLimit(1).font(.caption)
+      }
+      if shared || local {
+        ProfileSpace(shared: shared, edit: link.edit, profileName: link.profileName, context: context, scope: scope) { packet in
+          do { return try await link.call(shared ? "/api/shared" : "/api/people", body: packet) }
+          catch LinkError.access { return nil }
+        }
+      } else {
+        agentOrReader
+      }
+    }.padding().foregroundStyle(style.color(\.ink)).background(style.color(\.panel))
+      .buttonStyle(PlasmaButton(style: style))
+      .onAppear { if !wiki && !shared && !local { send("list") } }
+      .onDisappear { clear() }
+      .onChange(of: phase) {
+        if phase != .active { clear() } else if !wiki && !shared && !local { send("list") }
+      }
+  }
+
+  @ViewBuilder private var agentOrReader: some View {
+      if !wiki {
+        if let name = link.profileName { Label(name, systemImage: "person") }
+        if let topic { Text(topic.name).font(.headline) }
       }
       if pending != nil { ProgressView() }
       if !message.isEmpty { Text(message) }
@@ -2096,12 +2227,5 @@ private struct PairedReader: View {
           if wiki { encyclopedia } else { conversation }
         }.disabled(pending != nil)
       }.id(offline.article.map { $0.page ?? 1 }).scrollDismissesKeyboard(.interactively)
-    }.padding().foregroundStyle(style.color(\.ink)).background(style.color(\.panel))
-      .buttonStyle(PlasmaButton(style: style))
-      .onAppear { if !wiki { send("list") } }
-      .onDisappear { clear() }
-      .onChange(of: phase) {
-        if phase != .active { clear() } else if !wiki { send("list") }
-      }
   }
 }

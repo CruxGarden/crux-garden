@@ -1,7 +1,10 @@
 import { changeRoute } from './routeMotion';
+import { GyroDrawer, type Mode } from './GyroDrawer';
+import { GyroButton, GyroControl, type Editor } from './GyroButton';
+import { Shared } from './Shared';
 import { ToolIcon } from './ToolIcon';
 import { NoteEditor, LinkName, type Link } from './NoteLinks';
-import { GardenVisit } from './GardenVisit';
+import { GardenVisit, Visit } from './GardenVisit';
 import { OriginalPreview } from './OriginalPreview';
 import { useWeather } from './Weather';
 import { Account } from './Account';
@@ -76,11 +79,16 @@ type Draft = {
 const returnToGroups = !location.hash && history.state?.returnToGroups === true;
 const accountLink = /^#account:([0-9a-f]{64})$/.exec(location.hash);
 const devicesLink = /^#devices:([0-9a-f]{64})$/.exec(location.hash);
+type VisitBridge = {postMessage: (event: 'ready'|'close'|'browser') => void};
+const bridge = (window as Window & {webkit?: {messageHandlers?: {visitPane?:VisitBridge}}})
+  .webkit?.messageHandlers?.visitPane;
+// An embedded Visit never restores a browser owner or mounts the workspace.
+const pane = !!bridge || location.hash.startsWith('#visit-pane:') || history.state?.visitPane === true;
 const visitLink =
   /^#visit:(?:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}):)?([0-9a-f]{64})$/.exec(
-    location.hash,
+    pane ? location.hash.replace(/^#visit-pane:/,'#visit:') : location.hash,
   );
-const key =
+const key = pane ? '' :
   visitLink?.[2] ||
   accountLink?.[1] ||
   devicesLink?.[1] ||
@@ -88,11 +96,67 @@ const key =
   sessionStorage.getItem('home') ||
   '';
 history.replaceState(
-  location.hash || returnToGroups ? null : history.state,
+  pane ? {visitPane:true} : location.hash || returnToGroups ? null : history.state,
   '',
   '/',
 );
 if (key) sessionStorage.setItem('home', key);
+
+const root = createRoot(document.getElementById('home')!);
+let watching = false;
+function watchProfile() {
+  if (watching) return;
+  watching = true;
+  // An editor suspends shelf updates. Independently recheck the private
+  // loopback session even while writing or returning from the page cache.
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  let missed = false;
+  let pending = false;
+  const conceal = () => { document.documentElement.hidden = true; };
+  async function check() {
+    if (pending || signal.aborted) return;
+    pending = true;
+    try {
+      const response = await fetch('/api/session', {
+        method: 'HEAD',
+        headers: { Authorization: 'Bearer ' + key },
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(3500)]),
+      });
+      if (response.status === 204) {
+        missed = false;
+        document.documentElement.hidden = document.hidden;
+        return;
+      }
+    } catch {
+      // Keep a draft through a brief interruption, concealed until verified.
+      conceal();
+      if (!missed) {
+        missed = true;
+        return;
+      }
+    } finally {
+      pending = false;
+    }
+    lifetime.abort();
+    window.clearInterval(timer);
+    if (sessionStorage.getItem('home') === key) sessionStorage.removeItem('home');
+    history.replaceState(null, '', '/');
+    root.render(<main style={surfaceStyle(lightingAt(localHour()), 'Clear')}>
+      <p role="alert">{expiredMessage}</p>
+    </main>);
+    document.documentElement.hidden = false;
+  }
+  const timer = window.setInterval(check, 1500);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) conceal();
+    else void check();
+  }, { signal });
+  window.addEventListener('pagehide', conceal, { signal });
+  window.addEventListener('pageshow', check, { signal });
+}
 
 async function files(
   draft?: Draft | Replay,
@@ -116,6 +180,7 @@ async function files(
     },
     body: draft ? JSON.stringify(draft) : undefined,
   });
+  if (response.headers.get('X-Home-Profile') === 'private') watchProfile();
   if (response.status === 304) return null;
   if (response.status === 404 && !draft)
     throw Error('That item is no longer available in this folder.');
@@ -123,8 +188,10 @@ async function files(
     throw Error(
       'Files changed or a migration is in progress. Copy your draft before reloading.',
     );
-  if (response.status === 401 || (!draft && response.status === 403))
+  if (response.status === 401 || (!draft && response.status === 403)) {
+    if (sessionStorage.getItem('home') === key) sessionStorage.removeItem('home');
     throw Error(expiredMessage);
+  }
   if (!response.ok)
     throw Error('Couldn’t complete that change. Check Files on the desktop.');
   return response.json();
@@ -239,7 +306,23 @@ function SaveNoteCopy({
 }
 
 function App() {
-  const launchVisit = useRef<(() => void) | null>(null);
+  const [gyro, talk] = useState<Mode>();
+  const [scope, setScope] = useState<{ id: string; title: string }>();
+  function globalChat(mode?: Mode) {
+    setScope(undefined);
+    talk(mode);
+  }
+  const [editor, setEditor] = useState<Editor>();
+  const [shared, showShared] = useState(false);
+  const [atlasItem, setAtlasItem] = useState<{id:string;title:string}>();
+  function scopedChat(id:string,title:string) {
+    if (scope?.id === id) return globalChat();
+    setScope({id,title});
+    talk('choose');
+  }
+  const launchVisit = useRef<((action?: 'panel' | 'close') => void) | null>(null);
+  const [visitHost, setVisitHost] = useState<HTMLDivElement | null>(null);
+  const [visiting, setVisiting] = useState(false);
   const launchHousehold = useRef<((area: 'agenda' | 'lights', ask?: boolean) => void) | null>(null);
   const lightingControl = useRef<HTMLDivElement>(null);
   const [visitDevices, setVisitDevices] = useState(!!devicesLink);
@@ -389,6 +472,9 @@ function App() {
   const folder = current?.garden
     ? current
     : items.find((i) => i.id === current?.parent);
+  const contextTitle = editor ? editor.title : draft ? draft.title.trim() : atlas ? atlasItem?.title : current?.title;
+  const contextId = editor ? editor.id : draft?.op==='create' ? undefined :
+    atlas ? atlasItem?.id : current && (!selected || current.id===selected) ? current.id : undefined;
   const byId = new Map(items.map((i) => [i.id, i]));
   function ancestry(item: Item) {
     const parts = [];
@@ -562,6 +648,11 @@ function App() {
     }
   }
   return (
+    <GyroControl value={{
+      open: !visiting && !!gyro && !scope,
+      toggle: () => visiting ? visitHost?.querySelector('button')?.focus() : globalChat(gyro && !scope ? undefined : 'choose'),
+      setEditor,
+    }}>
     <main
       data-light={light.nearest}
       data-weather={weather}
@@ -595,6 +686,17 @@ function App() {
             : 'Open a writable folder in Files to import'}
         </div>
       )}
+      {snapshot && <>
+        <GyroDrawer key={key} token={key} mode={visiting?'visit':gyro}
+          choose={mode => visiting ? launchVisit.current?.('close') : mode ? talk(mode) : globalChat()}
+          visitSlot={setVisitHost}
+          atItem={contextId && contextTitle ? () => scopedChat(contextId,contextTitle) : undefined}
+          all={() => globalChat('choose')}
+          scope={scope} title={scope ? undefined : contextTitle} editor={editor?.dialog}
+          visit={editor || holdingDraft || saving ? undefined : id => followLink(id)}
+          connected={() => launchVisit.current?.('panel')} />
+        {shared && <Shared token={key} close={() => showShared(false)} />}
+      </>}
       <div className="workspace-bar">
         {folder && current && garden && (
           <nav aria-label="Location" ref={setTrail}>
@@ -638,7 +740,7 @@ function App() {
           </div>
           {snapshot && (
             <GardenVisit
-              launcher={launchVisit}
+              launcher={launchVisit} host={visitHost} dock={setVisiting}
               token={key}
               initial={!!visitLink || returnToGroups}
               inviteId={visitLink?.[1]}
@@ -704,6 +806,7 @@ function App() {
               }
             />
           )}
+          {snapshot && <GyroButton />}
           {snapshot && <Account token={key} visit={!!accountLink} />}
           {snapshot && <Household token={key} launcher={launchHousehold} />}
           {snapshot && (
@@ -774,6 +877,8 @@ function App() {
                         </button>
                       </>
                     )}
+                    {!atlas && folder.id === items[0]?.id &&
+                      <button onClick={() => showShared(true)}>Shared</button>}
                     <Trash
                       token={key}
                       revision={garden.revision}
@@ -889,6 +994,10 @@ function App() {
               {atlas && !draft ? (
                 <AppEditing value={setAppEditing}>
                 <Atlas
+                  contextItem={setAtlasItem}
+                  conversationScope={scope?.id}
+                  conversations={scopedChat}
+                  shared={() => showShared(true)}
                   key={JSON.stringify([
                     current.id,
                     term,
@@ -909,6 +1018,7 @@ function App() {
                   browseMedia={browseMedia}
                   tools={{
                     gyro: [
+                      { label: 'Talk to Gyro', open: () => globalChat('agent') },
                       { label: 'Ask about a timer', open: () => launchHousehold.current?.('agenda', true) },
                       { label: 'Ask about Smart Home', open: () => launchHousehold.current?.('lights', true) },
                     ],
@@ -1174,6 +1284,24 @@ function App() {
         </>
       )}
     </main>
+    </GyroControl>
   );
 }
-createRoot(document.getElementById('home')!).render(<App />);
+function VisitPane() {
+  const [ended, finish] = useState(false);
+  const sent=useRef(false);
+  useEffect(()=>{bridge?.postMessage('ready')},[]);
+  function leave(action:'close'|'browser') {
+    if(sent.current)return;
+    sent.current=true;
+    finish(true);
+    bridge?.postMessage(action);
+  }
+  return <main className="visit-pane" style={surfaceStyle(lightingAt(localHour()), 'Clear')}>
+    {visitLink && !ended ?
+      <Visit token={visitLink[2]} inviteId={visitLink[1]} leave={()=>leave('close')}
+        browser={bridge?()=>leave('browser'):undefined}/> :
+      <p role="status">Open Visit from Home.</p>}
+  </main>;
+}
+root.render(pane ? <VisitPane/> : <App />);
