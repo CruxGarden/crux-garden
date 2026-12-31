@@ -1604,6 +1604,16 @@ async function atlasPages(
     resolveAddress,
     resolveLink,
     visible,
+    async conversationTitles(ids) {
+      // Current member identities only. No paths, history or missing-focus fallback.
+      const items=await db.all(
+        'SELECT id,title FROM atlas_nodes WHERE version=0 AND id IN (SELECT value FROM json_each(?))',
+        [ids],
+      );
+      const owned=new Set((await membersWithin(items.map(r=>r.id),home)).map(r=>r.member));
+      return new Map(items.filter(r=>owned.has(r.id) || shell.builtins.has(r.id))
+        .map(r=>[r.id,shell.builtins.get(r.id)?.title ?? r.title]));
+    },
     visibleOriginal,
     visibleWithin,
     membersWithin,

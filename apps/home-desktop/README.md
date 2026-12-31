@@ -63,6 +63,17 @@ On a personal Home, choose **Atlas → Apps → New app**. Name it and try the s
 
 Choose **Save in Library**, then **Add to Apps**. You can **Run app** from either location. **Edit app** updates the same Library item. **Remove from Apps** removes the shortcut and keeps the project in Library. A copy received from another person through Connect cannot be added to Apps this way.
 
+## Profiles and Conversations
+
+Create a profile and choose a 6–12 digit PIN. The first profile takes ownership of the existing Library. Home remembers the last profile and asks for its PIN at launch. To switch, open **Conversations** and choose your name. Each person has a private Library. **Shared** and the **Home** conversation are visible to everyone with a local profile.
+
+- Open **Conversations** for the inbox, or use the conversation icon in **Atlas** for the selected item. **+** starts a separate thread. Add the title only when you want to share it.
+- Choose the recipients before sending a photo, audio or video file (up to 16 MiB). The original may include embedded location data. Recipients choose when to open it.
+- To ask an agent, select the messages and review the recipients. Agents receive the chosen text, including selected captions. Media stays on Home. AI Off leaves human conversations available.
+- Use **Visit** to invite someone outside Home. Inviting them leaves Shared and local conversations private. A Visit agent reply stays private until you copy it into a draft and send it.
+
+The PIN controls access within the app. Protect your operating system account and back up the full Home directory, including the profile index and owner marker. There is no PIN reset.
+
 ## Get started
 
 A fresh Home offers a short guide after its first local page loads. Press **F1** or use **Settings → Get started** to return. Use the arrow keys and Enter, or a remote and Select. Back dismisses the guide.
@@ -1229,7 +1240,7 @@ If Home can’t read some backup dates, it shows how many it skipped. Try an ava
 2. The local Account panel opens. Choose **Drive**, enter and repeat a long, unique phrase and select **Back up to drive**. Optional **Repeat daily** runs while Home stays open. **Sync now** adds another snapshot. Deleted files stay in earlier copies. Closing the panel lets the transfer continue. Quitting Home ends the schedule and forgets the phrase.
 3. For cloud storage, open **Library → More actions → Account and backups**. Choose **Sign in**, enter the emailed code, then choose **Cloud** and **Back up to crux.garden**. This needs the updated server. **Usage** shows the effective plan, renewal or cancellation details when available, storage shared by backups and published sites, transfer this billing period and both AI allowance windows. If uploads are paused, you can still recover saved copies. Use **Refresh usage** after a plan change. Interrupted transfers may use storage. Retry with the same phrase to reuse accepted pieces.
 4. To recover, select the original backup folder again or sign in to the same cloud account. For another destination first use **Library → More actions → Choose restore folder**. In Account select the source, **Restore**, the saved copy and its recovery phrase. Confirm where to put the new folder and choose **Restore a copy**. Allow space for the whole library. The recovered files are readable on that drive.
-5. Home creates a separate `Recovered-…/Home-v1`. Your working Garden stays open. To activate the copy, quit Home and its service first. Preserve the existing `Home-v1` separately and copy the whole recovered `Home-v1` into the app's local data directory. On Mac that directory is `~/Library/Application Support/Crux Garden Home/`. Never combine profiles. Reopen a conversation and export a known file before relying on the recovery. Review Gyro access, pair devices and reconnect services again.
+5. Home restores the Library into a separate `Recovered-…/Home-v1`. To check it, use a fresh operating system account with Home closed. Copy the recovered `Home-v1` into the empty app data directory before the first launch. On Mac the directory is `~/Library/Application Support/Crux Garden Home/`. Create a profile, check a known file and review Gyro access before pairing devices again. Never replace another person’s Library. A Library backup excludes Shared, household conversations and the profile index.
 
 **Crux Garden AI** is optional. Sign in, check **Account → Usage** and select it in Gyro on a cloud-enabled personal desktop. Review what will be shared. This uses the account's included chat allowance. Drive backups need no subscription. Local models and AI-off remain available.
 

@@ -49,6 +49,7 @@ if [[ $HOME_CHANNEL == internal ]]; then
   export QT_QPA_PLATFORM=offscreen
   python3 -B "$(dirname "$0")/tests/local-chat.py" "$bin" --lmstudio --review-pages
   "$bin" --check-home-navigation --check-companions --ai-off --silent
+  "$bin" --check-profiles --ai-off --silent
 fi
 "$bin" --check-home-navigation --check-transfer-resume --check-document-reader --ai-off --silent
 test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"

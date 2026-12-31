@@ -22,6 +22,8 @@ type Devices = {
     noteVersions?: boolean;
     fileImports?: boolean;
     gyroChat?: boolean;
+    people?: boolean;
+    shared?: boolean;
     offlineBooks?: boolean;
     buildApps?: boolean;
     appliances?: { ids: string[]; until: number };
@@ -31,6 +33,7 @@ const grantNames = {
   calendar: 'Calendar', originals: 'original', previews: 'preview',
   noteVersions: 'note history', fileImports: 'import', buildApps: 'Builder',
   gyroChat: 'Gyro', offlineBooks: 'Wikipedia',
+  people: 'local conversations', shared: 'Shared folder',
 } as const;
 type Grant = keyof typeof grantNames;
 function isGrant(op: unknown): op is Grant {
@@ -235,6 +238,8 @@ export function Connections({
                     <br />
                     {d.edit && <>File imports · {d.fileImports ? 'Allowed' : 'Off'}<br /></>}
                     {d.gyroChat !== undefined && <>Gyro · {d.gyroChat ? 'Allowed' : 'Off'}<br /></>}
+                    {d.people !== undefined && <>Local conversations · {d.people ? 'Allowed' : 'Off'}<br /></>}
+                    {d.shared !== undefined && <>Shared folder · {d.shared ? d.edit ? 'Edit' : 'Read only' : 'Off'}<br /></>}
                     {d.offlineBooks !== undefined && <>Wikipedia · {d.offlineBooks ? 'Allowed' : 'Off'}<br /></>}
                     {offersBuilder && <>Builder · {d.buildApps ? 'Allowed' : 'Off'}<br /></>}
                     Note versions · {d.noteVersions ? 'Shared' : 'Private'}
@@ -288,6 +293,25 @@ export function Connections({
                       <button className="primary" onClick={() =>
                         request({ op: 'fileImports', id: d.id, enabled: true })
                       }>Allow imports</button>{' '}
+                      <button onClick={() => setReview(undefined)}>Cancel</button>
+                    </>
+                  ) : review?.id === d.id &&
+                    review.area === 'people' && d.people === false ? (
+                    <>
+                      <p>Allow anyone using {name} to read your local conversations and send messages as you, including in the Home group?</p>
+                      <button className="primary" onClick={() =>
+                        request({ op: 'people', id: d.id, enabled: true })
+                      }>Allow local conversations</button>{' '}
+                      <button onClick={() => setReview(undefined)}>Cancel</button>
+                    </>
+                  ) : review?.id === d.id &&
+                    review.area === 'shared' && d.shared === false ? (
+                    <>
+                      <p>Allow anyone using {name} to read the Shared folder on this Home?
+                        {d.edit ? ' They can also create folders and write notes for everyone here.' : ' This phone has read-only access.'}</p>
+                      <button className="primary" onClick={() =>
+                        request({ op: 'shared', id: d.id, enabled: true })
+                      }>Allow Shared folder</button>{' '}
                       <button onClick={() => setReview(undefined)}>Cancel</button>
                     </>
                   ) : review?.id === d.id &&
@@ -406,6 +430,16 @@ export function Connections({
                         <button onClick={() => request({ op: 'gyroChat', id: d.id, enabled: false })}>Turn off Gyro</button>
                       ) : (
                         <button onClick={() => setReview({ id: d.id, area: 'gyroChat' })}>Share Gyro</button>
+                      ))}
+                      {d.people !== undefined && (d.people ? (
+                        <button onClick={() => request({ op: 'people', id: d.id, enabled: false })}>Turn off local conversations</button>
+                      ) : (
+                        <button onClick={() => setReview({ id: d.id, area: 'people' })}>Share local conversations</button>
+                      ))}
+                      {d.shared !== undefined && (d.shared ? (
+                        <button onClick={() => request({ op: 'shared', id: d.id, enabled: false })}>Turn off Shared folder</button>
+                      ) : (
+                        <button onClick={() => setReview({ id: d.id, area: 'shared' })}>Enable Shared folder</button>
                       ))}
                       {d.offlineBooks !== undefined && (d.offlineBooks ? (
                         <button onClick={() => request({ op: 'offlineBooks', id: d.id, enabled: false })}>Turn off Wikipedia</button>

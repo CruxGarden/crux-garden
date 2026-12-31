@@ -29,14 +29,19 @@ function Test-HomeGraphics {
         # Match the other installed navigation probes. Leave the two frame
         # checks below on Mesa, without forcing every navigation tick through it.
         $navLog = Join-Path $frames 'navigation.log'
+        $profilesLog = Join-Path $frames 'profiles.log'
         Write-Host 'Checking the installed Home service and navigation'
         try {
             $env:QT_QUICK_BACKEND = 'software'
             $nav = Start-Process (Join-Path $target 'bin/crux-home.exe') -WorkingDirectory $frames `
                 -ArgumentList '--check-home-navigation' -RedirectStandardError $navLog -PassThru -Wait
             if ($nav.ExitCode -ne 0) { throw "Garden navigation failed with $($nav.ExitCode)" }
+            $profiles = Start-Process (Join-Path $target 'bin/crux-home.exe') -WorkingDirectory $frames `
+                -ArgumentList '--check-profiles --ai-off --silent' -RedirectStandardError $profilesLog -PassThru -Wait
+            if ($profiles.ExitCode -ne 0) { throw "Profile check failed with $($profiles.ExitCode)" }
         } finally {
             Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue
+            if (Test-Path $profilesLog) { Get-Content $profilesLog -Tail 30 }
             if (Test-Path $navLog) { Get-Content $navLog -Tail 30 }
         }
         Write-Host 'Rendering installed Home and Gyro with Mesa'

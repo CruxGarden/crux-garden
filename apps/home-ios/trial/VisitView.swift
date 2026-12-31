@@ -239,14 +239,14 @@ struct VisitPresenter: ViewModifier {
       }
       .fullScreenCover(
         isPresented: Binding(
-          get: { enabled && visits.presented }, set: { if !$0 { visits.close(ifCurrent: id) } })
+          get: { enabled && visits.presented && !visits.inChat }, set: { if !$0 { visits.close(ifCurrent: id) } })
       ) {
         VisitSheet(visits: visits, id: id).preferredColorScheme(.dark)
       }
   }
 }
 
-private struct VisitSheet: View {
+struct VisitSheet: View {
   @ObservedObject var visits: VisitExchange
   let id: UUID
   @State private var download: URL?

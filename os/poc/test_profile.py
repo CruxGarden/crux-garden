@@ -1,5 +1,6 @@
 """Exercise the image's profile checks without a real console or account."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import socket
@@ -57,6 +58,7 @@ class ProfileTests(unittest.TestCase):
              patch.object(probe.subprocess, 'run', return_value=SimpleNamespace(stdout='', stderr='')) as help_cmd, \
              patch.object(os, 'geteuid', return_value=42), patch.object(os, 'umask') as umask, \
              patch.object(probe, 'prepare', return_value=self.home) as prepare, \
+             patch.object(probe, 'check_gate') as gate, \
              patch.object(probe, 'check_model_storage') as storage, \
              patch.object(probe, 'check_model_worker') as worker, \
              patch.object(os, 'execve') as launch:
@@ -66,6 +68,7 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(help_cmd.call_args.args[0], ['/usr/bin/llama-server', '--help'])
             umask.assert_called_once_with(0o077)
             prepare.assert_called_once_with(Path(account.pw_dir), 42)
+            gate.assert_called_once_with(self.home, Path('/usr'))
             storage.assert_called_once_with(self.home)
             worker.assert_called_once_with()
             binary, args, env = launch.call_args.args
@@ -80,6 +83,29 @@ class ProfileTests(unittest.TestCase):
                 with patch.object(os, 'geteuid', return_value=uid), self.assertRaises(SystemExit):
                     probe.main('arm64')
             launch.assert_called_once()
+
+    def test_disposable_profile_probe_uses_stdin_and_a_new_ticket(self):
+        def reply(cmd, *, input, env, capture_output, **kwargs):
+            self.assertTrue(capture_output)
+            self.assertEqual(cmd[:4], [str(self.root/'bin/node'), '--jitless',
+                                      str(self.root/'libexec/crux-home/files/home.cjs'), '--profiles'])
+            self.assertEqual(env, {'HOME': cmd[4], 'PATH': '/usr/bin:/bin'})
+            self.assertEqual(Path(cmd[4]).parent, self.home)
+            value = json.loads(input)
+            if value['op'] == 'list':
+                return SimpleNamespace(stdout='{"people":[],"last":""}')
+            self.assertNotIn(value['pin'], ' '.join(cmd))
+            answer = {'id':'first', 'directory':str(Path(cmd[4])/'Home-v1'),
+                      'ticket':('a' if value['op']=='create' or reuse else 'b')*64}
+            return SimpleNamespace(stdout=json.dumps(answer))
+
+        with patch.object(probe.subprocess, 'run', side_effect=reply):
+            reuse = False
+            probe.check_gate(self.home, self.root)
+            reuse = True
+            with self.assertRaisesRegex(ValueError, 'reopen'):
+                probe.check_gate(self.home, self.root)
+        self.assertFalse(list(self.home.iterdir()))
 
     def test_model_storage_handles_read_only_recovery_and_rejects_failed_directory_flush(self):
         probe.check_model_storage(self.home)

@@ -144,14 +144,14 @@ if(HOME_GARDEN_VIEW)
   set(view "${CMAKE_CURRENT_SOURCE_DIR}/garden-view")
   find_package(Git REQUIRED)
   if(HOME_SERVICE)
-    set(filesPatch "${view}/live.patch")
+    set(filesPatch "${view}/live.patch" "${view}/conversations.patch")
   else()
     set(filesPatch "${view}/home.patch")
   endif()
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${filesPatch}")
-  execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --whitespace=error "${filesPatch}"
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${filesPatch})
+  execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --whitespace=error ${filesPatch}
     WORKING_DIRECTORY "${scene}" COMMAND_ERROR_IS_FATAL ANY)
-  target_sources(crux-home PRIVATE garden-view/FileSession.h garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h garden-view/VisitPlayback.h garden-view/VisitMicrophone.h garden-view/VisitCamera.h garden-view/PearlField.h garden-view/AtlasSculpture.h garden-view/GraphWarmup.h)
+  target_sources(crux-home PRIVATE garden-view/ProfileGate.h garden-view/FileSession.h garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h garden-view/VisitPlayback.h garden-view/VisitMicrophone.h garden-view/VisitCamera.h garden-view/PearlField.h garden-view/AtlasSculpture.h garden-view/GraphWarmup.h)
   set(HOME_FILES_API "" CACHE PATH "Development Files local runtime")
   if(HOME_FILES_API)
     find_program(FILES_NODE node REQUIRED)
@@ -159,7 +159,7 @@ if(HOME_GARDEN_VIEW)
       FILES_NODE="${FILES_NODE}" FILES_HOST="${view}/file-owner.cjs")
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
-    FILES "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
+    FILES "${view}/ProfileGate.qml" "${view}/ConversationDock.qml" "${view}/SharedFolder.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
           "${view}/WorkHome.qml" "${view}/MoodArt.qml" "${view}/ArtHome.qml" "${view}/MoodGallery.qml" "${view}/Classic.js" "${view}/ClassicDesktop.qml" "${view}/ClassicWindow.qml"
           "${view}/ClassicBevel.qml" "${view}/ClassicTile.qml" "${view}/ClassicButton.qml"
           "${view}/classic/monitor.png" "${view}/classic/weave.png"
@@ -264,6 +264,17 @@ if(APPLE)
   enable_language(OBJCXX)
   if(HOME_SERVICE)
     if(NOT HOME_DEVICE AND NOT HOME_GARDEN_TRIAL)
+      target_compile_definitions(crux-home PRIVATE HOME_MAC_VISIT)
+      target_sources(crux-home PRIVATE garden-view/MacVisitPanel.h garden-view/MacVisitPanel.mm)
+      set_source_files_properties(garden-view/MacVisitPanel.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+      target_link_libraries(crux-home PRIVATE "-framework WebKit")
+      add_executable(home-visit-pane-check MACOSX_BUNDLE EXCLUDE_FROM_ALL
+        tests/MacVisitPanelCheck.mm garden-view/MacVisitPanel.h garden-view/MacVisitPanel.mm)
+      set_target_properties(home-visit-pane-check PROPERTIES OBJCXX_STANDARD 17
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/HomeInfo.plist.in")
+      target_compile_options(home-visit-pane-check PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
+      target_link_libraries(home-visit-pane-check PRIVATE Qt6::Quick Qt6::Network
+        "-framework AppKit" "-framework AVFoundation" "-framework WebKit")
       target_compile_definitions(crux-home PRIVATE HOME_QUIT_ALERTS)
       target_sources(crux-home PRIVATE garden-view/QuitAlerts.h garden-view/MacAlerts.mm)
       set_source_files_properties(garden-view/MacAlerts.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -283,7 +294,9 @@ if(APPLE)
     # Preserve Qt’s deployment target, localization and graphics metadata.
     file(READ "${Qt6_DIR}/macos/Info.plist.app.in" homeInfo)
     string(REPLACE "</dict>" "<key>NSMicrophoneUsageDescription</key>
-    <string>Listen to a short request when you choose Speak in Gyro.</string>
+    <string>Use the microphone when you choose Speak in Gyro or allow audio during a visit.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Use the camera when you allow video during a visit.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Recognize a timer, light or thermostat request on this Mac for your review.</string>
     </dict>" homeInfo "${homeInfo}")
@@ -392,6 +405,8 @@ endif()
 
 # Isolated client discovery and loopback protocol tests. No real player launches.
 if(HOME_SERVICE AND NOT HOME_DEVICE)
+  add_executable(home-conversation-media-check EXCLUDE_FROM_ALL tests/ConversationMediaCheck.cpp)
+  target_link_libraries(home-conversation-media-check PRIVATE Qt6::Core)
   add_executable(home-backup-volumes-check EXCLUDE_FROM_ALL tests/BackupVolumesCheck.cpp)
   target_link_libraries(home-backup-volumes-check PRIVATE Qt6::Core)
   add_executable(home-retro-check EXCLUDE_FROM_ALL tests/RetroLibraryCheck.cpp)
@@ -453,10 +468,13 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
     set(routes "${CMAKE_CURRENT_BINARY_DIR}/route-tests")
     add_custom_target(check-routes
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${routes}"
+      COMMAND "${CMAKE_COMMAND}" -E touch "${routes}/clip.wav"
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${scene}/ControlFrost.qml" "${scene}/Palettes.js"
         "${scene}/RouteMotion.qml" "${scene}/RouteLoader.qml"
         "${view}/Map.js" "${view}/GraphMode.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
+        "${view}/ConversationDock.qml" "${view}/HomeMedia.qml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_conversationmedia.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_atlaslocations.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_routes.qml" "${routes}"
       COMMAND "${CMAKE_COMMAND}" -E env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
@@ -464,6 +482,7 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
       VERBATIM)
   endif()
   add_custom_target(check-companions
+    COMMAND home-conversation-media-check
     COMMAND home-tray-check
     COMMAND home-tray-policy-check
     COMMAND home-quit-plan-check
@@ -482,6 +501,7 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
     COMMAND home-kiwix-check
     COMMAND home-controller-check
     DEPENDS home-visit-camera-check home-visit-microphone-check home-visit-display-check home-visit-playback-check home-backup-volumes-check home-tray-check home-tray-policy-check home-quit-plan-check home-tv-focus-check home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
+  add_dependencies(check-companions home-conversation-media-check)
   if(UNIX)
     add_dependencies(check-companions check-tv-wikipedia)
   endif()

@@ -640,8 +640,10 @@ C.Popup {
         }
     }
     parent:C.Overlay.overlay
-    anchors.centerIn:parent
-    width:Math.min(parent.width-24,560*u)
+    readonly property real stageWidth:host.workspace?.width ?? parent.width
+    x:(stageWidth-width)/2
+    y:(parent.height-height)/2
+    width:Math.min(stageWidth-24,560*u)
     height:Math.min(parent.height-32*u,(calendar?480:454)*u)
     padding:20*u
     modal:true; focus:true

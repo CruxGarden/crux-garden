@@ -29,6 +29,7 @@
         "tools/parity/test_household_web.py",
         "tools/parity/probes/files/browser.cjs",
         "tools/home-runtime/browser.test.cjs",
+        "tools/home-runtime/profile-web.test.cjs",
         "tools/home-runtime/visit-pair-browser.cjs",
         "tools/home-runtime/peer-visit.test.cjs",
         "tools/home-runtime/peer-files.test.cjs",
@@ -548,6 +549,13 @@
       "target": "android->desktop",
       "environment": "Kotlin paired with a disposable Home",
       "command": ["python3", "-B", "tools/parity/atlas_apps.py"]
+    },
+    {
+      "feature": "messages",
+      "level": "ui",
+      "target": "web",
+      "environment": "Isolated Chromium profiles, AI Off and separate simulated agent checks",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
     },
     {
       "feature": "home-navigation",

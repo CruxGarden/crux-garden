@@ -8,12 +8,17 @@ Rectangle {
     readonly property bool browse: atlasViews && !!host.selected?.garden && !host.inTopic
     property real availableWidth: Infinity
     readonly property bool offersOrbit: browse && !host.finishColors.classic
-    readonly property int slots: offersOrbit ? 4 : browse ? 3 : 2
+    readonly property var conversations: atlasViews ? host.homeScene?.conversations : null
+    readonly property bool discuss: !!conversations?.active && !host.privateView && !host.inTopic &&
+        !!host.selected?.id && !host.selected.version
+    readonly property bool discussing: discuss && conversations.expanded && conversations.scope===host.selected.id
+    readonly property int views: offersOrbit ? 4 : browse ? 3 : 2
+    readonly property int slots: views+(discuss?1:0)
     function focusOrbit() { orbitButton.forceActiveFocus(Qt.TabFocusReason) }
-    readonly property int selected: atlasViews ? (host.showOrbit ? 3 : host.showBrowse ? 2 : host.showPreview ? 1 : 0) : (host.dimensions===3 ? 1 : 0)
+    readonly property int selected: discussing ? views : atlasViews ? (host.showOrbit ? 3 : host.showBrowse ? 2 : host.showPreview ? 1 : 0) : (host.dimensions===3 ? 1 : 0)
     readonly property bool compact: host.navigator && host.width-host.gutter<485
     readonly property int unit: atlasViews ? Math.min(44,Math.max(0,Math.floor(availableWidth/slots))) : (compact ? 45 : 54)
-    readonly property int labelRoom: atlasViews && availableWidth>=slots*unit+60 ? 60 : 0
+    readonly property int labelRoom: atlasViews && !discussing && availableWidth>=slots*unit+60 ? 60 : 0
     width: slots*unit+labelRoom; height: 40; radius: height/2
     clip:true
     Behavior on width {
@@ -34,7 +39,7 @@ Rectangle {
         required property int slot
         host:bar.host
         resting:false
-        showLabel:!bar.atlasViews || (bar.selected===slot && bar.labelRoom>0)
+        showLabel:!bar.atlasViews || (bar.selected===slot && bar.labelRoom>0 && slot!==bar.views)
         width:bar.unit+(bar.selected===slot ? bar.labelRoom : 0)
         height:bar.height
         Behavior on width {
@@ -68,6 +73,12 @@ Rectangle {
                 bar.host.focusOrbit()
             }
             Keys.onDownPressed:bar.host.focusOrbit()
+        }
+        Choice {
+            slot:bar.views; glyph:"visit"; text:qsTr("Conversations"); visible:bar.discuss
+            objectName:bar.atlasViews ? "atlasConversations" : ""
+            onClicked: bar.discussing ? bar.conversations.close() :
+                bar.conversations.browse(bar.host.selected.id,bar.host.selected.title)
         }
     }
 }

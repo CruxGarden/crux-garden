@@ -32,6 +32,8 @@
 #endif
 #endif
 #include "garden-view/HomeCheck.h"
+#include "garden-view/ProfileGate.h"
+#include "tests/ProfileJourney.h"
 #include "garden-view/LocalMoods.h"
 #include "garden-view/AppHandoff.h"
 #include "garden-view/KiwixSearch.h"
@@ -112,6 +114,16 @@ int main(int argc, char **argv) {
     }
 #endif
     // Validate before Qt consumes arguments or another probe selects a profile.
+#ifdef HOME_SERVICE
+    bool checkingProfiles=false;
+    for (int i=1;i<argc;++i) {
+        if (std::strcmp(argv[i],"--check-profiles")) continue;
+        if ((argc!=4 && (argc!=5 || std::strcmp(argv[4],"--screenshots"))) ||
+            i!=1 || std::strcmp(argv[2],"--ai-off") ||
+            std::strcmp(argv[3],"--silent") || qEnvironmentVariableIsSet("CRUX_OS_SESSION")) return 40;
+        checkingProfiles=true;
+    }
+#endif
 #ifdef HOME_VISIT_PAIR_CHECK
     if (argc!=6 || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
         qgetenv("QT_QPA_PLATFORM")!="offscreen" ||
@@ -420,12 +432,25 @@ int main(int argc, char **argv) {
     // Preserve the regular Home path, including the OS health signal, audio and idle.
     const bool personal = !capture && !args.contains("--smoke-test") && !args.contains("--check-demo")
         && !args.contains("--check-device") && !args.contains("--audio-check") && !idleTour;
+    std::unique_ptr<QTemporaryDir> profileTrial;
+    if (checkingProfiles) {
+        profileTrial=std::make_unique<QTemporaryDir>();
+        if (!profileTrial->isValid()) return 149;
+    }
+    const auto location=profileTrial ? profileTrial->path() : gardenDataLocation();
+    const bool checkingNavigation=args.contains("--check-home-navigation");
+    ProfileGate profiles;
+    const bool privateHome=personal && !checkingNavigation && !args.contains("--home-files-check") &&
+        !args.contains("--files-check") && !args.contains("--view-check") && !args.contains("--view-tour");
+    if (checkingProfiles) {
+        if (!privateHome || !exercisePicker(profiles,*profileTrial)) return 150;
+    } else if (privateHome && !profiles.unlock(location)) return 1;
+    context->setContextProperty("profiles", privateHome ? &profiles : nullptr);
     if (args.contains("--home-files") || args.contains("--home-files-check")
         || args.contains("--garden-view") || args.contains("--view-check")
         || args.contains("--view-tour") || args.contains("--files") || args.contains("--files-check"))
-        return runGardenView(app, engine, args, controls);
-    const auto location=gardenDataLocation();
-    const bool checkingNavigation=args.contains("--check-home-navigation");
+        return runGardenView(app, engine, args, controls, profiles.directory(),
+            [&profiles](QProcessEnvironment &env) { profiles.authorize(env); });
     const auto moodFolder=qEnvironmentVariable("CRUX_MOOD_FOLDER",
         checkingNavigation || location.isEmpty() ? QString() : location+"/Moods");
     auto templates=localMoods(moodFolder);
@@ -465,13 +490,14 @@ int main(int argc, char **argv) {
     }
     // Decide before the owner starts. A new Home opens the optional guide
     // once its first real route is ready. Never show it over a recovery.
-    const QString homeRoot=location+"/Home-v1";
-    const bool firstVisit=personal && (checkingNavigation ?
+    const QString homeRoot=privateHome ? profiles.directory() : location+"/Home-v1";
+    const bool firstVisit=personal && !checkingProfiles && (checkingNavigation ?
         args.contains("--check-companions") : !location.isEmpty() &&
         !QFileInfo::exists(homeRoot+"/files.db") && !QFileInfo::exists(homeRoot+"/files.version"));
     context->setContextProperty("firstHomeVisit",firstVisit);
     FileSession session(disposable ? disposable->path() :
         !personal || location.isEmpty() ? QString() : homeRoot);
+    if (privateHome) session.authorizeProfile=[&profiles](QProcessEnvironment &env) { profiles.authorize(env); };
     std::unique_ptr<GardenNavigation> navigation;
     if (personal) {
         navigation=std::make_unique<GardenNavigation>(session);
@@ -537,6 +563,8 @@ int main(int argc, char **argv) {
     window->setTitle(QStringLiteral("Atlas · Preview"));
 #endif
 #ifdef HOME_SERVICE
+    if (checkingProfiles) return checkProfileJourney(window,context);
+    if (privateHome && args.filter("--check").isEmpty()) session.attachVisitPanel(window);
     if (checkingNavigation) {
         GardenActivity activity(window);
         const int result=checkHomeNavigation(engine, window, *navigation, session, *disposable);

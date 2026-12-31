@@ -17,7 +17,8 @@ import javax.net.ssl.*
 import org.json.JSONObject
 
 /** Requests are pinned before sending the device token. Home checks the grant for each route. */
-class HomeLink(private val address:String, private val pin:String, private val token:String, val edit:Boolean, val manage:Boolean=false) {
+class HomeLink(private val address:String, private val pin:String, private val token:String, val edit:Boolean, val manage:Boolean=false,
+               val profileName:String?=null) {
     companion object {
         private const val alias="garden.crux.paired"
         private fun key(): SecretKey {
@@ -39,7 +40,8 @@ class HomeLink(private val address:String, private val pin:String, private val t
                 val cipher=Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(0,12)))
                 val json=JSONObject(String(cipher.doFinal(bytes,12,bytes.size-12),Charsets.UTF_8))
-                HomeLink(json.getString("url"),json.getString("pin"),json.getString("token"),json.getBoolean("edit"),json.optBoolean("manage"))
+                HomeLink(json.getString("url"),json.getString("pin"),json.getString("token"),json.getBoolean("edit"),json.optBoolean("manage"),
+                    json.optString("profileName").takeIf { it.isNotBlank() })
             }.getOrNull()
         }
         fun pair(context:Context,code:String):HomeLink {
@@ -53,7 +55,8 @@ class HomeLink(private val address:String, private val pin:String, private val t
             cipher.init(Cipher.ENCRYPT_MODE,key())
             val wire=cipher.iv+cipher.doFinal(info.toString().toByteArray())
             check(context.getSharedPreferences(alias,0).edit().putString("home",Base64.encodeToString(wire,Base64.NO_WRAP)).commit())
-            return HomeLink(url,parts[3],reply.getString("token"),reply.getBoolean("edit"),reply.optBoolean("manage"))
+            return HomeLink(url,parts[3],reply.getString("token"),reply.getBoolean("edit"),reply.optBoolean("manage"),
+                    reply.optString("profileName").takeIf { it.isNotBlank() })
         }
     }
     class Failure(val status:Int):Exception()
@@ -131,7 +134,8 @@ class HomeLink(private val address:String, private val pin:String, private val t
                 }
                 val bytes=body.toString().toByteArray()
                 // A buffered POST can be retried after a lost response.
-                if(path=="/api/gyro" || path=="/api/lights" || path=="/api/agenda" || path=="/api/shelf")conn.setFixedLengthStreamingMode(bytes.size)
+                if (path in setOf("/api/gyro", "/api/lights", "/api/agenda", "/api/shelf", "/api/people", "/api/shared"))
+                    conn.setFixedLengthStreamingMode(bytes.size)
                 if (upload == null) conn.outputStream.use{it.write(bytes)}
                 else upload.send(bytes) { conn.outputStream }
             }

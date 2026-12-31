@@ -30,7 +30,7 @@ async function fixture(t, options = {}) {
     assert.equal(response.status, status);
     if (response.ok) return response.json();
   }
-  async function pair(name, edit, manage = false) {
+  async function pair(name, edit, manage = false, revokeBeforePair) {
     const invite = await devices({
       op: 'invite',
       host: '127.0.0.1',
@@ -92,6 +92,10 @@ async function fixture(t, options = {}) {
           }),
         );
       });
+    }
+    if (revokeBeforePair) {
+      revokeBeforePair();
+      return send('/api/pair', {}, 403);
     }
     token = (await send('/api/pair', {})).token;
     const { id } = (await devices()).devices.find((d) => d.name === name);

@@ -2,6 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AppEditing } from './navigation';
 import { appPages } from '../../home-desktop/garden-view/BuilderFormat.js';
 import { AppPlayer } from './AppPlayer';
+import { GyroButton } from './GyroButton';
 
 type Props = {
   token: string;
@@ -141,7 +142,10 @@ export function AtlasAppEditor({ token, revision, app, changed }: Props) {
             if (!busy) close();
           }}
         >
-          <h2>{app ? app.title : 'New app'}</h2>
+          <div className="companion-heading">
+            <h2>{app ? app.title : 'New app'}</h2>
+            <GyroButton title={draft.title} id={app?.id} />
+          </div>
           {!app && (
             <label>
               App name

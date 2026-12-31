@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { ToolIcon } from './ToolIcon';
 import { ConnectionHealth } from './ConnectionHealth';
 import { SaveVisit, VisitHistory, type Line } from './VisitHistory';
@@ -38,6 +39,7 @@ import { VisitScreen, closeScreen, type Display } from './CallScreen';
 import { watchController } from './visitController';
 import { GroupDestination } from './GroupFiles';
 import { VisitGroups } from './VisitGroups';
+import { VisitAgents } from './AskAgents';
 import { useFamilyRelay } from './FamilyRelay';
 import { FamilyConnection, loadPass, type RelayPass } from './FamilyConnection';
 import type { WaitingTV } from './waitingTV';
@@ -50,6 +52,8 @@ declare const __TV_PROBE__: boolean;
 
 export function GardenVisit({
   launcher,
+  host,
+  dock,
   token,
   initial,
   inviteId,
@@ -59,7 +63,9 @@ export function GardenVisit({
   destination?: FileDestination;
   token: string;
   initial: boolean;
-  launcher?: React.Ref<() => void>;
+  launcher?: React.Ref<(action?: 'panel' | 'close') => void>;
+  host?: HTMLElement | null;
+  dock?: (visible: boolean) => void;
   inviteId?: string;
   groups?: boolean;
 }) {
@@ -67,37 +73,48 @@ export function GardenVisit({
   const [resume, reset] = useState(groups);
   const [ticket, setTicket] = useState(inviteId);
   const [listening, listen] = useState(false);
+  const [inPanel, setPanel] = useState(false);
   function openVisit() {
     listen(false);
     show(true);
   }
-  useImperativeHandle(launcher, () => openVisit);
   function leave() {
+    setPanel(false);
     listen(false);
     reset(false);
     setTicket(undefined);
     show(false);
   }
+  useImperativeHandle(launcher, () => (action) => {
+    if (action === 'close') return leave();
+    if (action === 'panel') setPanel(true);
+    openVisit();
+  });
+  // Keep a single peer and the existing consent flow. A background listener
+  // yields the drawer until the owner needs to respond to a request.
+  const embedded = inPanel && !!host;
+  useLayoutEffect(() => {
+    dock?.(embedded && open && !listening);
+  }, [dock, embedded, open, listening]);
+  const visit = open && (
+    <Visit
+      token={token}
+      destination={destination}
+      groups={resume}
+      inviteId={ticket}
+      embedded={embedded}
+      leave={leave}
+      listening={listening}
+      listen={listen}
+    />
+  );
   return (
     <>
-      <button
-        className="devices"
-        onClick={openVisit}
-      >
+      <button className="devices" onClick={openVisit}>
         <ToolIcon name="visit" label="Visit" />
         {listening && <span className="tool-state"> · Listening</span>}
       </button>
-      {open && (
-        <Visit
-          token={token}
-          destination={destination}
-          groups={resume}
-          inviteId={ticket}
-          leave={leave}
-          listening={listening}
-          listen={listen}
-        />
-      )}
+      {embedded ? createPortal(visit, host) : visit}
     </>
   );
 }
@@ -133,6 +150,8 @@ export function moveVisitFocus(el: HTMLDialogElement, step: number) {
 
 export function Visit({
   listening = false,
+  embedded,
+  browser,
   listen,
   groups,
   leave,
@@ -142,6 +161,8 @@ export function Visit({
 }: {
   destination?: FileDestination;
   groups?: boolean;
+  embedded?: boolean;
+  browser?: () => void;
   listening?: boolean;
   listen?: (enabled: boolean) => void;
   leave: () => void;
@@ -202,10 +223,11 @@ export function Visit({
     const el = dialog.current!;
     if (listening && requesting) el.close();
     else if (!el.open) {
-      el.showModal();
+      if (embedded) el.show();
+      else el.showModal();
       el.querySelector<HTMLButtonElement>('[data-decline-visit]')?.focus();
     }
-  }, [listening, requesting]);
+  }, [embedded, listening, requesting]);
   useEffect(() => {
     const el = dialog.current!;
     function exit() {
@@ -457,6 +479,11 @@ export function Visit({
       ref={dialog}
       onCancel={leave}
       onKeyDown={(e) => {
+        if (embedded && e.key === 'Escape' && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          leave();
+          return;
+        }
         // The standalone TV trial already handles arrows across the whole visit.
         if (
           (typeof __TV_PROBE__ !== 'undefined' && __TV_PROBE__) ||
@@ -506,6 +533,7 @@ export function Visit({
         )}
         <button onClick={leave}>{ready ? 'Leave visit' : 'Close'}</button>
       </div>
+      {browser && first && !requesting && <button onClick={browser}>Open in browser</button>}
       {first && (
         <>
           <div hidden={requesting}>
@@ -1046,6 +1074,10 @@ export function Visit({
             state={contactState}
             save={(name) => active.saveContact(name)}
           />
+        )}
+      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+        token && ready && !interruption && (
+          <VisitAgents token={token} lines={lines} draft={draft} edit={setDraft} />
         )}
       {endedOnOwner && draft.trim() && (
         <label>

@@ -151,16 +151,19 @@ C.Popup {
     clip: true
     closePolicy: C.Popup.NoAutoClose
     transformOrigin: Item.TopLeft
+    // Match VisitDisplay through the setup-to-call handoff. Only Home
+    // supplies a dock. Isolated TV hosts still own the whole screen.
+    readonly property real dockWidth: Math.min(parent.width,host.conversations?.visitWidth ?? 0)
     scale: Math.max(1,Math.min(parent.width/960,parent.height/540))
-    width: Math.min(460,parent.width/scale-24)
+    width: dockWidth ? dockWidth/scale : Math.min(460,parent.width/scale-24)
     padding: width<340 ? 12 : 24
     topPadding: padding+(preview.visible ? preview.implicitHeight+6 : 0)
-    height: Math.min(parent.height/scale-24,body.implicitHeight+2*padding)
-    x: (parent.width-width*scale)/2
-    y: (parent.height-height*scale)/2
+    height: dockWidth ? parent.height/scale : Math.min(parent.height/scale-24,body.implicitHeight+2*padding)
+    x: dockWidth ? parent.width-dockWidth : (parent.width-width*scale)/2
+    y: dockWidth ? 0 : (parent.height-height*scale)/2
     background: Rectangle {
         color:panel.host.finishColors.panel
-        radius:panel.host.sky.sheetRadius
+        radius:panel.dockWidth ? 0 : panel.host.sky.sheetRadius
         // Keep the typed port in sight when the keypad needs to scroll.
         Line {
             id:preview

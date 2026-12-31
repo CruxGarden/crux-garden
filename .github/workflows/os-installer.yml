@@ -12,10 +12,12 @@ on:
       - '!apps/os-installer/README.md'
       - 'apps/home-scene/plasma-compact.json'
       - 'apps/home-scene/plasma-icons.json'
-      - 'apps/home-desktop/source-kit'
-      - 'apps/home-desktop/mac-icon.swift'
-      - 'apps/home-desktop/ControlFrost.qml'
-      - 'apps/home-desktop/DisplayClock.h'
+      # The installer source archive ships apps/home-desktop in full.
+      # Fedora requires both packages from the same main push.
+      - 'apps/home-desktop/**'
+      - '!apps/home-desktop/**/*.md'
+      - 'packages/migration-engine/src/files.ts'
+      - 'apps/gyro/native/motion.mm'
       - 'experiments/home-audit/windows_runtime.py'
       - 'experiments/home-audit/qt_inventory.py'
       - 'experiments/home-audit/sources/**'

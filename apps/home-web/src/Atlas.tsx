@@ -274,6 +274,10 @@ type Props = {
   selected: string;
   library: string;
   browseMedia: (library: string, category: string) => void;
+  contextItem?: (item?: {id:string; title:string}) => void;
+  conversationScope?: string;
+  conversations?: (id: string, title: string) => void;
+  shared?: () => void;
   tools: Record<string, { label: string; open: () => void }[]>;
   results?: {
     title: string;
@@ -297,6 +301,10 @@ export function Atlas({
   forward,
   token,
   selected,
+  contextItem,
+  conversationScope,
+  conversations,
+  shared,
   tools,
   browseMedia,
   revision,
@@ -334,6 +342,12 @@ export function Atlas({
   useEffect(() => {
     if (branch?.place?.repair) play(false);
   }, [branch?.place?.repair]);
+  const activeItem = branch?.place && branch?.window.focus === focus && matchesVisit(graph, branch.place)
+    ? branch.nodes.find(n => n.id === focus && !n.version) : undefined;
+  useEffect(() => {
+    contextItem?.(activeItem && { id:activeItem.id, title:activeItem.title });
+    return () => contextItem?.(undefined);
+  }, [activeItem, contextItem]);
   function unavailable() {
     return <div className="atlas" role="region" aria-label="Atlas">
       {recovery || <p role="alert">{unavailableAddress}</p>}
@@ -474,6 +488,12 @@ export function Atlas({
               <ToolIcon name={viewIcons[v]} label={v === 'Meta' ? 'Details' : v} />
             </button>
           ))}
+          {place && !matches && !item.version && conversations && (
+            <button aria-expanded={conversationScope === item.id}
+              onClick={() => conversations(item.id, item.title)}>
+              <ToolIcon name="visit" label="Conversations" />
+            </button>
+          )}
         </div>
         <div className="place-tools" role="group" aria-label="Places">
           <button type="button" aria-expanded={finding}
@@ -572,6 +592,8 @@ export function Atlas({
         {place && role === 'migrate' && (
           <button className="primary" onClick={() => open(place.library)}>Import files</button>
         )}
+        {shared && place && item.id === place.library &&
+          <button onClick={shared}>Shared</button>}
         {actions.map(tool => (
           <button key={tool.label} className="primary" onClick={tool.open}>{tool.label}</button>
         ))}
@@ -596,7 +618,7 @@ export function Atlas({
       </div>
       {role === 'migrate' && <p>Cloud import · Desktop only</p>}
       {(role === 'gyro' || role === 'books') && !matches && (
-        <Companion key={item.id} books={role === 'books'} token={token} visit={id => go(id, 'detail')} />
+        <Companion key={item.id} token={token} />
       )}
       {role === 'games' && <p>Games · Desktop only</p>}
       {branch?.canBuildApps && branch.revision && place && !matches && !playing &&

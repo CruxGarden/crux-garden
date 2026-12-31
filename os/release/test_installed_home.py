@@ -407,6 +407,12 @@ class InstalledHome(unittest.TestCase):
                 yield proc, serial if phase == "interactive" else None
 
             def verify(phase, process, pattern, timeout):
+                if phase == "profile-create":
+                    self.assertRegex("New PIN · 6–12 digits\nRepeat PIN\nCreate profile", pattern)
+                    self.assertNotRegex("Unlock\nAdd profile", pattern)
+                if phase == "profile-unlock":
+                    self.assertRegex("Unlock\nDelete 0 OK\nAdd profile", pattern)
+                    self.assertNotRegex("New PIN\nRepeat PIN\nCreate profile", pattern)
                 if phase == "first-desktop" and not welcome:
                     raise RuntimeError("first-desktop")
                 if phase == "family":
@@ -466,12 +472,15 @@ class InstalledHome(unittest.TestCase):
             # Only directional keys, OK and Back before the system checks.
             # In particular, never accept pairing in a boot test.
             disk_keys = [key for event in keys.call_args_list for key in event.args]
-            start = disk_keys.index("down")
+            name = ["ret", "ret"] + ["right"]*5 + ["down"]*4 + ["ret"]
+            pin = ["ret", "ret", "right", "ret", "right", "ret", "down", "ret",
+                   "down", "ret", "left", "ret", "right", "down", "ret"]
+            start = disk_keys.index("right") - 2
             helper_keys = [] if serial else ["ret", "ret", "right", "ret", "right", "ret", "esc"]
             self.assertEqual(disk_keys[start:], [
-                "down", "down", "down", "ret", "down", "ret", *helper_keys,
+                *name, *pin, *pin, "down", "down", "down", "ret", "down", "ret", *helper_keys,
                 "esc", "down", "down", "ret", "esc", "esc",
-                "f12", "esc", "f12", "esc",
+                "f12", "esc", *pin, "f12", "esc",
             ])
 
     def test_arm_serial_install_still_requires_both_graphical_boot_checks(self):
@@ -669,7 +678,7 @@ class InstalledHome(unittest.TestCase):
     def test_first_run_requires_the_guide_and_family_consent_before_system_menu(self):
         with self.assertRaisesRegex(RuntimeError, "first-desktop"):
             self.exercise(welcome=False)
-        for screen in ("family", "direct", "tv-chooser", "tv-direct", "tv-keypad",
+        for screen in ("profile-create", "profile-unlock", "family", "direct", "tv-chooser", "tv-direct", "tv-keypad",
                        "tv-invalid", "tv-closed", "family-consent"):
             with self.subTest(screen=screen), self.assertRaisesRegex(RuntimeError, screen):
                 self.exercise(screen)

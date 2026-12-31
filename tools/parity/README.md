@@ -180,7 +180,11 @@ For the separate paired UI trials, choose **Weather** beside Lighting. Check the
   on macOS. **Kotlin Android** runs the model on the JVM. Install a JDK and
   kotlinc or set KOTLINC to Android Studio's compiler shell script.
 - Paired UI trials exercise the SwiftUI and Android screens with disposable Homes.
-  [Persistent account messaging](../../parity/features/messages.json) remains a proposal.
+  [Conversations](../../parity/features/messages.json) persist between local profiles.
+  Run `npm run --silent parity -- check --feature messages --level ui --target web --strict`
+  for the bundled browser, explicit attachment downloads, revoked device grants and
+  two addressed synthetic models. The installed desktop check uses `--check-profiles
+  --ai-off --silent` to verify the PIN picker, Atlas, full workspace rendering and compact return.
   Connect uses live invitations and explicitly saved local copies. It has no account
   inbox with automatic thread storage or replay across visits.
 

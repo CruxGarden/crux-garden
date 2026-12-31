@@ -137,7 +137,7 @@ def wait_for_screen(phase, process, pattern, timeout):
         screen(phase)
         result = screen_text(phase)
         if (phase in ("first-desktop", "family", "direct", "family-consent", "first", "second")
-                or phase.startswith("tv-")) and not re.search(pattern, result, re.I):
+                or phase.startswith(("tv-", "profile-"))) and not re.search(pattern, result, re.I):
             result = panel_text(phase) or result
         # A terminal error returns to the launcher. Waiting 90 more seconds
         # cannot open a new window without another explicit remote action.
@@ -167,6 +167,21 @@ def press(*keys):
         monitor({"execute": "send-key", "arguments": {
             "keys": [{"type": "qcode", "data": key}], "hold-time": 75}})
         time.sleep(0.55)
+
+
+def enter_profile(saved, expect, remote, timeout=180):
+    """Use the visible gate on disposable test disks only. No host credentials."""
+    if saved:
+        expect("profile-unlock", r"\bUnlock\b[\s\S]*Add\s+profile", timeout=timeout)
+    else:
+        expect("profile-create", r"(?:New|Repeat)\s+PIN[\s\S]*Create\s+profile", timeout=timeout)
+        # Select the first letter on the on-screen keyboard and move to OK.
+        remote("ret", "ret", *["right"]*5, *["down"]*4, "ret")
+    # Enter the same six synthetic digits via the TV keypad. A fresh
+    # installation needs confirmation, a returning profile needs one entry.
+    for _ in range(1 if saved else 2):
+        remote("ret", "ret", "right", "ret", "right", "ret", "down", "ret",
+               "down", "ret", "left", "ret", "right", "down", "ret")
 
 
 def virtual_cpu(cpu, kvm):
@@ -313,6 +328,9 @@ def check():
     for phase in ("first", "second"):
         with vm(phase, []) as (process, _):
             time.sleep(65)
+            enter_profile(phase == "second",
+                          lambda name, pattern, timeout: wait_for_screen(name, process, pattern, timeout),
+                          press, 1200 if emulated_arm else 180)
             if phase == "first":
                 # Take the same path as a new household. No network adapter,
                 # service configuration, acceptance, camera or microphone.

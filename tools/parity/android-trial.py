@@ -100,18 +100,37 @@ def has_label(nodes, label):
         and n.get('enabled') == 'true') for n in nodes)
 
 
-def wait_for_screen(name, heading, context, *, timeout=15):
+def wait_for_screen(name, heading, context, *, timeout=15, ready=None):
     # The editor can remain visible while Home commits a change. Require both
     # observations together in the new view. Never tap Save a second time.
     deadline = time.monotonic() + timeout
     while True:
         time.sleep(.45)
         nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
-        if has_label(nodes, heading) and has_label(nodes, context):
+        if has_label(nodes, heading) and has_label(nodes, context) and (ready is None or ready(nodes)):
             return nodes
         if time.monotonic() >= deadline:
             # Even failed runs must keep drafts and pairing data out of logs.
             raise ValueError(f'Expected screen did not settle: {name}')
+
+
+def lighting_calendar_menu():
+    # A PNG capture and color settling may outlive the previous Library tree.
+    # Only tap the actual icon in a fresh Library frame, never a matching title.
+    def options(nodes):
+        return [n for n in nodes if n.get('content-desc') == 'Home options'
+                and n.get('enabled') == 'true' and n.get('clickable') == 'true']
+
+    def ready(nodes):
+        controls = options(nodes)
+        if len(controls) != 1:
+            return False
+        edges = list(map(int, re.findall(r'-?\d+', controls[0].get('bounds', ''))))
+        return len(edges) == 4 and 0 <= edges[0] < edges[2] and 0 <= edges[1] < edges[3]
+
+    library = wait_for_screen('library-options', 'Library', 'Dewdrop', ready=ready)
+    action('Home options', options(library))
+    return wait_for_screen('calendar-menu', 'Lighting', 'Calendar')
 
 
 def check(out):
@@ -1051,13 +1070,10 @@ def connected(runtime, screen):
                         action(choice)
                         weather = choice
                     suffix = '' if choice == 'Clear' else '-' + choice.lower()
-                    library = screen('lighting-' + key + suffix, 'Library', 'Dewdrop')
+                    screen('lighting-' + key + suffix, 'Library', 'Dewdrop')
                     check_colors(key, choice)
                     checked.add((key, choice))
-                    action('Home options', library)
-                    # Use the menu's own coordinates once it has replaced the
-                    # weather picker. Never replay a tap on a loading Calendar.
-                    menu = wait_for_screen('calendar-menu', 'Lighting', 'Calendar')
+                    menu = lighting_calendar_menu()
                     action('Calendar', menu)
                     agenda = wait_for_screen('empty-calendar', 'Calendar', 'No upcoming items.',
                                              timeout=35)

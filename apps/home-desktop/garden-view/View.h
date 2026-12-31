@@ -15,7 +15,8 @@ static QString gardenDataLocation() {
 #endif
 }
 
-static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, const QStringList &args, FrameStats &controls)
+static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, const QStringList &args, FrameStats &controls,
+                         const QString &selected={}, std::function<void(QProcessEnvironment&)> authorize={})
 {
     QFile file(":/sample.json");
     if (!file.open(QIODevice::ReadOnly)) return 24;
@@ -44,14 +45,18 @@ static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, co
         engine.rootContext()->setContextProperty("checkSource", QUrl::fromLocalFile(sample.fileName()).toString());
     }
 #ifdef HOME_SERVICE
-    const QString profile="/Home-v1";
+    // Diagnostic flags must never fall back to the original owner.
+    if (!verify && !film && !check && selected.isEmpty()) return 32;
+    const QString profile=selected;
     if (!verify && !film && !check)
         engine.rootContext()->setContextProperty("gardenSample", QVariantList{data.first().toVariant()});
 #else
-    const QString profile="/GardenFiles-v1";
+    const QString profile=location+"/GardenFiles-v1";
 #endif
     FileSession session(verify ? scratch->filePath("profile") :
-                        check || film || location.isEmpty() ? QString() : location+profile);
+                        check || film || location.isEmpty() ? QString() :
+                        profile);
+    session.authorizeProfile=std::move(authorize);
     engine.rootContext()->setContextProperty("fileSession", &session);
     engine.rootContext()->setContextProperty("fileMode", files || (!check && !film));
     engine.load(QUrl(embedded ? "qrc:/Home.qml" : "qrc:/GardenWindow.qml"));

@@ -243,6 +243,7 @@ def check(controller, wire):
             print('Installed pair: both virtual machines started', flush=True)
             time.sleep(65)
             for tv in screens:
+                controller['enter_profile'](saved, tv.expect, tv.press)
                 tv.home(saved)
             (callback if saved else pair)(*screens)
             for tv in screens:

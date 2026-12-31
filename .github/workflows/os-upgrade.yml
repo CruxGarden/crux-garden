@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Check locked and unlocked upgrade paths
+        run: python3 -B -m unittest discover -s tools/os-upgrade
       - name: Prepare disposable KVM runner
         run: |
           tools/distribution/ubuntu-deps --no-install-recommends acl libarchive-tools python3-pil tesseract-ocr tesseract-ocr-eng qemu-utils ovmf qemu-system-x86

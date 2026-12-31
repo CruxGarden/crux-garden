@@ -1,0 +1,166 @@
+#pragma once
+#include <QElapsedTimer>
+#include <QQmlExpression>
+#include <QImage>
+#include <QRandomGenerator>
+#include <QTemporaryDir>
+#include <QThread>
+
+// This probe runs against a new directory only. Drive the same picker and
+// service as a regular launch, including the private pipe and profile ticket.
+static bool exercisePicker(ProfileGate &profiles, const QTemporaryDir &scratch) {
+    if (!scratch.isValid() || !QDir(scratch.path()).isEmpty()) return false;
+    QTimer::singleShot(0,&profiles,[] {
+        for (auto *window:QGuiApplication::topLevelWindows()) {
+            auto *field=window->findChild<QObject *>("profileName");
+            if (!field) continue;
+            auto *pin=window->findChild<QObject *>("profilePin");
+            auto *repeat=window->findChild<QObject *>("profileRepeat");
+            if (pin && repeat) {
+                field->setProperty("text","River");
+                pin->setProperty("text","265107");
+                repeat->setProperty("text",pin->property("text"));
+                QMetaObject::invokeMethod(window,"submit");
+            }
+            if (!window->property("warning").toString().isEmpty()) window->close();
+        }
+    });
+    QTimer timeout;
+    QObject::connect(&timeout,&QTimer::timeout,&profiles,[]{
+        for (auto *window:QGuiApplication::topLevelWindows()) window->close();
+    });
+    timeout.start(15000);
+    if (!profiles.unlock(scratch.path())) {
+        qWarning("Temporary profile creation failed");
+        return false;
+    }
+    if (profiles.name()!="River" || !profiles.settingsSuffix().isEmpty() ||
+        QDir::fromNativeSeparators(profiles.directory())!=scratch.filePath("Home-v1")) {
+        qWarning("First profile did not retain its original Library and settings");
+        return false;
+    }
+    return true;
+}
+
+static int checkProfileJourney(QQuickWindow *window, QQmlContext *context) {
+    const auto evaluate=[&](const QString &script) {
+        QQmlExpression expression(context,window,script);
+        const auto result=expression.evaluate();
+        if (expression.hasError()) qWarning()<<expression.error();
+        return result.toBool();
+    };
+    const auto wait=[&](const QString &script) {
+        QElapsedTimer limit;
+        limit.start();
+        do {
+            QCoreApplication::processEvents(QEventLoop::AllEvents,25);
+            if (evaluate(script)) return true;
+            QThread::msleep(12);
+        } while (limit.elapsed()<6500);
+        qWarning()<<"Profile check timed out"<<script<<window->size()
+                  <<window->property("mapOpen")<<window->property("linked");
+        evaluate("console.log('Workspace',workspace.width,conversations.width,conversations.expanded,conversations.active);true");
+        return false;
+    };
+    const auto capture=[&](const QString &name) {
+        if (!QCoreApplication::arguments().contains("--screenshots")) return;
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while (elapsed.elapsed()<1100) { QCoreApplication::processEvents(QEventLoop::AllEvents,20); QThread::msleep(12); }
+        window->grabWindow().save(name);
+    };
+    window->resize(1360,810);
+    window->show();
+    if (!wait("welcomeReady && conversations.active && Number.isFinite(homeY) && Number.isFinite(homeScale) && Number.isFinite(side)")) return 151;
+    if (!evaluate("conversations.open(); true") ||
+        !wait("conversations.roster.me?.name==='River' && workspace.width<1050")) return 152;
+    // Cover the entire working area at rest, including non-TV aspect ratios.
+    auto *stage=window->findChild<QQuickItem *>("homeStage");
+    auto *work=window->findChild<QQuickItem *>("workspace");
+    const auto fillsWorkspace=[&] {
+        if (!stage || !work) return false;
+        const auto bounds=stage->mapRectToItem(work,stage->boundingRect());
+        return qAbs(bounds.left())<0.5 && qAbs(bounds.top())<0.5 &&
+            qAbs(bounds.right()-work->width())<0.5 && qAbs(bounds.bottom()-work->height())<0.5;
+    };
+    if (!fillsWorkspace()) return 163;
+    capture("Home-Conversations.png");
+    window->resize(1680,640);
+    if (!wait("workspace.width>1200 && workspace.height===640") || !fillsWorkspace()) return 164;
+    capture("Wide-Conversations.png");
+    window->resize(960,840);
+    if (!wait("workspace.width<700 && workspace.height===840") || !fillsWorkspace()) return 165;
+    capture("Tall-Conversations.png");
+    window->resize(1360,810);
+    if (!wait("workspace.width>900 && workspace.height===810") || !fillsWorkspace()) return 166;
+    if (!evaluate("conversations.go('chat','home','Home'); true") ||
+        !wait("!conversations.pending && !conversations.warning")) return 153;
+    auto *input=window->findChild<QObject *>("conversationInput");
+    if (!input || !input->setProperty("text","Set a timer")) return 154;
+    if (!evaluate("conversations.send(); true") ||
+        !wait("conversations.messages[0]?.text==='Set a timer' && !conversations.sending")) return 155;
+    if (!evaluate("openLibrary(); true") ||
+        !wait("mapOpen && conversations.expanded && conversations.messages.length===1")) return 156;
+    if (!wait("workspace.fitsAtlas && conversations.place==='Library'")) return 159;
+    capture("Library-Conversations.png");
+    auto *map=window->findChild<QQuickItem *>("homeMap");
+    auto *tab=map ? map->findChild<QQuickItem *>("atlasConversations") : nullptr;
+    if (!tab || !tab->isVisible() || !QMetaObject::invokeMethod(tab,"click") ||
+        !wait("conversations.scopeTitle==='Library' && conversations.mode==='inbox' && !conversations.pending"))
+        { qWarning()<<"Atlas conversation control unavailable"<<map<<tab; return 160; }
+    if (!evaluate("conversations.start('home','Home'); true") ||
+        !wait("!conversations.pending && !conversations.warning && conversations.messages.length===0"))
+        return 161;
+    if (!input->setProperty("text","Which book should we read next?") ||
+        !evaluate("conversations.send(); true") ||
+        !wait("conversations.messages.length===1 && conversations.messages[0].text==='Which book should we read next?'"))
+        return 162;
+    capture("Atlas-Scoped.png");
+    window->resize(390,760);
+    if (!wait("conversations.covering && workspace.width===390")) return 157;
+    capture("Compact-Conversations.png");
+    // Exercise the installed app, private pipe and owner with a synthetic
+    // multi-block photo. Never open a system picker on the user's files.
+    QTemporaryDir photos;
+    if (!photos.isValid()) return 167;
+    QImage sample(160,160,QImage::Format_RGB32);
+    QRandomGenerator random(87);
+    for (int y=0; y<sample.height(); ++y)
+        for (int x=0; x<sample.width(); ++x) sample.setPixel(x,y,random.generate()|0xff000000u);
+    const auto photo=photos.filePath("sample.png");
+    auto *dock=window->property("conversations").value<QObject *>();
+    if (!dock || !sample.save(photo) || QFileInfo(photo).size()<=48*1024 ||
+        !evaluate("conversations.pickerKey=conversations.key; true") ||
+        !QMetaObject::invokeMethod(dock,"chooseFile",Q_ARG(QVariant,QVariant(QUrl::fromLocalFile(photo)))) ||
+        !evaluate("!!conversations.attachment && !conversations.media")) return 168;
+    if (!evaluate("conversations.send(); true") ||
+        !wait("!conversations.sending && conversations.messages.length===2 && conversations.messages[1].attachment?.mime==='image/png' && !conversations.media")) return 169;
+    if (!evaluate("conversations.openFile(conversations.messages[1]); true") ||
+        !wait("conversations.media?.kind==='image' && !conversations.sending")) return 170;
+    // The transfer finishes before the asynchronous Image decoder. Wait for
+    // the actual viewer before pressing Back and removing the temporary file.
+    QElapsedTimer decoding;
+    decoding.start();
+    const auto pictureReady=[&] {
+        auto *image=dock->findChild<QQuickItem *>("mediaPhoto");
+        if (!image || !image->isVisible() || image->property("paintedWidth").toReal()<=0) return false;
+        const auto *meta=image->metaObject();
+        const int index=meta->indexOfProperty("status");
+        return index>=0 && image->property("status").toInt()==meta->property(index).enumerator().keyToValue("Ready");
+    };
+    while (!pictureReady() && decoding.elapsed()<6500) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents,25);
+        QThread::msleep(12);
+    }
+    if (!pictureReady()) return 173;
+    const auto opened=dock->property("media").toMap().value("source").toUrl().toLocalFile();
+    if (opened.isEmpty() || QImage(opened).convertToFormat(sample.format())!=sample) return 171;
+    if (!evaluate("conversations.back(); true") ||
+        !wait("!conversations.media && conversations.expanded && conversations.messages.length===2") ||
+        QFileInfo::exists(opened)) return 172;
+    if (!evaluate("conversations.close(); true") ||
+        !wait("mapOpen && workspace.enabled && !conversations.expanded")) return 158;
+    qInfo("Profile creation, Home chat, Library navigation and narrow return passed with AI off");
+    std::puts("{\"profile-conversations\":true,\"profile-media\":true}");
+    return 0;
+}

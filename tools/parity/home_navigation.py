@@ -6,11 +6,16 @@ import re
 import shutil
 import sys
 import tempfile
+from household_pair import build_kit
 from probes import run
 
 
 def check_navigation(binary, qt, *flags, **env):
-    output = run(binary, '--check-home-navigation', *flags, QT_QPA_PLATFORM='offscreen',
+    return check_installed(binary, qt, '--check-home-navigation', *flags, **env)
+
+
+def check_installed(binary, qt, *flags, **env):
+    output = run(binary, *flags, QT_QPA_PLATFORM='offscreen',
                  QT_QUICK_BACKEND='software', QT_FORCE_STDERR_LOGGING='1',
                  DYLD_FRAMEWORK_PATH=str(qt / 'lib'), **env)
     # Home can finish its report before a QML binding fails during teardown.
@@ -22,8 +27,10 @@ def check_navigation(binary, qt, *flags, **env):
 
 
 def observe(work):
-    kit, native, stage = work / 'kit', work / 'native', work / 'installed'
-    run('apps/home-desktop/source-kit', kit, '--home-service')
+    # Home CI runs the full service suite when making release archives.
+    # Use the same fresh scene and runtime as Atlas for this timed UI probe.
+    kit = build_kit(work)
+    native, stage = work / 'native', work / 'installed'
     qt = Path(os.environ['QT_HOST'])
     run(qt / 'bin/qt-cmake', '-G', 'Ninja', '-S', kit / 'src/apps/home-desktop',
         '-B', native, f'-DKIT={kit}/src', '-DCMAKE_BUILD_TYPE=Release')
@@ -48,7 +55,9 @@ def observe(work):
                               CRUX_MOOD_FOLDER=str(templates))
     if f'Local template count {len(layouts)}' not in output.splitlines():
         raise RuntimeError('Unexpected Mood template count')
-    return {**report, **created}
+    profiles = check_installed(binary, qt, '--check-profiles', '--ai-off', '--silent')
+    conversation, = [json.loads(line) for line in profiles.splitlines() if line.startswith('{')]
+    return {**report, **created, **conversation}
 
 
 if __name__ == '__main__':

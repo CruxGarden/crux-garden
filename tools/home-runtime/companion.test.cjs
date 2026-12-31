@@ -3,6 +3,26 @@ const assert = require('node:assert/strict');
 const { fixture } = require('./paired-fixture.cjs');
 const { kiwix, shores } = require('./kiwix-fixture.cjs');
 
+test('A locked profile ends browser access and cannot grant a pending invitation', async (t) => {
+  let active = true;
+  const { home, pair } = await fixture(t, {
+    person: { active: () => active, me: { name: 'Lee' }, confirm() {} },
+    access: () => 'off',
+  });
+  const root = new URL(home.url);
+  const check = () => fetch(root.origin + '/api/session', {
+    method: 'HEAD',
+    headers: { Authorization: 'Bearer ' + root.hash.slice(1) },
+  });
+  const phone = await pair('Phone', false);
+  await phone.send('/api/shelf');
+  const before = await check();
+  await pair('Late phone', false, false, () => { active = false; });
+  assert.equal(before.status, 204);
+  assert.equal((await check()).status, 403);
+  await phone.send('/api/shelf', undefined, 403);
+});
+
 test('A paired phone continues owner chat and approves only its own Library changes', async (t) => {
   const instruction = 'Create a folder called News';
   let turn = 0;

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { IncludeTitle } from './LocalHome';
+import { ToolIcon } from './ToolIcon';
 
 type Entry = { id: string; revision: string; name: string };
 type Topic = Entry & { turns: string[] };
@@ -14,6 +16,7 @@ type Reply = {
   destination?: string;
   createdId?: string;
   error?: string;
+  unavailable?: boolean;
   message?: string;
   edition?: string;
   editionChanged?: boolean;
@@ -28,51 +31,48 @@ type Reply = {
   };
 };
 
-export function Companion({
-  token,
-  books,
-  visit,
-}: {
-  token: string;
-  books: boolean;
-  visit: (id: string) => void;
-}) {
-  const [mode, show] = useState<'gyro' | 'offline'>();
-  return (
-    <>
-      {!books && <button onClick={() => show('gyro')}>Talk to Gyro</button>}
-      <button onClick={() => show('offline')}>Offline Wikipedia</button>
-      {mode && (
-        <Reader
-          token={token}
-          wiki={mode === 'offline'}
-          close={() => show(undefined)}
-          visit={visit}
-        />
-      )}
-    </>
-  );
+export function Companion({ token }: { token: string }) {
+  const [open, show] = useState(false);
+  return <>
+    <button onClick={() => show(true)}>Offline Wikipedia</button>
+    {open && <Reader token={token} wiki close={() => show(false)} />}
+  </>;
 }
 
-function Reader({
-  token,
-  wiki,
-  close,
-  visit,
+export function Reader({
+  token, wiki, close, visit, title, scope, drafts,
 }: {
   token: string;
   wiki: boolean;
   close: () => void;
-  visit: (id: string) => void;
+  visit?: (id: string) => void;
+  title?: string;
+  scope?: string;
+  drafts?: Map<string,string>;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
+  const agent = useRef<HTMLDivElement>(null);
+  const navigate = useRef(visit);
+  useLayoutEffect(() => { navigate.current = visit; }, [visit]);
   const active = useRef<AbortController | undefined>(undefined);
   const [busy, wait] = useState(false);
-  const [text, edit] = useState('');
+  const [text, setText] = useState('');
   const [notice, report] = useState('');
   const [createdId, showCreated] = useState<string>();
   const [history, setHistory] = useState<Reply>({});
   const [topic, read] = useState<Topic>();
+  // Never carry a provider's approval or another conversation's unsent text
+  // into a new chat. Only recover a draft under the same owner session.
+  function draftKey(session?: string, id?: string) {
+    return JSON.stringify([session, scope, id]);
+  }
+  function edit(next: string) {
+    setText(next);
+    if (!drafts || !history.session) return;
+    const key=draftKey(history.session,topic?.id);
+    if (next) drafts.set(key,next);
+    else drafts.delete(key);
+  }
   const [pending, review] = useState<Reply>({});
   const [results, list] = useState<Reply>({});
   const [edition, select] = useState('');
@@ -91,6 +91,7 @@ function Reader({
 
   async function request(op: string, data: Record<string, unknown> = {}) {
     if (active.current) return;
+    if (scope && (wiki || !['list', 'topic', 'send'].includes(op))) return;
     const controller = (active.current = new AbortController());
     wait(true);
     showCreated(undefined);
@@ -107,10 +108,11 @@ function Reader({
           Authorization: 'Bearer ' + token,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ op, ...data }),
+        body: JSON.stringify({ op, ...data, scope }),
       });
       if (controller.signal.aborted) return;
       if (res.status === 401 || res.status === 403) {
+        drafts?.clear();
         display(undefined);
         list({});
         setHistory({});
@@ -131,19 +133,32 @@ function Reader({
         list({});
         select('');
       }
-      if (reply.error) return report(reply.error);
+      if (reply.error) {
+        if (!wiki && (reply.unavailable || op === 'list')) {
+          if (reply.unavailable) drafts?.clear();
+          setHistory({});
+          read(undefined);
+          setText('');
+        }
+        return report(reply.error);
+      }
+      if (scope && (reply.destination || reply.choice || reply.review || reply.createdId))
+        return report('Open Gyro from the toolbar to work with files.');
       if (reply.destination) {
+        if (!navigate.current) return report('Finish editing before opening another item.');
         close();
-        visit(reply.destination);
+        navigate.current(reply.destination);
         return;
       }
       if (reply.topics) {
         setHistory(reply);
         read(undefined);
+        setText(drafts?.get(draftKey(reply.session)) ?? '');
       }
       if (reply.topic) {
         read(reply.topic);
         if (op === 'send') edit('');
+        else setText(drafts?.get(draftKey(history.session,reply.topic.id)) ?? '');
       }
       if (reply.review || reply.choice) review(reply);
       if (reply.message) {
@@ -181,7 +196,7 @@ function Reader({
       else if (!busy && (article || notice)) panel.current?.scrollTo(0, 0);
       return;
     }
-    const panelRoot = panel.current;
+    const panelRoot = agent.current;
     if (notice || busy)
       panelRoot
         ?.querySelector('[role="status"]')
@@ -191,7 +206,7 @@ function Reader({
       targets?.[targets.length - 1]?.scrollIntoView({ block: 'start' });
     }
   }, [wiki, topic, pending, notice, busy, article, atEnd]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     panel.current?.showModal();
     if (!wiki) void request('list');
     return () => {
@@ -200,20 +215,15 @@ function Reader({
     };
   }, [wiki, token]);
 
-  return (
-    <dialog
-      ref={panel}
-      className="connections atlas-editor companion"
-      onClose={close}
-      aria-label={wiki ? 'Offline Wikipedia' : 'Gyro'}
-    >
-      <div className="companion-heading">
-        <h2>{wiki ? 'Offline Wikipedia' : (topic?.name ?? 'Gyro')}</h2>
+  const body = (
+    <>
+      {wiki ? <div className="companion-heading">
+        <h2>Offline Wikipedia</h2>
         <button onClick={close}>Close</button>
-      </div>
+      </div> : topic && !topic.turns[0]?.startsWith(topic.name) && <h3>{topic.name}</h3>}
       {!atEnd && status}
       <fieldset disabled={busy}>
-        {createdId && (
+        {createdId && visit && (
           <button
             onClick={() => {
               close();
@@ -306,13 +316,18 @@ function Reader({
           )
         ) : (
           <>
+            <div className="agent-tools">
+            <small>
+              {history.session
+                ? [history.cloud ? 'Cloud agent' : 'Local agent', history.provider, history.model].join(' · ')
+                : !notice && !busy && 'Choose a model on Home.'}
+            </small>
             <button
               onClick={() => {
-                edit('');
                 void request('list');
               }}
             >
-              History
+              <ToolIcon name="list" label="History" />
             </button>
             <button
               onClick={() => {
@@ -324,13 +339,9 @@ function Reader({
                 report('');
               }}
             >
-              New chat
+              <ToolIcon name="add" label="New chat" />
             </button>
-            <p>
-              {history.session
-                ? [history.provider, history.model].join(' · ')
-                : 'Choose a model on Home to start chatting.'}
-            </p>
+            </div>
             {topic?.turns.map((turn, i) => (
               <p key={i} className="companion-turn">
                 <strong>{i % 2 ? 'Gyro' : 'You'}</strong>
@@ -338,6 +349,20 @@ function Reader({
                 {turn}
               </p>
             ))}
+            {!topic &&
+              history.topics?.map((h) => (
+                <button
+                  key={h.id}
+                  onClick={() => {
+                    void request('topic', {
+                      topicId: h.id,
+                      revision: h.revision,
+                    });
+                  }}
+                >
+                  {h.name}
+                </button>
+              ))}
             {pending.review || pending.choice ? (
               <>
                 {pending.choice?.options.map((v, index) => (
@@ -373,23 +398,10 @@ function Reader({
               </>
             ) : (
               history.session && (
-                <>
-                  {topic && !text && (
-                    <button
-                      onClick={() =>
-                        request('saveReply', {
-                          session: history.session,
-                          topicId: topic.id,
-                          revision: topic.revision,
-                        })
-                      }
-                    >
-                      Save reply as note
-                    </button>
-                  )}
+                <div className="agent-compose">
                   <textarea
-                    aria-label="Message or Library command"
-                    placeholder="Ask Gyro or enter a Library command"
+                    aria-label={scope ? 'Message Gyro' : 'Message or Library command'}
+                    placeholder="Ask Gyro"
                     maxLength={2000}
                     value={text}
                     onChange={(e) => {
@@ -408,6 +420,30 @@ function Reader({
                       {history.provider}. Charges may apply.
                     </label>
                   )}
+                  <div className="agent-tools">
+                  <IncludeTitle compact title={title} text={text} edit={next => {
+                    edit(next);
+                    consent(false);
+                  }} />
+                  {!scope && topic && !text && (
+                    <button
+                      onClick={() =>
+                        request('saveReply', {
+                          session: history.session,
+                          topicId: topic.id,
+                          revision: topic.revision,
+                        })
+                      }
+                    >
+                      <ToolIcon name="note" label="Save reply as note" />
+                    </button>
+                  )}
+                  {!scope && <button
+                    disabled={!text.trim()}
+                    onClick={() => request('plan', { session: history.session, text })}
+                  >
+                    <ToolIcon name="library" label="Files & navigation" />
+                  </button>}
                   <button
                     className="primary"
                     disabled={!text.trim() || (history.cloud && !share)}
@@ -421,18 +457,11 @@ function Reader({
                       })
                     }
                   >
-                    Send
+                    <ToolIcon name="forward" label="Send" />
                   </button>
-                  <button
-                    disabled={!text.trim()}
-                    onClick={() =>
-                      request('plan', { session: history.session, text })
-                    }
-                  >
-                    Files &amp; navigation
-                  </button>
-                  <details>
-                    <summary>How to work with files</summary>
+                  </div>
+                  {!scope && <details>
+                    <summary>File commands</summary>
                     <p>
                       Type a request, then choose Files &amp; navigation. You’ll
                       review any changes first.
@@ -442,28 +471,17 @@ function Reader({
                       <li>Create a note called Picnic: Bring apples.</li>
                       <li>Show Picnic in Atlas</li>
                     </ul>
-                  </details>
-                </>
+                  </details>}
+                </div>
               )
             )}
-            {!topic &&
-              history.topics?.map((h) => (
-                <button
-                  key={h.id}
-                  onClick={() => {
-                    edit('');
-                    void request('topic', {
-                      topicId: h.id,
-                      revision: h.revision,
-                    });
-                  }}
-                >
-                  {h.name}
-                </button>
-              ))}
           </>
         )}
       </fieldset>
-    </dialog>
+    </>
   );
+  return wiki ? (
+    <dialog ref={panel} className="connections atlas-editor companion" onClose={close}
+      aria-label="Offline Wikipedia">{body}</dialog>
+  ) : <div className="agent-chat" ref={agent}>{body}</div>;
 }

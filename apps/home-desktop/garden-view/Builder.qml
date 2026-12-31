@@ -15,9 +15,9 @@ C.Popup {
     modal:true
     focus:true
     padding:Math.min(26,width/28)
-    width:parent.width
+    width:host.workspace?.width ?? parent.width
     height:parent.height
-    x:(parent.width-width)/2
+    x:0
     y:(parent.height-height)/2
     C.Overlay.modal:Item {}
     enter:RouteTransition { entering:true }

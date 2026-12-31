@@ -1,4 +1,5 @@
 """Build-only probe. Run as the console account inside a fresh disposable image."""
+import json
 import os
 from pathlib import Path
 import pwd
@@ -88,6 +89,31 @@ def prepare(home, uid):
     return parent
 
 
+def check_gate(directory, usr):
+    # Use the installed private pipe with a new, disposable index. Nothing
+    # from the control channel, including temporary tickets, goes to logs.
+    node = usr / 'bin/node-22'
+    if not node.exists():
+        node = usr / 'bin/node'
+    with tempfile.TemporaryDirectory(dir=directory) as scratch:
+        command = [str(node), '--jitless', str(usr / 'libexec/crux-home/files/home.cjs'), '--profiles', scratch]
+
+        def control(**value):
+            result = subprocess.run(command, input=json.dumps(value), text=True, capture_output=True,
+                                    env={'HOME': scratch, 'PATH': '/usr/bin:/bin'}, check=True, timeout=20)
+            return json.loads(result.stdout)
+
+        if control(op='list') != {'people': [], 'last': ''}:
+            raise ValueError('Expected an empty test profile picker')
+        profile = control(op='create', name='TV', pin='314052')
+        if not profile.get('id') or profile.get('directory') != str(Path(scratch) / 'Home-v1'):
+            raise ValueError('Cannot create a console profile')
+        fresh = control(op='unlock', id=profile['id'], pin='314052')
+        if (fresh.get('directory') != profile['directory'] or fresh.get('id') != profile['id'] or
+                len(fresh.get('ticket','')) != 64 or fresh.get('ticket') == profile.get('ticket')):
+            raise ValueError('Cannot reopen the console profile')
+
+
 def check_model_storage(directory):
     # The recovered download is reopened read-only. Check the same flush
     # and rename operations as gyro-weights before trusting this filesystem.
@@ -143,6 +169,7 @@ def main(arch):
     check_model_help(help_text.stdout + '\n' + help_text.stderr)
     os.umask(0o077)
     directory = prepare(Path(account.pw_dir), uid)
+    check_gate(directory, Path('/usr'))
     check_model_storage(directory)
     check_model_worker()
     # The installed launcher checks the same environment as the TV. Qt must

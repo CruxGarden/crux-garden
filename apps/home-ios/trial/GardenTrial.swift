@@ -210,6 +210,7 @@ private struct Explorer: View {
     @State private var tagError = false
     @EnvironmentObject private var visits: VisitExchange
     @State private var connected = LinkedHome.paired
+    @State private var startChat: ChatChoice?
     @State private var confirmTrash = false
     @State private var scene = HomeSceneLayout.defaultValue
 
@@ -247,7 +248,7 @@ private struct Explorer: View {
     var body: some View {
         ZStack {
             if connected {
-                LinkedHome { connected = false }
+                LinkedHome(startChat: startChat) { connected = false; startChat = nil }
             } else {
                 browser
             }
@@ -276,6 +277,13 @@ private struct Explorer: View {
                     .accessibilityIdentifier("back")
                     .disabled(!nav.canGoBack)
                     Spacer()
+                    Menu {
+                        Button("Agent", systemImage: "sparkles") { startChat = .agent(cloud: nil); connected = true }
+                        Button(ChatChoice.nearby.title, systemImage: "person.2") { startChat = .nearby; connected = true }
+                        Button(ChatChoice.connected.title, systemImage: "video") { visits.open() }
+                            .disabled(visits.waiting != nil)
+                    } label: { ToolbarIcon("Gyro", "bubble.left.and.bubble.right") }
+                    .buttonStyle(PlasmaButton(style: style, compact: true))
                     if !nav.previewing {
                         Menu {
                             if visits.waiting != nil {

@@ -1,8 +1,8 @@
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
-from home_navigation import check_navigation
+from home_navigation import check_navigation, observe
 
 
 class InstalledNavigationTests(unittest.TestCase):
@@ -22,3 +22,17 @@ class InstalledNavigationTests(unittest.TestCase):
         self.assertEqual(check_navigation('home', Path('qt'), '--check-classic'), run.return_value)
         self.assertEqual(run.call_args.kwargs['QT_FORCE_STDERR_LOGGING'], '1')
         self.assertIn('--check-classic', run.call_args.args)
+
+    @patch.dict('os.environ', QT_HOST='/qt')
+    def test_navigation_builds_fresh_runtime_without_repeating_package_suite(self):
+        work = Path('workspace')
+        with patch('household_pair.run') as prepare, patch(
+            'home_navigation.run', side_effect=RuntimeError('stop before compile')
+        ) as build:
+            with self.assertRaisesRegex(RuntimeError, 'stop before compile'):
+                observe(work)
+            self.assertEqual(prepare.call_args_list, [
+                call('apps/home-desktop/source-kit', work / 'kit'),
+                call('node', 'tools/home-runtime/build.mjs', work / 'kit/src'),
+            ])
+            self.assertEqual(build.call_args.args[0], Path('/qt/bin/qt-cmake'))

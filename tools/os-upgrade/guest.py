@@ -23,8 +23,18 @@ def require(ok, reason):
 
 
 def wait_ready():
+    # The fixed baseline and replay ISOs predate the PIN screen.
+    signals = client.get("console_signals")
+    requested = False
     for _ in range(150):
-        if client["ready_processes"]() and profile.is_dir():
+        if signals is None:
+            ready = client["ready_processes"]()
+        else:
+            ready, locked = signals()
+            if locked and not requested:
+                print("CG profile required", flush=True)
+                requested = True
+        if ready and profile.is_dir():
             return
         time.sleep(2)
     raise RuntimeError("No running Home with a persistent profile")

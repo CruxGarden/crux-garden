@@ -453,13 +453,13 @@ class UpdateTests(unittest.TestCase):
         (self.d / "ready-37").mkdir()
         result = subprocess.CompletedProcess([], 0, stdout="34\n35\n36\n37\n")
         with patch.object(client, "READY_DIR", self.d), patch.object(subprocess, "run", return_value=result) as run:
-            self.assertEqual(client.ready_processes(), set())
+            self.assertEqual(client.console_signals()[0], set())
             run.assert_called_once_with(["pgrep", "-x", "-u", "greetd", "gyro"],
                                         stdout=subprocess.PIPE, text=True)
             (self.d / "ready-34").touch()
-            self.assertEqual(client.ready_processes(), {"34"})
+            self.assertEqual(client.console_signals()[0], {"34"})
             result.returncode = 1
-            self.assertEqual(client.ready_processes(), set())
+            self.assertEqual(client.console_signals()[0], set())
 
     def test_unusable_readiness_path_cannot_confirm_or_abort_recovery(self):
         folder = self.d / "run"
@@ -467,23 +467,59 @@ class UpdateTests(unittest.TestCase):
         signal.touch()
         result = subprocess.CompletedProcess([], 0, stdout="34\n")
         with patch.object(client, "READY_DIR", folder), patch.object(subprocess, "run", return_value=result):
-            self.assertEqual(client.ready_processes(), set())
+            self.assertEqual(client.console_signals()[0], set())
             folder.touch()
-            self.assertEqual(client.ready_processes(), set())
+            self.assertEqual(client.console_signals()[0], set())
             folder.unlink()
             folder.symlink_to(self.d, target_is_directory=True)
-            self.assertEqual(client.ready_processes(), set())
+            self.assertEqual(client.console_signals()[0], set())
             folder.unlink()
             folder.mkdir()
             marker = folder / "ready-34"
             marker.hardlink_to(signal)
-            self.assertEqual(client.ready_processes(), set())
+            self.assertEqual(client.console_signals()[0], set())
             marker.unlink()
             marker.touch()
             folder.chmod(0o777)
-            self.assertEqual(client.ready_processes(), set())
+            self.assertEqual(client.console_signals()[0], set())
             folder.chmod(0o755)
-            self.assertEqual(client.ready_processes(), {"34"})
+            self.assertEqual(client.console_signals()[0], {"34"})
+
+    def test_only_live_regular_profile_markers_defer_without_confirming(self):
+        for pid in (10,11,12):
+            (self.d / f"ready-{pid}").touch()
+        (self.d / "locked-10").symlink_to(self.d / "ready-10")
+        (self.d / "locked-11").write_text("bad")
+        (self.d / "locked-12").touch()
+        (self.d / "locked-13").touch()
+        result = subprocess.CompletedProcess([], 0, stdout="10\n11\n12\n")
+        with patch.object(client, "READY_DIR", self.d), patch.object(subprocess, "run", return_value=result):
+            self.assertEqual(client.console_signals(), ({"10","11"},{"12"}))
+
+    def test_locked_boot_preserves_pending_and_releases_lock_until_unlock(self):
+        history = {"sequence": 8, "pending": {"boot": "previous", "before": "old", "target": "new"}}
+        boot = self.d / "boot"
+        boot.write_text("current")
+        state = self.d / "state.json"
+        state.write_text(json.dumps(history))
+        st = {"booted": {"image": {"imageDigest": "new"}}}
+        locked = (set(), {"34"})
+        samples = [locked]*4 + [(set(),set()), ({"34"},set()), ({"34"},set())]
+
+        def wait(seconds):
+            self.assertEqual(json.loads(state.read_text()), history)
+            if seconds == 10:
+                with (self.d / "lock").open("w") as free:
+                    client.fcntl.flock(free, client.fcntl.LOCK_EX | client.fcntl.LOCK_NB)
+
+        with patch.object(client, "STATE", self.d), patch.object(client, "BOOT_ID", boot), \
+             patch.object(client.sys, "argv", ["crux-update", "confirm"]), patch.object(client.os,"umask"), \
+             patch.object(client, "status", return_value=st) as status, patch.object(time,"sleep",side_effect=wait), \
+             patch.object(client, "console_signals", side_effect=samples), patch.object(subprocess,"run") as run:
+            client.main()
+            run.assert_not_called()
+            self.assertEqual(status.call_count, 2)
+            self.assertEqual(json.loads(state.read_text()), {"sequence": 8})
 
     def test_confirmation_waits_for_one_stable_session(self):
         history = {"sequence": 8, "pending": {"boot": "previous", "before": "old", "target": "new"}}
@@ -493,7 +529,7 @@ class UpdateTests(unittest.TestCase):
         samples = [{"11"}, {"12"}, set(), {"12"}, {"12"}]
         with patch.object(client, "STATE", self.d), patch.object(client, "BOOT_ID", boot), \
              patch.object(client, "status", return_value=st), patch.object(time, "sleep") as sleep, \
-             patch.object(client, "ready_processes", side_effect=samples), patch.object(subprocess, "run") as run:
+             patch.object(client, "console_signals", side_effect=[(p, set()) for p in samples]), patch.object(subprocess, "run") as run:
             client.confirm(history)
             self.assertEqual(sleep.call_count, len(samples) - 1)
             run.assert_not_called()
@@ -506,7 +542,7 @@ class UpdateTests(unittest.TestCase):
         st = {"booted": {"image": {"imageDigest": "new"}}}
         with patch.object(client, "STATE", self.d), patch.object(client, "BOOT_ID", boot), \
              patch.object(client, "status", return_value=st), patch.object(time, "sleep"), \
-             patch.object(client, "ready_processes", return_value=set()), patch.object(subprocess, "run") as run:
+             patch.object(client, "console_signals", return_value=(set(),set())), patch.object(subprocess, "run") as run:
             with self.assertRaises(ValueError):
                 client.confirm(history)
             st["rollback"] = {"image": {"imageDigest": "old"}}
@@ -530,7 +566,7 @@ class UpdateTests(unittest.TestCase):
             with self.subTest(change=change), patch.object(client, "STATE", self.d), \
                  patch.object(client, "BOOT_ID", boot), patch.object(time, "sleep"), \
                  patch.object(client, "status", side_effect=[initial, initial | change]), \
-                 patch.object(client, "ready_processes", return_value=set()), patch.object(subprocess, "run") as run:
+                 patch.object(client, "console_signals", return_value=(set(),set())), patch.object(subprocess, "run") as run:
                 with self.assertRaises(ValueError):
                     client.confirm(history)
                 run.assert_not_called()

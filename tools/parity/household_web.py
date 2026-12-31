@@ -21,6 +21,7 @@ def observe(work, feature, target="web"):
     else:
         run("node", "tools/home-runtime/build.mjs", kit / "src")
     pattern = {
+        "messages": ".",
         "home-account": "^Home vault browser",
         "personal-files": "^Files (preview|history|saves a verified note|and Atlas follow the right parent)",
         "calendar": "^(Month view|Home uses Qt surfaces)",
@@ -32,6 +33,7 @@ def observe(work, feature, target="web"):
         "weather": "^Weather follows",
     }[feature]
     prefix = {
+        "messages": "# PROFILE_UI ",
         "home-account": "# ACCOUNT_UI ",
         "weather": "# WEATHER_UI ",
         "personal-files": "# FILES_UI ",
@@ -39,17 +41,19 @@ def observe(work, feature, target="web"):
     try:
         output = run("node", "--test", "--test-reporter=tap",
                      "--test-name-pattern=" + pattern,
-                     "tools/home-runtime/browser.test.cjs",
+                     ("tools/home-runtime/profile-web.test.cjs" if feature=="messages" else
+                      "tools/home-runtime/browser.test.cjs"),
                      HOME_RUNTIME=str(kit / "src/runtime"), GARDEN_QT_OWNER_PROBE=bridge)
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         # Browser errors can echo a launch fragment or invitation.
         # TAP gives the test declaration first. Prefer the failing action
         # in its stack, and keep the same location-only privacy boundary.
-        location = r'browser[.]test[.]cjs:([0-9]{1,6}):'
+        suite = "profile-web" if feature == "messages" else "browser"
+        location = re.escape(suite) + r'[.]test[.]cjs:([0-9]{1,6}):'
         detail = str(error)
         stack = detail.partition('  stack: |')[2]
         match = re.search(location, stack) or re.search(location, detail)
-        where = f" at browser.test.cjs line {match[1]}" if match else ""
+        where = f" at {suite}.test.cjs line {match[1]}" if match else ""
         raise RuntimeError(f"{target} browser trial failed{where}") from None
     if bridge and output.splitlines().count("# QT_HANDOFF") != 3:
         raise ValueError("Each desktop journey must start through Qt")

@@ -101,14 +101,38 @@ test(
         page.off('response', record);
       }
     }
-    async function open(width) {
+    const prompts = [];
+    async function open(width, personal = false) {
       const dir = fs.mkdtempSync(join(tmpdir(), 'garden-visit-'));
-      fs.mkdirSync(join(dir, 'home'), { mode: 0o700 });
-      const home = await startHome(process.env.HOME_RUNTIME, join(dir, 'home'));
+      let directory = join(dir, 'home'), people, profile, home;
       t.after(async () => {
-        await home.close();
+        await home?.close();
+        people?.close();
         fs.rmSync(dir, { recursive: true, force: true });
       });
+      if (personal) {
+        people = require('../../apps/home-desktop/garden-view/people.cjs').openPeople(dir);
+        profile = people.control({ op: 'create', name: 'Anna', pin: '312843' });
+        assert.equal(profile.directory, join(dir, 'Home-v1'));
+        directory = profile.directory;
+      }
+      fs.mkdirSync(directory, { mode: 0o700 });
+      home = await startHome(process.env.HOME_RUNTIME, directory, personal ? {
+        person: people.session(directory, profile.ticket),
+        access: () => 'drafts',
+        localInference: {
+          discoverModels: async () => ['fern'],
+          streamChat: async ({messages, onText}) => {
+            prompts.push(messages.filter(m => m.role !== 'system'));
+            onText('Private reply');
+            return 'Private reply';
+          },
+        },
+      } : {});
+      if (personal) {
+        await home.chat({op:'models', provider:'ollama'});
+        assert.ok((await home.chat({op:'connect', provider:'ollama', model:'fern'})).connected);
+      }
       const url = new URL(home.url);
       origins.add(url.origin);
       const browser = await launch();
@@ -173,19 +197,26 @@ test(
           return stream;
         };
       }, !!relay && !split);
+      // As in browser.test.cjs, wait for the first software Plasma frame
+      // separately. Keep every interaction at the normal action timeout.
       if(width>800) {
         await page.goto(url.href.replace('#','#visit:'));
-        await page.getByRole('dialog',{name:'Visit'}).waitFor();
+        await page.getByRole('dialog',{name:'Visit'}).waitFor({timeout:30000});
         assert(!page.url().includes('#'));
       } else {
         await page.goto(url.href);
-        await page.getByRole('button', { name: 'Visit', exact: true }).click();
+        const openGyro = page.getByRole('button', { name: 'Open Gyro', exact: true });
+        await openGyro.waitFor({timeout:30000});
+        await openGyro.click();
+        const drawer = page.getByRole('dialog', {name:'Gyro'});
+        await drawer.getByRole('button', {name:'Connected people'}).click();
+        await drawer.getByRole('dialog', {name:'Visit'}).waitFor();
       }
       homes.set(page, { home, dir });
       return page;
     }
     try {
-      const a = await open(1180),
+      const a = await open(1180, !relay),
         b = await open(390);
       assert.equal(origins.size, 2);
       const health = (page) => page.getByText('Connection health',{exact:true});
@@ -389,6 +420,28 @@ test(
         await log.getByText('You · Delivered', { exact: true }).waitFor();
         receipts++;
       }
+      if (!relay) {
+        assert.equal(await button(b,'Ask agents').count(), 0);
+        const input = a.getByLabel('Visit message', {exact:true});
+        await input.fill('Unsent');
+        await button(a,'Ask agents').click();
+        const picker = a.getByRole('group', {name:'Ask agents'});
+        await picker.getByLabel(/Hi!/).check();
+        await button(a,'Choose agents').click();
+        await picker.getByLabel(/fern.*Local/).check();
+        await button(a,'Review').click();
+        assert.equal(await picker.getByLabel('Selected messages').textContent(), 'Hi!');
+        assert.deepEqual(prompts, []);
+        await picker.getByRole('button', {name:'Send',exact:true}).click();
+        await picker.getByText('Private reply').waitFor();
+        assert.deepEqual(prompts, [[{role:'user', content:'Hi!'}]]);
+        assert.equal(await input.inputValue(), 'Unsent');
+        await button(a,'Copy to draft').click();
+        await button(a,'Done').click();
+        assert.equal(await input.inputValue(), 'Unsent\n\nollama · fern: Private reply');
+        assert.equal(await b.getByText(/Private reply/).count(), 0);
+        await input.clear();
+      }
       // Exercise disk staging, approval, local import and streaming back
       // from Files above the old cap, including a short final block.
       const payload = Buffer.alloc((relay ? 1 : 17) * 1024 * 1024 + 7, 123);
@@ -539,6 +592,23 @@ test(
       await b.getByText('2 of 2 delivered.').waitFor();
       assert.equal(new Set(originalReads).size, 2);
       assert.deepEqual(await Promise.all([copies(a), copies(b)]), localCopies);
+      if (!relay) {
+        const pixel=Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgTNQEAAEKAJRDd0sCAAAAAElFTkSuQmCC','base64');
+        await a.getByLabel('Send file',{exact:true}).setInputFiles({name:'leaf.png',mimeType:'image/png',buffer:pixel});
+        await button(a,'Offer 1 file').click();
+        await button(b,'Accept file').waitFor();
+        assert.equal(await button(b,'View image').count(),0);
+        await button(b,'Accept file').click();
+        const image=b.getByRole('img',{name:'leaf.png'});
+        await button(b,'View image').waitFor();
+        assert.equal(await image.count(),0);
+        await button(b,'View image').click();
+        await image.waitFor();
+        assert.equal(await image.evaluate(async img=>{await img.decode();return img.naturalWidth}),1);
+        await button(b,'Dismiss').click();
+        await image.waitFor({state:'detached'});
+      }
       let camerasBeforeConsent = 0;
       const afterSwitch = [];
       const afterCameraLoss = [];

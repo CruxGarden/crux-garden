@@ -624,10 +624,11 @@ C.Popup {
     // Popup lives outside the 960 × 540 scene. Keep its scaled bounds
     // centered even when switching clients changes the height on a TV.
     transformOrigin:Item.TopLeft
-    x:(parent.width-width*scale)/2
+    readonly property real stageWidth:host.workspace?.width ?? parent.width
+    x:(stageWidth-width*scale)/2
     y:(parent.height-height*scale)/2
     scale:television ? Math.max(1,Math.min(parent.width/960,parent.height/540)) : 1
-    width:Math.min(parent.width/scale-24,games && !running ? (television ? 820 : 676) : 470)
+    width:Math.min(stageWidth/scale-24,games && !running ? (television ? 820 : 676) : 470)
     // Navigation can run before the new client's content has been laid out.
     // Compare with the available height, not the previous client's message.
     readonly property real sheetLimit:parent.height/scale-24

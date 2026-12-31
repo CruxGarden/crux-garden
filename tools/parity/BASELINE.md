@@ -4,17 +4,17 @@ This table records **required checks**. See the [run guide](README.md) for evide
 A dash means there is no assignment here. A phone-to-Home test runs separately from a phone-only check.
 Unassigned proposals are listed for review. They contribute no passes.
 
-## 248 required checks
+## 258 required checks
 
 | Client or connection | Required |
 | --- | ---: |
 | Android | 22 |
 | Android → Desktop | 29 |
-| Desktop | 72 |
+| Desktop | 74 |
 | iOS | 22 |
 | iOS → Android | 1 |
 | iOS → Desktop | 29 |
-| Web | 73 |
+| Web | 81 |
 
 ## [Join a TV visit from a phone](../../parity/features/assisted-visits.json)
 
@@ -165,6 +165,8 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-home-navigation-19 · builder | ui | yes | – | – | – | – |
 | AC-home-navigation-2 · return | ui | yes | – | – | – | – |
 | AC-home-navigation-20 · app-graft | ui | yes | – | – | – | – |
+| AC-home-navigation-21 · profile-conversations | ui | yes | – | – | – | – |
+| AC-home-navigation-22 · profile-media | ui | yes | – | – | – | – |
 | AC-home-navigation-3 · collection | ui | yes | – | – | – | – |
 | AC-home-navigation-4 · growth | ui | yes | – | – | – | – |
 | AC-home-navigation-5 · map-controls | ui | yes | – | – | – | – |
@@ -227,10 +229,16 @@ Unassigned proposals are listed for review. They contribute no passes.
 
 | Check | Level | Desktop | Web | iOS | Android | Paired checks |
 | --- | --- | --- | --- | --- | --- | --- |
-| AC-messages-1 · compose (proposed) | ui | – | – | – | – | – |
-| AC-messages-2 · rejection (proposed) | ui | – | – | – | – | – |
+| AC-messages-1 · compose | ui | – | yes | – | – | – |
+| AC-messages-10 · addressed | ui | – | yes | – | – | – |
+| AC-messages-2 · rejection | ui | – | yes | – | – | – |
 | AC-messages-3 · delivery (proposed) | pair | – | – | – | – | – |
 | AC-messages-4 · privacy (proposed) | pair | – | – | – | – | – |
+| AC-messages-5 · group | ui | – | yes | – | – | – |
+| AC-messages-6 · shared | ui | – | yes | – | – | – |
+| AC-messages-7 · scope | ui | – | yes | – | – | – |
+| AC-messages-8 · independent | ui | – | yes | – | – | – |
+| AC-messages-9 · media | ui | – | yes | – | – | – |
 
 ## [Find, move and recover personal work](../../parity/features/personal-files.json)
 
