@@ -177,7 +177,7 @@ def virtual_cpu(cpu, kvm):
     return "cortex-a72" if cpu == "aarch64" else "max"
 
 
-def serial_install(console):
+def serial_install(console, *, emulated=False):
     """Follow the ARM text menus on the same isolated blank disk."""
     # Consume only new output at each step. Retain enough for a split prompt
     # and strip terminal formatting. Never log raw guest console contents.
@@ -202,12 +202,15 @@ def serial_install(console):
                 return
         raise RuntimeError("ARM installer did not reach " + step)
 
-    choose("destination", rb"Installation\s+Destination", [b"3"], 900)
+    # TCG took over 13 minutes just to reach the menu on hosted ARM.
+    # Budget the two CPU-heavy stages separately within the 150 minute job.
+    # Keep the interactive deadlines and all prompt checks unchanged.
+    choose("destination", rb"Installation\s+Destination", [b"3"], 1500 if emulated else 900)
     choose("blank disk", rb"\b1 disk selected[\s\S]{0,100}\b64 GiB free", [b"c"])
     choose("use free space", rb"Use\s+Free\s+Space", [b"3", b"c"])
     choose("standard partition", rb"Standard\s+Partition", [b"1", b"c"])
     choose("storage confirmed", rb"Automatic\s+partitioning", [b"b"])
-    choose("ready to reboot", rb"Press\s+ENTER\s+to\s+(quit|reboot)", [b""], 1800)
+    choose("ready to reboot", rb"Press\s+ENTER\s+to\s+(quit|reboot)", [b""], 3600 if emulated else 1800)
 
 
 def report_tv_failure(process):
@@ -256,7 +259,7 @@ def install():
             "-device", "scsi-cd,drive=media,bootindex=1"]
     with vm("interactive", disc) as (process, console):
         if console is not None:
-            serial_install(console)
+            serial_install(console, emulated=not kvm)
         else:
             wait_for_screen("installer", process, r"Installation Destination|User creation", 900)
             press("3", "ret")

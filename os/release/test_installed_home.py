@@ -451,7 +451,7 @@ class InstalledHome(unittest.TestCase):
             # Only an actual QEMU boot should print installed milestones to CI.
             with patch.dict(check.__globals__, dict(
                 print=Mock(),
-                cpu="aarch64" if serial else "x86_64", vm=vm, run=Mock(return_value=Mock(stdout=b"")),
+                cpu="aarch64" if serial else "x86_64", kvm=False, vm=vm, run=Mock(return_value=Mock(stdout=b"")),
                 wait_for_screen=verify, screen=Mock(), monitor=Mock(),
                 time=Mock(monotonic=time.monotonic), iso="test.iso", stock=stock, press=keys
             )):
@@ -516,6 +516,25 @@ class InstalledHome(unittest.TestCase):
                 self.assertFalse(thread.is_alive())
                 self.assertNotIn("private fixture", str(output.call_args_list))
                 self.assertEqual(received, [keys for _, keys in prompts])
+
+    def test_arm_emulation_only_extends_boot_and_install_time(self):
+        install = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["serial_install"]
+        for emulated, boot, copy in ((False, 900, 1800), (True, 1500, 3600)):
+            with self.subTest(emulated=emulated):
+                guest = Mock()
+                guest.recv.side_effect = [
+                    b"Installation Destination", b"1 disk selected; 64 GiB free",
+                    b"Use Free Space", b"Standard Partition", b"Automatic partitioning",
+                    TimeoutError(),
+                ]
+                clock = Mock()
+                clock.monotonic.return_value = 0
+                with patch.dict(install.__globals__, {"time": clock}), \
+                        self.assertRaisesRegex(RuntimeError, "ready to reboot"):
+                    install(guest, emulated=emulated)
+                self.assertEqual([c.args[0] for c in guest.settimeout.call_args_list],
+                                 [boot, 180, 180, 180, 180, copy])
+                self.assertEqual(guest.sendall.call_args.args, (b"b\r",))
 
     def test_arm_installer_stops_at_unexpected_disk(self):
         install = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["serial_install"]

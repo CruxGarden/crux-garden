@@ -5349,16 +5349,25 @@ test(
       const prior = await energy();
       assert.ok(prior.every(Number.isFinite));
       const sample = Buffer.alloc(2400, 32).toString('base64');
-      for (let i = 0; i < 10; i++) {
-        input('voice', sample);
-        await new Promise(resolve => setTimeout(resolve, 50));
+      // Model the TV's continuous 50 ms stream, just as in the direct call.
+      // A fixed burst can end before a busy browser samples the live status
+      // and the real silence watchdog then correctly disconnects the TV.
+      const lost = c.getByText('TV disconnected. Your group call continues here.', { exact: true });
+      const feed = setInterval(() => input('voice', sample), 50);
+      try {
+        await live.or(lost).waitFor({ timeout: 5000 });
+        assert.ok(await live.isVisible(), 'TV disconnected before group mic playback');
+        for (let i = 0; i < 50; i++) {
+          if ((await energy()).every((n, j) => n > prior[j])) {
+            assert.ok(await live.isVisible(), 'TV mic stopped during group playback');
+            return;
+          }
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        assert.fail('TV audio did not reach both other Homes');
+      } finally {
+        clearInterval(feed);
       }
-      await live.waitFor({ timeout: 2500 });
-      for (let i = 0; i < 12; i++) {
-        if ((await energy()).every((n, j) => n > prior[j])) return;
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
-      assert.fail('TV audio did not reach both other Homes');
     }
     async function restoredMic(senders = 2) {
       await remoteSound(false);
