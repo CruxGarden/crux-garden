@@ -6,6 +6,7 @@ const { runInNewContext } = require('node:vm');
 
 const script = buildSync({
   entryPoints: [join(__dirname, '../src/sharedProject.ts')],
+  bundle: true,
   write: false,
   format: 'cjs',
 }).outputFiles[0].text;
@@ -88,6 +89,28 @@ function pair(t) {
     mapCaret,
   };
 }
+test('Builder declines private Atlas links in saved drafts, edits and composed text', (t) => {
+  const { a, b, packets, project, start, tick, flush } = pair(t);
+  const path = '/garden/' + crypto.randomUUID() + '/crux/' + crypto.randomUUID();
+  const linked = { ...project, body: 'Private\n[[' + path + ']]' };
+  assert.equal(a.invite(linked), false);
+  assert.equal(a.invite({ ...project, title: path }), false);
+  assert.equal(packets.length, 0);
+  start();
+  assert.equal(a.setProject(linked), false);
+  assert.match(a.state.notice, /Remove private links/);
+  assert.equal(b.beginComposition('title'), true);
+  assert.equal(b.finishComposition('title', path), false);
+  tick();
+  assert.equal(packets.length, 0);
+  assert.equal(a.state.project.body, project.body);
+  assert.equal(b.state.project.title, project.title);
+  assert.equal(a.setProject({ ...project, body: 'See /garden/flowers' }), true);
+  tick();
+  flush();
+  assert.equal(b.state.project.body, 'See /garden/flowers');
+});
+
 test('Only share content after approval, allow both editors and flush on explicit end', (t) => {
   const { a, b, step, flush, packets, project, tick } = pair(t);
   assert.ok(a.invite(project));
@@ -274,6 +297,7 @@ test('reject stale or malformed edits without changing the local draft or sendin
       ],
     ],
     [1, [[0, 0, '\ud800']]],
+    [1, [[0, 0, '[[/garden/' + crypto.randomUUID() + ']]']]],
   ]) {
     start();
     a.setProject({ ...project, body: 'local only' });
@@ -445,4 +469,32 @@ test('a missing chunk rejects the entire edit and preserves both local drafts', 
   assert.equal(b.state.phase, 'idle');
   assert.equal(b.state.project.body, project.body);
   assert.equal(a.state.project.body, body);
+});
+
+test('The accessible Library review identifies every changed music step and pixel', () => {
+  const { createElement } = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const result = buildSync({
+    entryPoints: [join(__dirname, '../src/AtlasInvitation.tsx')],
+    write: false,
+    bundle: true,
+    packages: 'external',
+    jsx: 'automatic',
+    format: 'cjs',
+  });
+  const mod = {};
+  runInNewContext(result.outputFiles[0].text, { module: mod, require });
+  function review(kind, pattern = '0'.repeat(16)) {
+    const rows = Array(kind === 'music' ? 8 : 16).fill('0'.repeat(16));
+    rows[1] = pattern;
+    const html = renderToStaticMarkup(createElement(mod.exports.ProjectSnapshot, {
+      kind, body: rows.join('\n'), voice: 'bell',
+    }));
+    const description = html.match(/role="img" aria-describedby="([^"]+)"/)[1];
+    return html.split('id="' + description + '">')[1].split('</span>')[0];
+  }
+  assert.equal(review('music'), 'No notes.');
+  assert.equal(review('music', '1000000000000001'), 'Row 2, steps 1, 16.');
+  assert.equal(review('art'), 'Blank drawing.');
+  assert.equal(review('art', '0500000000000007'), 'Row 2, columns 2 Sky, 16 Lime.');
 });

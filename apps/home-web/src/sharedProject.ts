@@ -1,3 +1,5 @@
+import { privateLinkWarning } from '../../home-desktop/garden-view/BuilderFormat.js';
+
 // One ordered, ephemeral project per confirmed two-person visit. The local
 // owner retains exclusive control of any save, permissions and routing.
 const kinds = ['file', 'website', 'quiz', 'art', 'app'] as const;
@@ -34,6 +36,7 @@ function valid(project: Project) {
     ) ||
     typeof body !== 'string' ||
     body.length > 12000 ||
+    privateLinkWarning(title, body) ||
     /[\u0000-\u0008\u000b-\u001f]/.test(body)
   )
     return false;
@@ -310,7 +313,7 @@ export class SharedProject {
       ? mergeText(base, composed, current)
       : mergeText(base, current, composed);
     const project = { ...this.state.project, [field]: stringOf(merged) };
-    if (!valid(project)) return this.invalidEdit();
+    if (!valid(project)) return this.invalidEdit(project);
     if (merged === current) {
       this.show({ pending: this.local !== this.base });
       return true;
@@ -319,10 +322,11 @@ export class SharedProject {
     this.queue(project);
     return true;
   }
-  private invalidEdit() {
+  private invalidEdit(project?: Project) {
     this.show({
       pending: !!this.composition || this.local !== this.base,
-      notice: 'This edit could not be shared. Check the text and its length.',
+      notice: (project && privateLinkWarning(project.title, project.body)) ||
+        'This edit could not be shared. Check the text and its length.',
     });
     return false;
   }
@@ -334,7 +338,7 @@ export class SharedProject {
         this.state.project[this.composition.field]
     )
       return false;
-    if (!valid(project)) return this.invalidEdit();
+    if (!valid(project)) return this.invalidEdit(project);
     const { title, body, kind } = project;
     this.local = {
       title: edit(this.local.title, title),
@@ -349,7 +353,7 @@ export class SharedProject {
       this.timer = undefined;
       if (!this.sent) this.flush();
     }, 100);
-    this.show({ project, pending: true });
+    this.show({ project, pending: true, notice: '' });
   }
   private flush() {
     const source = this.sent ?? this.base;
@@ -463,15 +467,15 @@ export class SharedProject {
     const updated = sent ? merge(base, sent, incoming) : undefined;
     const draft = merge(sent ?? base, local, updated ?? incoming);
     const project = materialize(kind, draft);
-    // Two individually valid appends can exceed a field's limit. Preserve
-    // the draft on each device rather than truncating either person's input.
+    // Combined edits can exceed a field's limit or form a private address.
+    // Keep the prior draft on each device if they cannot merge safely.
     if (
       !valid(project) ||
       (updated && updated !== draft && !valid(materialize(kind, updated)))
     ) {
       if (this.send(this.id, 'end'))
         this.finish(
-          'Builder disconnected. The combined edits exceeded the size limit. Your own draft is still here.',
+          'Builder disconnected. The edits couldn’t be combined. Your draft is still here.',
         );
       return;
     }

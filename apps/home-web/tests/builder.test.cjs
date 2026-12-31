@@ -198,7 +198,7 @@ test(
     for (const page of [a, b]) {
       await page.waitForFunction(
         () =>
-          document.querySelector('.peer-call video[aria-label="Other Garden"]')
+          document.querySelector('.peer-call video[aria-label="Remote participant"]')
             ?.videoWidth > 0,
       );
       assert.equal(await button(page, 'End music').isVisible(), true);

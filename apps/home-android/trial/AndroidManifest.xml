@@ -12,7 +12,7 @@
     <queries>
         <intent><action android:name="android.speech.RecognitionService"/></intent>
     </queries>
-    <application android:usesCleartextTraffic="false" android:label="Garden navigation" android:theme="@android:style/Theme.Material.NoActionBar"
+    <application android:usesCleartextTraffic="false" android:label="Home" android:theme="@android:style/Theme.Material.NoActionBar"
                  android:allowBackup="false" android:enableOnBackInvokedCallback="false">
         <service android:name="garden.crux.home.VisitAlertService" android:exported="false"
                  android:foregroundServiceType="shortService" android:stopWithTask="true"/>

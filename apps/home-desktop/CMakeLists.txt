@@ -46,6 +46,7 @@ set(scene "${CMAKE_CURRENT_BINARY_DIR}/scene")
 file(MAKE_DIRECTORY "${scene}")
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/ControlFrost.qml" "${scene}/ControlFrost.qml" COPYONLY)
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/navigation/RouteMotion.qml" "${scene}/RouteMotion.qml" COPYONLY)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/navigation/RouteLoader.qml" "${scene}/RouteLoader.qml" COPYONLY)
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/navigation/RouteTransition.qml" "${scene}/RouteTransition.qml" COPYONLY)
 foreach(asset IN ITEMS Home.qml Orb.qml Presence.qml Gestures.qml Gimbal.js Palettes.js
                        persona.json mark.png gyro.frag silver.frag)
@@ -158,9 +159,10 @@ if(HOME_GARDEN_VIEW)
       FILES_NODE="${FILES_NODE}" FILES_HOST="${view}/file-owner.cjs")
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
-    FILES "${view}/WorkHome.qml" "${view}/MoodArt.qml" "${view}/ArtHome.qml" "${view}/MoodGallery.qml" "${view}/Classic.js" "${view}/ClassicDesktop.qml" "${view}/ClassicWindow.qml"
+    FILES "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
+          "${view}/WorkHome.qml" "${view}/MoodArt.qml" "${view}/ArtHome.qml" "${view}/MoodGallery.qml" "${view}/Classic.js" "${view}/ClassicDesktop.qml" "${view}/ClassicWindow.qml"
           "${view}/ClassicBevel.qml" "${view}/ClassicTile.qml" "${view}/ClassicButton.qml"
-          "${view}/classic/wordmark.png" "${view}/classic/monitor.png" "${view}/classic/weave.png"
+          "${view}/classic/monitor.png" "${view}/classic/weave.png"
           "${view}/classic/apps.png" "${view}/classic/atlas.png" "${view}/classic/builder.png"
           "${view}/classic/gyro.png" "${view}/classic/home.png" "${view}/classic/library.png"
           "${view}/classic/mood.png" "${view}/classic/settings.png" "${view}/classic/art.png"
@@ -445,6 +447,22 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
   add_executable(home-tray-policy-check EXCLUDE_FROM_ALL
     tests/TrayPolicyCheck.cpp garden-view/QuitAlerts.h garden-view/WindowsAlerts.cpp)
   target_link_libraries(home-tray-policy-check PRIVATE Qt6::Core)
+  # Exercise the packaged motion and palette without launching Home or
+  # accessing a profile. Keep the test directory outside the application QRC.
+  if(TARGET Qt6::qmltestrunner)
+    set(routes "${CMAKE_CURRENT_BINARY_DIR}/route-tests")
+    add_custom_target(check-routes
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${routes}"
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${scene}/ControlFrost.qml" "${scene}/Palettes.js"
+        "${scene}/RouteMotion.qml" "${scene}/RouteLoader.qml"
+        "${view}/Map.js" "${view}/GraphMode.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_atlaslocations.qml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_routes.qml" "${routes}"
+      COMMAND "${CMAKE_COMMAND}" -E env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+        QT_QUICK_CONTROLS_STYLE=Basic "$<TARGET_FILE:Qt6::qmltestrunner>" -input "${routes}"
+      VERBATIM)
+  endif()
   add_custom_target(check-companions
     COMMAND home-tray-check
     COMMAND home-tray-policy-check

@@ -60,7 +60,7 @@ C.Popup {
     property var creationPane:null
     property string destination:""
     property string createdId:""
-    readonly property string heading:creationPane ? "New Crux" : "Builder"
+    readonly property string heading:creationPane ? "New project" : "Builder"
     property var projects:[]
     property string revision:""
     property int offset:0
@@ -314,7 +314,7 @@ C.Popup {
     }
     RouteMotion { id:arrival; kind:RouteMotion.Page }
     onKindChanged:arrival.replay()
-    onEditingChanged:if (kind==="app") arrival.replay()
+    onEditingChanged:if (kind && !grid) arrival.replay()
     contentItem:Item {
         Item {
         width:Math.min(parent.width,studio.classic && !studio.kind ? 640 : 1180)
@@ -374,14 +374,15 @@ C.Popup {
             id:start
             objectName:"builderOrbit"
             prefix:"builderNew_"; initial:1
-            heading:studio.host.nerdMode?"":studio.heading
+            heading:studio.creationPane && !studio.host.nerdMode ? studio.heading : ""
             visible:studio.picking && !studio.classic
             enabled:!!studio.revision && !studio.pending
             choices:studio.tools; finish:studio.host.finishColors
             seconds:studio.host.fieldTime
             compact:studio.projects.length>0
             width:parent.width
-            height:studio.classic ? Math.min(parent.height*.58,174) : Math.max(180,parent.height*(compact?.63:.95))
+            y:studio.classic ? 0 : top.height
+            height:studio.classic ? Math.min(parent.height*.58,174) : Math.max(180,parent.height*(compact?.63:.95)-y)
             onOpened:index=>studio.create(studio.tools[index].kind)
             onUp:backButton.forceActiveFocus(Qt.TabFocusReason)
             onDown:if (recent.count) recent.forceActiveFocus(Qt.TabFocusReason)
@@ -466,9 +467,10 @@ C.Popup {
             }
             Caption {
                 visible:!!text; width:parent.width; wrapMode:Text.Wrap
-                text:studio.kind==="app" ? "Use one line per item.   # Page    = Counter    [ ] Task    > Page link" :
-                      studio.kind==="quiz" ? "One per line. Question | Correct answer | Other answers separated by pipes" :
-                      studio.kind==="website" ? "Start a heading with # and a space. Leave a blank line between paragraphs." : ""
+                id:syntax
+                text:studio.kind==="app" ? "# Page    = Counter    [ ] Task    > Link" :
+                      studio.kind==="quiz" ? "Question | Answer | Alternatives" :
+                      studio.kind==="website" ? "# Heading" : ""
                 color:studio.host.quietInk
             }
         }
@@ -486,6 +488,9 @@ C.Popup {
                 C.TextArea {
                     id:source; objectName:"builderBody"
                     Accessible.name:"Content"
+                    Accessible.description:studio.kind==="app" ? "One item per line. "+syntax.text :
+                        studio.kind==="quiz" ? "One question per line. Put the correct answer first. Separate answers with pipes." :
+                        studio.kind==="website" ? "Start headings with # and a space. Leave a blank line between paragraphs." : ""
                     padding:16
                     color:studio.host.ink; placeholderTextColor:studio.host.quietInk
                     placeholderText:"Start writing…"
@@ -528,7 +533,10 @@ C.Popup {
             }
             Action {
                 visible:studio.sharing && !studio.linked && !studio.confirming
-                text:"Open Connect"; onClicked:studio.host.openFamily()
+                objectName:"builderConnect"
+                text:"Connect"; Accessible.name:"Open Connect"
+                enabled:!studio.navigation.busy && !studio.navigation.error
+                onClicked:studio.host.visitView("visit")
             }
             Action { text:"Previous"; visible:!studio.kind && studio.offset>0; onClicked:studio.list(Math.max(0,studio.offset-16)) }
             Action { text:"Next"; visible:!studio.kind && studio.next>=0; onClicked:studio.list(studio.next) }
@@ -537,21 +545,23 @@ C.Popup {
             Action { id:discard; text:"Discard"; visible:studio.confirming; onClicked:if (studio.running || studio.createdId) studio.close(); else studio.list() }
             Action {
                 objectName:"builderMode"; visible:!!studio.kind && !studio.confirming
-                text:studio.editing ? (studio.kind==="quiz"?"Play":studio.kind==="app"?"Run":"Preview") : studio.running?"Edit in Builder":"Edit"
+                text:studio.editing ? (studio.kind==="quiz"?"Play":studio.kind==="app"?"Run":"Preview") : "Edit"
+                Accessible.name:!studio.editing && studio.running ? "Edit in Builder" : text
                 enabled:!studio.editing || !studio.problem
                 onClicked:if (studio.editing) studio.showPreview(); else { studio.editing=true; studio.message=""; if (studio.grid) canvas.takeFocus(); else source.forceActiveFocus() }
             }
             Action {
                 objectName:"builderSave"; visible:studio.dirty && !studio.confirming
                 enabled:!studio.problem
-                chosen:true; text:studio.original?"Save changes":"Save to Library"
+                chosen:true; text:"Save"
+                Accessible.name:studio.original?"Save changes":"Save to Library"
                 onClicked:studio.save()
             }
             Action {
                 objectName:"builderShelf"
                 visible:studio.shortcut>=0 && !studio.running && !studio.dirty && !studio.confirming &&
                     !studio.creationPane && studio.host.activeTab===2 && !studio.host.mapOpen
-                text:"Show in Apps"
+                text:"Apps"; Accessible.name:"Show in Apps"
                 chosen:true
                 onClicked:{ studio.revealShortcut=true; studio.host.appIndex=studio.shortcut; studio.close() }
             }
@@ -565,7 +575,8 @@ C.Popup {
             }
             Action {
                 objectName:"builderAtlas"; visible:!!studio.original && !studio.dirty
-                text:"Show in Atlas"; enabled:!studio.navigation?.busy
+                text:"Atlas"; Accessible.name:"Show in Atlas"
+                enabled:!studio.navigation?.busy
                 onClicked:studio.locate()
             }
             Action {

@@ -175,7 +175,7 @@ test(
       }, !!relay && !split);
       if(width>800) {
         await page.goto(url.href.replace('#','#visit:'));
-        await page.getByRole('dialog',{name:'Visit another Garden'}).waitFor();
+        await page.getByRole('dialog',{name:'Visit'}).waitFor();
         assert(!page.url().includes('#'));
       } else {
         await page.goto(url.href);
@@ -564,14 +564,14 @@ test(
           }
           await page.waitForFunction((video) => {
             const media = document.querySelector(
-              '.peer-call [aria-label="Other Garden"]',
+              '.peer-call [aria-label="Remote participant"]',
             );
             return (
               media && media.currentTime > 0 && (!video || media.videoWidth > 0)
             );
           }, kind === 'Video');
         }
-        const media = a.locator('.peer-call [aria-label="Other Garden"]');
+        const media = a.locator('.peer-call [aria-label="Remote participant"]');
         const original = await media.elementHandle();
         await button(a, 'Focus call').click();
         assert.equal(await a.locator('[role="log"]').isVisible(), false);

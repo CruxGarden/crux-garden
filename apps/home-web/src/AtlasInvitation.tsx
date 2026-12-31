@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type RefObject,
@@ -95,7 +96,7 @@ export function useAtlasInvitation(
     if (!token || !inviteId || taken || waiting.current) return;
     waiting.current = true;
     take(true);
-    notify('Opening your Crux…');
+    notify('Opening project…');
     try {
       const response = await ownerRequest(token, { action: 'claim', inviteId });
       if (!response.ok) throw Error();
@@ -121,7 +122,7 @@ export function useAtlasInvitation(
       notify('');
     } catch {
       if (waiting.current)
-        notify('Can’t open this Crux. Invite again from Atlas.');
+        notify('Project unavailable. Invite again from Atlas.');
     } finally {
       waiting.current = false;
     }
@@ -131,7 +132,7 @@ export function useAtlasInvitation(
     const draft = selection.project;
     if (!inviteDraft(draft, project.current, music.current)) {
       discard();
-      notify('Unable to invite. Check this Crux in Atlas.');
+      notify('Check the project in Atlas.');
       return;
     }
     markSent(true);
@@ -143,7 +144,7 @@ export function useAtlasInvitation(
     !sent &&
     (selection ? (
       <section className="builder-launch" aria-label="Review Atlas invitation">
-        <small>From Atlas · Only this Crux</small>
+        <small>This project only</small>
         <h3>
           <bdi>{selection.project.title}</bdi>
         </h3>
@@ -162,7 +163,7 @@ export function useAtlasInvitation(
     ) : !taken ? (
       <div className="builder-launch builder-session-line">
         <button className="primary" onClick={() => void claim()}>
-          Review Crux from Atlas
+          Review project
         </button>
         <small>
           Nothing is shared until you invite <bdi>{recipient}</bdi> and they
@@ -192,6 +193,32 @@ export function useAtlasInvitation(
   };
 }
 
+export const pigments = [
+  'Erase',
+  'Pearl',
+  'Gold',
+  'Rose',
+  'Iris',
+  'Sky',
+  'Sea',
+  'Lime',
+];
+
+function describeGrid(body: string, music: boolean) {
+  const lines: string[] = [];
+  body.split('\n').forEach((row, index) => {
+    const cells: string[] = [];
+    for (let i = 0; i < row.length; i++) {
+      if (row[i] === '0') continue;
+      cells.push(music ? String(i + 1) : (i + 1) + ' ' + pigments[Number(row[i])]);
+    }
+    if (cells.length) {
+      lines.push('Row ' + (index + 1) + (music ? ', steps ' : ', columns ') + cells.join(', ') + '.');
+    }
+  });
+  return lines.join(' ') || (music ? 'No notes.' : 'Blank drawing.');
+}
+
 export function ProjectSnapshot({
   kind,
   body,
@@ -201,6 +228,7 @@ export function ProjectSnapshot({
   body: string;
   voice?: string;
 }) {
+  const description = useId();
   if (kind === 'music' || kind === 'art')
     return (
       <div className="builder-figure">
@@ -208,6 +236,7 @@ export function ProjectSnapshot({
         <div
           className="builder-snapshot together-drawing"
           role="img"
+          aria-describedby={description}
           aria-label={
             kind === 'music' ? 'Your part · ' + voice : 'Pixel art snapshot'
           }
@@ -216,6 +245,7 @@ export function ProjectSnapshot({
             <span key={i} data-color={cell} />
           ))}
         </div>
+        <span hidden id={description}>{describeGrid(body, kind === 'music')}</span>
       </div>
     );
   return (

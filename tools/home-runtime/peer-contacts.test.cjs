@@ -515,7 +515,7 @@ test(
     // the actual stages returned by the shared service, never a UI self-report.
     const linkedStages=[];
     async function linkTV(page,tv,stage) {
-      await button(page, 'Use a Crux Garden TV').click();
+      await button(page, 'Use a TV').click();
       await button(page, '127.0.0.1').click();
       const address = await page.locator('strong').filter({hasText:/^127\.0\.0\.1:\d+$/}).innerText();
       const setup = await tv.enter(address);
@@ -830,7 +830,7 @@ test(
                       ['No working route', 'route'],
                       ['This invitation is invalid', 'invite'],
                       ['This reply is invalid', 'reply'],
-                      ['The other Garden left', 'left'],
+                      ['They left', 'left'],
                       ['No direct route', 'direct'],
                       ['Could not create', 'create'],
                       ['The invitation expired', 'expired'],
@@ -1210,7 +1210,7 @@ test(
               );
               await p.waitForFunction((video) => {
                 const media = document.querySelector(
-                  '.peer-call [aria-label="Other Garden"]',
+                  '.peer-call [aria-label="Remote participant"]',
                 );
                 return (
                   media &&
@@ -2010,7 +2010,7 @@ test(
                 await button(a,'Play call on TV').waitFor();
                 assert.equal(tv.status.length,0);
                 await button(a,'Play call on TV').click();
-                const localSound = a.locator('.call-picture [aria-label="Other Garden"]');
+                const localSound = a.locator('.call-picture [aria-label="Remote participant"]');
                 const counts={audio:0,video:0};
                 for(let pass=0;pass<40;pass++){
                   await new Promise(r=>setTimeout(r,100));
@@ -2129,7 +2129,7 @@ test(
                 const videoRemote=await linkTV(a,tv,'mutedVideo');
                 videoRemote.watch();
                 await button(a,'Play call on TV').click();
-                await a.waitForFunction(()=>document.querySelector('.call-picture [aria-label="Other Garden"]')?.muted);
+                await a.waitForFunction(()=>document.querySelector('.call-picture [aria-label="Remote participant"]')?.muted);
                 const videoInput=()=>a.evaluate(()=>{
                   const t=window.pc.getSenders().find(s=>s.track?.kind==='video').track;
                   return [t.id,t.enabled];
@@ -2158,7 +2158,7 @@ test(
                   return c.toDataURL('image/jpeg').split(',')[1];
                 });
                 const received=()=>b.evaluate(()=>{
-                  const v=document.querySelector('.call-picture [aria-label="Other Garden"]');
+                  const v=document.querySelector('.call-picture [aria-label="Remote participant"]');
                   if(!v?.videoWidth)return false;
                   const ctx=document.createElement('canvas').getContext('2d');
                   ctx.drawImage(v,0,0,2,2);
@@ -3404,7 +3404,7 @@ test(
           await route.fulfill({ response, json: { ...await response.json(), remainingMs: 1800 } });
         };
         await a.route(endpoint, shorten);
-        await click(a,'Use a Crux Garden TV');
+        await click(a,'Use a TV');
         await click(a,'127.0.0.1');
         await addr.waitFor({ timeout: 5000 });
         await timer.waitFor({ timeout: 3000 });
@@ -3838,7 +3838,7 @@ test(
         (quiet) => {
           const players = [
             ...document.querySelectorAll(
-              '.group-tile [aria-label="Other Garden"]',
+              '.group-tile [aria-label="Remote participant"]',
             ),
           ];
           return (
@@ -5026,7 +5026,7 @@ test(
       await click(a, 'Start video on TV');
     } else await click(a, inviteVideo);
     await click(c, camera);
-    assert.equal(await button(c, 'Use a Crux Garden TV').count(), 0);
+    assert.equal(await button(c, 'Use a TV').count(), 0);
     assert.equal(await button(c, 'Remember TV for one return').count(), 0);
     const guestTV = relay ? null : await launchTV(b);
     if (guestTV) {
@@ -5195,7 +5195,7 @@ test(
           } else await click(c, 'Allow this TV once');
         }
       } else {
-        await click(c, 'Use a Crux Garden TV');
+        await click(c, 'Use a TV');
         await button(c, '127.0.0.1').waitFor({ timeout: 5000 });
         assert.equal(await button(c, 'Use recent TV').count(), 0);
         await click(c, '127.0.0.1');
@@ -5463,7 +5463,7 @@ test(
       assert.equal(tv.status.pop()?.state, 'idle');
       assert.ok(tv.status.splice(0).every(p => p.state === 'media'));
       remoteStages.push(closed);
-      await button(c, 'Use a Crux Garden TV').waitFor({ timeout: 5000 });
+      await button(c, 'Use a TV').waitFor({ timeout: 5000 });
       await restoredMic();
     }
     if (hostTV && guestTV) {
@@ -5543,7 +5543,7 @@ test(
       // computer microphone or end the call on any of the three Homes.
       second.input('cancel');
       await restoredMic();
-      await button(c, 'Use a Crux Garden TV').waitFor({ timeout: 5000 });
+      await button(c, 'Use a TV').waitFor({ timeout: 5000 });
     }
     const lastTV = !split && await linkGroupTV('groupMuted');
     if (lastTV) {

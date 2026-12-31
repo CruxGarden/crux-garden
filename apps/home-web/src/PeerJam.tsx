@@ -173,7 +173,7 @@ export function PeerJam({
     );
   return (
     <section
-      aria-label="Crux Garden Builder"
+      aria-label="Builder"
       className="builder-session"
       data-wide={wide || undefined}
     >

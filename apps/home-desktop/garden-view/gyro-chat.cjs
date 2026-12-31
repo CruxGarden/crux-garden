@@ -695,7 +695,7 @@ function chatSession(
       );
       check(
         managed.available(),
-        'The local AI engine is missing. Update Crux Garden OS and try again.',
+        'Local AI unavailable. Update the system and retry.',
       );
       const engine = managed.createEngine();
       try {
@@ -743,7 +743,7 @@ function chatSession(
             Object.keys(packet).every((key) =>
               ['id', 'op', 'provider', 'confirm'].includes(key),
             ),
-          'Confirm Crux Garden AI on a private desktop.',
+          'Confirm Included AI on a private desktop.',
         );
         const session = garden.connect(account);
         selection = {
@@ -992,7 +992,7 @@ function chatSession(
       check(
         packet.confirm === true,
         provider === 'garden'
-          ? 'Confirm sending this message to Crux Garden AI.'
+          ? 'Send this message to Included AI?'
           : 'Confirm sending this message to OpenAI.',
       );
       if (topicId)
@@ -1035,7 +1035,7 @@ function chatSession(
         role: 'system',
         content: createFiles
           ? 'You are Gyro. Use the hosted Python tool to generate requested files and cite each result as a download. Output up to eight files of up to 128 MiB each. Use simple filenames. You cannot access the user’s Library or save files there. They must choose Save themselves.'
-          : 'You are Gyro in Crux Garden Home. Be calm and concise. Home handles commands typed by the user. Your replies are text only. Never claim to have acted or seen library contents. Opening an item shows it to the user only. File search matches titles only. Creating arbitrary file formats is unsupported. For documents write only the contents under 12,000 characters with short ## headings and one section per slide. Use this current description even if older replies disagree: ' +
+          : 'You are Gyro in Home. Be calm and concise. Home handles commands typed by the user. Your replies are text only. Never claim to have acted or seen library contents. Opening an item shows it to the user only. File search matches titles only. Creating arbitrary file formats is unsupported. For documents write only the contents under 12,000 characters with short ## headings and one section per slide. Use this current description even if older replies disagree: ' +
             help,
       },
       ...recent,
@@ -1055,7 +1055,9 @@ function chatSession(
     };
     let answer,
       generated = [];
-    selected.outputs = undefined;
+    // Companion chats cannot create or consume desktop attachments. Save
+    // still checks the original topic revision before fetching any bytes.
+    if (!job.client) selected.outputs = undefined;
     if (createFiles)
       turn.onFiles = (items) => {
         const { safeArtifactName } = require('./gyro-artifact.cjs');

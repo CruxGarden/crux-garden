@@ -11,7 +11,7 @@ import {
   mapCaret,
   type Project,
 } from './sharedProject';
-import type { Original } from './AtlasInvitation';
+import { pigments, type Original } from './AtlasInvitation';
 import { SaveProject, type Creation } from './SaveProject';
 
 import { appPages } from '../../home-desktop/garden-view/BuilderFormat.js';
@@ -36,17 +36,6 @@ const choices = [
   ['app', 'App'],
 ] as const;
 const emptyDrawing = Array(16).fill('0'.repeat(16)).join('\n');
-const pigments = [
-  'Erase',
-  'Pearl',
-  'Gold',
-  'Rose',
-  'Iris',
-  'Sky',
-  'Sea',
-  'Lime',
-];
-
 function Drawing({
   body,
   editing,
@@ -505,7 +494,7 @@ export function BuilderTogether({
   return (
     <section
       className="builder-session together"
-      aria-label="Crux Garden Builder"
+      aria-label="Builder"
       data-wide={wide || undefined}
     >
       <div className="builder-session-line">

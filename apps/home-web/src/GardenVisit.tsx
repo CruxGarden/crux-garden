@@ -1,3 +1,4 @@
+import { ToolIcon } from './ToolIcon';
 import { ConnectionHealth } from './ConnectionHealth';
 import { SaveVisit, VisitHistory, type Line } from './VisitHistory';
 import {
@@ -83,7 +84,8 @@ export function GardenVisit({
         className="devices"
         onClick={openVisit}
       >
-        {listening ? 'Visit · Listening' : 'Visit'}
+        <ToolIcon name="visit" label="Visit" />
+        {listening && <span className="tool-state"> · Listening</span>}
       </button>
       {open && (
         <Visit
@@ -382,7 +384,7 @@ export function Visit({
       request.abort();
       set({
         state: 'error',
-        value: 'Use a browser with WebRTC to visit another Garden.',
+        value: 'Visits require WebRTC.',
       });
     }
   }
@@ -451,7 +453,7 @@ export function Visit({
   return (
     <dialog
       className="connections visit"
-      aria-label="Visit another Garden"
+      aria-label="Visit"
       ref={dialog}
       onCancel={leave}
       onKeyDown={(e) => {
@@ -494,7 +496,7 @@ export function Visit({
               ? route
                 ? 'Connected · ' + route
                 : 'Connected'
-              : 'Visit another Garden')}
+              : 'Visit')}
         </h2>
         {ready && (
           <small className="visit-identity">
@@ -510,7 +512,7 @@ export function Visit({
             {inviteId && (
               <p className="builder-launch">
                 <strong>Build together</strong> Connect with one person. You’ll
-                review your Crux from Atlas before inviting them.
+                review the project before inviting them.
               </p>
             )}
             <p>
@@ -520,7 +522,7 @@ export function Visit({
             </p>
             <p>
               Exchange codes privately with someone you trust. They can include
-              network addresses. No access to your Garden is granted.
+              network addresses. Your files stay private.
             </p>
             {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
               token &&
@@ -792,7 +794,7 @@ export function Visit({
           }}
         >
           <label>
-            {first ? 'Received an invitation?' : 'Reply from the other Garden'}
+            {first ? 'Received an invitation?' : 'Their reply'}
             <textarea
               rows={2}
               spellCheck={false}
@@ -857,7 +859,7 @@ export function Visit({
         <p role="status">
           {event.state === 'preparing'
             ? 'Checking connection options…'
-            : 'Connecting to the other Garden…'}
+            : 'Connecting…'}
         </p>
       )}
       {(event.state === 'compare' || event.state === 'waiting') && (
@@ -903,7 +905,7 @@ export function Visit({
           <p role="alert">{event.value}</p>
           {(active?.lastSent ?? 0) > delivered && (
             <p>
-              The other Garden didn’t confirm every message. Check before
+              Some messages are unconfirmed. Check before
               resending.
             </p>
           )}

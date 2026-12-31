@@ -2,6 +2,14 @@
 
 ## TL;DR
 
+**December 30 · Home release review.** The owner validates exact locations and shortcut context. Web and Qt share 42 toolbar glyphs. Phones use native selectors. Route transitions leave the scene mounted and respect reduced motion. Keep UI language to the visible object or action. Address inspection and the API retain the model names.
+
+**Candidate checks.** Workspace verification, 44 desktop unit tests and 45 changed links passed. The installed Qt Home passed 20 navigation assignments, including Builder and Classic. The generated route fixture passed 13 checks. Local staged runs passed 198 web and owner tests, 14 bundled Atlas and collaboration checks and six focused browser tests on the fresh shell, including both transition paths. Android and iOS checks include standalone navigation probes and targeted compiler checks. These observations span review edits. Run CI and the phone pairs on the resulting revision before release.
+
+**Review fixes.** Retain a draft through browser history and protect pending saves. Never silently reopen stale Apps links. A broken owner-created app can be repaired or removed from Apps, without running it. Keep private location references out of shared Builder projects. A paired Gyro chat in another topic no longer discards desktop outputs. Recheck grants for every launch and preserve AI Off. See ADR 0115 and the motion guide.
+
+**Verification and rollout.** On the pinned baseline `0f062841`, 220 of 247 automated assignments passed by 20:44 EST, including all desktop and web assignments. The simulator and emulator queues are still running. Separate the two-TV physical call from automated evidence. Verify current branch builds, signed previews and the public website in that order. Keep PR #11 separate. The hourly release follow-up is active.
+
 **December 30 · Paired Home verification.** On `codex/home-library`, the Android trial now waits for Home’s own controls after startup and for Library and Dewdrop together after pairing. It never repeats a tap or submission. The [two-TV trial](https://github.com/CruxGarden/crux-garden/blob/313a3951618a10814c7e637fe11d00bc6a309810/parity/features/garden-visits.json#L9) needs two controllers, a saved contact and consenting participants. Ring, decline, accept, switch to audio, mute, hang up and return Home. Confirm neither locked TV shows private history.
 
 **MVP status.** All 247 automated assignments have passing observations across focused branch runs and reruns. Matching client and criterion against the 248 required assignments gives 77 logic, 111 interface and 59 paired results. The outstanding assignment is AC-garden-visits-2 on two real TVs. These results span revisions and working trees. They do not certify one clean build, household hardware, unrelated networks, live model or microphone use, or a release.

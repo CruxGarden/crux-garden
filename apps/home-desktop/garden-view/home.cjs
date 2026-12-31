@@ -59,6 +59,7 @@ function compactAtlas({ nodes, edges, window, detail, revision, place }, paired)
         ...(paired && id === focus && detail.file === 'original' && !detail.version && { original: true }),
         symbol: symbolFor(row),
         linked: links.includes(id),
+        ...(row.linkedAddress && { linkedAddress: row.linkedAddress }),
         tags: row.tags,
         openable: !row.version && (!row.role || row.role === 'library'),
       },
@@ -864,22 +865,28 @@ async function startHome(
     if (path === '/api/atlas' || path === '/api/destinations') {
       if (req.method !== 'GET') return send(405);
       const address = params.get('address');
-      if (address !== null && (
-        path !== '/api/atlas' || params.get('place') !== '1' ||
-        // The whole address is one encoded field. Never truncate a raw query
-        // or mistake a dimension of the pasted address for an outer option.
-        req.url.lastIndexOf('?') !== path.length ||
-        [...params.keys()].some(key => !['id', 'start', 'place', 'address', 'compact', 'query'].includes(key)) ||
-        ['id', 'place', 'address'].some(key => params.getAll(key).length > 1) ||
-        !address.startsWith('/garden/') || address.length > 256
-      )) return send(400);
+      const place = path === '/api/atlas' && params.get('place') === '1';
+      const graft = params.get('graft');
+      const compact = path === '/api/atlas' && params.get('compact') === '1';
+      const webBuilder = personal && !tv && !phone && !compact;
+      // A pasted path is one encoded field. The short Apps form needs the
+      // selected Crux and a single Graft. Never discard extra dimensions.
+      if (params.has('gate') || params.has('growth') ||
+          ((address !== null || graft !== null) && !place) ||
+          (path === '/api/atlas' && params.getAll('place').length > 1) ||
+          (place && (
+            req.url.lastIndexOf('?') !== path.length ||
+            [...params.keys()].some(key => !['id', 'start', 'place', 'address', 'graft', 'compact', 'query'].includes(key) ||
+              params.getAll(key).length > 1) ||
+            (address !== null && (!address.startsWith('/garden/') || address.length > 256)) ||
+            (graft !== null && (address !== null || !id || !graft || graft.length > 128))
+          ))) return send(400);
       try {
         const result = await betweenItems(() =>
           phone && !phone.allowed()
             ? null
             : path === '/api/atlas'
-              ? owner.atlasPage(id, start, params.get('place') === '1'
-                  ? { graft: params.get('graft'), address } : undefined)
+              ? owner.atlasPage(id, start, place ? { graft, address, allowRepair: webBuilder } : undefined)
               : owner.request({
                   op: 'folders',
                   id,
@@ -890,12 +897,11 @@ async function startHome(
                 }),
         );
         if (!result || (phone && !phone.allowed())) return send(403);
-        if (address !== null && (result.unavailable || !result.place)) return send(404);
-        const compact = path === '/api/atlas' && params.get('compact') === '1';
+        if (result.unavailable || (place && !result.place)) return send(404);
         const data = compact ? compactAtlas(result, !!phone) : result;
-        if (personal && !tv && data.place && (!phone ? !compact :
-            compact && phone.builderAllowed() && (data.focus === data.place.library ||
-              data.detail.role === 'builder' || data.place.app)))
+        if (data.place && (webBuilder || (personal && !tv && phone && compact &&
+            phone.builderAllowed() && (data.focus === data.place.library ||
+              data.detail.role === 'builder' || data.place.app))))
           data.canBuildApps = true;
         if (phone && compact && phone.versionsAllowed() && (data.detail.note || data.detail.version))
           data.noteVersions = phone.edit ? 'edit' : 'read';

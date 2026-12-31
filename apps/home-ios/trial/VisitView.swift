@@ -86,7 +86,7 @@ private struct ProfileReview: View {
             Text("While browsing")
           } footer: {
             Text(
-              "Wait for one invitation on this route while Crux Garden is open. Other callers wait until you stop listening. You decide whether to join. Camera and microphone stay off."
+              "Keep the app open for one invitation. Other callers wait until you stop listening. You choose whether to join. Camera and microphone stay off."
             )
           }
         }
@@ -257,7 +257,7 @@ private struct VisitSheet: View {
         Text(
           visits.assisted
             ? "This visit uses your file once. Closing it or switching apps ends the call."
-            : "Saved contacts can ring while Crux Garden is open. Closing a visit or switching apps ends the call."
+            : "Saved contacts can ring while the app is open. Closing the visit or switching apps ends the call."
         )
         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
         VisitPage(visits: visits, id: id, download: $download, failure: $failure)

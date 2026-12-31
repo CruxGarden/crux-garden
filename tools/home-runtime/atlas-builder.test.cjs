@@ -113,7 +113,7 @@ async function pair(t, seed) {
       ),
     );
     await page
-      .getByRole('dialog', { name: 'Visit another Garden' })
+      .getByRole('dialog', { name: 'Visit' })
       .waitFor({ timeout: 30000 });
     assert.equal(new URL(page.url()).hash, '');
     assert.equal(
@@ -151,7 +151,7 @@ async function pair(t, seed) {
   await click(a, 'Connect');
   await click(a, 'Numbers match');
   await click(b, 'Numbers match');
-  await button(a, 'Review Crux from Atlas').waitFor();
+  await button(a, 'Review project').waitFor();
   if (split) {
     for (const page of [a, b]) {
       await page.waitForFunction(() => !!window.builderPeer);
@@ -165,9 +165,9 @@ async function pair(t, seed) {
       assert.deepEqual(route, ['relay', 'tcp']);
     }
   }
-  assert.equal(await button(b, 'Review Crux from Atlas').count(), 0);
+  assert.equal(await button(b, 'Review project').count(), 0);
   assert.deepEqual(actions, []);
-  await click(a, 'Review Crux from Atlas');
+  await click(a, 'Review project');
   const preview = a.getByRole('region', { name: 'Review Atlas invitation' });
   await preview.getByText(seed.title, { exact: true }).waitFor();
   await preview.getByText('Guest', { exact: true }).waitFor();
@@ -489,7 +489,7 @@ test(
     await button(places, 'Via Apps').waitFor();
     await click(page, 'Run app');
     await click(page, 'Increase Stars');
-    await click(page, 'Meta');
+    await click(page, 'Details');
     assert.equal(await page.locator('.app-page output').textContent(), '1');
     await click(places, 'Library');
     await click(page.getByRole('region', { name: 'Atlas' }), 'Back');
@@ -512,6 +512,10 @@ test(
     await button(places, 'Address').waitFor();
     await owner.unpin(original.id);
     await click(atlas, 'Back');
+    await atlas.getByRole('alert').filter({ hasText: /unavailable on this Home/ }).waitFor();
+    assert.equal(await button(atlas, 'Run app').count(), 0);
+    await click(atlas, 'Back');
+    // This entry came directly from the Apps list, without pasting a path.
     await atlas.getByRole('alert').filter({ hasText: /unavailable on this Home/ }).waitFor();
     assert.equal(await button(atlas, 'Run app').count(), 0);
     await click(atlas, 'Back');
@@ -568,7 +572,7 @@ test(
     const trail = page.getByRole('navigation', { name: 'Location' });
     const sidebar = page.getByRole('region', { name: 'Files', exact: true });
     await button(sidebar, 'Apps').waitFor();
-    assert.equal(await button(sidebar, 'New Crux').count(), 0);
+    assert.equal(await button(sidebar, 'New note').count(), 0);
     await click(atlas, 'Orbit');
     const orbit = atlas.getByRole('group', { name: 'Orbit', exact: true });
     const front = orbit.locator('button[aria-current="true"]');
@@ -628,7 +632,7 @@ test(
     await click(atlas, 'Browse');
     await click(atlas, 'List');
     assert.equal(await page.locator('canvas.understory').evaluate((el) => getComputedStyle(el).filter), 'none');
-    await click(atlas, 'Meta');
+    await click(atlas, 'Details');
     await click(atlas, 'Orbit');
     assert.equal(await front.textContent(), second);
     await front.press('Enter');
@@ -770,6 +774,22 @@ test(
   },
 );
 
+// Delay a rejected write until we have inspected the controls. The next
+// explicit attempt goes to the real isolated owner with the retained draft.
+async function rejectSave(page, path, submit, inspect) {
+  const reply = Promise.withResolvers();
+  await page.route(path, async (route) => {
+    await reply.promise;
+    await route.fulfill({ status: 409 });
+  }, { times: 1 });
+  try {
+    await Promise.all([page.waitForRequest(path), submit()]);
+    await inspect();
+  } finally {
+    reply.resolve();
+  }
+}
+
 test('Web note links show the current icon and name, open Atlas and return to the note', { timeout: 60000 }, async (t) => {
   const { home } = await profile(t);
   const { rows, revision } = await home.request({ op: 'read' });
@@ -795,6 +815,14 @@ test('Web note links show the current icon and name, open Atlas and return to th
   await page.getByLabel('Find in Atlas or paste an address').fill('Settings');
   await click(page.getByRole('region',{ name:'Choose a link' }), 'Find');
   await page.getByRole('button', { name: /^Settings ·/ }).click();
+  await rejectSave(page, '**/api/shelf', () => click(page, 'Save'), async () => {
+    const form = page.locator('article form');
+    assert.ok(await form.locator('textarea').evaluate(el => !!el.closest('[inert]')));
+    assert.ok(await form.locator('.link-remove').evaluate(el => !!el.closest('[inert]')));
+  });
+  await page.getByRole('alert').filter({ hasText: /Files changed/ }).waitFor();
+  await button(page, 'Remove link to Settings').waitFor();
+  assert.equal(await page.locator('article textarea').inputValue(), 'Look here.');
   await click(page, 'Save');
   const links = page.getByRole('group', { name:'Note links' });
   await button(links, 'Settings').locator('svg').waitFor();
@@ -845,6 +873,21 @@ test('Web Atlas builds an app, edits the same Crux and manages its shortcut', { 
   assert.equal(await button(editor, 'Save in Library').isDisabled(), true);
   await editor.getByLabel('App design').fill('# Sky\n= Birds');
   await click(editor, 'Increase Birds');
+  const origin = await page.evaluate(() => history.state.visit);
+  await page.goBack();
+  assert.notEqual(await page.evaluate(() => history.state.visit), origin);
+  assert.equal(await editor.getByLabel('App name').inputValue(), 'Field trip');
+  await page.goForward();
+  assert.equal(await page.evaluate(() => history.state.visit), origin);
+  assert.equal(await editor.getByLabel('App design').inputValue(), '# Sky\n= Birds');
+  await rejectSave(page, '**/api/atlas-app', () => click(editor, 'Save in Library'), async () => {
+    assert.equal(await editor.getByLabel('App name').isEditable(), false);
+    assert.equal(await editor.getByLabel('App design').isEditable(), false);
+  });
+  await editor.getByRole('alert').waitFor();
+  assert.equal(await editor.getByLabel('App name').isEditable(), true);
+  assert.equal(await editor.getByLabel('App design').isEditable(), true);
+  assert.equal(await editor.getByLabel('App design').inputValue(), '# Sky\n= Birds');
   await click(editor, 'Save in Library');
   await button(page, 'Add to Apps').waitFor();
   const [project] = await owner.projects();
@@ -900,6 +943,39 @@ test('Atlas app commands reject stale writes, pasted visitor IDs and other origi
   }
   assert.equal((await owner.read(id)).fromConnect, true);
   assert.equal((await owner.read(id)).body, '# Sky\n= Clouds');
+
+  const inspect = async id => {
+    const response = await fetch(url.origin + '/api/atlas?place=1&id=' + id, {
+      headers: { Authorization: 'Bearer ' + url.hash.slice(1) },
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).place;
+  };
+  const breakDesign = async id => {
+    const result = await owner.home.request({
+      op: 'edit', id, revision: await revision(), value: '# Incomplete',
+    });
+    assert.ifError(result.error);
+  };
+  await breakDesign(id);
+  const visitor = await inspect(id);
+  assert.equal(visitor.repair, undefined);
+  assert.equal(visitor.app, undefined);
+  assert.equal((await send({ action: 'read', id, revision: await revision() })).status, 409);
+
+  const local = (await (await send({ ...create, revision: await revision() })).json()).id;
+  const apply = async (action, fields) => send({ action, revision: await revision(), id: local, ...fields });
+  assert.equal((await apply('addToApps')).status, 200);
+  await breakDesign(local);
+  assert.deepEqual((await inspect(local)).repair, { pinned: true });
+  assert.equal((await apply('removeFromApps')).status, 200);
+  assert.equal((await apply('addToApps')).status, 409);
+  assert.equal((await (await apply('read')).json()).body, '# Incomplete');
+  assert.equal((await apply('save', { body: create.body })).status, 200);
+  const repaired = await inspect(local);
+  assert.equal(repaired.repair, undefined);
+  assert.equal(repaired.app.pinned, false);
+  assert.equal(repaired.app.pages[0].title, 'Birds');
 });
 
 test('Web Atlas centers a tag on just its matches and returns to Meta', { timeout: 45000 }, async t => {
@@ -990,7 +1066,7 @@ test('Web Atlas shows a file on page two and returns to the filtered graph', { t
   await page.locator('.match-title').filter({ hasText: target.title }).waitFor();
   await click(page, 'Atlas');
   await click(atlas, target.title);
-  await click(atlas, 'Meta');
+  await click(atlas, 'Details');
   await click(atlas, 'Show in folder');
   const indicated = page.locator('button.row[aria-current="true"]:focus');
   await indicated.waitFor();
@@ -1002,7 +1078,7 @@ test('Web Atlas shows a file on page two and returns to the filtered graph', { t
   await page.getByText('97–102 of 102').waitFor();
   await click(page, 'Back');
   await button(atlas, 'Open in Files').waitFor();
-  assert.equal(await button(atlas, 'Meta').getAttribute('aria-pressed'), 'true');
+  assert.equal(await button(atlas, 'Details').getAttribute('aria-pressed'), 'true');
   await click(atlas, 'Forward');
   await indicated.waitFor();
   await click(page, 'Back');
@@ -1154,7 +1230,7 @@ test('Web Atlas opens tools only by installed role and explicit user action', { 
     ['Gyro', 'Ask about Smart Home', 'Smart Home'],
     ['Calendar', 'Open Calendar', 'Calendar'],
     ['Smart Home', 'Open Smart Home', 'Smart Home'],
-    ['Connect', 'Visit family', 'Visit another Garden'],
+    ['Connect', 'Visit family', 'Visit'],
   ]) {
     await click(links, target);
     await button(atlas, action).waitFor();
@@ -1209,10 +1285,10 @@ test('Web Atlas opens tools only by installed role and explicit user action', { 
     await links.waitFor();
   }
   await click(links, 'Games');
-  await atlas.getByText('Launch installed games on your Home computer.').waitFor();
+  await atlas.getByText('Games · Desktop only').waitFor();
   await click(atlas, 'Back');
   await click(links, 'Migrate');
-  await click(atlas, 'Open Library to import');
+  await click(atlas, 'Import files');
   await click(files, 'Imports');
   const uploads = [];
   page.on('request', request => {
@@ -1242,5 +1318,5 @@ test('Web Atlas opens tools only by installed role and explicit user action', { 
   await click(files, 'Back');
   await button(files, 'Imports').waitFor();
   await click(files, 'Back');
-  await button(atlas, 'Open Library to import').waitFor();
+  await button(atlas, 'Import files').waitFor();
 });

@@ -44,24 +44,15 @@ Rectangle {
         Translate { y:motion.offset+pane.host.routeOffset }
     ]
     RouteMotion { id:motion; kind:RouteMotion.Pane; presented:pane.host.showBrowse; instant:pane.host.immediate }
-    component Toggle:C.Button {
-        height:38; horizontalPadding:14
-        background:ControlFrost {
-            bright:false; resting:true; mood:pane.host.finishColors
-            keyboard:parent.visualFocus; hovered:parent.hovered; pressed:parent.down
-        }
-        contentItem:Text {
-            font.family:pane.host.mood.family; font.pixelSize:15
-            text:parent.text; color:parent.background.ink; verticalAlignment:Text.AlignVCenter
-        }
-    }
     Row {
         id:mode
         x:10; y:8; spacing:6
         visible:pane.width>=160 && pane.height>=140 && pane.entries.length>0
-        Toggle {
+        RouteButton {
             objectName:"atlasListToggle"
-            text:pane.listView?"Grid":"List"
+            host:pane.host; height:38
+            glyph:pane.listView ? "grid" : "list"
+            text:pane.listView ? "Grid" : "List"
             onClicked:pane.layoutAsList(!pane.listView)
             Keys.onDownPressed:grid.forceActiveFocus(Qt.TabFocusReason)
         }

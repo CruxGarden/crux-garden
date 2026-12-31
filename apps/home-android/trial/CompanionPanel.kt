@@ -22,7 +22,7 @@ internal class CompanionPanel(
     init {
         panel.addView(notice)
         panel.addView(scroll, LayoutParams(full, 0, 1f))
-        if (!wiki) refresh.text = "History"
+        if (!wiki) refresh.asToolbarIcon("History", "◷")
     }
 
     override fun clearData() {

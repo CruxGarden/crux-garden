@@ -187,7 +187,7 @@ test('Home reviews phone imports and navigates Favorites in Files and Atlas', as
   await button('Enable imports').waitFor();
   assert.equal((await send('/api/shelf')).canImport, undefined);
   await press('Done');
-  await press('New Crux');
+  await press('New note');
   await page.getByLabel('Name').fill('First light');
   await page.getByLabel('Note').fill('Sky and sea');
   await press('Save');

@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { changeRoute } from './routeMotion';
+import { createContext, useLayoutEffect, useRef, useState } from 'react';
+
+export const AppEditing = createContext<(editing: boolean) => void>(() => {});
 
 export type Projection = {
   focus?: string;
@@ -10,6 +13,44 @@ export type Projection = {
   list?: boolean;
   spatial: boolean;
 };
+
+// Work from Home's canonical local address. A change to one dimension
+// must not erase the others or use the browser's authenticated URL.
+export function changeDimension(
+  address: string,
+  dimension: 'growth' | 'graft',
+  value?: string,
+) {
+  const [path = '', query] = address.split('?');
+  const fields = new URLSearchParams(query);
+  if (value) fields.set(dimension, value);
+  else fields.delete(dimension);
+  return fields.size ? path + '?' + fields : path;
+}
+
+type AtlasItem = { id: string; parentId?: string; version?: boolean };
+
+// Versions share their original's path. A newly marked version may not be
+// in the current page yet. Home validates the new address and ID together.
+export function versionAddress(
+  address: string,
+  current: AtlasItem,
+  destination: AtlasItem,
+) {
+  if (current.version && current.parentId === destination.id)
+    return changeDimension(address, 'growth');
+  if (destination.version && destination.parentId === current.id)
+    return changeDimension(address, 'growth', destination.id);
+}
+
+export function matchesVisit(
+  visit: Projection,
+  place?: { exact?: boolean; apps: string; graft?: string },
+) {
+  if (visit.address) return place?.exact === true;
+  if (visit.graft) return place?.apps === visit.graft && place.graft === visit.graft;
+  return true;
+}
 
 type Visit = {
   selected: string;
@@ -35,16 +76,28 @@ function initial(): Visit {
 // Keep search terms, graph navigation and filters local to this document.
 // Browser history stores only a location key and the Files ID for reload.
 // Returning always fetches current data and permissions from Home.
-export function useHomeNavigation() {
+export function useHomeNavigation(holdingDraft = false) {
   const cache = useRef(new Map<string, Visit>());
   const [current, show] = useState(initial);
-  useEffect(() => {
-    function restore() {
-      show(cache.current.get(history.state?.visit) ?? initial());
+  // Back/Forward moves the browser entry before popstate fires. Keep an
+  // open editor mounted until Save or Cancel, then follow the last request.
+  const deferred = useRef(false);
+  useLayoutEffect(() => {
+    const origin = history.state?.visit;
+    function restore(event?: PopStateEvent) {
+      if (holdingDraft) {
+        deferred.current = history.state?.visit !== origin;
+        return;
+      }
+      deferred.current = false;
+      const next = cache.current.get(history.state?.visit) ?? initial();
+      if (event) changeRoute(() => show(next));
+      else show(next);
     }
+    if (deferred.current) restore();
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
-  }, []);
+  }, [holdingDraft]);
   function remember(visit: string, entry: Visit) {
     const places = cache.current;
     places.delete(visit);
@@ -52,6 +105,8 @@ export function useHomeNavigation() {
     if (places.size > 50) places.delete(places.keys().next().value!);
   }
   function navigate(next: Visit, follow = false, front?: string) {
+    // A save response must not overwrite the destination or truncate Forward.
+    if (deferred.current) return;
     let visit = history.state?.visit ?? crypto.randomUUID();
     if (follow) {
       // A fresh branch replaces Forward. Only link entries created by this tab.
@@ -67,7 +122,14 @@ export function useHomeNavigation() {
       history.replaceState({ item: next.selected, visit }, '', '/');
     }
     remember(visit, next);
-    show(next);
+    // A continuous interaction (typing or spinning Orbit) owns its own
+    // motion. Only discrete changes of destination, page or view transition.
+    const route = follow || next.atlas !== current.atlas ||
+      next.selected !== current.selected || next.start !== current.start ||
+      next.graph.view !== current.graph.view || next.graph.group !== current.graph.group ||
+      next.graph.list !== current.graph.list || next.graph.spatial !== current.graph.spatial;
+    if (route && !holdingDraft) changeRoute(() => show(next));
+    else show(next);
   }
   const graph: Projection = {
     group: 0,

@@ -56,9 +56,15 @@ The [web navigator](../../apps/home-web/src/Atlas.tsx) offers Graph, Orbit, Brow
 
 A note’s **Meta** view groups marked Growth Cruxes under **Versions**. Each saved version opens its metadata at the original note’s address with the selected Growth ID. **View current** returns to that note without the Growth ID. **Back** retraces the visit, preserving the group of versions. The Atlas response contains no saved note text. Comparison is a separate revision-bound request to Home. The local browser and [explicitly authorized phones](0106-home-pairing.md#saved-note-versions) display names for note links while comparing. The restore operation reads the original Growth content, preserving link targets even if their names change.
 
+### Navigation surfaces
+
+Use the name of the object or action in the interface. Notes, folders, apps and versions keep the same owner identities and checks. Show the full address only on request. A visible Gate or Graft can supply a linked address for that neighbor. An ordinary placement and an unrelated version cannot. The Apps shortcut remains a separate, validated relationship.
+
+Animate the outgoing and incoming content in a shared route surface. Keep the scene mounted. Changes to a selection, timer, filter text or carousel position stay within the current view. A permission loss clears affected content immediately. Respect reduced motion and keep every icon control named for accessibility.
+
 ### Locations on paired clients
 
-An authenticated client can request `place=1` with its normal Atlas neighborhood read. The owner resolves the current identity, parent, version and any Apps shortcut against the visible projection. A stale Apps link loses its shortcut context and offers no playback. Switching between Graph and Meta preserves the location. Address display and copying are explicit actions. Copy only the path supplied by Home. A browser session URL can include an access token.
+An authenticated client can request `place=1` with its normal Atlas neighborhood read. The owner resolves the current identity, parent, version and any Apps shortcut against the visible projection. A stale Apps link is unavailable. Back and Library remain explicit exits. Never retry the visit as an ordinary item, discard the remaining context, or offer playback. Switching between Graph and Meta preserves the location. Address display and copying are explicit actions. Copy only the path supplied by Home. A browser session URL can include an access token.
 
 **Find in Atlas** and **Add link** use the same authenticated lookup. Each page carries at most six results with their current names, icons by type, and up to three nearby folder names from the same visible projection as Meta. No note body or filesystem path is needed. Find visits the selected identity. Add link attaches a reference to the draft. The Files filter remains independent.
 

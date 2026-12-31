@@ -2,7 +2,7 @@
 // Only a private owner command can add the kind during the original create.
 const projectKind = Symbol('builder');
 const fromConnect = Symbol('fromConnect');
-const { appPages } = require('./BuilderFormat.js');
+const { appPages, privateLinkWarning } = require('./BuilderFormat.js');
 const kinds = ['file', 'website', 'quiz', 'art', 'music', 'app'];
 const pageSize = 16;
 const voices = ['soft', 'pluck', 'bell'];
@@ -24,7 +24,8 @@ function confirmedProject(input) {
   if (
     Object.keys(input).some((key) => !keys.includes(key)) ||
     !validTitle(title) ||
-    !validSource(kind, body)
+    !validSource(kind, body) ||
+    privateLinkWarning(title, body)
   )
     return;
   const voice = voices.indexOf(input.voice);

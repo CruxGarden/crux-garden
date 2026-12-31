@@ -6,21 +6,21 @@ const { events } = require('./gyro-inference.cjs');
 class GardenError extends Error {}
 class SessionEnded extends GardenError {
   constructor() {
-    super('The Crux Garden account changed. Reconnect Crux Garden AI.');
+    super('Account changed. Reconnect Included AI.');
   }
 }
 const model = 'garden-included';
 const signIn =
-  'In Home, choose Open in browser → Account → Sign in. Then reconnect Crux Garden AI.';
+  'In Home, choose Open in browser → Account → Sign in. Then reconnect Included AI.';
 const interrupted =
-  'Crux Garden AI was interrupted. Check Account → Usage before trying again.';
+  'Included AI was interrupted. Check Account → Usage before trying again.';
 const tooLong =
   'The reply reached its limit. Check Account → Usage or ask for a shorter answer.';
 const declined = {
   400: 'Try a shorter message or start a new conversation.',
   401: signIn,
-  402: 'Crux Garden AI requires Gardener or Gardener Plus. Check Account → Usage.',
-  403: 'This account cannot use Crux Garden AI. Check Account → Usage.',
+  402: 'Included AI requires Gardener or Gardener Plus. Check Account → Usage.',
+  403: 'This account cannot use Included AI. Check Account → Usage.',
   409: 'This request was already submitted. Check Account → Usage before trying again.',
   429: 'Wait for other requests to finish or check your allowance in Account → Usage.',
 };

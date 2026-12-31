@@ -16,7 +16,7 @@ def observe(work, target):
                      '--test-name-pattern=^(Atlas invitation scopes|A private Library copy survives|An Atlas music invitation|Atlas app drafts|Web Atlas |Web note links|Atlas app commands)',
                      'tools/home-runtime/atlas-builder.test.cjs', HOME_RUNTIME=runtime)
         report += '\n' + run('node', '--test', '--test-reporter=tap',
-                            '--test-name-pattern=^(Atlas saves, compares|Share Builder requires)',
+                            '--test-name-pattern=^(Atlas saves, compares|Share Builder requires|Route controls label)',
                             'tools/home-runtime/browser.test.cjs', HOME_RUNTIME=runtime)
         report += '\n' + run('node', '--test', '--test-reporter=tap',
                             'tools/home-runtime/companion.test.cjs',
@@ -35,7 +35,7 @@ def observe(work, target):
                                         ('companion visits negotiate', 'mobile companions exchange')),
                 'atlas-views': all(any(name in line for line in passed) for name in
                                    ('Web Atlas keeps', 'Web Atlas shows a file on page two',
-                                    'Web Atlas centers a tag')),
+                                    'Web Atlas centers a tag', 'Route controls label')),
                 'app-author': all(any(name in line for line in passed) for name in
                                   ('Web Atlas builds', 'Atlas app commands', 'Share Builder requires')),
                 'gyro-chat': all(any(name in line for line in passed) for name in

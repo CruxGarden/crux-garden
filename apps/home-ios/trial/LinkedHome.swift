@@ -57,7 +57,7 @@ private struct Link: Codable {
   }
   func call<T: Decodable>(
     _ path: String, body: [String: Any]? = nil, historyTicket: String? = nil,
-    applianceExpiry: Date? = nil
+    applianceExpiry: Date? = nil, namedLocation: Bool = false
   ) async throws -> T {
     guard let url = URL(string: address + path) else { throw LinkError.code }
     var request = URLRequest(url: url, timeoutInterval: path == "/api/gyro" ? 150 : 18)
@@ -95,8 +95,7 @@ private struct Link: Codable {
         throw (try? JSONDecoder().decode(CalendarIssue.self, from: bytes))
           ?? CalendarIssue(error: "Check the schedule and try again.")
       case 400 where path == "/api/lights": throw SmartHomeIssue.stale
-      case 404 where (path.hasPrefix("/api/atlas?") && path.contains("&address=")) ||
-        (path.hasPrefix("/api/shelf?") && path.contains("&reveal=")):
+      case 404 where namedLocation:
         throw LinkError.unavailableAddress
       case 401, 403: throw LinkError.access
       case 409: throw LinkError.conflict
@@ -280,7 +279,7 @@ private struct Shelf: Decodable {
   }
   struct Row: Decodable, Identifiable {
     let id, title: String
-    let parent, text, displayText, symbol: String?
+    let parent, text, displayText, symbol, linkedAddress: String?
     let links: [NoteDestination]?
     let garden, canCreate, modifiable: Bool
     let tags: [String]?
@@ -299,7 +298,7 @@ private struct Shelf: Decodable {
   let canBuildApps: Bool?
   let detail: AtlasDetail?
   let place: AtlasPlace?
-  var current: Row? { items.first { $0.id == focus } ?? items.first }
+  var current: Row? { items.first { $0.id == focus } }
   var results: [Row] {
     guard let shelf else { return items.filter { $0.parent == current?.id } }
     let byId = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
@@ -600,15 +599,17 @@ struct LinkedHome: View {
   }
   private var browsing: Bool { !findingInAtlas && op.isEmpty && destination == nil && bin == nil }
   private var route: String {
-    if let interruption { return interruption == .offline ? "offline" : "revoked" }
+    if let interruption { return interruption.rawValue }
     if findingInAtlas { return "find-in-atlas" }
     if bin != nil { return "trash" }
     if let destination { return "move-" + destination.id }
-    return op.isEmpty ? "view-\(mode)-\(data?.focus ?? "")-\(query)-\(data?.shelf?.start ?? 0)" : op
+    if !op.isEmpty { return op }
+    let destination = data?.place?.address ?? data?.focus ?? ""
+    return "view-\(mode)-\(destination)-\(query)-\(data?.shelf?.start ?? 0)-\(graphStart)"
   }
 
   static var paired: Bool { Link.load() != nil }
-  @Environment(\.dismiss) private var dismiss
+  let close: () -> Void
   @State private var link = Link.load()
   @State private var playbackPositions = PlaybackPositions()
   @State private var code = ""
@@ -625,7 +626,7 @@ struct LinkedHome: View {
   @State private var choiceStart = 0
   @State private var busy = false
   @State private var notice = ""
-  private enum Connection { case offline, revoked }
+  private enum Connection: String { case offline, revoked, unavailable }
   @State private var interruption: Connection?
   @State private var playing = false
   @State private var retryVisit: HomeVisit?
@@ -649,6 +650,7 @@ struct LinkedHome: View {
   @State private var lastFile = ""
   @State private var openingAddress = false
   @State private var addressText = ""
+  @State private var showingAddress = false
   @State private var history = HomeHistory()
   // Independent of Back and Forward. Never persist a save ticket with the pairing.
   @State private var lastSave: Saved?
@@ -663,17 +665,30 @@ struct LinkedHome: View {
       group: graphStart, graft: data.place?.graft,
       address: data.place?.exact == true ? data.place?.address : nil, front: front, reveal: data.shelf?.reveal)
   }
+  private func readVisit(_ link: Link, _ target: HomeVisit, fromHistory: Bool = false) async throws {
+    do {
+      try await read(link, target.id, target.page, target.query, target.mode, target.group, restoring: target)
+      if target.mode != 0 { lastFile = target.lastFile }
+    } catch LinkError.unavailableAddress where !fromHistory {
+      // The current visit itself has expired. Hide cached actions and content.
+      interruption = .unavailable
+      retryVisit = nil
+      playing = false
+      data = nil
+      throw LinkError.unavailableAddress
+    }
+  }
+
   private func revisit(forward: Bool) {
     guard let target = forward ? history.forward : history.back, let previous = location, let link else { return }
     perform {
       do {
-        try await read(link, target.id, target.page, target.query, target.mode, target.group, restoring: target)
+        try await readVisit(link, target, fromHistory: true)
       } catch LinkError.unavailableAddress {
         // Skip only a confirmed stale entry. Leave the visible selection in place.
         history.arrived(from: previous, at: previous, forward: forward)
         throw LinkError.unavailableAddress
       }
-      if target.mode != 0 { lastFile = target.lastFile }
       if let current = location { history.arrived(from: previous, at: current, forward: forward) }
     }
   }
@@ -704,6 +719,9 @@ struct LinkedHome: View {
             due.hide()
             if let location { retryVisit = location }
           }
+          showingAddress = false
+          openingAddress = false
+          addressText = ""
           findingInAtlas = false
           choices = nil
           lookup = ""
@@ -749,13 +767,21 @@ struct LinkedHome: View {
       else { throw LinkError.unavailableAddress }
       path += "&reveal=" + escaped
     }
-    let next: Shelf = try await home.call(path)
+    let target = view != 0 && filter.isEmpty && showing == nil
+      ? AtlasTarget(id: id, address: exact, graft: exact == nil ? graft : restoring?.graft) : nil
+    let next: Shelf = try await home.call(path, namedLocation: target?.named == true || showing != nil)
+    guard next.current != nil, Set(next.items.map(\.id)).count == next.items.count else {
+      throw LinkError.unavailableAddress
+    }
+    if let target, target.named {
+      guard let place = next.place, target.confirmed(focus: next.focus, exact: place.exact == true, via: place.graft)
+      else { throw LinkError.unavailableAddress }
+    }
     if let showing {
       guard next.focus == id, let page = next.shelf, page.reveal == showing,
         let selected = page.revealed, page.ids.contains(selected)
       else { throw LinkError.unavailableAddress }
     }
-    if exact != nil, view != 0, filter.isEmpty, next.place?.exact != true { throw LinkError.unavailableAddress }
     if next.revision != lastSave?.revision { lastSave = nil }
     interruption = nil
     retryVisit = nil
@@ -914,7 +940,7 @@ struct LinkedHome: View {
     PlasmaInput("Find in Atlas or paste an address", text: $lookup, style: style)
       .onChange(of: lookup) { choices = nil; notice = "" }
       .onSubmit { findDestinations(0) }
-    Button("Find") { findDestinations(0) }.buttonStyle(PlasmaButton(style: style))
+    Button("Find", systemImage: "magnifyingglass") { findDestinations(0) }.buttonStyle(PlasmaButton(style: style))
       .disabled(lookup.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || lookup.utf16.count > 256)
     if let choices {
       ForEach(choices.items, id: \.id) { entry in
@@ -1112,7 +1138,7 @@ struct LinkedHome: View {
     Button("Smart Home", systemImage: "house") { household = .appliances }
     moodOptions
     Button("Refresh", systemImage: "arrow.clockwise") {
-      browse(data?.focus ?? "", data?.shelf?.start ?? 0, query, mode, group: graphStart, reveal: location?.reveal)
+      if let link, let visit = location { perform { try await readVisit(link, visit) } }
     }
     if link?.manage == true { Button("Trash", systemImage: "trash") { trash() } }
     Button("Forget on this phone", role: .destructive, action: forget)
@@ -1128,9 +1154,9 @@ struct LinkedHome: View {
         }
       }
     case "games":
-      Text("Launch installed games on your Home computer.").foregroundStyle(quiet)
+      Label("Home computer only", systemImage: "desktopcomputer").foregroundStyle(quiet)
     case "migrate":
-      Text("Choose Import files in a Library folder. Ask the owner to enable imports in Devices on Home.").foregroundStyle(quiet)
+      Label("Import access · Devices on Home", systemImage: "lock").foregroundStyle(quiet)
       if let place = data?.place {
         Button("Browse Library", systemImage: "folder") { browse(place.library, 0, "", 0, follow: true) }
       }
@@ -1168,7 +1194,9 @@ struct LinkedHome: View {
         openTool(meta.role).buttonStyle(PlasmaButton(style: style)).disabled(busy)
       }
       if meta.version, let parent = item.parent {
-        Button("View current") { browse(parent, 0, "", 2, follow: true) }
+        Button("View current", systemImage: "clock.arrow.circlepath") {
+          browse(parent, 0, "", 2, follow: true, linkedAddress: location?.growthAddress(nil))
+        }
           .buttonStyle(PlasmaButton(style: style))
       }
       if let link, let access = data.noteVersions, meta.version || meta.note {
@@ -1184,13 +1212,13 @@ struct LinkedHome: View {
               let result: NoteVersionReply = try await link.call("/api/note-version", body: command)
               guard let id = result.snapshotId ?? result.id else { throw LinkError.rejected }
               lastSave = nil
-              try await read(link, id, 0, "", 2)
+              try await read(link, id, 0, "", 2, linkedAddress: previous?.growthAddress(result.snapshotId))
               history.follow(from: previous, to: location)
             } catch LinkError.access {
-              try await read(link, note, 0, "", 2)
+              try await read(link, note, 0, "", 2, linkedAddress: previous?.growthAddress(nil))
               notice = "Version access changed. Check sharing on Home."
             } catch LinkError.conflict {
-              try await read(link, note, 0, "", 2)
+              try await read(link, note, 0, "", 2, linkedAddress: previous?.growthAddress(nil))
               notice = "Note changed. Review the latest text."
             }
           }
@@ -1213,7 +1241,7 @@ struct LinkedHome: View {
             browse(parent, follow: true, reveal: address)
           }.buttonStyle(PlasmaButton(style: style))
         }
-        Button("Open in Files") { browse(item.id, follow: true) }.buttonStyle(PlasmaButton(style: style))
+        Button("Open in Files", systemImage: "folder") { browse(item.id, follow: true) }.buttonStyle(PlasmaButton(style: style))
       }
       VStack(spacing: 12) {
         ForEach(meta.facts(folder: item.garden)) { fact in
@@ -1232,8 +1260,9 @@ struct LinkedHome: View {
         Button("Show versions") { jump(0, in: page) }.buttonStyle(PlasmaButton(style: style))
       }
       ForEach(versions) { version in
-        Button(version.title) { browse(version.id, 0, "", 2, follow: true) }
-          .buttonStyle(PlasmaButton(style: style))
+        Button(version.title) {
+          browse(version.id, 0, "", 2, follow: true, linkedAddress: location?.growthAddress(version.id))
+        }.buttonStyle(PlasmaButton(style: style))
       }
       if count > 6 && !versions.isEmpty { graphPager(page, total: count) }
     }
@@ -1433,15 +1462,17 @@ struct LinkedHome: View {
         perform {
           lastSave = nil
           let target = id ?? item.id
-          // Removing an Apps shortcut invalidates that exact URL. Reopen
-          // the same project from Library, without retaining a stale Graft.
+          // Drop only the retired shortcut after a confirmed removal.
           var restore = previous
-          if action == .removeFromApps {
-            restore?.address = nil
-            restore?.graft = nil
+          if action == .removeFromApps, id != nil {
+            restore = previous?.withoutShortcut(place.apps)
           }
           let created = action == .create && id != nil
-          try await read(link, target, 0, "", created ? 2 : mode, restoring: created ? nil : restore)
+          if !created, let restore {
+            try await readVisit(link, restore)
+          } else {
+            try await read(link, target, 0, "", created ? 2 : mode)
+          }
           if created { history.follow(from: previous, to: location) }
           if id == nil {
             notice = "Check this device’s Builder access and the latest copy in Library."
@@ -1451,6 +1482,70 @@ struct LinkedHome: View {
         }
       }
       .id(data.revision)
+    }
+  }
+
+  @ViewBuilder private func atlasTools(_ data: Shelf, _ place: AtlasPlace) -> some View {
+    Menu {
+      Button("Home", systemImage: "house") { browse(place.home, 0, "", mode, follow: true) }
+        .accessibilityIdentifier("atlas-home")
+      Button("Library", systemImage: "folder") { browse(place.library, 0, "", mode, follow: true) }
+        .accessibilityIdentifier("atlas-library")
+      if data.supportsFavorites == true {
+        Button("Favorites", systemImage: "star") {
+          browse(place.library, 0, "is:favorite", mode == 1 ? 1 : 0, follow: true)
+        }
+      }
+      Button("Apps", systemImage: "square.grid.2x2") { browse(place.apps, 0, "", mode, follow: true) }
+      if !place.shortcuts.isEmpty {
+        Section("Added to Apps") {
+          ForEach(data.items.filter { place.shortcuts.contains($0.id) }) { app in
+            Button(app.title, systemImage: "app") { browse(app.id, 0, "", mode, follow: true) }
+          }
+        }
+      }
+      Button("Find in Atlas", systemImage: "magnifyingglass") { showFinder(true) }
+      Button("Open address", systemImage: "link") { addressText = ""; openingAddress = true }
+      Button("Show address", systemImage: "eye") { showingAddress = true }
+      Button("Copy address", systemImage: "doc.on.doc") { UIPasteboard.general.string = place.address }
+    } label: {
+      if place.graft != nil { ToolbarIcon("Via Apps", "link") }
+      else { ToolbarIcon("Go to", "globe") }
+    }.buttonStyle(PlasmaButton(style: style, compact: true))
+    .alert("Atlas address", isPresented: $showingAddress) {
+      Button("Copy address", systemImage: "doc.on.doc") { UIPasteboard.general.string = place.address }
+      Button("Close", role: .cancel) {}
+    } message: {
+      Text(verbatim: AtlasTarget.dimensions(place.address) + "\n\n" + place.address)
+    }
+    .alert("Open Atlas address", isPresented: $openingAddress) {
+      TextField("Atlas address", text: $addressText)
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+      Button("Open") {
+        let path = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
+        addressText = ""
+        browse("", 0, "", 2, follow: true, linkedAddress: path)
+      }
+      Button("Cancel", role: .cancel) { addressText = "" }
+    }
+    if place.app != nil {
+      Button {
+        guard let link, let visit = location else { return }
+        perform {
+          // Never launch a cached project after its shortcut disappears.
+          try await readVisit(link, visit)
+          guard phase == .active, self.data?.focus == visit.id, self.data?.place?.app != nil
+          else { throw LinkError.unavailableAddress }
+          playing = true
+        }
+      } label: {
+        ToolbarIcon("Run app", "play.fill")
+      }.buttonStyle(PlasmaButton(style: style, compact: true))
+        .sheet(isPresented: $playing) {
+          if let current = self.data?.current, let app = self.data?.place?.app {
+            AppPlayer(app: app, title: current.title, style: style)
+          }
+        }
     }
   }
 
@@ -1467,9 +1562,9 @@ struct LinkedHome: View {
           Button {
             browse(parent, 0, "", mode, follow: true)
           } label: {
-            Image(systemName: "chevron.left").frame(width: 44, height: 44)
+            ToolbarIcon("Up", "arrow.up")
           }
-          .accessibilityLabel("Up").buttonStyle(PlasmaButton(style: style, compact: true))
+          .buttonStyle(PlasmaButton(style: style, compact: true))
         }
         Text(query.isEmpty ? item.title : (mediaTitle ?? query)).font(.title.weight(.medium)).lineLimit(2)
         Spacer()
@@ -1477,73 +1572,28 @@ struct LinkedHome: View {
           Button {
             searching.toggle()
           } label: {
-            Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+            ToolbarIcon("Find", "magnifyingglass")
           }
-          .accessibilityLabel("Find").buttonStyle(PlasmaButton(style: style, compact: true))
+          .buttonStyle(PlasmaButton(style: style, compact: true))
+        } else if let place = data.place {
+          atlasTools(data, place)
         }
       }
-      HStack(spacing: 0) {
-        ForEach(item.garden && query.isEmpty ? [0, 1, mode == 4 ? 4 : 3, 2] : [0, 1, 2], id: \.self) { view in
-          Button {
-            if view == 0 {
-              browse(
-                item.openable == false ? lastFile : item.id,
-                query.isEmpty ? 0 : data.shelf?.start ?? 0, query, group: graphStart)
-            } else if view == 1 && !query.isEmpty {
-              mode = view
-            } else if data.detail != nil {
-              mode = view
-            } else {
-              browse(item.id, 0, "", view)
-            }
-          } label: {
-            Text(["Files", "Graph", "Meta", "Orbit", "Browse"][view]).lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: .infinity, minHeight: 44)
-          }.buttonStyle(PlasmaButton(style: style, compact: true, chosen: mode == view, flat: true))
-            .accessibilityAddTraits(mode == view ? .isSelected : [])
+      let views: [HomeView] = item.garden && query.isEmpty
+        ? [.files, .graph, mode == 4 ? .browse : .orbit, .meta] : [.files, .graph, .meta]
+      ViewSelector(style: style, choices: views, selection: HomeView(rawValue: mode)) { view in
+        if view == .files {
+          browse(
+            item.openable == false ? lastFile : item.id,
+            query.isEmpty ? 0 : data.shelf?.start ?? 0, query,
+            follow: location?.leavesAtlas(openable: item.openable != false) == true, group: graphStart)
+        } else if (view == .graph && !query.isEmpty) || data.detail != nil {
+          mode = view.rawValue
+        } else {
+          browse(item.id, 0, "", view.rawValue)
         }
-      }.padding(4).background(well, in: Capsule()).foregroundStyle(style.color(\.ink))
+      }
       if mode != 0, let place = data.place {
-        HStack {
-          Menu {
-            Button("Home") { browse(place.home, 0, "", mode, follow: true) }
-              .accessibilityIdentifier("atlas-home")
-            Button("Library") { browse(place.library, 0, "", mode, follow: true) }
-              .accessibilityIdentifier("atlas-library")
-            if data.supportsFavorites == true {
-              Button("Favorites", systemImage: "star") {
-                browse(place.library, 0, "is:favorite", mode == 1 ? 1 : 0, follow: true)
-              }
-            }
-            Button("Apps") { browse(place.apps, 0, "", mode, follow: true) }
-            if !place.shortcuts.isEmpty {
-              Section("Added to Apps") {
-                ForEach(data.items.filter { place.shortcuts.contains($0.id) }) { app in
-                  Button(app.title) { browse(app.id, 0, "", mode, follow: true) }
-                }
-              }
-            }
-            Button("Find in Atlas", systemImage: "magnifyingglass") { showFinder(true) }
-            Button("Open address") { addressText = ""; openingAddress = true }
-            Button("Copy address") { UIPasteboard.general.string = place.address }
-          } label: {
-            Label(place.graft != nil ? "Via Apps" : "Go to", systemImage: "globe")
-          }.buttonStyle(PlasmaButton(style: style, compact: true))
-          .alert("Open Atlas address", isPresented: $openingAddress) {
-            TextField("Atlas address", text: $addressText)
-              .textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Open") {
-              let path = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
-              addressText = ""
-              browse("", 0, "", 2, follow: true, linkedAddress: path)
-            }
-            Button("Cancel", role: .cancel) { addressText = "" }
-          }
-          Spacer()
-          if let app = place.app {
-            Button("Run app") { playing = true }.buttonStyle(PlasmaButton(style: style))
-              .sheet(isPresented: $playing) { AppPlayer(app: app, title: item.title, style: style) }
-          }
-        }
         builder(data, item, place)
       }
       if mode == 0, !searching, query.isEmpty, let changes = fileHistory(at: data.revision) {
@@ -1564,7 +1614,18 @@ struct LinkedHome: View {
           : GardenItem(id: "search", title: mediaTitle ?? query, parent: nil, garden: true, links: [])
         PearlGraph(
           current: center, neighbors: near.map(\.pearl),
-          select: { browse($0, 0, "", 1, follow: true) },
+          select: { id in
+            guard let row = near.first(where: { $0.id == id }) else { return }
+            let path: String?
+            if data.detail?.note == true, data.detail?.version == false, row.parent == item.id {
+              path = location?.growthAddress(id)
+            } else if id == item.parent {
+              path = data.detail?.version == true ? location?.growthAddress(nil) : nil
+            } else {
+              path = location?.graphAddress(row.linkedAddress, shortcut: data.place?.shortcuts.contains(id) == true)
+            }
+            browse(id, 0, "", 1, follow: true, linkedAddress: path)
+          },
           inspect: {
             if !query.isEmpty {
               mode = 0
@@ -1600,6 +1661,9 @@ struct LinkedHome: View {
       notice = "Couldn’t remove this pairing. Unlock the phone and try again."
       return
     }
+    showingAddress = false
+    openingAddress = false
+    addressText = ""
     household = nil
     link = nil
     data = nil
@@ -1625,8 +1689,12 @@ struct LinkedHome: View {
   }
 
   @ViewBuilder private func recovery(_ reason: Connection) -> some View {
-    Text(reason == .revoked ? "Access revoked" : "Home unavailable").font(.title2)
-    if !op.isEmpty {
+    if reason != .unavailable {
+      Text(reason == .revoked ? "Access revoked" : "Home unavailable").font(.title2)
+    }
+    if reason == .unavailable {
+      Button("Return to Library", systemImage: "folder") { browse("") }
+    } else if !op.isEmpty {
       // Never replay a write whose response may have been lost.
       if !title.isEmpty { Text(title).textSelection(.enabled) }
       if !draft.isEmpty { Text(draft).textSelection(.enabled) }
@@ -1642,11 +1710,13 @@ struct LinkedHome: View {
     } else {
       Text("Check that Home is running and connected to your network.")
       Button("Retry connection") {
-        let visit = retryVisit
-        browse(visit?.id ?? "", visit?.page ?? 0, visit?.query ?? "", visit?.mode ?? 0,
-               group: visit?.group ?? 0, linkedAddress: visit?.address, reveal: visit?.reveal)
+        if let link, let visit = retryVisit {
+          perform { try await readVisit(link, visit) }
+        } else {
+          browse("")
+        }
       }
-      if retryVisit?.address != nil || retryVisit?.reveal != nil {
+      if let visit = retryVisit, visit.mode != 0 || visit.reveal != nil {
         Button("Return to Library") { browse("") }
       }
       Button("Forget on this phone", role: .destructive, action: forget)
@@ -1655,22 +1725,19 @@ struct LinkedHome: View {
 
   @ViewBuilder private var top: some View {
     HStack {
-      Button {
-        dismiss()
-      } label: {
-        Label("Home", systemImage: "chevron.left")
-      }
-      .accessibilityLabel("Close").disabled(!op.isEmpty || busy || findingInAtlas)
+      Button(action: close) { ToolbarIcon("Close", "xmark") }
+      .buttonStyle(PlasmaButton(style: style, compact: true))
+      .disabled(!op.isEmpty || busy || findingInAtlas)
       if interruption == nil && browsing {
         if history.back != nil {
           Button { revisit(forward: false) } label: {
-            Image(systemName: "arrow.backward").frame(minWidth: 44, minHeight: 44)
-          }.accessibilityLabel("Back").accessibilityIdentifier("linkedBack").disabled(busy)
+            ToolbarIcon("Back", "arrow.backward")
+          }.buttonStyle(PlasmaButton(style: style, compact: true)).accessibilityIdentifier("linkedBack").disabled(busy)
         }
         if history.forward != nil {
           Button { revisit(forward: true) } label: {
-            Image(systemName: "arrow.forward").frame(minWidth: 44, minHeight: 44)
-          }.accessibilityLabel("Forward").accessibilityIdentifier("linkedForward").disabled(busy)
+            ToolbarIcon("Forward", "arrow.forward")
+          }.buttonStyle(PlasmaButton(style: style, compact: true)).accessibilityIdentifier("linkedForward").disabled(busy)
         }
       }
       Spacer()
@@ -1696,9 +1763,9 @@ struct LinkedHome: View {
         Menu {
           phoneOptions
         } label: {
-          Image(systemName: "ellipsis").frame(width: 44, height: 44)
+          ToolbarIcon("Home options", "ellipsis")
         }
-        .accessibilityLabel("Home options").buttonStyle(PlasmaButton(style: style, compact: true))
+        .buttonStyle(PlasmaButton(style: style, compact: true))
         .disabled(busy)
       }
     }.padding(.horizontal, 16)
@@ -1749,23 +1816,14 @@ struct LinkedHome: View {
             )
             .padding(.horizontal, 14).padding(.top, hero ? 164 : 12)
             .disabled(busy)
-            // Never recycle a navigation button as a recovery action.
-            .id(route)
-            .transition(reduced ? .identity : .opacity.combined(with: .offset(y: 9)))
+            .modifier(RouteMotion(page: route, authorized: link != nil && data != nil && interruption == nil))
           }.scrollDismissesKeyboard(.interactively)
             .onChange(of: data?.shelf?.revealed) { _, selected in
               if let selected { reader.scrollTo(selected, anchor: .center) }
             }
         }
-      }.animation(reduced ? nil : .easeInOut(duration: 0.26), value: route)
-        .animation(reduced ? nil : .easeInOut(duration: 0.26), value: hero)
-        .background {
-          ZStack {
-            well
-            Understory(hero: hero, center: box.safeAreaInsets.top + 132, lighting: style, weather: weather,
-                       orbit: orbit)
-          }.ignoresSafeArea().allowsHitTesting(false)
-        }
+      }.preference(key: HomeSceneLayout.self,
+                   value: HomeSceneLayout(hero: hero, center: box.safeAreaInsets.top + 132, orbit: orbit))
     }.animation(reduced ? nil : .easeInOut(duration: 0.52), value: mood)
       .animation(reduced ? nil : .easeInOut(duration: 1), value: weather)
       .modifier(LocalLightingClock(mood: mood, hour: $localHour))
@@ -2024,7 +2082,8 @@ private struct PairedReader: View {
       HStack {
         Text(wiki ? "Offline Wikipedia" : topic?.name ?? "Gyro").font(.title2)
         Spacer()
-        Button("Done") { dismiss() }
+        Button { dismiss() } label: { ToolbarIcon("Done", "xmark") }
+          .buttonStyle(PlasmaButton(style: style, compact: true))
           .accessibilityIdentifier("readerDone")
       }
       if pending != nil { ProgressView() }

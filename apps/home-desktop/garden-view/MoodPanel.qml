@@ -60,7 +60,7 @@ C.Popup {
             }
             Repeater {
                 id: rows
-                model: ["Light","Weather","Icons","Garden sound","Interface","Templates","Done"]
+                model: ["Light","Weather","Icons","Ambient sound","Interface","Templates","Done"]
                 delegate: C.Button {
                     id: row
                     required property string modelData

@@ -40,7 +40,7 @@ def check_open(mode, attempts, expected):
         call("shell", "am", "start", "-W", "-n", app + "/garden.crux.home.GardenTrial")
         controls = tree()
         assert any(expected in n["text"] for n in controls)
-        assert any(n["text"] == "Refresh" and n["enabled"] == "true" for n in controls)
+        assert any(n["content-desc"] == "Refresh" and n["enabled"] == "true" for n in controls)
     log = call("logcat", "-d", "-s", "OpeningProbe:I")
     reads = [s.split("OpeningProbe: ")[-1] for s in log.splitlines() if f"OpeningProbe: {mode} " in s]
     assert reads == [f"{mode} {n} list" for n in range(1, attempts + 1)], reads

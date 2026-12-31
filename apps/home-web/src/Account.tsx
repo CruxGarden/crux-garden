@@ -1,3 +1,4 @@
+import { ToolIcon } from './ToolIcon';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
@@ -150,7 +151,7 @@ function Usage({ usage, ai }: Pick<BackupState, 'usage' | 'ai'>) {
         )}
       </section>
       <section>
-        <h3>Crux Garden AI</h3>
+        <h3>Included AI</h3>
         {!account ? (
           <p>AI usage unavailable.</p>
         ) : (
@@ -248,7 +249,7 @@ function PlansPanel({
             <p role="status">Cloud backups are unavailable on this server.</p>
           )}
           {plans.aiAvailable === false && (
-            <p role="status">Crux Garden AI is unavailable right now.</p>
+            <p role="status">Included AI is unavailable right now.</p>
           )}
           {plans.attention && (
             <p role="status">
@@ -400,7 +401,7 @@ export function Account({ token, visit }: { token: string; visit: boolean }) {
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
-        Account
+        <ToolIcon name="account" label="Account" />
       </button>
       {open && <AccountPanel token={token} close={() => setOpen(false)} />}
     </>
@@ -627,7 +628,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
               {tab === 'Sign in' ? (
                 <form onSubmit={submit} key={sent}>
                   <p>
-                    Sign in to crux.garden for cloud backups and Crux Garden AI.
+                    Sign in for backups and included AI.
                     Signing in lasts until you quit Home.
                   </p>
                   {sent ? (
@@ -685,7 +686,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                             {result.external
                               ? 'in ' + state.restoreFolder
                               : 'beside your Home folder'}
-                            . Your active Garden is unchanged.
+                            . Your files are unchanged.
                           </>
                         ) : (
                           <>
@@ -807,7 +808,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                                 </button>
                               )}
                               <p>
-                                Your active Garden stays open. Recovered files
+                                Your files stay open. Recovered files
                                 are readable on the destination, so use a
                                 private drive.
                               </p>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 export const expiredMessage =
-  'Open this page again from Files in Crux Garden Home.';
+  'Reopen from Files on Home.';
 
 export const unavailableAddress = 'This Atlas address is unavailable on this Home.';
 
@@ -33,7 +33,7 @@ export function useHomeRead<T>(
           set({ url: path, error: expiredMessage });
           return;
         }
-        if (res.status === 404 && path.startsWith('/api/atlas?') && path.includes('&address=')) {
+        if (res.status === 404 && path.startsWith('/api/atlas?')) {
           set({ url: path, error: unavailableAddress });
           return;
         }

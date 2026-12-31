@@ -1708,6 +1708,33 @@ test('Atlas accepts a reachable Gate Crux, never an edge ID or an unrelated Crux
   assert.equal(place.address, localPath);
   assert.equal(place.exact, true);
   assert.equal(place.graft, undefined); // A general Graft is not an Apps launch.
+  // All three have the same title. Only the owner knows which direction
+  // the Gate runs, and neither direction of a Graft changes the parent.
+  for (const compact of [0, 1]) {
+    const related = async (from, to) => {
+      const url = new URL('/api/atlas?place=1&compact=' + compact + '&id=' + from, profile.url);
+      const result = await fetch(url, { headers: profile.headers });
+      assert.equal(result.status, 200);
+      const body = await result.json();
+      const item = (compact ? body.items : body.nodes).find(n => n.id === to);
+      assert.ok(item);
+      if (item.linkedAddress) {
+        const follow = new URL('/api/atlas?place=1&id=' + to, profile.url);
+        follow.searchParams.set('address', item.linkedAddress);
+        const opened = await fetch(follow, { headers: profile.headers });
+        assert.equal(opened.status, 200);
+        assert.equal((await opened.json()).place.address, item.linkedAddress);
+      }
+      return item.linkedAddress;
+    };
+    const base = '/garden/' + library + '/crux/';
+    assert.equal(await related(gateId, cruxId), base + cruxId + '?gate=' + gateId);
+    assert.equal(await related(cruxId, gateId), undefined);
+    assert.equal(await related(other, cruxId), base + cruxId + '?graft=' + other);
+    assert.equal(await related(cruxId, other), base + other + '?graft=' + cruxId);
+    assert.equal(await related(library, cruxId), undefined);
+    assert.equal(await related(cruxId, library), undefined);
+  }
   assert.equal(await resolve({ ...path, graftId: gateId }), null);
   assert.equal(await resolve({ ...path, gateId, graftId: other, growthId: other }), null);
   assert.equal(await resolve({ cruxId, gateId }), null);
@@ -7910,6 +7937,32 @@ test('Atlas invitation is one-use, local, owner-confirmed and scoped to one proj
   assert.equal(profile.changes(), 2);
 });
 
+test('Atlas invitation keeps local links and folder identities on the owner', async (t) => {
+  const { ids, builder, create, read, revision, claim, post } = await atlasVisit(await session(t));
+  const target = await create();
+  const path = '/garden/' + ids.library + '/crux/' + target.id;
+  for (const seed of [
+    { body: 'Notes\n[[' + path + '?gate=' + ids.library + ']]' },
+    { kind: 'app', body: '# First page\n= Score\n' + path },
+    { title: '/garden/' + ids.home },
+    { kind: 'website', body: 'Address ' + encodeURIComponent(path) },
+  ]) {
+    const original = await create(seed);
+    const result = await builder({ action: 'invite', id: original.id }, await revision());
+    assert.equal(result.error, 'Remove private links before sharing.');
+    assert.equal(result.inviteId, undefined);
+    assert.deepEqual(await read(original.id), original);
+  }
+  const original = await create({ body: 'See /garden/flowers' });
+  const { grant } = await claim(original.id);
+  const update = { action: 'update', confirm: true, grant, body: '[[' + path + ']]' };
+  assert.equal((await post(update)).status, 400);
+  const copy = { action: 'save', confirm: true, kind: 'file', title: 'Guest copy', body: update.body };
+  assert.equal((await post(copy)).status, 400);
+  assert.deepEqual(await read(original.id), original);
+  assert.equal((await post({ ...update, body: 'Safe text' })).status, 200);
+});
+
 test('Atlas invitation will not expose or overwrite a project after a local change', async (t) => {
   const profile = await session(t);
   const { create, invite, claim, revision, post, read } =
@@ -8072,11 +8125,12 @@ test('Builder app Grafts launch one live Library Crux and survive a restart', as
   assert.equal(retry.revision, added.revision);
   assert.equal(retry.linksChanged, undefined);
   assert.deepEqual(await shelf(), [{ id, role: 'builderApp', title: input.title }]);
-  const view = async (focus, options = '') => {
+  const view = async (focus, options = '', status = 200) => {
     const url = new URL('/api/atlas?place=1&id=' + focus + options, profile.url);
     const res = await fetch(url, { headers: profile.headers });
-    assert.equal(res.status, 200);
-    return (await res.json()).place;
+    assert.equal(res.status, status);
+    if (status === 200) return (await res.json()).place;
+    assert.equal(await res.text(), '');
   };
   const path = '/garden/' + parentId + '/crux/' + id;
   assert.equal((await view(ids.home)).address, '/garden/' + ids.home);
@@ -8084,7 +8138,13 @@ test('Builder app Grafts launch one live Library Crux and survive a restart', as
   const direct = await view(id);
   assert.equal(direct.address, path);
   assert.equal(direct.app.pages[0].blocks[0].type, 'counter');
-  assert.equal((await view(id, '&graft=' + ids.home)).address, path);
+  // An explicit visit must never be silently redirected to another place.
+  await view(id, '&graft=' + ids.home, 404);
+  await view(ids.library, '&graft=' + ids.apps, 404);
+  await view(require('node:crypto').randomUUID(), '&compact=1', 404);
+  for (const bad of ['&id=' + id, '&place=0', '&graft=', '&gate=' + ids.home,
+      '&growth=' + id, '&graft=' + ids.apps + '&graft=' + ids.apps])
+    await view(id, bad, 400);
   const shortcut = await view(id, '&compact=1&graft=' + ids.apps);
   assert.deepEqual(shortcut.app, direct.app);
   assert.equal(shortcut.address, path + '?graft=' + ids.apps);
@@ -8131,9 +8191,8 @@ test('Builder app Grafts launch one live Library Crux and survive a restart', as
   assert.deepEqual(await shelf(), []);
   assert.notEqual(await resolve(removed.revision), id);
   await openPath(viaBoth, '&compact=1', 404);
-  const stale = await view(id, '&compact=1&graft=' + ids.apps);
-  assert.equal(stale.address, path);
-  assert.equal(stale.app, undefined);
+  for (const mode of ['', '&compact=1'])
+    await view(id, mode + '&graft=' + ids.apps, 404);
   assert.equal((await view(id)).app.pages[0].title, 'New round');
   assert.ok((await launch()).error);
   assert.deepEqual((await command({ action: 'read', id })).project, removed.project);
@@ -8146,7 +8205,16 @@ test('Builder app Grafts launch one live Library Crux and survive a restart', as
   assert.ifError(broken.error);
   assert.equal((await launch()).project.repair, true);
   assert.ok((await command(add, broken.revision)).error);
+  const repair = await view(id, '&graft=' + ids.apps);
+  assert.deepEqual(repair.repair, { pinned: true });
+  assert.equal(repair.app, undefined);
+  assert.equal(repair.graft, ids.apps);
+  assert.equal(repair.address, shortcut.address);
+  assert.deepEqual((await openPath(viaBoth)).place.repair, { pinned: true });
+  assert.equal((await view(id, '&compact=1')).repair, undefined);
   assert.equal((await command(remove, broken.revision)).project.pinned, false);
+  await view(id, '&graft=' + ids.apps, 404);
+  assert.deepEqual((await view(id)).repair, { pinned: false });
 });
 
 test('Builder Apps shelf is bounded, private to Home and independent of unrelated Grafts', async (t) => {
@@ -8410,6 +8478,18 @@ test('Paired Builder requires an explicit grant, previews privately and edits th
   const player = await atlas(id);
   assert.equal(player.canBuildApps, undefined);
   assert.equal(player.place.app.pages[0].title, 'Night');
+  const broken = await profile.home.request({
+    op: 'edit', id, revision: player.revision, value: '# Incomplete',
+  });
+  assert.ifError(broken.error);
+  for (const mode of ['', '&compact=1']) {
+    const result = await call('/api/atlas?place=1&id=' + id + mode, token);
+    assert.equal(result.status, 200);
+    assert.equal(result.canBuildApps, undefined);
+    assert.equal(result.place.repair, undefined);
+    assert.equal(result.place.app, undefined);
+  }
+  assert.equal((await act('read')).status, 403);
 });
 
 test('Original readers isolate phone grants and stream long media with seek and expiry', async t => {

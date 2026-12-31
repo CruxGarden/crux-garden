@@ -99,7 +99,7 @@ class GardenNavigation final : public QAbstractListModel {
     bool connected = false, dirty = false;
     static constexpr int maxBytes = 256 * 1024;
 
-    void fail(QString text = QStringLiteral("Garden unavailable")) {
+    void fail(QString text = QStringLiteral("Home unavailable")) {
         pending = edit = builder = 0;
         invitePane = -1;
         atlas = {};
@@ -130,7 +130,7 @@ class GardenNavigation final : public QAbstractListModel {
         data.insert("id", ++serial);
 #ifdef HOME_SERVICE
         if (!session.navigate(data)) {
-            fail("Garden disconnected");
+            fail("Home disconnected");
             return 0;
         }
 #else
@@ -303,7 +303,7 @@ class GardenNavigation final : public QAbstractListModel {
         }
 #endif
         if (status == "unplaced")
-            return fail("This item has no Garden");
+            return fail("Folder unavailable");
         // When the chain ends at a fork, Up asks for a parent. Resolve
         // again so a move between the original visit and Up is respected.
         if (requested.chooseParent && status == "ready") {
@@ -322,7 +322,7 @@ class GardenNavigation final : public QAbstractListModel {
             result.insert("items", options);
             if (list.size() > 4)
                 result.insert("next", "choice");
-            result.insert("breadcrumb", "Choose a Garden");
+            result.insert("breadcrumb", "Choose a folder");
             result.insert("tab", 1);
         } else if (status == "ready") {
             const auto garden = result["garden"].toObject()["id"].toString();
@@ -425,7 +425,7 @@ public:
         connect(&owner,&FileSession::revisionChanged,this,invalidate);
         connect(&owner,&FileSession::failed,this,[this] {
             awaitingHello = connected = false;
-            fail("Garden disconnected");
+            fail("Home disconnected");
         });
         QTimer::singleShot(0,this,&GardenNavigation::start);
     }
@@ -450,11 +450,11 @@ public:
         });
         connect(&child, &QProcess::finished, this, [this] {
             connected = false;
-            fail("Garden disconnected");
+            fail("Home disconnected");
         });
         connect(&child, &QProcess::errorOccurred, this, [this](auto error) {
             if (error == QProcess::FailedToStart)
-                fail("Could not start Garden");
+                fail("Could not start Home");
         });
     }
     bool launch() {
@@ -787,7 +787,7 @@ public:
         pendingOrigin={};
         dirty=false;
         endResetModel();
-        if (!session.reconnect()) return fail("Garden disconnected");
+        if (!session.reconnect()) return fail("Home disconnected");
 #endif
         start();
     }

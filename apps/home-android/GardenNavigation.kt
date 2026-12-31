@@ -216,7 +216,49 @@ class GardenNavigation(entries: List<GardenItem>) {
 /** A paired route contains no file content, credentials or write revision. */
 data class HomeVisit(val id: String, val page: Int, val query: String, val mode: String,
                      val group: Int, val file: String, val graft: String? = null, val front: String? = null,
-                     val address: String? = null, val reveal: String? = null)
+                     val address: String? = null, val reveal: String? = null) {
+    // Files can display the same Library item but not a tool or a contextual
+    // Atlas address. Keep a way back whenever crossing that boundary.
+    fun leavesAtlas(openable: Boolean) =
+        mode != "Files" && (!openable || address != null || graft != null)
+
+    // Edit just one dimension of an exact visit. Only Home can confirm
+    // the resulting address, including that the snapshot belongs here.
+    private fun replacing(key: String, value: String?): String? = address?.let { path ->
+        val fields = path.substringAfter('?', "").split('&')
+            .filterNot { it.isEmpty() || it.startsWith("$key=") }
+        val query = (fields + listOfNotNull(value?.let { "$key=$it" })).joinToString("&")
+        path.substringBefore('?') + if (query.isEmpty()) "" else "?$query"
+    }
+
+    fun growthAddress(version: String?) = replacing("growth", version)
+
+    // Only after Home confirms removal. Preserve any independent Gate.
+    fun withoutShortcut(apps: String) =
+        if (graft == apps) copy(address = replacing("graft", null), graft = null) else this
+
+    // Search hits, Up and dedicated Apps pins follow their own routes.
+    fun graphAddress(linkedAddress: String?, shortcut: Boolean): String? =
+        linkedAddress?.takeIf { mode == "Graph" && query.isEmpty() && !shortcut }
+}
+
+/** A named request cannot resolve to the owner's default page. Only
+ * Home can validate dimensions on a pasted or previously resolved path. */
+internal data class AtlasTarget(val id: String, val address: String?, val graft: String?) {
+    companion object {
+        fun dimensions(path: String): String {
+            val keys = path.substringAfter('?', "").split('&').map { it.substringBefore('=') }
+            val labels = mutableListOf("Location")
+            if ("gate" in keys) labels += "Origin"
+            if ("graft" in keys) labels += "Link"
+            if ("growth" in keys) labels += "Version"
+            return labels.joinToString(" · ")
+        }
+    }
+    val named get() = id.isNotEmpty() || address != null || graft != null
+    fun confirmed(focus: String, exact: Boolean, via: String?): Boolean =
+        (id.isEmpty() || id == focus) && (address == null || exact) && (graft == null || via == graft)
+}
 
 class HomeHistory {
     private val past = ArrayDeque<HomeVisit>()
@@ -247,4 +289,17 @@ class HomeHistory {
         past.clear()
         future.clear()
     }
+}
+
+/** Animation identity is separate from navigation history. Turning a carousel
+ * or refreshing the same page does not replace the page. */
+internal data class PageRoute(val screen: String, val visit: HomeVisit?, val revision: String?) {
+    fun animateFrom(previous: PageRoute?, motion: Boolean, recolor: Boolean = false) =
+        motion && previous != null && revision == previous.revision &&
+            (recolor || screen != previous.screen || visit?.copy(front = null) != previous.visit?.copy(front = null))
+}
+
+/** Keep paired history keys independent of the displayed names. */
+internal enum class HomeView(val key: String, val title: String = key) {
+    FILES("Files"), GRAPH("Graph"), META("Meta", "Details"), ORBIT("Orbit"), BROWSE("Browse"), ATLAS("Atlas")
 }

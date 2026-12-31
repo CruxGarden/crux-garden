@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AppEditing } from './navigation';
 import { appPages } from '../../home-desktop/garden-view/BuilderFormat.js';
 import { AppPlayer } from './AppPlayer';
 
 type Props = {
   token: string;
   revision: string;
-  app?: { id: string; title: string; pinned: boolean };
+  app?: { id: string; title: string; pinned: boolean; repair?: boolean };
   changed: (action: string, id: string) => void;
 };
 
@@ -25,13 +26,14 @@ export function AtlasAppEditor({ token, revision, app, changed }: Props) {
   const [notice, notify] = useState('');
   const parsed = draft && appPages(draft.body);
   useEffect(() => () => active.current?.abort(), []);
-  useEffect(() => {
-    if (!draft) return;
+  const setEditing = useContext(AppEditing);
+  const open = !!draft;
+  useLayoutEffect(() => {
+    if (!open) return;
+    setEditing(true);
     dialog.current?.showModal();
-    const leave = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', leave);
-    return () => window.removeEventListener('beforeunload', leave);
-  }, [!!draft]);
+    return () => setEditing(false);
+  }, [open, setEditing]);
 
   function close() {
     dialog.current?.close();
@@ -118,7 +120,8 @@ export function AtlasAppEditor({ token, revision, app, changed }: Props) {
       >
         {app ? 'Edit app' : 'New app'}
       </button>
-      {app && (
+      {app?.repair && <p role="status">Edit the design to run this app again.</p>}
+      {app && (app.pinned || !app.repair) && (
         <button
           disabled={busy}
           onClick={() => perform(app.pinned ? 'removeFromApps' : 'addToApps')}
@@ -143,6 +146,7 @@ export function AtlasAppEditor({ token, revision, app, changed }: Props) {
             <label>
               App name
               <input
+                readOnly={busy}
                 value={draft.title}
                 maxLength={120}
                 onChange={(e) => edit({ ...draft, title: e.target.value })}
@@ -152,6 +156,7 @@ export function AtlasAppEditor({ token, revision, app, changed }: Props) {
           <label>
             App design
             <textarea
+              readOnly={busy}
               value={draft.body}
               maxLength={12000}
               onChange={(e) => edit({ ...draft, body: e.target.value })}

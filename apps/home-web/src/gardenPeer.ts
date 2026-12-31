@@ -662,7 +662,7 @@ export class GardenPeer {
     }
   }
   private fail(
-    value = 'The other Garden left or the connection was lost.',
+    value = 'They left or the connection was lost.',
     review = value === noRoute,
     transportLost = false,
   ) {

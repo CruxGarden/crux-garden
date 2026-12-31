@@ -252,7 +252,7 @@ test(
       assert.equal(await page.locator(':focus').innerText(), 'Mute');
       await page.waitForFunction(
         () =>
-          document.querySelector('video[aria-label="Other Garden"]')
+          document.querySelector('video[aria-label="Remote participant"]')
             ?.videoWidth > 0,
       );
     }
@@ -261,7 +261,7 @@ test(
       // The call should fill a TV without scrolling through messages to hang up.
       assert.equal(await page.locator('[role="log"]').isVisible(), false);
       const height = page.viewportSize().height;
-      const picture = await page.locator('video[aria-label="Other Garden"]').boundingBox();
+      const picture = await page.locator('video[aria-label="Remote participant"]').boundingBox();
       assert.ok(picture.y >= 0 && picture.height >= height * 0.6);
       const controls = await page.locator('.peer-call button:visible').all();
       assert.equal(controls.length, 4);
@@ -295,7 +295,7 @@ test(
       );
       await page.waitForFunction(
         () =>
-          document.querySelector('audio[aria-label="Other Garden"]')
+          document.querySelector('audio[aria-label="Remote participant"]')
             ?.currentTime > 0,
       );
     }

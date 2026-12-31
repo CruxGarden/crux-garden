@@ -73,7 +73,7 @@ Rectangle {
             veil:.27, depthFloor:.78, focusScale:1.3, seconds:Palette.daylight.chatSeconds
         },
         colors:[sw[5],"#68dccc","#b5a0fc","#ffab89","#87c5ff","#e5c573"],
-        family:outfitFamily, wordmark:wordmarkFamily, type:Palette.daylight, speed:.145, fade:220
+        family:outfitFamily, type:Palette.daylight, speed:.145, fade:220
     })
     // Use one continuous forest across split panes. The second pane needs
     // only its transparent graph, controls and preview.
@@ -1078,10 +1078,8 @@ Rectangle {
         height:win.height-44-(win.layoutMode===0?(win.previewing?208:80):0)
         visible:!fileMode && win.layoutMode!==2
         MouseArea { anchors.fill:parent; onWheel:event=>event.accepted=true }
-        Image { x:24; y:25; width:37; height:37; source:"qrc:/mark.png"; smooth:true; mipmap:true }
-        Label { x:74; y:17; height:50; text:"Crux Garden"; font.family:win.mood.wordmark; font.pixelSize:34 }
         Rectangle {
-            x:17; y:88; width:parent.width-34; height:45; radius:23; color:win.mood.well
+            x:17; y:17; width:parent.width-34; height:45; radius:23; color:win.mood.well
             border.color:win.mood.focus; border.width:search.activeFocus?1:0
             Rectangle {
                 x:17; y:14; width:14; height:14; radius:7; color:"transparent"
@@ -1091,7 +1089,7 @@ Rectangle {
             C.TextField {
                 id:search
                 x:40; width:parent.width-80; height:parent.height
-                placeholderText:"Search Cruxes"
+                placeholderText:"Search"; Accessible.name:"Search items"
                 font.family:win.mood.family; font.pixelSize:16
                 color:win.mood.ink; placeholderTextColor:win.mood.secondary
                 background:null
@@ -1124,11 +1122,11 @@ Rectangle {
         }
         ListView {
             id:browser
-            x:12; y:153; width:parent.width-24; height:parent.height-y-59
+            x:12; y:82; width:parent.width-24; height:parent.height-y-59
             clip:true; model:fileMode ? null : win.tree.list
             boundsBehavior:Flickable.StopAtBounds
             C.ScrollBar.vertical:C.ScrollBar {}
-            Label { visible:!browser.count; x:15; y:10; text:"No matching Cruxes" }
+            Label { visible:!browser.count; x:15; y:10; text:"No matches" }
             delegate:Rectangle {
                 id:entry
                 required property var modelData
@@ -1194,7 +1192,7 @@ Rectangle {
             x:25; y:side.height-46; height:30
             color:win.mood.secondary; font.pixelSize:14
             text:win.moving>0?"Move "+win.rows[win.moving].title:
-                 search.text.length?win.tree.matches.length+" matches":(win.rows.length-1)+" Cruxes in this preview"
+                 search.text.length?win.tree.matches.length+" matches":(win.rows.length-1)+" items"
         }
         Chip {
             anchors.right:parent.right; anchors.rightMargin:14; y:parent.height-51
@@ -1431,11 +1429,11 @@ Rectangle {
         background:Panel {}
         contentItem:Column {
             spacing:14
-            Label { text:"Exploring the Garden"; font.pixelSize:win.mood.type.eventSize }
-            Label { text:"Select a pearl or a name to follow its path." }
-            Label { text:"Gold threads connect a Crux to the work it uses." }
+            Label { text:"Atlas"; font.pixelSize:win.mood.type.eventSize }
+            Label { text:"Select an item to open it." }
+            Label { text:"Gold lines show related items." }
             Label { text:"Drag a pearl to rearrange. Drag the background to orbit in 3D or pan in 2D." }
-            Label { text:"Drag a tree row onto a Garden to move it." }
+            Label { text:"Drag items into folders to move them." }
             Label { text:"All changes stay in this sample until you close it."; color:win.mood.secondary }
             Chip { text:"Got it"; onClicked:help.close() }
         }

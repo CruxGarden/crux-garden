@@ -57,6 +57,20 @@ async function fixture(t) {
     localInference,
     access: 'drafts',
     chat: (...args) => app.chat(...args),
+    async companion(input) {
+      const url = new URL(app.url);
+      const response = await fetch(url.origin + '/api/gyro', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + url.hash.slice(1),
+          Origin: url.origin,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(input),
+      });
+      assert.equal(response.status, 200);
+      return response.json();
+    },
     read: () => app.request({ op: 'read', windowed: true }),
     request: (packet) => app.request({ ...packet, windowed: true }),
     gyro: (...args) => app.gyro(...args),
@@ -611,6 +625,33 @@ async function filesTurn(f) {
     token: result.files[0].token,
   };
 }
+test('Companion chat preserves pending desktop files only while their answer is current', async (t) => {
+  const f = await fixture(t);
+  f.client.downloadFile = t.mock.fn(async ({ write }) => write(png));
+  const send = async (topicId, revision) => {
+    const { session } = await f.companion({ op: 'list' });
+    const reply = await f.companion({
+      op: 'send', session, topicId, revision, text: 'What else?', share: true,
+    });
+    assert.ifError(reply.error);
+    assert.equal(reply.files, undefined);
+    return reply.topic;
+  };
+  const save = await filesTurn(f);
+  const separate = await send('', '');
+  assert.notEqual(separate.id, save.topicId);
+  assert.deepEqual(await f.chat(save), { savedFile: 'Iris.png' });
+  assert.ok((await f.chat(save)).error);
+
+  await f.chat(end);
+  const stale = await filesTurn(f);
+  const updated = await send(stale.topicId, stale.revision);
+  assert.equal(updated.id, stale.topicId);
+  assert.notEqual(updated.revision, stale.revision);
+  assert.ok((await f.chat(stale)).error);
+  assert.equal(f.client.downloadFile.mock.callCount(), 1);
+});
+
 test('a generated original survives restart and exports byte for byte without a second provider call', async (t) => {
   const f = await fixture(t);
   const save = await filesTurn(f);

@@ -64,7 +64,7 @@ Item {
     property bool welcome:false
     readonly property bool settingUp:cloud && !active
     readonly property string modelName:modelNames[choices.indexOf(modelId)] || modelId
-    readonly property string billing:included ? "Crux Garden AI" : provider==="chatgpt" ? "Using ChatGPT plan" : "OpenAI API billing"
+    readonly property string billing:included ? "Included AI" : provider==="chatgpt" ? "Using ChatGPT plan" : "OpenAI API billing"
     onCloudAvailableChanged:if (!cloudAvailable && cloud) disconnectModel()
     readonly property bool busy: pending !== 0
     readonly property bool choosing: voice.visible || requestHelp.visible || wiki.visible || sheet.visible || search.visible || review.visible || saved.visible
@@ -73,7 +73,7 @@ Item {
     property string question: ""
     property string answer: ""
     property var savedTurns: []
-    readonly property string providerName: included ? "Crux Garden AI" : provider==="chatgpt" ? "ChatGPT" : provider==="openai" ? "OpenAI API" :
+    readonly property string providerName: included ? "Included AI" : provider==="chatgpt" ? "ChatGPT" : provider==="openai" ? "OpenAI API" :
         provider==="managed" ? "On this device" : provider==="ollama" ? "Ollama" : "LM Studio"
 
     function request(packet) {
@@ -2488,7 +2488,7 @@ Item {
                     Note { text:chat.deviceCloud ? "Shared device · Optional paid API" : "Personal accounts · Private computers only" }
                     Choice {
                         objectName:"gyroGardenAI"; visible:!chat.deviceCloud
-                        width:parent.width; text:"Crux Garden AI · Included chat"
+                        width:parent.width; text:"Included AI"
                         enabled:!chat.busy; onClicked:chat.reviewCloud("garden")
                     }
                     Row {
@@ -2531,7 +2531,7 @@ Item {
                 }
                 Choice {
                     objectName:"gyroUseGardenAI"; visible:body.review && chat.included
-                    width:parent.width; text:"Use Crux Garden AI"
+                    width:parent.width; text:"Use included AI"
                     onClicked:chat.connectCloud()
                 }
                 C.TextField {
@@ -2784,7 +2784,7 @@ Item {
                 Choice {
                     objectName:"gyroDisconnect"
                     width:parent.width; visible:body.manage; enabled:!chat.busy
-                    text:chat.included ? "Disconnect Crux Garden AI" : chat.deviceSession ? "Disconnect project key" : chat.cloud ? "Disconnect account" : "Disconnect model"
+                    text:chat.included ? "Disconnect included AI" : chat.deviceSession ? "Disconnect project key" : chat.cloud ? "Disconnect account" : "Disconnect model"
                     onClicked:chat.disconnectModel()
                 }
                 Row {

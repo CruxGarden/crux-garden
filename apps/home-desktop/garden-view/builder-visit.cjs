@@ -3,6 +3,7 @@
 const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { confirmedProject, voices } = require('./builder-projects.cjs');
+const { privateLinkWarning } = require('./BuilderFormat.js');
 
 const minute = 60_000;
 const invalid = { status: 400 };
@@ -65,9 +66,12 @@ function projectVisits(owner, changed, clock = () => performance.now()) {
       closed ||
       !project ||
       project.id !== id ||
-      owner.currentRevision() !== revision ||
-      !confirmedProject({ action: 'save', confirm: true, ...draft(project) })
+      owner.currentRevision() !== revision
     )
+      return { error: unavailable };
+    const warning = privateLinkWarning(project.title, project.body);
+    if (warning) return { error: warning };
+    if (!confirmedProject({ action: 'save', confirm: true, ...draft(project) }))
       return { error: unavailable };
     // Opening the same item again cancels its unopened link.
     for (const [key, entry] of grants)

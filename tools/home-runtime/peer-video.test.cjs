@@ -213,7 +213,7 @@ for (const route of ['direct', 'relay']) {
             }, !!relay);
             await p.goto(home.url.replace('#', '#visit:'));
             await p
-              .getByRole('dialog', { name: 'Visit another Garden' })
+              .getByRole('dialog', { name: 'Visit' })
               .waitFor();
             if (relay) {
               await click(p, 'Use a family pass');

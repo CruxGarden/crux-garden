@@ -60,6 +60,12 @@ jobs:
           source "$RUNNER_TEMP/sdk/bin/activate"
           python -m pip install aqtinstall==3.3.0 numpy==2.2.6 ninja
           aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
+      - name: Check paired Atlas addresses, history and removal of shortcuts
+        run: |
+          swiftc apps/home-ios/GardenNavigation.swift apps/home-ios/tests/AtlasNavigationCheck.swift -o "$RUNNER_TEMP/ios-atlas"
+          "$RUNNER_TEMP/ios-atlas"
+          kotlinc apps/home-android/GardenNavigation.kt apps/home-android/tests/AtlasNavigationCheck.kt -include-runtime -d "$RUNNER_TEMP/android-atlas.jar"
+          java -jar "$RUNNER_TEMP/android-atlas.jar"
       - name: Check paired light and thermostat receipts without devices
         run: |
           npm run --silent parity -- check --feature household-controls --target ios --level logic --strict

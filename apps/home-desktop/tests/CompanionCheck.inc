@@ -85,7 +85,11 @@ const auto key=[&](int code) {
 {
     auto *moodPanel=window->findChild<QObject *>("homeMoodPanel");
     if (!moodPanel || !wait([&]{return view.property("headerEnabled").toBool();}) ||
-        !call("openMood") || !wait([&]{return moodPanel->property("opened").toBool();},"open Mood")) return 154;
+        !call("openMood") || !nav.busy() || moodPanel->property("visible").toBool() ||
+        !wait([&]{return moodPanel->property("opened").toBool();},"open Mood")) return 154;
+    const auto ids=nav.destinations().value("ids").toMap();
+    const auto address=nav.addressFor(ids["mood"].toString(),ids["home"].toString(),{});
+    if (address.isEmpty() || view.property("atlasAddress").toString()!=address) return 154;
     const auto light=window->property("lightChoice");
     key(Qt::Key_Right);
     if (light==window->property("lightChoice")) return 155;

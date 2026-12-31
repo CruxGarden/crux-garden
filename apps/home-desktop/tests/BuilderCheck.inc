@@ -144,6 +144,14 @@ for (const auto &kind:QStringList{"file","website","art","music","quiz"}) {
             QNetworkAccessManager localOwner;
             localOwner.setProxy(QNetworkProxy::NoProxy);
             const auto url=files.localUrl();
+            BrowserCapture browser;
+            auto expected=url;
+            expected.setFragment("visit:"+url.fragment());
+            const auto draftAddress=address();
+            if (!press("builderConnect") || !nav.busy() || browser.count ||
+                !wait([&]{return browser.count==1;},"Connect via Builder") ||
+                browser.url!=expected || !studio->property("sharing").toBool() ||
+                address()!=draftAddress) return 189;
             QNetworkRequest endpoint(url.resolved(QUrl("/api/jam")));
             endpoint.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
             endpoint.setRawHeader("Authorization","Bearer "+url.fragment().toLatin1());
@@ -409,7 +417,9 @@ capture("Approach.png",80);
 // Create in the current Atlas pane, then return to the saved Crux. The
 // project picker only shares the saved body, never an unfinished draft.
 if (!press("atlasBrowse") || !wait([&]{return item("atlasListToggle");},"create in list") ||
-    !press("atlasNewCrux") || !wait(ready,"Builder from Atlas") || item("builderRecent0")) return 208;
+    !item("atlasNewCrux") || item("atlasNewCrux")->property("text").toString()!="New" ||
+    !press("atlasNewCrux") || !wait(ready,"Builder from Atlas") || item("builderRecent0") ||
+    studio->property("heading").toString()!="New project") return 208;
 capture("NewCrux.png",45);
 if (!press("builderNew_file")) return 208;
 if (!item("builderName")) {
@@ -479,7 +489,7 @@ const auto pinnedResult=[&] {
     const auto contents=map.property("contents");
     for (int i=0;i<contents.property("length").toInt();++i) {
         auto row=contents.property(i);
-        if (row.property("title").toString()=="Family scoreboard") return row;
+        if (row.property("id").toString()==appId) return row;
     }
     return QJSValue();
 };
@@ -498,6 +508,15 @@ map.property("openSelection").callWithInstance(map);
 if (!wait(ready,"return to player") || !press("builderGraph") ||
     !wait([&]{return !studio->property("visible").toBool() &&
         atlas->property("canStep").toBool() && address()==graftUrl;},"reveal player Graft")) return 235;
+// Follow the same edge in reverse. The app is related to Apps, not its
+// containing Garden. Back must retain the original Apps shortcut context.
+const auto reverseUrl=nav.addressFor(ids["apps"].toString(),ids["home"].toString(),{{"graftId",appId}});
+map.property("followNeighbor").callWithInstance(map,{ids["apps"].toString()});
+if (!wait([&]{return atlas->property("canStep").toBool() && address()==reverseUrl &&
+        map.property("containerRow").property("id").toString()==ids["home"].toString();},"reverse Graft") ||
+    !press("atlasBack") || !wait([&]{return atlas->property("canStep").toBool() &&
+        address()==graftUrl && map.property("containerRow").property("id").toString()==ids["library"].toString();},
+        "Back to shortcut")) return 235;
 qInfo()<<"Builder app, Graft, shelf, player and Atlas return passed";
 const auto json=QJsonDocument(QJsonObject{{"builder",made},{"app-graft",true}}).toJson(QJsonDocument::Compact);
 std::puts(json.constData());

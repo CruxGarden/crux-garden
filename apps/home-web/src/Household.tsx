@@ -1,3 +1,4 @@
+import { ToolIcon } from './ToolIcon';
 import { useTimerBell, watchCalendar } from './TimerBell';
 import { CalendarMonth, sameDay } from './CalendarMonth';
 import { GyroRequest } from './GyroRequest';
@@ -763,15 +764,15 @@ export function Household({ token, launcher }: {
         disabled={pending}
         onClick={() => open('agenda')}
       >
-        Calendar
-        <span aria-live="polite">{count ? ' · ' + count + ' due' : ''}</span>
+        <ToolIcon name="calendar" label="Calendar" />
+        <span className="tool-state" aria-live="polite">{count ? ' · ' + count + ' due' : ''}</span>
       </button>
       <button
         className="devices"
         disabled={pending}
         onClick={() => open('lights')}
       >
-        Smart Home
+        <ToolIcon name="smart" label="Smart Home" />
       </button>
       <dialog
         className="connections household"

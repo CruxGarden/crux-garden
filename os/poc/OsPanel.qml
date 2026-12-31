@@ -158,7 +158,7 @@ Item {
             Caption {
                 anchors.horizontalCenter: parent.horizontalCenter
                 font.pixelSize: 28
-                text: panel.confirmation ? panel.actions[panel.confirmation] + "?" : "Crux Garden OS"
+                text: panel.confirmation ? panel.actions[panel.confirmation] + "?" : "Device"
             }
             Caption {
                 objectName: "osVersion"

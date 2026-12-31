@@ -24,7 +24,7 @@ export function openScreen() {
     screen.opener = null;
     if (screen.opener || screen.sessionStorage.getItem('home')) throw Error();
     const doc = screen.document;
-    doc.title = 'Crux Garden call';
+    doc.title = 'Call';
     doc.documentElement.lang = 'en';
     // Reuse the already loaded Home theme. An established call can keep
     // working even when the local service is restarting.
@@ -93,7 +93,7 @@ export function Picture({ track }: { track: MediaStreamTrack }) {
   }, [track]);
   return (
     <>
-      <video ref={player} muted playsInline aria-label="Other Garden" />
+      <video ref={player} muted playsInline aria-label="Remote participant" />
       {blocked && <button onClick={play}>Show video</button>}
     </>
   );

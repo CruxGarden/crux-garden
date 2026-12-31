@@ -6,6 +6,7 @@ export type AppPage = {
     target?: number;
   }[];
 };
+export function privateLinkWarning(title: string, body: string): string | undefined;
 export function appPages(
   body: string,
 ): { pages: AppPage[]; problem?: never } | { problem: string; pages?: never };

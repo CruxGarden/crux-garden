@@ -246,6 +246,12 @@ int main(int argc, char **argv) {
     qmlRegisterType<AtlasSculpture>("Crux.Map",1,0,"AtlasSculpture");
 #endif
     setHomeName(app);
+    // Keep the storage identity stable while using a short window label.
+#ifdef HOME_GARDEN_TRIAL
+    app.setApplicationDisplayName("Atlas");
+#else
+    app.setApplicationDisplayName("Home");
+#endif
 #if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(Q_OS_LINUX)
     app.setDesktopFileName(QStringLiteral("garden.crux.Home"));
 #endif
@@ -480,7 +486,7 @@ int main(int argc, char **argv) {
     context->setContextProperty("fileMode",true);
     context->setContextProperty("fixedClock",false);
     context->setContextProperty("orbitCapture",false);
-    context->setContextProperty("gardenSample",QVariantList{QVariantMap{{"title","My Garden"},{"parent",-1},{"garden",true}}});
+    context->setContextProperty("gardenSample",QVariantList{QVariantMap{{"title","Home"},{"parent",-1},{"garden",true}}});
 #ifdef HOME_QUIT_ALERTS
     if (personal && args.filter("--check").isEmpty() && !disposable && !location.isEmpty()) {
         session.quitAlerts.connectOwner(session,args.contains("--silent"));
@@ -528,7 +534,7 @@ int main(int argc, char **argv) {
     }
 #endif
 #ifdef HOME_GARDEN_TRIAL
-    window->setTitle(QStringLiteral("Crux Garden Atlas · Test Garden"));
+    window->setTitle(QStringLiteral("Atlas · Preview"));
 #endif
 #ifdef HOME_SERVICE
     if (checkingNavigation) {

@@ -481,11 +481,14 @@ async function atlasPages(
     if (!item || !options) return item;
     // The current owner supplies both identity and canonical dimension order.
     // A wrapped note may follow a move, so rebuild from the resolved placement.
+    return { ...item, path: contextualPath(item.path, address), context };
+  }
+  function contextualPath(path, { gateId, graftId, growthId }) {
     const params = new URLSearchParams();
-    if (address.gateId) params.set('gate', address.gateId);
-    if (address.graftId) params.set('graft', address.graftId);
-    if (address.growthId) params.set('growth', address.growthId);
-    return { ...item, path: item.path.split('?')[0] + '?' + params, context };
+    if (gateId) params.set('gate', gateId);
+    if (graftId) params.set('graft', graftId);
+    if (growthId) params.set('growth', growthId);
+    return path.split('?')[0] + '?' + params;
   }
   async function nearestAncestors(parent) {
     // Keep the nearest three ancestors. Each crumb is clickable and comes
@@ -725,8 +728,29 @@ async function atlasPages(
       'SELECT src,dst,type FROM atlas_links WHERE src IN (SELECT value FROM json_each(?))',
       [[...shown.keys()]],
     );
-    for (const link of links)
-      if (shown.has(link.dst)) edges.push({ ...link, placement: false });
+    // Only return paths through visible relationships in this projection.
+    // The destination can cite an origin via Gate. Grafts work both ways.
+    const gates = new Set(), grafts = new Set();
+    for (const link of links) {
+      if (!shown.has(link.dst)) continue;
+      edges.push({ ...link, placement: false });
+      if (link.type === 'gate' && link.dst === id) gates.add(link.src);
+      if (link.type === 'graft') {
+        if (link.src === id) grafts.add(link.dst);
+        if (link.dst === id) grafts.add(link.src);
+      }
+    }
+    const parent = shown.get(id)?.parentId;
+    for (const node of nodes) {
+      if (!node.parentId || node.id === id || node.version ||
+          node.id === parent || node.parentId === id ||
+          (id === shell.ids.apps && node.pinned)) continue;
+      if (gates.has(node.id) || grafts.has(node.id))
+        node.linkedAddress = contextualPath('/garden/' + node.parentId + '/crux/' + node.id, {
+          gateId: gates.has(node.id) ? id : undefined,
+          graftId: grafts.has(node.id) ? id : undefined,
+        });
+    }
     return { nodes, edges, window: { focus: id, count, start, total, ids } };
   }
   // Files consumes the complete hit table. Atlas can read an exact count

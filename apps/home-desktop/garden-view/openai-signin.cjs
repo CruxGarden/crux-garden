@@ -274,7 +274,7 @@ function callback(hostId, client, signal, openBrowser) {
         );
         return;
       }
-      reply(200, 'Return to Crux Garden to finish signing in.');
+      reply(200, 'Return to Home to finish signing in.');
       resolve({ clientId, code, verifier, nonce, redirect: redirect.href });
     });
     server.listen({ host: '127.0.0.1', port: 0 }, () => {

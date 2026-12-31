@@ -92,7 +92,7 @@ async function saveCopy(dir, value, bytes) {
   );
   requireOk(
     !migration.inside(fs.realpathSync(dir), dest),
-    'Choose a location outside the Garden database.',
+    'Choose a location outside Home storage.',
   );
   const tmp = path.join(path.dirname(dest), '.crux-' + randomUUID());
   try {
@@ -996,7 +996,7 @@ async function openFiles(
         requireOk(
           (op === 'create' && r.canCreate) ||
             ['layout', 'prefs', 'star'].includes(op),
-          'This Crux is managed by Home.',
+          'Managed by Home.',
         );
       let focus = id,
         inverse;
@@ -1142,7 +1142,7 @@ async function openFiles(
             !hidden(dst),
         );
         for (let k = dst; k >= 0; k = rows[k].parent)
-          requireOk(k !== i, 'A Garden cannot contain itself.');
+          requireOk(k !== i, 'A folder cannot contain itself.');
         return {
           move: {
             ...scope,
@@ -1588,7 +1588,7 @@ async function openFiles(
             if (save)
               return {
                 revision,
-                error: 'Choose a new file outside Garden storage.',
+                error: 'Choose a new file outside Home storage.',
               };
           }
         }
@@ -2370,7 +2370,7 @@ async function openFiles(
           ) {
             from.pop();
             throw Error(
-              'This Garden still has items, including Trash. Kept it as a Garden.',
+              'Folder still contains items. Check Trash.',
             );
           }
           const result =
@@ -3479,7 +3479,11 @@ async function openFiles(
         }
         const branch = await atlas.branch(id || root, start);
         const focus = branch.window.focus;
-        if (exact && (focus !== id || !shell)) return { unavailable: true };
+        // An unscoped branch may default to Home. An explicit Atlas
+        // destination must resolve to the requested identity in this turn.
+        if (context && (!shell || (id && focus !== id) ||
+            (context.graft != null && context.graft !== shell.ids.apps)))
+          return { unavailable: true };
         const detail = await atlas.detail(focus);
         const result = { ...branch, detail, revision };
         if (!context || !shell || !detail) return result;
@@ -3506,19 +3510,25 @@ async function openFiles(
           const { project } = await builderProjects({
             value: { action: via ? 'launch' : 'read', id: focus },
           }, { db, scope, root, library, apps, projection, request, revision, nameOf });
-          if (project?.kind === 'app' && !project.fromConnect && !project.repair &&
+          if (project?.kind === 'app' && !project.fromConnect &&
               await atlas.visibleWithin(focus, library) &&
               (!via || await atlas.resolveAddress({ ...address, graftId: apps }) === focus)) {
-            const { pages } = require('./BuilderFormat.js').appPages(project.body);
-            if (pages) {
-              place.app = { pages, pinned: project.pinned };
-              if (via) {
-                place.graft = apps;
-                if (!exact) place.address += '?graft=' + apps;
-              }
+            // A note edit can invalidate the design without removing its Graft.
+            // Keep repair separate from runnable pages. Only Edit reads source.
+            if (project.repair) {
+              if (context.allowRepair) place.repair = { pinned: project.pinned };
+            } else {
+              const { pages } = require('./BuilderFormat.js').appPages(project.body);
+              if (pages) place.app = { pages, pinned: project.pinned };
+            }
+            if (via && (place.app || place.repair)) {
+              place.graft = apps;
+              if (!exact) place.address += '?graft=' + apps;
             }
           }
         }
+        if (context.graft != null && place.graft !== context.graft)
+          return { unavailable: true };
         return { ...result, place };
       },
       // One reviewed original, never a note, an old version or a folder.

@@ -18,7 +18,7 @@ async function openFiles(page, home) {
 
 async function waitForFiles(page) {
   // A full reload starts a new scene too. Keep the normal action timeout.
-  await page.getByRole('button', { name: 'New Garden', exact: true }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 30000 });
 }
 
 test('browser keeps the local edit across conflicts and refreshes desktop updates', async (t) => {
@@ -38,10 +38,10 @@ test('browser keeps the local edit across conflicts and refreshes desktop update
     await openFiles(page, home);
     const button = (name) =>
       page.getByRole('button', { name, exact: true }).click();
-    await button('New Garden');
+    await button('New folder');
     await page.getByLabel('Name').fill('Understory');
     await button('Save');
-    await button('New Crux');
+    await button('New note');
     await page.getByLabel('Name').fill('First light');
     await page
       .getByLabel('Note')
@@ -522,7 +522,7 @@ test('Home uses Qt surfaces for every light and weather, dialogs and control sta
           style('header .devices').backgroundColor,
           style('nav button:last-child').backgroundColor,
           style('.center h1').color,
-          style('.center p').color,
+          style('.empty-folder').color,
         ];
       });
       assert.deepEqual(
@@ -608,7 +608,7 @@ test('Home uses Qt surfaces for every light and weather, dialogs and control sta
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
   }
-  await button('New Crux').click();
+  await button('New note').click();
   assert.deepEqual(await colors(page.locator('article')), [
     rgb(snow.panel),
     rgb(snow.ink),
@@ -683,6 +683,74 @@ test('Home keeps one scene across Atlas, lighting changes and reduced motion', a
   );
 });
 
+test('Route controls label the active view and change both frames without replacing Plasma', async (t) => {
+  const root = fs.mkdtempSync(join(tmpdir(), 'home-motion-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, root);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive, reducedMotion: 'reduce', viewport: { width: 390, height: 844 },
+  });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.name));
+  await openFiles(page, home);
+  const scene = await page.locator('canvas.understory').elementHandle();
+  const button = name => page.getByRole('button', { name, exact: true });
+  await button('New note').waitFor();
+  assert.equal(await page.locator('input[type=file]:visible').count(), 0);
+  assert.doesNotMatch(await page.locator('main').innerText(), /\b(Crux(?:es)?|Gardens?)\b/i);
+  await page.evaluate(() => {
+    window.framesSeen = [];
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = update => {
+      const transition = start(update);
+      transition.ready.then(() => {
+        window.framesSeen.push(['old', 'new'].map(phase => getComputedStyle(
+          document.documentElement, '::view-transition-' + phase + '(workspace)',
+        ).animationName));
+      });
+      return transition;
+    };
+  });
+  await button('Atlas').click();
+  await button('Orbit').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.framesSeen), []);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await button('Orbit').click();
+  await page.waitForFunction(() => window.framesSeen.length);
+  assert.deepEqual(await page.evaluate(() => window.framesSeen[0]), ['depart', 'arrive']);
+  await page.mouse.move(1, 1);
+  const clipped = control => button(control).locator('.tool-label').evaluate(
+    node => getComputedStyle(node).clipPath !== 'none',
+  );
+  assert.equal(await clipped('Orbit'), false);
+  assert.equal(await clipped('Graph'), true);
+  await button('Orbit').focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await clipped('Graph'), false);
+  assert.ok(await scene.evaluate(node => node === document.querySelector('canvas.understory')));
+  for (const width of [320, 390, 768, 1024]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), String(width));
+    const hit = await button('Orbit').boundingBox();
+    assert.ok(hit.width >= 44 && hit.height >= 44);
+  }
+  await page.evaluate(() => {
+    document.startViewTransition = undefined;
+    const node = document.querySelector('[data-route-surface]');
+    window.phases = [];
+    new MutationObserver(() => window.phases.push(node.dataset.routeFrame ?? 'done'))
+      .observe(node, { attributeFilter: ['data-route-frame'] });
+  });
+  await button('Graph').click();
+  await page.waitForFunction(() => window.phases.includes('done'));
+  assert.deepEqual(await page.evaluate(() => window.phases), ['out', 'in', 'done']);
+  assert.equal(await button('Graph').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(errors, []);
+});
+
 test('Atlas Meta shows only owner media types, local dates and a bounded folder preview', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-atlas-meta-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -748,7 +816,7 @@ test('Atlas Meta shows only owner media types, local dates and a bounded folder 
     const { detail } = await (await response).json();
     assert.equal(detail.title, title);
     await atlas.getByRole('heading', { name: title, exact: true }).waitFor();
-    await atlas.getByRole('button', { name: 'Meta', exact: true }).click();
+    await atlas.getByRole('button', { name: 'Details', exact: true }).click();
     await facts.waitFor();
     return detail;
   };
@@ -793,7 +861,7 @@ test('Atlas Meta shows only owner media types, local dates and a bounded folder 
   await page.route('**/api/atlas*', (route) => route.fulfill({ status: 401 }));
   await row('Breeze.wav').click();
   await page
-    .getByText('Open this page again from Files in Crux Garden Home.')
+    .getByText('Reopen from Files on Home.')
     .waitFor();
   assert.equal(await page.locator('.facts').count(), 0);
 });
@@ -842,7 +910,7 @@ test('Atlas restores filtered groups, current metadata and Files history without
   await button('2D').click();
   await target.click();
   await atlas.getByRole('heading', { name: 'Trail 7' }).waitFor();
-  await button('Meta').click();
+  await button('Details').click();
   await button('Open in Files').click();
   await page.getByText('Moorland bloom 7', { exact: true }).waitFor();
   assert.equal(await search.inputValue(), '');
@@ -942,18 +1010,18 @@ test('Files and Atlas follow the right parent of same-name matches and restore t
   const branches = await files.getByRole('button', { name: 'Forward', exact: true }).count();
   assert.equal(branches, 0);
   await button('Atlas').click();
-  await button('Meta').click();
+  await button('Details').click();
   const atlas = page.getByRole('region', { name: 'Atlas' });
   await atlas.getByRole('button', { name: 'East', exact: true }).click();
   await atlas.getByRole('heading', { name: 'East', exact: true }).waitFor();
   await atlas.getByRole('button', { name: 'Back' }).click();
   await atlas.getByRole('heading', { name: 'Estuary' }).waitFor();
-  assert.equal(await button('Meta').getAttribute('aria-pressed'), 'true');
+  assert.equal(await button('Details').getAttribute('aria-pressed'), 'true');
   await travel(atlas, 'Forward');
   await atlas.getByRole('heading', { name: 'East', exact: true }).waitFor();
   await travel(atlas, 'Back');
   await atlas.getByRole('heading', { name: 'Estuary' }).waitFor();
-  const meta = await button('Meta').getAttribute('aria-pressed');
+  const meta = await button('Details').getAttribute('aria-pressed');
   await page.goBack();
   await match('West').waitFor();
   t.diagnostic('FILES_UI ' + JSON.stringify({ 'local-trail': [returned === parents[1], branches, meta, await search.inputValue()] }));
@@ -1018,7 +1086,7 @@ test('interrupted Home reads retry in place without replaying writes or showing 
   const press = (name) =>
     page.getByRole('button', { name, exact: true }).click();
   await page.goto(home.url);
-  await press('New Crux');
+  await press('New note');
   await page.getByLabel('Name').fill('Evening');
   await page.getByLabel('Note').fill('Still water');
   await press('Save');
@@ -1121,7 +1189,7 @@ test('interrupted Home reads retry in place without replaying writes or showing 
   assert.deepEqual(writes, ['/api/shelf']);
   await page.route('**/api/shelf*', (r) => r.fulfill({ status: 401 }));
   await page
-    .getByText('Open this page again from Files in Crux Garden Home.')
+    .getByText('Reopen from Files on Home.')
     .waitFor();
   assert.equal(await page.getByText('Still water', { exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Devices' }).count(), 0);
@@ -3363,7 +3431,7 @@ test('Files preview plays verified local audio and video only on request', async
   await press('Close player');
   await press('Frame.webm');
   await press('Atlas');
-  await press('Meta');
+  await press('Details');
   await press('Load video');
   await page.waitForFunction(
     () => document.querySelector('.atlas video')?.readyState >= 2,
@@ -3432,7 +3500,7 @@ test('Files preview shows inert code and small images in Files and Atlas Meta', 
   assert.equal(await preview.textContent(), code);
   assert.equal(await preview.locator('*').count(), 0);
   await press('Atlas');
-  await press('Meta');
+  await press('Details');
   const inert = (await page.locator('.atlas pre').textContent()) === code;
   assert.equal(inert, true);
   await press('Open in Files');
@@ -3491,7 +3559,7 @@ test('Files history reverses saved changes, preserves typing undo and stops at a
   });
   const button = (name) => page.getByRole('button', { name, exact: true });
   await openFiles(page, home);
-  await button('New Crux').click();
+  await button('New note').click();
   await page.getByLabel('Name').fill('Leaf');
   await page.getByLabel('Note').fill('First verse');
   await button('Save').click();
@@ -4430,13 +4498,13 @@ test('Files saves a verified note copy from search and cancels stale downloads',
   const text =
     'First line\n🌱 A garden in 雨\n<script>throw Error()</script>\n';
   await openFiles(page, home);
-  await button('New Crux').click();
+  await button('New note').click();
   await page.getByLabel('Name').fill('Garden sketch.html');
   await page.getByLabel('Note').fill(text);
   await button('Save').click();
   await button('Edit note').waitFor();
 
-  await button('New Crux').click();
+  await button('New note').click();
   await page.getByLabel('Name').fill('Empty.txt');
   await button('Save').click();
   await page.getByText('Empty note').waitFor();
@@ -4518,7 +4586,7 @@ test('Files saves a verified note copy from search and cancels stale downloads',
   await page.route(explicit, (route) => route.fulfill({ status: 401 }));
   await copy.click();
   await page
-    .getByText('Open this page again from Files in Crux Garden Home.')
+    .getByText('Reopen from Files on Home.')
     .waitFor();
   assert.equal(await copy.count(), 0);
   assert.equal(await page.locator('article .note').count(), 0);
@@ -4548,7 +4616,7 @@ test('Atlas saves, compares and restores a note through the local Home browser',
   await page.getByRole('button', { name: 'Atlas', exact: true }).waitFor({ timeout: 30000 });
   await click('Evening');
   await click('Atlas');
-  await click('Meta');
+  await click('Details');
   await click('Save version');
   await page.getByLabel('Version name').fill('Before dinner');
   await click('Save version');

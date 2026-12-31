@@ -1,3 +1,4 @@
+import { ToolIcon } from './ToolIcon';
 import { expiredMessage, useHomeRead } from './useHomeRead';
 import { ApplianceReview } from './ApplianceReview';
 import { useEffect, useRef, useState } from 'react';
@@ -175,7 +176,7 @@ export function Connections({
   return (
     <>
       <button className="devices" disabled={busy} onClick={open}>
-        Devices
+        <ToolIcon name="devices" label="Devices" />
       </button>
       <dialog
         ref={panel}
@@ -785,7 +786,7 @@ export function Trash({
           dialog.current?.showModal();
         }}
       >
-        Trash
+        <ToolIcon name="trash" label="Trash" />
       </button>
       <dialog
         ref={dialog}

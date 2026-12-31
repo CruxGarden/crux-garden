@@ -208,7 +208,7 @@ C.Popup {
             if (client==="kiwix") return "Start Kiwix Serve with a ZIM archive on port 8080, then try again."
             return "Couldn’t find "+labels[client]+" in the usual installation locations."
         }
-        if (status==="opened") return "Switch back to Crux Garden to return here."
+        if (status==="opened") return "Return to Home."
         if (store) return (television ? "Scan with your phone" : "Opens in your browser") +
             "  ·  " + (client==="gog" ? "gog.com" : "gog.com/account")
         if (listing && tvReady && tvGames.count>tvGames.pageSize && tvGames.currentIndex>=0)

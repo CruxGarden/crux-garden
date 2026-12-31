@@ -107,14 +107,15 @@ FocusScope {
                 model:shell.signalArt ? 135 : 0
                 Rectangle { width:960; height:1; required property int index; y:index*4; color:Qt.alpha(shell.ink,.24) }
             }
-            Type { x:54; y:45; text:"CG    /    "+shell.label.toUpperCase(); color:shell.light; font.bold:true; font.letterSpacing:3 }
+            Type { x:54; y:45; text:shell.label.toUpperCase(); color:shell.light; font.bold:true; font.letterSpacing:3 }
             Repeater {
                 model:3
                 Type {
                     required property int index
                     x:47+(index===0 ? -4 : index===1 ? 5 : 0)
-                    y:112+(index===0 ? 2 : 0)
-                    text:"CRUX\nGARDEN"; font.family:shell.sans; font.weight:Font.Black
+                    y:152+(index===0 ? 2 : 0)
+                    width:490; fontSizeMode:Text.HorizontalFit; minimumPixelSize:44
+                    text:shell.commands[shell.cursor].toUpperCase(); font.family:shell.sans; font.weight:Font.Black
                     font.pixelSize:98; font.letterSpacing:-5; lineHeight:.86
                     color:[shell.light,"#ff316a",shell.paper][index]
                     id:band
@@ -132,7 +133,7 @@ FocusScope {
                 model:[0,1,2]
                 Rule { required property int index; x:48+index*47; y:202+index*3; width:[182,354,271][index]; height:3; color:index===0?shell.ink:shell.light }
             }
-            Type { x:54; y:363; text:"CH  "+shell.number+"   /   0"+(shell.cursor+1)+"   "+shell.commands[shell.cursor].toUpperCase(); font.letterSpacing:2 }
+            Type { x:54; y:363; text:"CH  "+shell.number+"   /   0"+(shell.cursor+1); font.letterSpacing:2 }
             Repeater {
                 model:7
                 Rule { required property int index; x:55+index*40; y:395; width:36; height:index===shell.cursor?9:2 }
@@ -175,18 +176,16 @@ FocusScope {
                 }
             }
             Rectangle {
-                x:35; y:34; width:265; height:shell.chart?130:75
+                x:35; y:34; width:265; height:shell.chart?90:50
                 color:Qt.alpha(shell.ink,.91)
-                Type { x:16; y:10; text:"Crux Garden"; font.family:shell.chart?shell.book:shell.mono; font.pixelSize:31; font.bold:shell.map }
-                Type { x:17; y:52; text:shell.label.toUpperCase()+"  /  "+shell.number; color:shell.light; font.pixelSize:12; font.letterSpacing:1 }
-                Type { x:17; y:90; visible:shell.chart; text:"✦   "+shell.commands[shell.cursor]; font.family:shell.book; font.italic:true; font.pixelSize:21 }
+                Type { x:17; y:16; text:shell.label.toUpperCase()+"  /  "+shell.number; color:shell.light; font.pixelSize:12; font.letterSpacing:1 }
+                Type { x:17; y:41; visible:shell.chart; text:"✦   "+shell.commands[shell.cursor]; font.family:shell.book; font.italic:true; font.pixelSize:21 }
             }
             Type { x:806; y:468; text:shell.chart?"✦   N   ✦":"N ↑  /  1 km"; font.bold:true }
         }
         Item {
             anchors.fill:parent; visible:shell.radio
-            Type { x:46; y:45; text:"Crux Garden"; font.family:shell.book; font.italic:true; font.pixelSize:37 }
-            Type { x:48; y:93; text:"STEREO    /    "+shell.label.toUpperCase(); color:shell.light; font.letterSpacing:3 }
+            Type { x:48; y:49; text:"STEREO    /    "+shell.label.toUpperCase(); color:shell.light; font.letterSpacing:3 }
             Rectangle {
                 x:36; y:276; width:888; height:223; radius:12
                 border.color:Qt.alpha(shell.light,.65)
@@ -225,7 +224,7 @@ FocusScope {
                 Rule { x:34; height:parent.height; width:1; color:"#b66d58" }
                 Repeater { model:12; Rectangle { required property int index; x:8; y:15+40*index; width:12; height:12; radius:6; color:shell.ink } }
                 Type { x:53; y:25; text:"FIG. "+shell.number+"   /   "+shell.label.toUpperCase(); color:shell.ink; font.pixelSize:12; font.letterSpacing:1 }
-                Type { x:51; y:54; text:"Crux Garden"; font.pixelSize:46; font.family:shell.book; font.italic:true; color:shell.ink }
+                Type { x:51; y:54; text:shell.commands[shell.cursor]; font.pixelSize:46; font.family:shell.book; font.italic:true; color:shell.ink }
                 Rule { x:53; y:118; width:295; height:2; color:shell.ink }
             }
         }
@@ -237,7 +236,7 @@ FocusScope {
                 width:352; height:468; radius:31; color:Qt.lighter(shell.ink,1.8); border.width:3; border.color:shell.ink
                 Rectangle {
                     x:20; y:21; width:312; height:342; radius:9; color:shell.light; border.width:11; border.color:shell.ink
-                    Type { x:28;y:25;text:"CRUX GARDEN"; font.pixelSize:27; font.bold:true; color:shell.ink; font.letterSpacing:2 }
+                    Type { x:28;y:25;text:shell.commands[shell.cursor].toUpperCase(); font.pixelSize:27; font.bold:true; color:shell.ink; font.letterSpacing:2 }
                     Type { x:244;y:32;text:"▮▮▮"; color:shell.ink }
                     Rule { x:28;y:61; width:256; height:3; color:shell.ink }
                 }
@@ -255,14 +254,14 @@ FocusScope {
                 radius:170; color:Qt.alpha(shell.ink,.82); border.color:shell.light
                 Rectangle { anchors.fill:parent; anchors.margins:8; radius:168; color:"transparent"; border.color:Qt.alpha(shell.light,.52) }
                 Type { y:30; anchors.horizontalCenter:parent.horizontalCenter; text:"✧"; font.pixelSize:42; color:shell.light }
-                Type { y:82; anchors.horizontalCenter:parent.horizontalCenter; text:"Crux Garden"; font.family:shell.book; font.pixelSize:40 }
+                Type { y:82; anchors.horizontalCenter:parent.horizontalCenter; text:shell.commands[shell.cursor]; font.family:shell.book; font.pixelSize:40 }
                 Type { y:137; anchors.horizontalCenter:parent.horizontalCenter; text:shell.label.toUpperCase(); font.letterSpacing:4; color:shell.light }
                 Type { y:439; anchors.horizontalCenter:parent.horizontalCenter; text:shell.number; font.family:shell.book; color:shell.light }
             }
         }
         Item {
             visible:shell.pop; anchors.fill:parent
-            Type { x:58; y:95; rotation:-7; text:"Crux\nGarden"; font.family:shell.sans; font.weight:Font.Black; font.pixelSize:99; lineHeight:.90; font.letterSpacing:-6; style:Text.Outline; styleColor:shell.ink }
+            Type { x:58; y:151; width:410; fontSizeMode:Text.HorizontalFit; minimumPixelSize:44; rotation:-7; text:shell.commands[shell.cursor]; font.family:shell.sans; font.weight:Font.Black; font.pixelSize:99; lineHeight:.90; font.letterSpacing:-6; style:Text.Outline; styleColor:shell.ink }
             Rectangle { x:78;y:358;width:223;height:49;radius:26;rotation:5;color:shell.light;border.width:2;border.color:shell.ink
                 Type {anchors.centerIn:parent;text:"✿   "+shell.label.toUpperCase();font.pixelSize:17;font.bold:true;color:shell.ink}
             }
@@ -270,7 +269,7 @@ FocusScope {
         Item {
             visible:shell.typeArt; anchors.fill:parent
             Type { x:46; y:35; text:shell.label.toUpperCase()+"   /   "+shell.number; font.bold:true; font.letterSpacing:3 }
-            Type { x:39; y:130; text:"Crux\nGarden."; font.family:shell.sans; font.pixelSize:113; font.weight:Font.Black; font.letterSpacing:-7; lineHeight:.89 }
+            Type { x:39; y:174; width:455; fontSizeMode:Text.HorizontalFit; minimumPixelSize:44; text:shell.commands[shell.cursor]; font.family:shell.sans; font.pixelSize:113; font.weight:Font.Black; font.letterSpacing:-7; lineHeight:.89 }
             Rule { x:47; y:425; height:6; width:443 }
             Type { x:48; y:453; text:"0"+(shell.cursor+1)+"   /   07"; font.bold:true; font.pixelSize:16 }
         }

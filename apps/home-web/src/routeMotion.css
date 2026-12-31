@@ -1,0 +1,29 @@
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    view-transition-name: none;
+    --route-duration: 260ms;
+    --route-curve: cubic-bezier(0.22, 0.68, 0.32, 1);
+  }
+  [data-route-surface] { view-transition-name: workspace; }
+  ::view-transition { pointer-events: none; }
+  ::view-transition-group(workspace) {
+    animation-duration: var(--route-duration);
+    animation-timing-function: var(--route-curve);
+  }
+  ::view-transition-old(workspace) {
+    animation: depart var(--route-duration) var(--route-curve) both;
+  }
+  ::view-transition-new(workspace) {
+    animation: arrive var(--route-duration) var(--route-curve) both;
+  }
+  @keyframes depart {
+    to { opacity: 0; transform: translateY(-0.45rem); }
+  }
+  [data-route-frame=out] {
+    animation: depart calc(var(--route-duration) / 2) var(--route-curve) both;
+    pointer-events: none;
+  }
+  [data-route-frame=in] {
+    animation: arrive calc(var(--route-duration) / 2) var(--route-curve) both;
+  }
+}

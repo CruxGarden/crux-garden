@@ -79,7 +79,7 @@ C.Popup {
                 width:parent.width
                 leftPadding:12*guide.unit; rightPadding:12*guide.unit
                 font.pixelSize:guide.host.sky.topicTitle*guide.unit
-                text:"Welcome to Crux Garden"
+                text:"Welcome"
             }
             Line {
                 width:parent.width

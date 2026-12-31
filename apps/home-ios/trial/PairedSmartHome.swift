@@ -613,7 +613,7 @@ struct PairedSmartHome: View {
   var body: some View {
     VStack(spacing: 12) {
       HStack {
-        Button { clear(); dismiss() } label: { Text("Done").padding(.horizontal, 8) }
+        Button { clear(); dismiss() } label: { ToolbarIcon("Done", "xmark") }
         Spacer()
         if busy { ProgressView() }
         if !asking, devices?.canAsk == true {
@@ -622,8 +622,8 @@ struct PairedSmartHome: View {
           }.disabled(busy)
         }
         Button { send() } label: {
-          Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
-        }.accessibilityLabel("Refresh Smart Home").disabled(busy)
+          ToolbarIcon("Refresh Smart Home", "arrow.clockwise")
+        }.disabled(busy)
       }.buttonStyle(PlasmaButton(style: style, compact: true))
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 16) {

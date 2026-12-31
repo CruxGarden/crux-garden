@@ -42,7 +42,7 @@ internal abstract class HouseholdPanel(
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         setPadding(dp(8), dp(8), dp(8), dp(8))
     }
-    protected val refresh = control("Refresh") { refreshData() }
+    protected val refresh = control("Refresh") { refreshData() }.apply { asToolbarIcon("Refresh", "↻") }
     protected val panel = LinearLayout(host)
 
     init {
@@ -57,9 +57,9 @@ internal abstract class HouseholdPanel(
         panel.addView(LinearLayout(host).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(label(title, 23), weight())
-            addView(refresh)
+            addView(refresh, dp(48), dp(48))
             addView(Space(host), dp(5), 1)
-            addView(control("Close", close))
+            addView(control("Close", close).apply { asToolbarIcon("Close", "×") }, dp(48), dp(48))
         }, full, wrap)
         panel.addView(Space(host), full, dp(12))
     }

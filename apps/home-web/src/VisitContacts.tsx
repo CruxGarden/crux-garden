@@ -435,7 +435,7 @@ export function VisitRequest({
       (document.hidden || !document.hasFocus())
     ) {
       try {
-        alert = new Notification('Crux Garden', {
+        alert = new Notification('Visit', {
           body: 'A visit request is waiting.',
           silent: true,
         });
@@ -644,7 +644,7 @@ export function VisitRequest({
               : native === 'selected'
                 ? 'Open Apps → Visit family in Home.'
                 : native === 'tv'
-                  ? 'Your Crux Garden TV is linked.'
+                  ? 'TV linked.'
                   : 'TV browser connected.'}
         </p>
       ) : (

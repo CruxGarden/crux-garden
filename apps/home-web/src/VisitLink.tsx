@@ -329,7 +329,7 @@ export function VisitLink({
         )}
         {children}
         <button type="button" onClick={() => begin('hosts')}>
-          {allow ? 'Use a Crux Garden TV' : 'Set up TV before call'}
+          {allow ? 'Use a TV' : 'Set up TV before call'}
         </button>
       </>
     );

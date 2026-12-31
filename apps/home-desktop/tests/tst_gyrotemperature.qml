@@ -136,7 +136,7 @@ Item {
                 desktop.chatReply({id:connect.id,done:true,connected:true,cloud:true})
                 tryCompare(sheet,"visible",false)
                 verify(chat.active && !chat.apiSession)
-                compare(findChild(chat,"gyroModel").text,"Crux Garden AI")
+                compare(findChild(chat,"gyroModel").text,"Included AI")
                 root.topic={id:"topic",name:"Private",revision:"1",turns:["Hi","Hello"]}
                 chat.send(root.topic,"More?")
                 tryCompare(sheet,"opened",true)

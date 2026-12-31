@@ -90,6 +90,16 @@ def capture_frame(*, png=False):
     raise RuntimeError('Could not capture a complete Android display frame')
 
 
+def has_label(nodes, label):
+    # Only icon controls may satisfy these waits through their accessibility
+    # names. Keep exact visible-text checks for content and permissions.
+    return any(n.get('text') == label or (
+        label in {'Search', 'Go to', 'Via Apps', 'Run app', 'Refresh', 'Close', 'History',
+                  'Files', 'Graph', 'Details', 'Orbit', 'Browse', 'Atlas'}
+        and n.get('content-desc') == label and n.get('clickable') == 'true'
+        and n.get('enabled') == 'true') for n in nodes)
+
+
 def wait_for_screen(name, heading, context, *, timeout=15):
     # The editor can remain visible while Home commits a change. Require both
     # observations together in the new view. Never tap Save a second time.
@@ -97,8 +107,7 @@ def wait_for_screen(name, heading, context, *, timeout=15):
     while True:
         time.sleep(.45)
         nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
-        texts = {n['text'] for n in nodes}
-        if heading in texts and context in texts:
+        if has_label(nodes, heading) and has_label(nodes, context):
             return nodes
         if time.monotonic() >= deadline:
             # Even failed runs must keep drafts and pairing data out of logs.
@@ -127,14 +136,14 @@ def check(out):
         raise RuntimeError('Could not install fixture')
     call('shell', 'am', 'start', '-W', '-n', PACKAGE + '/garden.crux.home.GardenTrial')
     time.sleep(1)
-    tree = screen('home', 'My Garden', 'Files')
+    tree = screen('home', 'Home', 'Files')
     if runtime := os.environ.get('GARDEN_PAIRED_RUNTIME'):
         connected(runtime, screen)
         return
     tap('Films')
-    tree = screen('films', 'Films', 'My Garden')
+    tree = screen('films', 'Films', 'Home')
     film = 'Across the Stillwater'
-    location = 'My Garden   ›   Films'
+    location = 'Home   ›   Films'
     tap(film)
     tree = screen('film', film, location)
     tap('Open')
@@ -143,8 +152,9 @@ def check(out):
     tree = screen('return', film, location)
     tap('Atlas')
     tree = screen('atlas', film, location)
-    tap('Meta')
+    tap('Details')
     tree = screen('meta', film, location)
+    require_selected('Details')
     if not any(n['text'] == 'Film' for n in tree):
         raise ValueError('Incorrect Atlas metadata')
     tap('Graph')
@@ -168,7 +178,7 @@ def check(out):
     if position(tree) != (x,y):
         raise ValueError('Reset moved the starting pearl')
     tap('Tidal Forms')
-    tree = screen('score', 'Tidal Forms', 'My Garden   ›   Music')
+    tree = screen('score', 'Tidal Forms', 'Home   ›   Music')
     require_selected('Tidal Forms')
     call('shell', 'input', 'keyevent', 'BACK')
     tree = screen('restored', film, location)
@@ -187,24 +197,24 @@ def check(out):
     tap('Browse')
     action('File actions')
     action('Move to')
-    action('My Garden › Music')
-    tree = screen('moved',film,'My Garden   ›   Music')
+    action('Home › Music')
+    tree = screen('moved',film,'Home   ›   Music')
     tap('File actions')
     action('Move to Trash')
     action('Move to Trash')
-    tree = screen('trashed','Music','My Garden')
+    tree = screen('trashed','Music','Home')
     tap('File actions')
     action('Restore')
-    action('My Garden › Music › ' + film)
-    tree = screen('recovered',film,'My Garden   ›   Music')
+    action('Home › Music › ' + film)
+    tree = screen('recovered',film,'Home   ›   Music')
     tap('File actions')
     action('Tags')
     action('Tags, separated by commas')
     call('shell','input','text','dawn')
     action('Save')
     action('Atlas')
-    action('Meta')
-    tree = screen('tagged',film,'My Garden   ›   Music')
+    action('Details')
+    tree = screen('tagged',film,'Home   ›   Music')
     if not any(n['text'] == '#dawn' for n in tree):
         raise ValueError('Tag missing after restore')
     print('Compact Garden navigation passed on Android API', call('shell', 'getprop', 'ro.build.version.sdk'))
@@ -273,7 +283,7 @@ def connected(runtime, screen):
         deadline = time.monotonic() + 35
         while time.monotonic() < deadline:
             nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
-            if any(n['text'] == label for n in nodes):
+            if has_label(nodes, label):
                 return nodes
             time.sleep(.4)
         raise ValueError(f'Missing {label}')
@@ -385,7 +395,7 @@ def connected(runtime, screen):
             nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
             # A missing view or an interrupted Files connection is not evidence
             # of a hidden count. Wait for the requested tab in the linked Library.
-            if (any(n['text'] == mode and n['selected'] == 'true' for n in nodes)
+            if (any(n['content-desc'] == mode and n['selected'] == 'true' for n in nodes)
                     and any(n['text'] == 'Library' for n in nodes)
                     and any(n['content-desc'] == 'Home options' and n['enabled'] == 'true' for n in nodes)):
                 if any(n['text'] in ('Due fern', 'Due moss', 'Later seed') for n in nodes):
@@ -607,12 +617,12 @@ def connected(runtime, screen):
 
         # The owner revokes this reader while the Atlas detail query is in flight.
         owner.step('inspect')
-        action('Meta')
+        action('Details')
         inspection_hidden = revoked('inspection-denied')
         action('Pair again')
         fresh_pair('history', 'new-reader')
         action('Dewdrop')
-        action('Meta')
+        action('Details')
         screen('before-history', 'Dewdrop', 'Open in Files')
         owner.step('revoke-history')
         action('Back')
@@ -700,7 +710,7 @@ def connected(runtime, screen):
             action('Forward', wait_for_text('Phone settings'))
             action('Back', wait_for_text('Ask about a timer'))
             wait_for_text('Phone settings')
-            for name in ('Graph', 'Go to', 'Home', 'Gyro', 'Meta', 'Ask about a timer'):
+            for name in ('Graph', 'Go to', 'Home', 'Gyro', 'Details', 'Ask about a timer'):
                 action(name, wait_for_text(name))
                 time.sleep(.5)
             action('Cancel', wait_for_text('Timer request'))
@@ -787,7 +797,7 @@ def connected(runtime, screen):
                 gyro = wait_for_text('Ask about Smart Home')
                 if visit_number == 0:
                     action('Forward', gyro)
-            for name in ('Graph', 'Go to', 'Apps', 'Go to', 'Night sky', 'Meta', 'Run app'):
+            for name in ('Graph', 'Go to', 'Apps', 'Go to', 'Night sky', 'Details', 'Run app'):
                 action(name,wait_for_text(name))
                 time.sleep(.5)
             action('Increase Stars',wait_for_text('Stars'))
@@ -919,10 +929,10 @@ def connected(runtime, screen):
                     time.sleep(.3)
             check_photo()
             action('Close', wait_for_text('Leaf.png'))
-            action('Meta', wait_for_text('Meta'))
+            action('Details', wait_for_text('Details'))
             meta = wait_for_text('Open in Files')
             if photo_visible(meta):
-                raise ValueError('Photo was carried into Meta')
+                raise ValueError('Photo was carried into Details')
             owner.step('at-meta')
             action('Preview', wait_for_text('Preview'))
             check_photo()
@@ -1117,10 +1127,10 @@ def connected(runtime, screen):
             action(choice)
             action('Close')
             files_count = calendar_badge('Files', True)
-            action('Meta')
-            atlas_count = calendar_badge('Meta', True)
+            action('Details')
+            atlas_count = calendar_badge('Details', True)
             owner.step('count-revoke')
-            hidden_count = calendar_badge('Meta', False)
+            hidden_count = calendar_badge('Details', False)
             owner.step('count-restore')
             action('Files')
             calendar_badge('Files', False)
@@ -1390,13 +1400,13 @@ def connected(runtime, screen):
         action('Graph')
         action('Next group')
         action('Trail 7')
-        action('Meta')
+        action('Details')
         details = screen('atlas-detail','Trail 7','Created')
         if not any(n['content-desc']=='Browse Library in Atlas' for n in details):
-            raise ValueError('Meta is missing a folder in the authorized trail')
+            raise ValueError('Details is missing a folder in the authorized trail')
         action('Browse Observatory in Atlas')
         screen('atlas-parent-graph','Observatory','Trail 1')
-        action('Meta')
+        action('Details')
         screen('atlas-parent-detail','Contents','98')
         action('Back')
         screen('connection','Trail 7','Observatory')
@@ -1441,15 +1451,15 @@ def connected(runtime, screen):
             raise ValueError('No Forward history after Back')
         replay_note()
         action('Graph')
-        screen('graph','Dewdrop','Meta')
-        action('Meta')
+        screen('graph','Dewdrop','Details')
+        action('Details')
         screen('meta','Dewdrop','Note')
         action('Open in Files')
         action('File options')
         action('Move')
         action('Observatory')
         action('Move here')
-        action('Meta')
+        action('Details')
         screen('moved','Dewdrop','Observatory')
         action('Open in Files')
         action('File options')
@@ -1486,7 +1496,7 @@ def connected(runtime, screen):
         if pearl(screen('reset','#dawn','Dewdrop')) != initial:
             raise ValueError('Reset did not frame the tag')
         action('Dewdrop')
-        action('Meta')
+        action('Details')
         screen('tag-member','Dewdrop','Library')
         action('Open in Files')
         screen('from-tag','Dewdrop','forestGolden')

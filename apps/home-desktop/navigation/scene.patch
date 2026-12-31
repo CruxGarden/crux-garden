@@ -5,6 +5,15 @@
 +import QtQuick.Controls as Controls
  import QtCore
  import Crux.Plasma 1.0
+@@ -12,7 +13,7 @@
+     maximumWidth: controlled ? 960 : 16384
+     maximumHeight: controlled ? 540 : 16384
+     visible: !television
+-    title: "Crux Garden Home"
++    title: "Home"
+     readonly property var tokens: catalog.mood
+     readonly property var sw: Palette.swatches[1]
+     readonly property var sky: Palette.daylight
 @@ -88,6 +89,8 @@
      property int detailIndex: 0
      onCustomizingChanged: {
@@ -255,7 +264,7 @@
 +            gardenNav.change(false,nameInput.text)
 +            close()
 +        }
-+        Label { text: "New Garden"; font.pixelSize: win.sky.coverSize }
++        Label { text: "New folder"; font.pixelSize: win.sky.coverSize }
 +        Rectangle {
 +            y: 43; width: parent.width; height: 42; radius: height/2; color: win.finishColors.inset
 +            TextInput {
@@ -263,8 +272,8 @@
 +                leftPadding: 16; rightPadding: 16; maximumLength: 80; clip: true
 +                color: win.ink; selectionColor: win.finishColors.nightSelection; selectedTextColor: win.ink
 +                font.family: outfitFamily; font.pixelSize: win.sky.railLabelSize
-+                Accessible.name: "Garden name"; onAccepted: naming.submit()
-+                Label { x: 16; anchors.verticalCenter: parent.verticalCenter; visible: !nameInput.text; text: "Garden name"; color: win.finishColors.nightAccent }
++                Accessible.name: "Folder name"; onAccepted: naming.submit()
++                Label { x: 16; anchors.verticalCenter: parent.verticalCenter; visible: !nameInput.text; text: "Folder name"; color: win.finishColors.nightAccent }
 +            }
 +        }
 +        Row {
@@ -303,7 +312,7 @@
 +            Row {
 +                id: actions
 +                anchors.right: parent.right; spacing: 8
-+                NavAction { text: "New Garden"; visible: !destinations.detail && destinations.page.status==="ready"; onTriggered: win.newGarden() }
++                NavAction { text: "New folder"; visible: !destinations.detail && destinations.page.status==="ready"; onTriggered: win.newGarden() }
 +                NavAction { text: "Up"; visible: !!destinations.page.up || !!destinations.page.chooseUp; onTriggered: gardenNav.up() }
 +                NavAction { text: "Next"; visible: !!destinations.page.next; onTriggered: gardenNav.nextPage() }
 +                NavAction { text: "Forward"; visible: win.linked && gardenNav.canForward; onTriggered: gardenNav.forward() }
@@ -333,7 +342,7 @@
 +                }
 +                Label {
 +                    x: tile.index===0 ? 34 : 20; y: tile.index===0 ? 56 : 71
-+                    text: tile.card.sample>=0 ? win.examples[tile.card.sample][1].toUpperCase() : tile.card.kind==="garden" ? "GARDEN" : "CRUX"
++                    text: tile.card.sample>=0 ? win.examples[tile.card.sample][1].toUpperCase() : tile.card.kind==="garden" ? "FOLDER" : "FILE"
 +                    color: win.sw[5]; font.pixelSize: win.sky.eventTimeSize
 +                    font.letterSpacing: win.sky.coverTracking
 +                }
@@ -362,7 +371,7 @@
 +            }
 +            Label {
 +                x: 34; y: parent.height/2-56
-+                text: destinations.example ? destinations.example[1].toUpperCase() : destinations.detail ? "CRUX" : "EMPTY GARDEN"
++                text: destinations.example ? destinations.example[1].toUpperCase() : destinations.detail ? "FILE" : "EMPTY FOLDER"
 +                color: win.sw[5]; font.pixelSize: win.sky.eventTimeSize; font.letterSpacing: win.sky.featureTracking
 +            }
 +            Label {
@@ -372,7 +381,7 @@
 +            }
 +            Label {
 +                x: 34; y: parent.height/2+33
-+                text: destinations.example ? destinations.example[2] : destinations.detail ? "" : "New Gardens and creations will appear here."
++                text: destinations.example ? destinations.example[2] : destinations.detail ? "" : ""
 +            }
 +        }
 +    }
@@ -439,6 +448,15 @@
 +            onClicked: win.showSection(index)
          }
      }
+@@ -1666,7 +1900,7 @@
+         cursorShape: Qt.PointingHandCursor
+         onClicked: win.muted=!win.muted
+         Accessible.role: Accessible.Button
+-        Accessible.name: win.muted ? "Unmute garden" : "Mute garden"
++        Accessible.name: win.muted ? "Unmute audio" : "Mute audio"
+     }
+
+     MouseArea {
 @@ -1707,9 +1941,14 @@
      }
      MouseArea {

@@ -288,7 +288,7 @@ jobs:
       - name: Check shared controls, keyboard focus, PDF pages and Wi-Fi navigation
         if: runner.os == 'macOS'
         run: |
-          cmake --build build --target home-pdf-check home-alerts-check home-quit-alerts-check check-companions
+          cmake --build build --target home-pdf-check home-alerts-check home-quit-alerts-check check-companions check-routes
           build/home-quit-alerts-check
           QT_QPA_PLATFORM=offscreen build/home-pdf-check
           mkdir "$RUNNER_TEMP/frost-test"

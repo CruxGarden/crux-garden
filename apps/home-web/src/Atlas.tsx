@@ -1,3 +1,5 @@
+import { changeRoute } from './routeMotion';
+import { ToolIcon } from './ToolIcon';
 import { Companion } from './Companion';
 import { DestinationPicker, LinkName, type Target } from './NoteLinks';
 import { AtlasAppEditor } from './AtlasAppEditor';
@@ -8,15 +10,23 @@ import { NoteVersions } from './NoteVersions';
 import { AppPlayer } from './AppPlayer';
 import type { AppPage } from '../../home-desktop/garden-view/BuilderFormat.js';
 import { OriginalPreview } from './OriginalPreview';
-import type { Projection } from './navigation';
+import {
+  changeDimension,
+  matchesVisit,
+  versionAddress,
+  type Projection,
+} from './navigation';
 import { Neighborhood } from './Neighborhood';
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { unavailableAddress, useHomeRead } from './useHomeRead';
+
+const viewIcons = { Graph: 'graph', Orbit: 'orbit', Meta: 'meta', Browse: 'browse' } as const;
 
 type Node = PlasmaItem & {
   id: string;
   title: string;
   parentId?: string;
+  linkedAddress?: string;
   version?: boolean;
   note?: boolean;
 };
@@ -32,6 +42,7 @@ type Branch = {
     shortcuts: string[];
     graft?: string;
     app?: { pages: AppPage[]; pinned: boolean };
+    repair?: { pinned: boolean };
   };
   nodes: Node[];
   edges: { src: string; dst: string; placement: boolean }[];
@@ -223,14 +234,14 @@ function AtlasAddress({ path, token, revision, visit }: {
     }
   }
   return (
-    <>
+    <div className="atlas-address-panel" role="group" aria-label="Local Atlas address">
       <code className="atlas-address">{path}</code>
-      <button onClick={copy}>Copy address</button>
+      <button onClick={copy}><ToolIcon name="copy" label="Copy address" /></button>
       {message && <span role="status">{message}</span>}
-      <input
-        aria-label="Open Atlas address" placeholder="Paste an Atlas address"
+      <input aria-label="Open Atlas address"
+        placeholder="Paste address"
         autoComplete="off" autoCapitalize="none" spellCheck={false}
-        value={draft} onChange={event => change(event.target.value)}
+        value={draft} onChange={event => { report(''); change(event.target.value); }}
         onKeyDown={event => {
           if (event.key === 'Enter' && target && !event.nativeEvent.isComposing)
             visit(target.id, query);
@@ -244,7 +255,7 @@ function AtlasAddress({ path, token, revision, visit }: {
       )}
       {query && !local && <span role="status">Use a local address starting with /garden/.</span>}
       {data && !target && <span role="status">{unavailableAddress}</span>}
-    </>
+    </div>
   );
 }
 
@@ -261,6 +272,7 @@ type Props = {
   forward?: () => void;
   token: string;
   selected: string;
+  library: string;
   browseMedia: (library: string, category: string) => void;
   tools: Record<string, { label: string; open: () => void }[]>;
   results?: {
@@ -276,6 +288,7 @@ type Props = {
 };
 
 export function Atlas({
+  library,
   trail,
   neighbors,
   graph,
@@ -318,14 +331,21 @@ export function Atlas({
     token,
     revision + "/" + refresh,
   );
-  if (graph.address && (recovery || (branch && !branch.place?.exact))) {
+  useEffect(() => {
+    if (branch?.place?.repair) play(false);
+  }, [branch?.place?.repair]);
+  function unavailable() {
     return <div className="atlas" role="region" aria-label="Atlas">
       {recovery || <p role="alert">{unavailableAddress}</p>}
-      {back && <button onClick={back}>Back</button>}
-      {forward && <button onClick={forward}>Forward</button>}
+      <div className="atlas-tools">
+        {back && <button onClick={back}><ToolIcon name="back" label="Back" /></button>}
+        {forward && <button onClick={forward}><ToolIcon name="forward" label="Forward" /></button>}
+        <button onClick={() => open(library)}>Open Library in Files</button>
+      </div>
     </div>;
   }
-  if (recovery) return recovery;
+  if (recovery || (branch && (branch.window.focus !== focus ||
+      !matchesVisit(graph, branch.place)))) return unavailable();
   const source: Branch | undefined = matches
     ? {
         nodes: [
@@ -347,12 +367,13 @@ export function Atlas({
         },
       }
     : branch;
-  if (!source) return <p role="status">Opening Atlas…</p>;
+  if (!source) return <p role="status" data-route-pending="true">Opening Atlas…</p>;
   const { nodes, edges, window: range, detail } = source;
   const item = nodes.find((n) => n.id === range.focus);
   if (!item || !detail || detail.id !== item.id)
-    return <p>Selection unavailable.</p>;
+    return unavailable();
   const place = source.place;
+  const editableApp = place?.app ?? place?.repair;
   // Dispatch only a built-in role resolved by Home. A note title or link
   // can select a location but never launches a tool on its own.
   const role = place && item.role;
@@ -365,24 +386,36 @@ export function Atlas({
   const meta = view === 'Meta';
   const collection = view === 'Browse' || view === 'Orbit';
   const parent = nodes.find((n) => n.id === item.parentId);
-  const go = (id: string, saved = false) => {
+  const go = (id: string, intent?: 'detail' | 'version' | 'related') => {
     if (id === item.id) return;
     const graft = place?.shortcuts.includes(id) ? place.apps : undefined;
     const destination = nodes.find((n) => n.id === id);
-    const versionVisit =
-      saved || destination?.version || (item.version && id === item.parentId);
+    let address: string | undefined;
+    if (place && intent === 'version' && !item.version)
+      address = changeDimension(place.address, 'growth', id);
+    else if (place && destination && !graft) {
+      address = versionAddress(place.address, item, destination);
+      // Only Home knows which cross-links apply. Up and ordinary children
+      // use placement, while a pinned app must pass the shortcut check.
+      if (!address && intent === 'related' && destination.parentId !== item.id &&
+          item.parentId !== destination.id)
+        address = destination.linkedAddress;
+    }
+    const inspect = intent === 'detail' || intent === 'version' ||
+      destination?.version || (item.version && id === item.parentId);
     const next =
-      versionVisit || (collection && !destination?.garden)
+      inspect || (collection && !destination?.garden)
         ? 'Meta'
         : collection
           ? view
           : 'Graph';
     project(
-      { focus: id, graft, address: undefined, group: 0, front: undefined, view: next },
+      { focus: id, graft, address, group: 0, front: undefined, view: next },
       true,
       collection && group.includes(id) ? id : undefined,
     );
   };
+  const visitNeighbor = (id: string) => go(id, 'related');
   const linked = edges
     .filter((e) => !e.placement && (e.src === item.id || e.dst === item.id))
     .map((e) => (e.src === item.id ? e.dst : e.src));
@@ -426,9 +459,11 @@ export function Atlas({
   const front = entries.find((n) => n.id === graph.front) ?? entries[0];
   return (
     <div className="atlas" data-view={view} role="region" aria-label="Atlas">
-      <div className="actions">
-        {back && <button onClick={back}>Back</button>}
-        {forward && <button onClick={forward}>Forward</button>}
+      <div className="atlas-tools">
+        <div className="history-tools">
+          {back && <button onClick={back}><ToolIcon name="back" label="Back" /></button>}
+          {forward && <button onClick={forward}><ToolIcon name="forward" label="Forward" /></button>}
+        </div>
         <div className="switch" role="group" aria-label="Atlas view">
           {views.map((v) => (
             <button
@@ -436,46 +471,46 @@ export function Atlas({
               aria-pressed={v === view}
               onClick={() => project({ view: v })}
             >
-              {v}
+              <ToolIcon name={viewIcons[v]} label={v === 'Meta' ? 'Details' : v} />
             </button>
           ))}
         </div>
-        <button type="button" aria-expanded={finding}
-          onClick={() => { showAddress(false); showFinder(!finding); }}>
-          {finding ? 'Cancel search' : 'Find in Atlas'}
-        </button>
+        <div className="place-tools" role="group" aria-label="Places">
+          <button type="button" aria-expanded={finding}
+            onClick={() => { showAddress(false); showFinder(!finding); }}>
+            <ToolIcon name={finding ? 'close' : 'find'} label={finding ? 'Cancel search' : 'Find in Atlas'} />
+          </button>
+          {place && <>
+            <button
+              disabled={place.home === item.id}
+              onClick={() => go(place.home)}
+            >
+              <ToolIcon name="home" label="Home" />
+            </button>
+            <button
+              disabled={place.library === item.id}
+              onClick={() => go(place.library)}
+            >
+              <ToolIcon name="library" label="Library" />
+            </button>
+            <button
+              disabled={place.apps === item.id}
+              onClick={() => go(place.apps)}
+            >
+              <ToolIcon name="apps" label={place.graft ? 'Via Apps' : 'Apps'} />
+            </button>
+            <button aria-expanded={address} onClick={() => { showFinder(false); showAddress(!address); }}>
+              <ToolIcon name="address" label="Address" />
+            </button>
+            {address && (
+              <AtlasAddress key={place.address} path={place.address} token={token} revision={revision}
+                visit={visitDestination} />
+            )}
+          </>}
+        </div>
       </div>
       {finding && <DestinationPicker label="Find in Atlas" token={token} revision={revision}
         select={item => visitDestination(item.id, item.path)} />}
-      {place && (
-        <div className="actions" role="group" aria-label="Places">
-          <button
-            disabled={place.home === item.id}
-            onClick={() => go(place.home)}
-          >
-            Home
-          </button>
-          <button
-            disabled={place.library === item.id}
-            onClick={() => go(place.library)}
-          >
-            Library
-          </button>
-          <button
-            disabled={place.apps === item.id}
-            onClick={() => go(place.apps)}
-          >
-            {place.graft ? 'Via Apps' : 'Apps'}
-          </button>
-          <button aria-expanded={address} onClick={() => { showFinder(false); showAddress(!address); }}>
-            Address
-          </button>
-          {address && (
-            <AtlasAddress key={place.address} path={place.address} token={token} revision={revision}
-              visit={visitDestination} />
-          )}
-        </div>
-      )}
       {!!place?.shortcuts.length && (
         <div className="actions" role="group" aria-label="Added to Apps">
           {nodes
@@ -517,7 +552,7 @@ export function Atlas({
                 key={n.id}
                 className="row"
                 aria-current={view === 'Orbit' && n.id === front?.id}
-                onClick={() => go(n.id)}
+                onClick={() => visitNeighbor(n.id)}
               >
                 <PlasmaIcon item={n} />
                 {n.title}
@@ -535,7 +570,7 @@ export function Atlas({
           </button>
         )}
         {place && role === 'migrate' && (
-          <button className="primary" onClick={() => open(place.library)}>Open Library to import</button>
+          <button className="primary" onClick={() => open(place.library)}>Import files</button>
         )}
         {actions.map(tool => (
           <button key={tool.label} className="primary" onClick={tool.open}>{tool.label}</button>
@@ -544,7 +579,7 @@ export function Atlas({
           <button onClick={() => go(parent.id)}>View current</button>
         )}
         {place?.app && (
-          <button className="primary" onClick={() => play(!playing)}>
+          <button className="primary" onClick={() => changeRoute(() => play(!playing))}>
             {playing ? 'Close app' : 'Run app'}
           </button>
         )}
@@ -559,18 +594,21 @@ export function Atlas({
           </button>
         )}
       </div>
-      {role === 'migrate' && <p>Choose a folder in Library, then select Import files. For cloud accounts, open Migrate on your Home computer.</p>}
+      {role === 'migrate' && <p>Cloud import · Desktop only</p>}
       {(role === 'gyro' || role === 'books') && !matches && (
-        <Companion key={item.id} books={role === 'books'} token={token} visit={id => go(id,true)} />
+        <Companion key={item.id} books={role === 'books'} token={token} visit={id => go(id, 'detail')} />
       )}
-      {role === 'games' && <p>Launch installed games on your Home computer.</p>}
+      {role === 'games' && <p>Games · Desktop only</p>}
       {branch?.canBuildApps && branch.revision && place && !matches && !playing &&
-        (place.app || item.role === "builder" || item.id === place.apps || item.id === place.library) && (
+        (editableApp || item.role === "builder" || item.id === place.apps || item.id === place.library) && (
           <AtlasAppEditor key={item.id} token={token} revision={branch.revision}
-            app={place.app ? { id: item.id, title: item.title, pinned: place.app.pinned } : undefined}
+            app={editableApp ? {
+              id: item.id, title: item.title, pinned: editableApp.pinned, repair: !!place.repair,
+            } : undefined}
             changed={(action, id) => {
-              if (action === 'create') go(id, true);
-              else if (action === 'removeFromApps' && place.graft) project({ graft: undefined, address: undefined });
+              if (action === 'create') go(id, 'detail');
+              else if (action === 'removeFromApps' && place.graft)
+                project({ graft: undefined, address: changeDimension(place.address, 'graft') });
               else refreshBranch(value => value + 1);
             }} />
       )}
@@ -579,7 +617,7 @@ export function Atlas({
           token={token} revision={branch.revision}
           note={item.version ? parent!.id : item.id}
           snapshot={item.version ? item.id : undefined}
-          visit={(id) => go(id, true)} />
+          visit={(id) => go(id, 'version')} />
       )}
       {place?.app && playing && (
         <AppPlayer
@@ -600,7 +638,7 @@ export function Atlas({
                 ? 'Saved version'
                 : item.garden
                   ? 'Folder'
-                  : place?.app
+                  : editableApp
                     ? 'App'
                     : item.note
                       ? 'Note'
@@ -671,14 +709,14 @@ export function Atlas({
               entries={entries}
               graph={graph}
               project={project}
-              go={go}
+              go={visitNeighbor}
             />
           ) : (
             <Neighborhood
               key={JSON.stringify([item.id, start, matches?.title])}
               item={item}
               near={near}
-              go={go}
+              go={visitNeighbor}
               inspect={() => project({ view: 'Meta' })}
               spatial={spatial}
               setSpatial={setSpatial}

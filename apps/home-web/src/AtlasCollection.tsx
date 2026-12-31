@@ -1,3 +1,4 @@
+import { ToolIcon } from './ToolIcon';
 import { type CSSProperties, useRef } from 'react';
 import { PlasmaIcon, type PlasmaItem } from './PlasmaIcon';
 import type { Projection } from './navigation';
@@ -166,17 +167,17 @@ export function AtlasCollection({ entries, graph, project, go }: Props) {
           aria-label="Turn left"
           onClick={() => turn(-1)}
         >
-          ‹
+          <ToolIcon name="back" label="Turn left" />
         </button>
         <button className="primary" onClick={() => go(front.id)}>
-          Open
+          <ToolIcon name="open" label="Open" />
         </button>
         <button
           disabled={count < 2}
           aria-label="Turn right"
           onClick={() => turn(1)}
         >
-          ›
+          <ToolIcon name="forward" label="Turn right" />
         </button>
       </div>
     </div>

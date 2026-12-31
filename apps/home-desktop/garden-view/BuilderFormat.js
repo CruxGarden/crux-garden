@@ -129,4 +129,13 @@ function appPages(body) {
     return {pages}
 }
 
-if (typeof module !== "undefined") module.exports = {appPages}
+// A note stores its local links inline. Never copy the underlying Home
+// identities to a shared project, even for a removed or moved destination.
+function privateLinkWarning(title, body) {
+    const address = /(?:\/|%2f)garden(?:\/|%2f)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i
+    if ((typeof title === "string" && address.test(title)) ||
+            (typeof body === "string" && address.test(body)))
+        return "Remove private links before sharing."
+}
+
+if (typeof module !== "undefined") module.exports = {appPages, privateLinkWarning}

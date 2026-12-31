@@ -37,6 +37,8 @@ final class NavigationTests: XCTestCase {
             let expected = NSPredicate(format: "label == %@", title)
             let ready = XCTNSPredicateExpectation(predicate: expected, object: app.staticTexts["heading"])
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+            // The departing page must disappear from accessibility navigation.
+            XCTAssertEqual(app.staticTexts.matching(identifier: "heading").count, 1)
             let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             image.name = stage
             image.lifetime = .keepAlways
@@ -45,7 +47,9 @@ final class NavigationTests: XCTestCase {
 
         XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["back"].isEnabled)
-        capture("home", "My Garden")
+        XCTAssertEqual(app.buttons["back"].label, "Back")
+        XCTAssertTrue(app.buttons["File actions"].isHittable)
+        capture("home", "Home")
         try tap("row-1")
         capture("films", "Films")
         try tap("row-2")
@@ -59,7 +63,8 @@ final class NavigationTests: XCTestCase {
         capture("returned", film)
         try tap("Atlas")
         XCTAssertTrue(app.buttons["Atlas"].isSelected)
-        try tap("Meta")
+        try tap("Details")
+        XCTAssertTrue(app.buttons["Details"].isSelected)
         XCTAssertTrue(app.staticTexts["meta-title"].waitForExistence(timeout: 4))
         XCTAssertEqual(app.staticTexts["meta-title"].label,film)
         capture("meta", film)
@@ -77,7 +82,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(pearl.frame.midX, before.midX, accuracy: 2)
         try tap("pearl-7")
         capture("score", "Tidal Forms")
-        XCTAssertEqual(app.staticTexts["breadcrumb"].label, "My Garden   ›   Music")
+        XCTAssertEqual(app.staticTexts["breadcrumb"].label, "Home   ›   Music")
         try tap("open")
         capture("waves", "Tidal Forms")
         XCTAssertTrue(app.staticTexts["description"].label.contains("field recordings"))
@@ -87,7 +92,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Atlas"].isSelected)
         XCTAssertTrue(app.buttons["pearl-7"].waitForExistence(timeout: 4))
         capture("restored", film)
-        XCTAssertEqual(app.staticTexts["breadcrumb"].label, "My Garden   ›   Films")
+        XCTAssertEqual(app.staticTexts["breadcrumb"].label, "Home   ›   Films")
         try tap("Browse")
         XCTAssertTrue(app.buttons["row-7"].waitForExistence(timeout: 4))
         XCTAssertEqual(app.staticTexts["heading"].label, film)
@@ -99,8 +104,8 @@ final class NavigationTests: XCTestCase {
         }
         try action("File actions")
         try action("Move to")
-        try action("My Garden › Music")
-        XCTAssertEqual(app.staticTexts["breadcrumb"].label, "My Garden   ›   Music")
+        try action("Home › Music")
+        XCTAssertEqual(app.staticTexts["breadcrumb"].label, "Home   ›   Music")
         try action("File actions")
         try action("Move to Trash")
         try action("Move to Trash")
@@ -117,10 +122,10 @@ final class NavigationTests: XCTestCase {
         input.typeText("dawn")
         try action("Save")
         try tap("Atlas")
-        try tap("Meta")
+        try tap("Details")
         XCTAssertTrue(app.buttons["#dawn"].waitForExistence(timeout: 5))
         capture("tagged", film)
-        XCTAssertEqual(app.staticTexts["breadcrumb"].label, "My Garden   ›   Music")
+        XCTAssertEqual(app.staticTexts["breadcrumb"].label, "Home   ›   Music")
     }
 
     private struct MissingControl: Error {

@@ -13,11 +13,19 @@ FocusScope {
     property bool menu:false
     readonly property bool apps:host.activeTab===2
     readonly property bool showing:(apps || welcome) && !minimized
-    readonly property var shortcuts:["Home","Library","Apps","Gyro","Mood","Settings"]
-    readonly property var programs:["Home","Builder","Atlas","Library","Apps","Mood","Settings"]
+    // A label can change or match another tool. Only a role selects a destination.
+    readonly property var shortcuts:["home","library","apps","gyro","mood","settings"]
+    readonly property var programs:["home","builder","atlas","library","apps","mood","settings"]
+    function titleFor(role) { return role==="atlas" ? "Atlas" : host.places[role]?.title || "" }
     readonly property real density:Screen.devicePixelRatio || 1
     readonly property real fit:Math.min(width/640,height/480)
     readonly property real factor:Math.max(.2,Math.floor(fit*density)/density || fit)
+    component Destination: ClassicButton {
+        required property string role
+        glyph:role
+        text:desk.titleFor(role)
+        onClicked:desk.launch(role)
+    }
     function focusDefault() {
         if (!visible || !enabled) return
         const choice=menu ? entries.itemAt(0) : showing ?
@@ -38,7 +46,6 @@ FocusScope {
         else if (role==="apps") host.showSection(2)
         else if (role==="library") host.openLibrary()
         else if (role==="atlas") host.openMap()
-        else if (role==="mood") host.openMood()
         else host.visitView(role)
         Qt.callLater(focusDefault)
     }
@@ -82,7 +89,7 @@ FocusScope {
                 required property string modelData
                 required property int index
                 objectName:"classic_"+role
-                desktop:true; role:modelData.toLowerCase(); text:modelData
+                desktop:true; role:modelData; text:desk.titleFor(role)
                 x:1; y:2+75*index
                 onClicked:desk.launch(role)
             }
@@ -90,36 +97,22 @@ FocusScope {
         ClassicWindow {
             objectName:"classicWelcome"
             visible:desk.showing && !desk.apps
-            width:488; height:345
+            width:488; height:315
             x:Math.floor((desktop.width-width)/2)
             y:Math.floor((desktop.height-28-height)/2)
             title:"Welcome"
             onDismissed:desk.dismiss()
-            Image {
-                x:20; y:34; source:"qrc:/classic/wordmark.png"; smooth:false
-                Accessible.role:Accessible.StaticText; Accessible.name:"Welcome to Crux Garden"
-            }
             ClassicBevel {
-                x:17; y:68; width:332; height:257; inset:true
+                x:17; y:38; width:332; height:257; inset:true
                 Image { x:2; y:2; width:328; height:253; fillMode:Image.Tile; source:"qrc:/classic/weave.png"; smooth:false }
-                Image { x:15; y:9; source:Style.icon("home"); smooth:false }
-                Image { x:88; y:95; source:"qrc:/classic/monitor.png"; smooth:false }
-                Text {
-                    x:61; y:19; text:"Did you know..."; color:Style.ink
-                    font.family:outfitFamily; font.pixelSize:11; font.bold:true; renderType:Text.NativeRendering
-                }
-                Text {
-                    x:61; y:49; width:263; wrapMode:Text.Wrap
-                    text:"Every project has a place in your Library.\nOpen Builder to make something new."
-                    color:Style.ink; font.family:outfitFamily; font.pixelSize:11; renderType:Text.NativeRendering
-                }
+                Image { anchors.centerIn:parent; source:"qrc:/classic/monitor.png"; smooth:false }
             }
-            ClassicButton { id:make; objectName:"classicBuilder"; x:360; y:69; text:"Builder..."; onClicked:desk.launch("builder") }
-            ClassicButton { id:library; objectName:"classicLibrary"; x:360; y:98; text:"Library..."; onClicked:desk.launch("library") }
-            ClassicButton { id:atlas; objectName:"classicAtlas"; x:360; y:127; text:"Atlas..."; onClicked:desk.launch("atlas") }
-            Rectangle { x:362; y:165; width:109; height:1; color:Style.shadow }
-            Rectangle { x:362; y:166; width:110; height:1; color:Style.paper }
-            ClassicButton { id:closeWelcome; x:360; y:180; text:"Close"; onClicked:desk.dismiss() }
+            Destination { id:make; objectName:"classicBuilder"; x:360; y:39; role:"builder" }
+            Destination { id:library; objectName:"classicLibrary"; x:360; y:68; role:"library" }
+            Destination { id:atlas; objectName:"classicAtlas"; x:360; y:97; role:"atlas" }
+            Rectangle { x:362; y:135; width:109; height:1; color:Style.shadow }
+            Rectangle { x:362; y:136; width:110; height:1; color:Style.paper }
+            ClassicButton { id:closeWelcome; x:360; y:150; text:"Close"; onClicked:desk.dismiss() }
         }
         ClassicWindow {
             visible:desk.showing && desk.apps
@@ -191,15 +184,7 @@ FocusScope {
         ClassicBevel {
             visible:desk.menu
             x:2; y:desktop.height-height-24
-            width:158; height:entries.count*40+6
-            Rectangle {
-                x:3; y:3; width:22; height:parent.height-6; color:Style.shadow
-                Text {
-                    anchors.bottom:parent.bottom; x:2; text:"Crux Garden"; rotation:-90
-                    transformOrigin:Item.TopLeft; font.family:outfitFamily; font.pixelSize:17
-                    color:Style.paper; font.bold:true
-                }
-            }
+            width:135; height:entries.count*40+6
             Repeater {
                 id:entries; model:desk.programs
                 C.Button {
@@ -207,21 +192,22 @@ FocusScope {
                     required property string modelData
                     required property int index
                     objectName:"classicStart_"+modelData
-                    x:26; y:3+40*index; width:129; height:40
-                    text:modelData; padding:0
+                    x:3; y:3+40*index; width:129; height:40
+                    text:desk.titleFor(modelData); padding:0
                     readonly property bool lit:activeFocus || hovered
                     background:Rectangle { color:entry.lit ? Style.title : Style.face }
                     contentItem:Item {
-                        Image { x:4; y:4; source:Style.icon(entry.modelData.toLowerCase()); smooth:false }
+                        Image { x:4; y:4; source:Style.icon(entry.modelData); smooth:false }
                         Text {
-                            x:43; anchors.verticalCenter:parent.verticalCenter; text:entry.text
+                            x:43; width:parent.width-x-4; anchors.verticalCenter:parent.verticalCenter
+                            text:entry.text; textFormat:Text.PlainText; elide:Text.ElideRight
                             font.family:outfitFamily; font.pixelSize:11; color:entry.lit ? Style.paper : Style.ink
                         }
                     }
                     Keys.onReturnPressed:event=>{ if(!event.isAutoRepeat) click() }
                     Keys.onEnterPressed:event=>{ if(!event.isAutoRepeat) click() }
                     Keys.onSelectPressed:event=>{ if(!event.isAutoRepeat) click() }
-                    onClicked:desk.launch(modelData.toLowerCase())
+                    onClicked:desk.launch(modelData)
                 }
             }
         }

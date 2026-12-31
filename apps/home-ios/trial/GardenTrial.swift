@@ -11,7 +11,7 @@ struct GardenTrial: App {
                     .environmentObject(visits)
                     .preferredColorScheme(.dark)
             } else {
-                ContentUnavailableView("Missing Garden sample", systemImage: "leaf")
+                ContentUnavailableView("Sample unavailable", systemImage: "folder.badge.questionmark")
             }
         }
         .onChange(of: phase, initial: true) { _, next in
@@ -93,6 +93,106 @@ struct Pearl: View {
     }
 }
 
+/// Both browsers report layout to one persistent Metal renderer.
+struct HomeSceneLayout: PreferenceKey, Equatable {
+    var hero = false
+    var center: CGFloat = 0
+    var orbit = false
+
+    static let defaultValue = HomeSceneLayout()
+    static func reduce(value: inout Self, nextValue: () -> Self) { value = nextValue() }
+}
+
+struct ToolbarIcon: View {
+    let name, symbol: String
+    init(_ name: String, _ symbol: String) {
+        self.name = name
+        self.symbol = symbol
+    }
+
+    var body: some View {
+        Image(systemName: symbol).frame(width: 44, height: 44).contentShape(Rectangle())
+            .accessibilityLabel(Text(verbatim: name))
+    }
+}
+
+struct ViewSelector: View {
+    let style: LightingStyle
+    let choices: [HomeView]
+    let selection: HomeView?
+    let select: (HomeView) -> Void
+
+    private func symbol(_ choice: HomeView) -> String {
+        switch choice {
+        case .files: "folder"
+        case .graph: "point.3.connected.trianglepath.dotted"
+        case .meta: "info.circle"
+        case .orbit: "circle.dotted"
+        case .browse: "square.grid.2x2"
+        case .atlas: "globe"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(choices, id: \.self) { choice in
+                let selected = choice == selection
+                Button { select(choice) } label: {
+                    ViewThatFits(in: .horizontal) {
+                        if selected {
+                            HStack(spacing: 6) {
+                                Image(systemName: symbol(choice))
+                                Text(choice.title).font(.subheadline.weight(.medium))
+                            }.padding(.horizontal, 8).fixedSize()
+                        }
+                        Image(systemName: symbol(choice))
+                    }
+                    .frame(minWidth: 44, maxWidth: selected ? .infinity : 65, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PlasmaButton(style: style, compact: true, chosen: selected, flat: true))
+                .accessibilityLabel(Text(verbatim: choice.title))
+                .accessibilityIdentifier(choice.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }.padding(4).background(style.color(\.field), in: Capsule())
+    }
+}
+
+/// The transition host itself is discarded at a permission boundary.
+struct RouteMotion: ViewModifier {
+    let page: String
+    var authorized = true
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var phase
+    private static let timing = Animation.easeInOut(duration: 0.26)
+
+    private struct PageTransition: Transition {
+        private static let lift: CGFloat = 9
+        func body(content: Content, phase: TransitionPhase) -> some View {
+            content.opacity(phase.isIdentity ? 1 : 0)
+                .offset(y: -CGFloat(phase.value) * Self.lift)
+                .allowsHitTesting(phase.isIdentity)
+                .accessibilityHidden(!phase.isIdentity)
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let animate = authorized && !reduced && phase == .active
+        ZStack(alignment: .topLeading) {
+            content.id(page).transition(PageTransition())
+        }
+        .animation(animate ? Self.timing : nil, value: page)
+        .id(authorized)
+        .transaction { transaction in
+            if !animate {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
+    }
+}
+
 private struct Explorer: View {
     let sample: Sample
     @AppStorage("home.light") private var mood = "night"
@@ -111,7 +211,7 @@ private struct Explorer: View {
     @EnvironmentObject private var visits: VisitExchange
     @State private var connected = LinkedHome.paired
     @State private var confirmTrash = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scene = HomeSceneLayout.defaultValue
 
     init(sample: Sample) {
         self.sample = sample
@@ -145,13 +245,32 @@ private struct Explorer: View {
     }
 
     var body: some View {
+        ZStack {
+            if connected {
+                LinkedHome { connected = false }
+            } else {
+                browser
+            }
+        }
+        .onPreferenceChange(HomeSceneLayout.self) { scene = $0 }
+        .background {
+            ZStack {
+                GardenSky()
+                Understory(hero: scene.hero, center: scene.center, lighting: style, weather: weather,
+                           orbit: scene.orbit)
+            }.ignoresSafeArea().allowsHitTesting(false)
+        }
+        .modifier(LocalLightingClock(mood: mood, hour: $localHour))
+        .modifier(VisitPresenter(visits: visits))
+    }
+
+    private var browser: some View {
         GeometryReader { viewport in
             let hero = !map && !nav.canGoBack && !nav.previewing && viewport.size.height > 585
             VStack(alignment: .leading, spacing: 22) {
                 HStack {
                     Button { nav.back() } label: {
-                        Label("Back", systemImage: "chevron.left")
-                            .frame(height: 46).padding(.horizontal, 15)
+                        ToolbarIcon("Back", "arrow.backward")
                     }
                     .buttonStyle(PlasmaButton(style: style, compact: true))
                     .accessibilityIdentifier("back")
@@ -188,12 +307,11 @@ private struct Explorer: View {
                                 }
                             }
                         } label: {
-                            Image(systemName:"ellipsis.circle").frame(width:44,height:46)
-                        }.buttonStyle(PlasmaButton(style: style, compact: true)).accessibilityLabel("File actions")
-                        HStack(spacing: 0) {
-                            mode("Browse", isMap: false)
-                            mode("Atlas", isMap: true)
-                        }.padding(4).background(style.color(\.field), in: Capsule())
+                            ToolbarIcon("File actions", "ellipsis")
+                        }.buttonStyle(PlasmaButton(style: style, compact: true))
+                        ViewSelector(style: style, choices: [.browse, .atlas], selection: map ? .atlas : .browse) {
+                            map = $0 == .atlas
+                        }.frame(maxWidth: 180)
                     }
                 }
                 .font(.subheadline.weight(.medium))
@@ -221,8 +339,10 @@ private struct Explorer: View {
                                 .accessibilityIdentifier("open")
                             }
                             if map {
-                                PlasmaSegments(style: style, selection: $nav.atlasMode,
-                                               items: [("Graph", .graph), ("Meta", .meta)])
+                                ViewSelector(style: style, choices: [.graph, .meta],
+                                             selection: nav.atlasMode == .graph ? .graph : .meta) {
+                                    nav.atlasMode = $0 == .graph ? .graph : .meta
+                                }
                                 if nav.atlasMode == .meta {
                                     inspector
                                 } else {
@@ -236,21 +356,11 @@ private struct Explorer: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, hero ? 146 : 12)
                     .padding(.bottom, 32)
-                }.id(nav.selection)
+                }.modifier(RouteMotion(page: "\(nav.selection)-\(nav.previewing)-\(map)-\(nav.atlasMode)"))
             }
             .padding(.horizontal, 19).padding(.top, 10)
-            .background {
-                if !connected {
-                    Understory(hero: hero, center: viewport.safeAreaInsets.top + 143, lighting: style, weather: weather)
-                        .ignoresSafeArea().allowsHitTesting(false)
-                }
-            }
-        }
-        .modifier(LocalLightingClock(mood: mood, hour: $localHour))
-        .modifier(VisitPresenter(visits:visits,enabled:!connected))
-        .fullScreenCover(isPresented:$connected) {
-            LinkedHome().environmentObject(visits).preferredColorScheme(.dark)
-                .modifier(VisitPresenter(visits:visits))
+            .preference(key: HomeSceneLayout.self,
+                        value: HomeSceneLayout(hero: hero, center: viewport.safeAreaInsets.top + 143))
         }
         .confirmationDialog("Move to Trash?", isPresented: $confirmTrash) {
             Button("Move to Trash", role:.destructive) { nav.trashCurrent() }
@@ -284,22 +394,8 @@ private struct Explorer: View {
                 .toolbar { Button("Done") { searching=false } }
             }
         }
-        .background(GardenSky().ignoresSafeArea())
         .foregroundStyle(style.color(\.ink)).tint(style.color(\.ink))
         .buttonStyle(PlasmaButton(style: style, compact: true, flat: true))
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: nav.selection)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: nav.previewing)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: map)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: nav.atlasMode)
-    }
-
-    private func mode(_ title: String, isMap: Bool) -> some View {
-        Button { map = isMap } label: {
-            Text(title).frame(minWidth: 60, minHeight: 44).padding(.horizontal, 9)
-        }
-        .buttonStyle(PlasmaButton(style: style, compact: true, chosen: map == isMap, flat: true))
-        .accessibilityIdentifier(title)
-        .accessibilityAddTraits(map == isMap ? .isSelected : [])
     }
 
     @ViewBuilder private var rows: some View {
@@ -317,7 +413,7 @@ private struct Explorer: View {
                             Pearl(item: item, diameter: 19)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.title).font(.body.weight(.medium))
-                                PlasmaButtonDetail(text: sample.details[item.id]?.type ?? "Garden")
+                                PlasmaButtonDetail(text: sample.details[item.id]?.type ?? (item.garden ? "Folder" : "File"))
                             }
                             Spacer()
                             Image(systemName: "chevron.right").font(.footnote)

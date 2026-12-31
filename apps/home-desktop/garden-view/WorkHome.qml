@@ -39,14 +39,12 @@ Rectangle {
     }
     component Small:Copy { font.family:work.desk.mono; font.pixelSize:12; font.letterSpacing:1; font.bold:true }
     component Line:Rectangle { height:1;color:work.line }
-    component Brand:Copy { text:"Crux Garden";font.pixelSize:28 }
     Item {
         width:960; height:540; anchors.centerIn:parent
         scale:Math.min(work.width/width,work.height/height)
         Item {
             anchors.fill:parent; visible:work.office
             Rectangle { width:265;height:540;color:work.ink }
-            Brand {x:36;y:42;color:work.paper;font.bold:true;font.pixelSize:29}
             Rectangle {
                 x:304;y:49;width:616;height:442;radius:20;color:"white"
                 Small {x:34;y:32;text:"HOME   /   "+work.desk.commands[work.desk.cursor].toUpperCase(); color:work.ink}
@@ -73,7 +71,6 @@ Rectangle {
         }
         Item {
             visible:work.ledger; anchors.fill:parent
-            Brand {x:36;y:35;font.bold:true}
             Small {x:675;y:45;text:"WORKSPACE    /    DIRECTORY";color:work.accent}
             Line {x:36;y:90;width:888;color:work.accent}
             Small {x:56;y:112;text:"ID      DESTINATION"}
@@ -87,7 +84,7 @@ Rectangle {
             Small { x:45;y:35;text:"CONTENTS     /     HOME" }
             Small { x:783;y:35;text:"DIGITAL EDITION" }
             Line {x:45;y:63;width:870;color:work.ink;height:3}
-            Brand {x:38;y:60;font.pixelSize:81;font.letterSpacing:-5}
+            Copy {x:38;y:60;text:work.desk.commands[work.desk.cursor];font.pixelSize:81;font.letterSpacing:-5}
             Line {x:45;y:162;width:870;color:work.ink}
             Rectangle {
                 x:45;y:189;width:329;height:305;color:"#c84430"
@@ -114,16 +111,14 @@ Rectangle {
             }
             Rectangle {x:20;y:20;width:920;height:500;color:"transparent";border.color:work.accent}
             Small {x:48;y:46;text:"HOME   /   PLAN VIEW";color:work.accent}
-            Brand {x:46;y:69;font.pixelSize:36;font.bold:true}
             Small {x:660;y:82;text:"SECTION  0"+(work.desk.cursor+1)+"     /     07"}
             Line{x:20;y:442;width:920;color:work.accent}
             Copy{x:52;y:468;text:work.help[work.desk.cursor];font.pixelSize:19}
-            Small{x:722;y:474;text:"CG   —   SHEET 01"}
+            Small{x:722;y:474;text:"SHEET 01"}
         }
         Item {
             visible:work.research;anchors.fill:parent
             Small{x:52;y:43;text:"WORKSPACE     /     INDEX";color:work.ink}
-            Brand{x:49;y:70;font.pixelSize:44;font.bold:true}
             Rectangle { x:700;y:52;width:202;height:52;radius:26;color:work.ink
                 Copy {anchors.centerIn:parent;text:work.desk.commands[work.desk.cursor]+"   →";color:work.paper;font.bold:true}
             }
@@ -148,7 +143,7 @@ Rectangle {
                     }
                 }
                 Small { x:50;y:68;text:"PRIVATE OFFICE";color:work.accent }
-                Brand { x:48;y:104;font.pixelSize:53 }
+                Copy { x:48;y:104;text:work.desk.commands[work.desk.cursor];font.pixelSize:53 }
                 Copy { x:52;y:192;font.italic:true;text:work.help[work.desk.cursor];font.pixelSize:18;color:work.accent }
             }
         }
@@ -168,7 +163,7 @@ Rectangle {
                 text:modelData
                 padding:0
                 x:work.office?20:work.ledger?36:work.edition?404:work.plans?50+(index%3)*181:work.research?52+(index%4)*217:482
-                y:work.office?118+index*53:work.ledger?141+index*47:work.edition?186+index*44:work.plans?142+Math.floor(index/3)*93:work.research?182+Math.floor(index/4)*156:57+index*61
+                y:work.office?85+index*53:work.ledger?141+index*47:work.edition?186+index*44:work.plans?142+Math.floor(index/3)*93:work.research?182+Math.floor(index/4)*156:57+index*61
                 width:work.office?225:work.ledger?888:work.edition?511:work.plans?163:work.research?199:419
                 height:work.office?47:work.ledger?47:work.edition?44:work.plans?78:work.research?141:61
                 onClicked:work.desk.launch(index)

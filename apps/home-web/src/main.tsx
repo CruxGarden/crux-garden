@@ -1,3 +1,5 @@
+import { changeRoute } from './routeMotion';
+import { ToolIcon } from './ToolIcon';
 import { NoteEditor, LinkName, type Link } from './NoteLinks';
 import { GardenVisit } from './GardenVisit';
 import { OriginalPreview } from './OriginalPreview';
@@ -5,7 +7,7 @@ import { useWeather } from './Weather';
 import { Account } from './Account';
 import { Household } from './Household';
 import { expiredMessage } from './useHomeRead';
-import { useHomeNavigation } from './navigation';
+import { AppEditing, useHomeNavigation } from './navigation';
 import { PlasmaIcon, PlasmaFinishes } from './PlasmaIcon';
 import { Plasma, surfaceStyle, lightingAt } from './Plasma';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -13,6 +15,8 @@ import { createRoot } from 'react-dom/client';
 import { LightingPicker, skyHour, type Lighting } from './GardenLighting';
 import { Atlas, Destination, FolderTrail } from './Atlas';
 import './home.css';
+import './toolbars.css';
+import './routeMotion.css';
 import { Connections, Trash, dropped, upload } from './Connections';
 
 type Item = {
@@ -227,7 +231,7 @@ function SaveNoteCopy({
   return (
     <>
       <button type="button" disabled={checking} onClick={download}>
-        {checking ? 'Checking note…' : 'Save a copy'}
+        <ToolIcon name="download" label={checking ? 'Checking note…' : 'Save a copy'} />
       </button>
       {error && <p role="alert">{error}</p>}
     </>
@@ -250,6 +254,15 @@ function App() {
   const [snapshot, setGarden] = useState<Garden>();
   const [loadedFilter, setLoadedFilter] = useState('');
   const shownRow = useRef<HTMLButtonElement>(null);
+  const [draft, setDraft] = useState<Draft>();
+  function edit(next?: Draft) {
+    if (!!next === !!draft || saving) setDraft(next);
+    else changeRoute(() => setDraft(next));
+  }
+  const [appEditing, setAppEditing] = useState(false);
+  const [saving, save] = useState(false);
+  const editing = !!draft;
+  const holdingDraft = editing || appEditing;
   const {
     selected,
     atlas,
@@ -267,7 +280,7 @@ function App() {
     project,
     back,
     forward,
-  } = useHomeNavigation();
+  } = useHomeNavigation(holdingDraft || saving);
   // Keep ongoing calls and other Home tools mounted while a folder resolves.
   // Only the matching owner response may supply file rows or a save destination.
   const [failedReveal, setFailedReveal] = useState<string>();
@@ -280,11 +293,8 @@ function App() {
     shownRow.current?.scrollIntoView({ block: 'center' });
   }, [indicated]);
   const [restore, setRestore] = useState<Draft>();
-  const [draft, edit] = useState<Draft>();
-  const editing = !!draft;
   const exploring = atlas && !editing && !!graph.focus;
   const [error, report] = useState('');
-  const [saving, save] = useState(false);
   const expired = error === expiredMessage;
 
   const { weather, picker } = useWeather();
@@ -301,7 +311,7 @@ function App() {
     };
   }, [mode]);
   useEffect(() => {
-    if (editing) {
+    if (holdingDraft) {
       const guard = (event: BeforeUnloadEvent) => event.preventDefault();
       window.addEventListener('beforeunload', guard);
       return () => window.removeEventListener('beforeunload', guard);
@@ -373,7 +383,7 @@ function App() {
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online', refresh);
     };
-  }, [editing, saving, selected, query, start, reload, expired, reveal]);
+  }, [holdingDraft, saving, selected, query, start, reload, expired, reveal]);
   const items = garden?.items ?? [];
   const current = items.find((i) => i.id === selected) ?? items[0];
   const folder = current?.garden
@@ -585,98 +595,126 @@ function App() {
             : 'Open a writable folder in Files to import'}
         </div>
       )}
-      <header>
-        <span>Crux Garden</span>
-        <div ref={lightingControl} className="atmosphere">
-          <LightingPicker
-            mode={mode}
-            onChange={(next) => {
-              // Commit the clock and mode together so Plasma never starts
-              // a transition to the hour when the last preset was chosen.
-              if (next === 'Local time') tick(localHour());
-              setMode(next);
-            }}
-          />
-          {picker}
-        </div>
-        {snapshot && (
-          <GardenVisit
-            launcher={launchVisit}
-            token={key}
-            initial={!!visitLink || returnToGroups}
-            inviteId={visitLink?.[1]}
-            groups={returnToGroups}
-            destination={
-              garden && folder?.canCreate && !editing && !saving && !uploading && !atlas
-                ? {
-                    id: folder.id,
-                    path: path.map((entry) => entry.title).join(' › '),
-                    revision: garden.revision,
-                    async prepare() {
-                      // Polling pauses when hidden. Check the exact breadcrumb
-                      // again before offering to save a received file.
-                      const params = new URLSearchParams({
-                        id: folder.id,
-                        start: '0',
-                        query: '',
-                      });
-                      const next = await files(
-                        undefined,
-                        garden.revision,
-                        '?' + params,
-                      );
-                      if (!next) return garden.revision;
-                      const fresh = new Map(
-                        next.items?.map((item) => [item.id, item]),
-                      );
-                      if (
-                        next.progress ||
-                        !fresh.get(folder.id)?.canCreate ||
-                        !path.every((entry) => {
-                          const item = fresh.get(entry.id);
-                          return (
-                            item?.garden &&
-                            item.parent === entry.parent &&
-                            item.title === entry.title
-                          );
-                        })
-                      ) {
-                        bump((n) => n + 1);
-                        throw Error('Folder changed');
-                      }
-                      return next.revision;
-                    },
-                    async save(file, revision) {
-                      setUploading(true);
-                      try {
-                        await upload(
-                          key,
-                          folder.id,
-                          folder.title,
-                          revision,
-                          [{ file, path: file.name }],
-                          'confirmedVisit',
+      <div className="workspace-bar">
+        {folder && current && garden && (
+          <nav aria-label="Location" ref={setTrail}>
+            <button
+              disabled={editing || saving}
+              aria-pressed={atlas}
+              onClick={() => setAtlas(!atlas)}
+            >
+              <ToolIcon name="atlas" label="Atlas" />
+            </button>
+            {!exploring &&
+              path.map((i) => (
+                <button
+                  key={i.id}
+                  disabled={editing || saving}
+                  onClick={() => select(i.id)}
+                >
+                  {i.title}
+                </button>
+              ))}
+          </nav>
+        )}
+        <header>
+          <div ref={lightingControl} className="atmosphere">
+            <div className="scene-picker">
+              <ToolIcon name="lighting" label={mode} />
+              <LightingPicker
+                mode={mode}
+                onChange={(next) => {
+                  // Commit the clock and mode together so Plasma never starts
+                  // a transition to the hour when the last preset was chosen.
+                  if (next === 'Local time') tick(localHour());
+                  setMode(next);
+                }}
+              />
+            </div>
+            <div className="scene-picker">
+              <ToolIcon name="weather" label={weather} />
+              {picker}
+            </div>
+          </div>
+          {snapshot && (
+            <GardenVisit
+              launcher={launchVisit}
+              token={key}
+              initial={!!visitLink || returnToGroups}
+              inviteId={visitLink?.[1]}
+              groups={returnToGroups}
+              destination={
+                garden && folder?.canCreate && !editing && !saving && !uploading && !atlas
+                  ? {
+                      id: folder.id,
+                      path: path.map((entry) => entry.title).join(' › '),
+                      revision: garden.revision,
+                      async prepare() {
+                        // Polling pauses when hidden. Check the exact breadcrumb
+                        // again before offering to save a received file.
+                        const params = new URLSearchParams({
+                          id: folder.id,
+                          start: '0',
+                          query: '',
+                        });
+                        const next = await files(
+                          undefined,
+                          garden.revision,
+                          '?' + params,
                         );
-                        bump((n) => n + 1);
-                      } finally {
-                        setUploading(false);
-                      }
-                    },
-                  }
-                : undefined
-            }
-          />
-        )}
-        {snapshot && <Account token={key} visit={!!accountLink} />}
-        {snapshot && <Household token={key} launcher={launchHousehold} />}
-        {snapshot && (
-          <Connections
-            token={key}
-            visit={visitDevices}
-            visited={() => setVisitDevices(false)}
-          />
-        )}
-      </header>
+                        if (!next) return garden.revision;
+                        const fresh = new Map(
+                          next.items?.map((item) => [item.id, item]),
+                        );
+                        if (
+                          next.progress ||
+                          !fresh.get(folder.id)?.canCreate ||
+                          !path.every((entry) => {
+                            const item = fresh.get(entry.id);
+                            return (
+                              item?.garden &&
+                              item.parent === entry.parent &&
+                              item.title === entry.title
+                            );
+                          })
+                        ) {
+                          bump((n) => n + 1);
+                          throw Error('Folder changed');
+                        }
+                        return next.revision;
+                      },
+                      async save(file, revision) {
+                        setUploading(true);
+                        try {
+                          await upload(
+                            key,
+                            folder.id,
+                            folder.title,
+                            revision,
+                            [{ file, path: file.name }],
+                            'confirmedVisit',
+                          );
+                          bump((n) => n + 1);
+                        } finally {
+                          setUploading(false);
+                        }
+                      },
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {snapshot && <Account token={key} visit={!!accountLink} />}
+          {snapshot && <Household token={key} launcher={launchHousehold} />}
+          {snapshot && (
+            <Connections
+              token={key}
+              visit={visitDevices}
+              visited={() => setVisitDevices(false)}
+            />
+          )}
+        </header>
+      </div>
       {dropStatus && (
         <p className="notice" role="status">
           {dropStatus}{' '}
@@ -688,8 +726,8 @@ function App() {
           {error}
         </p>
       )}
-      {!garden && error && reveal && back && !expired && <button onClick={back}>Back</button>}
-      {!garden && !error && <p role="status">Opening your Garden…</p>}
+      {!garden && error && reveal && back && !expired && <button onClick={back}><ToolIcon name="back" label="Back" /></button>}
+      {!garden && !error && <p role="status" data-route-pending="true">Opening Files…</p>}
       {folder && current && garden && (
         <>
           {!draft &&
@@ -701,39 +739,21 @@ function App() {
                 <button onClick={() => edit(restore)}>Restore</button>
               </div>
             )}
-          <nav aria-label="Location" ref={setTrail}>
-            <button
-              disabled={editing}
-              aria-pressed={atlas}
-              onClick={() => setAtlas(!atlas)}
-            >
-              <PlasmaIcon item="atlas" />{' '}
-              Atlas
-            </button>
-            {!exploring &&
-              path.map((i) => (
-                <button
-                  key={i.id}
-                  disabled={!!draft}
-                  onClick={() => select(i.id)}
-                >
-                  {i.title}
-                </button>
-              ))}
-          </nav>
-          <div className="panes" inert={saving && !editing}>
+          <div className="panes" data-route-surface=""
+            data-route-pending={!!selected && !error && (garden.focus !== selected || loadedFilter !== query)}
+            inert={saving && !editing}>
             <section aria-label="Files" hidden={!!draft}>
-              <div className="actions">
+              <div className="actions file-tools">
                 {!exploring && (
                   <>
-                    {!atlas && back && <button onClick={back}>Back</button>}
+                    {!atlas && back && <button onClick={back}><ToolIcon name="back" label="Back" /></button>}
                     {!atlas && forward && (
-                      <button onClick={forward}>Forward</button>
+                      <button onClick={forward}><ToolIcon name="forward" label="Forward" /></button>
                     )}
                     <button className="primary" onClick={() => create(false)}>
-                      New Crux
+                      <ToolIcon name="note" label="New note" />
                     </button>
-                    <button onClick={() => create(true)}>New Garden</button>
+                    <button onClick={() => create(true)}><ToolIcon name="folder" label="New folder" /></button>
                     {!atlas && !term && folder?.canCreate && (
                       <>
                         <input
@@ -750,7 +770,7 @@ function App() {
                           }}
                         />
                         <button disabled={saving || uploading} onClick={() => pickerInput.current?.click()}>
-                          Import files
+                          <ToolIcon name="upload" label="Import files" />
                         </button>
                       </>
                     )}
@@ -777,7 +797,7 @@ function App() {
                             void submit({ op, revision: garden.revision })
                           }
                         >
-                          {op === 'undo' ? 'Undo' : 'Redo'} {changeNames[action]}
+                          <ToolIcon name={op} label={(op === 'undo' ? 'Undo ' : 'Redo ') + changeNames[action]} />
                         </button>
                       ) : null;
                     })}
@@ -786,10 +806,10 @@ function App() {
                 {mediaTitle ? (
                   <>
                     <strong>{mediaTitle}</strong>
-                    <button onClick={() => search('')}>Clear filter</button>
+                    <button onClick={() => search('')}><ToolIcon name="close" label="Clear filter" /></button>
                   </>
                 ) : (
-                  <button onClick={() => search('is:favorite', true)}>Favorites</button>
+                  <button onClick={() => search('is:favorite', true)}><ToolIcon name="favorites" label="Favorites" /></button>
                 )}
               </div>
               <input
@@ -827,7 +847,7 @@ function App() {
                   )}
                   {filtering && !error && <p role="status">Finding matches…</p>}
                   {!filtering && children.length === 0 && (
-                    <p>{term ? 'No results' : 'This Garden is empty.'}</p>
+                    <p className="empty-folder">{term ? 'No results' : 'Empty folder'}</p>
                   )}
                   {children.map((i) => {
                     const folders = term ? ancestry(i).slice(0, -1) : [];
@@ -867,6 +887,7 @@ function App() {
             </section>
             <article>
               {atlas && !draft ? (
+                <AppEditing value={setAppEditing}>
                 <Atlas
                   key={JSON.stringify([
                     current.id,
@@ -884,6 +905,7 @@ function App() {
                   token={key!}
                   revision={garden.revision}
                   selected={current.id}
+                  library={items[0]!.id}
                   browseMedia={browseMedia}
                   tools={{
                     gyro: [
@@ -910,24 +932,26 @@ function App() {
                   open={(id) => select(id, false)}
                   search={(tag) => search(tag, true)}
                 />
+                </AppEditing>
               ) : (
                 <>
                   {!draft && current.modifiable && (
-                    <div className="actions">
-                      <button onClick={() => manage('rename')}>Rename</button>
-                      <button onClick={() => manage('syncTags')}>Tags</button>
+                    <div className="actions item-tools">
+                      <button onClick={() => manage('rename')}><ToolIcon name="rename" label="Rename" /></button>
+                      <button onClick={() => manage('syncTags')}><ToolIcon name="tags" label="Tags" /></button>
                       <button
+                        aria-pressed={!!current.star}
                         onClick={() => void submit({
                           op: 'star', favorite: !current.star, parent: current.parent ?? undefined,
                           id: current.id, title: current.title, garden: current.garden,
                           text: '', revision: garden.revision,
                         })}
                       >
-                        {current.star ? 'Unfavorite' : 'Favorite'}
+                        <ToolIcon name="favorites" label={current.star ? 'Unfavorite' : 'Favorite'} />
                       </button>
-                      <button onClick={() => manage('move')}>Move</button>
+                      <button onClick={() => manage('move')}><ToolIcon name="move" label="Move" /></button>
                       <button onClick={() => manage('trash')}>
-                        Move to Trash
+                        <ToolIcon name="trash" label="Move to Trash" />
                       </button>
                     </div>
                   )}
@@ -942,9 +966,10 @@ function App() {
                         {draft.op !== 'create'
                           ? draft.title
                           : draft.garden
-                            ? 'New Garden'
-                            : 'New Crux'}
+                            ? 'New folder'
+                            : 'New note'}
                       </h1>
+                      <div inert={saving}>
                       {draft.op === 'move' && shelf && items[0] && (
                         <Destination
                           token={key!}
@@ -966,8 +991,8 @@ function App() {
                           >
                             <option value="">
                               {destinations.length
-                                ? 'Choose a Garden'
-                                : 'No other Garden available'}
+                                ? 'Choose a folder'
+                                : 'No other folders'}
                             </option>
                             {destinations.map((d) => (
                               <option key={d.id} value={d.id}>
@@ -982,12 +1007,12 @@ function App() {
                       {draft.op === 'trash' && (
                         <p>
                           Move this{' '}
-                          {draft.garden ? 'Garden and its contents' : 'Crux'} to
+                          {draft.garden ? 'folder and its contents' : 'item'} to
                           Trash?
                         </p>
                       )}
                       {draft.op === 'restore' && (
-                        <p>Restore to the original Garden?</p>
+                        <p>Restore to the original folder?</p>
                       )}
                       {draft.op === 'syncTags' && (
                         <label>
@@ -1024,6 +1049,7 @@ function App() {
                           token={key!} revision={garden.revision}
                           edit={text=>edit({...draft,text})}/>
                       )}
+                      </div>
                       <div className="actions">
                         <button
                           type="button"
@@ -1069,14 +1095,9 @@ function App() {
                           #{tag}
                         </button>
                       ))}
-                      <p>
-                        {term
-                          ? 'Choose a result to see its location.'
-                          : children.length
-                            ? (shelf?.total ?? children.length) +
-                              (children.length === 1 ? ' item' : ' items')
-                            : 'Create a Crux to start a note.'}
-                      </p>
+                      {!term && !!children.length && (
+                        <p>{(shelf?.total ?? children.length) + (children.length === 1 ? ' item' : ' items')}</p>
+                      )}
                     </div>
                   ) : (
                     <>
@@ -1118,7 +1139,7 @@ function App() {
                                 })
                               }
                             >
-                              Edit note
+                              <ToolIcon name="note" label="Edit note" />
                             </button>
                             {!saving && !uploading && (
                               <SaveNoteCopy

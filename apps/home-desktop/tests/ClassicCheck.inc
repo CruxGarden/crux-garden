@@ -7,6 +7,16 @@ auto find=[&](auto &self,QQuickItem *item,const QString &name)->QQuickItem * {
     return nullptr;
 };
 const auto item=[&](QString name){ return find(find,window->contentItem(),name); };
+// Only inspect visible chrome in this disposable Home. Real project titles
+// must always be shown as entered, even if they match an old heading.
+const auto hasWordmark=[&](auto &self,QQuickItem *node)->bool {
+    if (!node->isVisible()) return false;
+    const auto text=node->property("text").toString().simplified().toLower();
+    if (text=="crux garden" || text=="crux garden." ||
+        node->property("source").toUrl().path().endsWith("/classic/wordmark.png")) return true;
+    for (auto *child:node->childItems()) if (self(self,child)) return true;
+    return false;
+};
 const auto press=[&](QString name) {
     auto *button=item(name);
     if (!button || !button->isEnabled() || !QMetaObject::invokeMethod(button,"click")) {
@@ -30,7 +40,8 @@ if (!mood || !studio || !wait([&]{return window->property("headerEnabled").toBoo
     !call("openMood") || !wait(opened,"Mood") || !press("moodInterface")) return 201;
 if (!window->property("classic").toBool() || !engine.rootContext()->contextProperty("systemStill").toBool()) return 202;
 capture("ClassicMood.png",20);
-if (!press("moodDone") || !wait(atDesk,"Classic desktop")) return 203;
+if (!press("moodDone") || !wait(atDesk,"Classic desktop") ||
+    hasWordmark(hasWordmark,window->contentItem())) return 203;
 capture("ClassicWelcome.png",25);
 const auto sendKey=[&](int code) {
     for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
@@ -65,7 +76,9 @@ if (!press("classic_home") || !settled(0) || !press("classicLibrary") ||
     !wait([&]{return window->property("mapOpen").toBool() && item("atlasBrowsePanel");},"Classic Library")) return 209;
 capture("ClassicLibrary.png",45);
 if (!item("atlasWorkspace") || !QMetaObject::invokeMethod(item("atlasWorkspace"),"dismissed")) return 210;
-if (!wait(atDesk,"Leave Library") || !press("classicStart") || !press("classicStart_Mood") || !wait(opened,"Classic Mood")) return 211;
+if (!wait(atDesk,"Leave Library") || !press("classicStart") || hasWordmark(hasWordmark,window->contentItem()) ||
+    !press("classicStart_mood") ||
+    !nav.busy() || !wait(opened,"Classic Mood")) return 211;
 if (!press("moodInterface") || window->property("classic").toBool() ||
     engine.rootContext()->contextProperty("systemStill")!=motion || !press("moodDone") ||
     !wait([&]{return window->property("headerEnabled").toBool();},"Plasma again")) return 212;
@@ -84,7 +97,8 @@ for (int i=0;i<scenes.size();++i) {
                 !opened() && item("artHome_Library") &&
                 (scenes.at(i).toMap().value("professional").toBool() ? item("workHome")!=nullptr :
                  (item("localArtwork") && item("localArtwork")->property("status").toInt()==1));},"Load artwork")) return 216;
-    if (!wait([&]{return item("artHome_Library")->isEnabled();},"Enable template")) return 221;
+    if (!wait([&]{return item("artHome_Library")->isEnabled();},"Enable template") ||
+        hasWordmark(hasWordmark,window->contentItem())) return 221;
     item("artHome_Library")->forceActiveFocus(Qt::TabFocusReason);
     capture("Mood-"+id+".png",28);
     sendKey(Qt::Key_Right);

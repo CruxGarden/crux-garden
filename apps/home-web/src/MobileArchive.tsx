@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react';
 import { ProjectSnapshot } from './AtlasInvitation';
+import { privateLinkWarning } from '../../home-desktop/garden-view/BuilderFormat.js';
 import type { Creation } from './SaveProject';
 
 type Line = { mine: boolean; text: string; sequence?: number };
@@ -277,7 +278,9 @@ export function MobileHistory({ share }: { share?: DraftInvitation }) {
               <button
                 disabled={pending}
                 onClick={() => {
-                  if (share.invite(draft)) close();
+                  const warning = privateLinkWarning(draft.title, draft.body);
+                  if (warning) fail(warning);
+                  else if (share.invite(draft)) close();
                   else fail('Couldn’t start this draft. Check the visit and try again.');
                 }}
               >
