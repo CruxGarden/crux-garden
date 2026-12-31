@@ -103,7 +103,7 @@ Item {
             id:tab
             kind:RouteMotion.Page
             presented:desk.divided || pane.chosen
-            instant:browser.immediate || desk.navigation.privateAtlas
+            instant:browser.immediate || !desk.navigation || desk.navigation.privateAtlas
         }
         visible:tab.presented || tab.progress>0
         enabled:tab.presented

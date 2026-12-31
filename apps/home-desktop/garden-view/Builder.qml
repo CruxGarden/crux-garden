@@ -535,7 +535,7 @@ C.Popup {
                 visible:studio.sharing && !studio.linked && !studio.confirming
                 objectName:"builderConnect"
                 text:"Connect"; Accessible.name:"Open Connect"
-                enabled:!studio.navigation.busy && !studio.navigation.error
+                enabled:!!studio.navigation && !studio.navigation.busy && !studio.navigation.error
                 onClicked:studio.host.visitView("visit")
             }
             Action { text:"Previous"; visible:!studio.kind && studio.offset>0; onClicked:studio.list(Math.max(0,studio.offset-16)) }
