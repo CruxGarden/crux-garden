@@ -51,6 +51,34 @@ class AndroidScreen(unittest.TestCase):
         self.assertEqual(read.call_count, 2)
 
 
+    @patch.object(trial, 'call')
+    @patch.object(trial.time, 'sleep')
+    @patch.object(trial, 'hierarchy')
+    def test_lighting_waits_for_live_options_then_taps_once(self, read, sleep, call):
+        def library(*labels, enabled='true', clickable='true', bounds='[0,0][80,80]'):
+            tree = frame(*labels, 'Home options')  # A title cannot stand in for the icon.
+            ET.SubElement(tree, 'node', package=trial.PACKAGE, enabled=enabled, clickable=clickable,
+                          bounds=bounds, **{'content-desc': 'Home options'})
+            return tree
+
+        labels = ('Library', 'Dewdrop')
+        read.side_effect = [library('Library'), library(*labels, enabled='false'),
+                            library(*labels, clickable='false'), library(*labels, bounds='[0,0][0,0]'),
+                            library(*labels, bounds='[800,100][926,226]'),
+                            frame('Calendar'), frame('Lighting'), frame('Lighting', 'Calendar')]
+        menu = trial.lighting_calendar_menu()
+        self.assertEqual([n['text'] for n in menu], ['Lighting', 'Calendar'])
+        call.assert_called_once_with('shell', 'input', 'tap', '863', '163')
+
+    @patch.object(trial, 'call')
+    @patch.object(trial.time, 'monotonic', side_effect=[0, 16])
+    @patch.object(trial.time, 'sleep')
+    @patch.object(trial, 'hierarchy', return_value=frame('Library', 'Dewdrop', 'Home options'))
+    def test_lighting_never_taps_an_unavailable_icon(self, read, sleep, clock, call):
+        with self.assertRaisesRegex(ValueError, 'library-options'):
+            trial.lighting_calendar_menu()
+        call.assert_not_called()
+
     @patch.object(trial, 'call', side_effect=AssertionError('unexpected input'))
     @patch.object(trial.time, 'monotonic', side_effect=[0, 16, 20])
     @patch.object(trial.time, 'sleep')
