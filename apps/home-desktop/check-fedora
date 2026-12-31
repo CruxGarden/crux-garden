@@ -37,6 +37,7 @@ check() {
   crux-home --check-home-service
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software crux-home --check-demo
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software crux-home --check-home-navigation --check-companions --ai-off --silent
+  QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software crux-home --check-profiles --ai-off --silent
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software crux-home --check-home-navigation --check-document-reader
   test -s /usr/lib/crux-home/licenses/LGPL-3.0.txt
   grep -qx retained "$HOME/.config/home-test/marker"

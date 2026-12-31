@@ -9,7 +9,8 @@
 3. Attach the downloaded ISO as a virtual DVD and boot it. Choose the Crux Garden OS install entry. Give the text installer a minute to start. If an ARM64 QEMU VM shows a blank display, open its serial console for the installation menu. Return to the graphical display after booting from disk.
 4. Select **Installation Destination**. “Kickstart insufficient” means the installer is waiting for your disk choice. Confirm only the blank disk is selected. Press **c** and Enter to continue. Choose **Use Free Space** and **Standard Partition**. Confirm each screen with **c** and Enter. **Use All Space can erase existing data.** If the disk or choices differ, quit and check the VM.
 5. Select **User creation**. Enable **Create user**, choose a username and password and leave **Administrator** checked. This gives you maintenance access. The installer can skip this step, so check it shows your administrator before proceeding. Root is locked.
-6. Recheck the target. Enter **b** to begin. At completion, eject the virtual DVD and reboot from disk. After startup, Home appears without a graphical login.
+6. Recheck the target. Enter **b** to begin. At completion, eject the virtual DVD and reboot from disk. Home opens **Profiles**.
+7. Choose your name and a 6–12 digit PIN. The first profile takes ownership of any existing Library. On the next boot, unlock the selected profile or choose another one. Keep your PIN safe. There is no reset. The administrator password is separate.
 
 For a physical trial, use a spare x86-64 UEFI computer and a spare USB drive. Write the ISO as a disk image to the USB drive, which erases it. Disconnect all storage except that USB drive and a dedicated blank target disk. Choose the USB from the computer’s one-time boot menu. Follow the steps above, removing the USB after installation. Physical hardware, Secure Boot and proprietary GPU drivers have not been qualified.
 
