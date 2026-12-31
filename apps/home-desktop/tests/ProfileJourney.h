@@ -30,8 +30,16 @@ static bool exercisePicker(ProfileGate &profiles, const QTemporaryDir &scratch) 
         for (auto *window:QGuiApplication::topLevelWindows()) window->close();
     });
     timeout.start(15000);
-    return profiles.unlock(scratch.path()) && profiles.name()=="River" &&
-        profiles.directory()==scratch.filePath("Home-v1");
+    if (!profiles.unlock(scratch.path())) {
+        qWarning("Temporary profile creation failed");
+        return false;
+    }
+    if (profiles.name()!="River" || !profiles.settingsSuffix().isEmpty() ||
+        QDir::fromNativeSeparators(profiles.directory())!=scratch.filePath("Home-v1")) {
+        qWarning("First profile did not retain its original Library and settings");
+        return false;
+    }
+    return true;
 }
 
 static int checkProfileJourney(QQuickWindow *window, QQmlContext *context) {

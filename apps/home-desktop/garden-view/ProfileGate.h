@@ -54,7 +54,10 @@ public:
     }
     Q_INVOKABLE QString requestId() const { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
     QString settingsSuffix() const {
-        return selected==base+"/Home-v1" ? QString() : "-"+QFileInfo(selected).dir().dirName();
+        // Node returns native separators. Keep its exact path for the owner
+        // session, but compare Qt paths when choosing the original settings.
+        const auto path=QDir::fromNativeSeparators(selected);
+        return path==QDir(base).filePath("Home-v1") ? QString() : "-"+QFileInfo(path).dir().dirName();
     }
     bool remote() const {
 #ifdef HOME_DEVICE
