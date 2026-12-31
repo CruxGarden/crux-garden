@@ -26,12 +26,16 @@ async function sharedTV(t) {
   const gardens = [];
   const status = [],
     remote = [];
+  let onPlayback;
   const tv = await startHome(runtime, dir, {
     device: true,
     tvHome: root,
     loopbackPairing: true,
     offerDisplay: (p) => remote.push(p),
-    offerLink: (p) => status.push(p),
+    offerLink: (p) => {
+      status.push(p);
+      if (p.state === 'media' && p.audio) onPlayback?.();
+    },
     offerGardens: (p) => gardens.push(p),
   });
   t.after(async () => {
@@ -43,6 +47,15 @@ async function sharedTV(t) {
     status,
     remote,
     tv,
+    // Only start after consent and comparison. Pace the synthetic microphone
+    // from the TV's 50 ms playback frames. A separate Node clock can queue
+    // stale packets when the browser stalls. Never send received bytes back.
+    startMicrophone(input) {
+      assert.equal(onPlayback, undefined);
+      const sample = Buffer.alloc(2400, 32).toString('base64');
+      onPlayback = () => input('voice', sample);
+      return () => { onPlayback = undefined; };
+    },
     async enter(address, action = 'start') {
       const id = nonce();
       tv.visitLink({ id, action, address });

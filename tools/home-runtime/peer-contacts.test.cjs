@@ -2096,11 +2096,7 @@ test(
                 },baseline);
                 const prior=await energy();
                 assert.equal(typeof prior,'number');
-                const sample=Buffer.alloc(2400,32).toString('base64');
-                // Keep sending synthetic mic frames while checking playback and
-                // focus. A short burst can trip the real 1.5 s silence watchdog
-                // while the remote browser is still collecting audio stats.
-                const micFeed=setInterval(()=>linked.input('voice',sample),50);
+                const stopFeed=tv.startMicrophone(linked.input);
                 try {
                   // Check the live indicator as the mic starts, then again
                   // after the receiver reports audio. Distinguish a dropped
@@ -2108,8 +2104,9 @@ test(
                   const live=a.getByText('TV microphone live.',{exact:true});
                   const lost=a.getByText('Home controls disconnected. Your call continues here.',{exact:true});
                   async function requireLiveMic() {
-                    await live.or(lost).waitFor();
-                    if (await lost.isVisible()) {
+                    // Focused calls collapse details, including the disconnect notice.
+                    await live.or(lost).waitFor({state:'attached'});
+                    if (await lost.count()) {
                       checkpoint('tv-mic-disconnected');
                       assert.fail('TV mic link dropped during playback');
                     }
@@ -2125,7 +2122,7 @@ test(
                   await a.getByText('Playing on TV',{exact:true}).waitFor();
                   await stopTVMic.click();
                 } finally {
-                  clearInterval(micFeed);
+                  stopFeed();
                 }
                 await tv.closed();
                 await a.getByText('Playing on TV',{exact:true}).waitFor({state:'detached'});
@@ -5346,36 +5343,36 @@ test(
       assert.equal(await button(c, 'Unmute microphone').count(), 0);
       const live = c.getByText('TV microphone live.', { exact: true });
       assert.equal(await live.count(), 0);
-      const energy = () => Promise.all([a, b].map(page => page.evaluate(async () => {
+      // Poll each real receiver in its own browser. The driver also routes
+      // latency-sensitive audio requests for all three Homes.
+      const energy = (baseline) => Promise.all([a, b].map((page, index) => page.evaluate(async before => {
         const tile = [...document.querySelectorAll('.group-tile')].at(-1);
         const track = tile.querySelector('audio').srcObject.getAudioTracks()[0];
         const receiver = window.media.flatMap(pc => pc.getReceivers()).find(r => r.track === track);
-        const stats = await receiver.getStats();
-        return [...stats.values()].find(s => s.type === 'inbound-rtp' && s.kind === 'audio')?.totalAudioEnergy;
-      })));
+        for (let i = 0; i < 50; i++) {
+          const stats = await receiver.getStats();
+          const value = [...stats.values()].find(s => s.type === 'inbound-rtp' && s.kind === 'audio')?.totalAudioEnergy;
+          if (before === undefined || value > before) return value;
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+      }, baseline?.[index])));
       // Wait for queued computer audio to drain before measuring.
       await new Promise(resolve => setTimeout(resolve, 350));
       const prior = await energy();
       assert.ok(prior.every(Number.isFinite));
-      const sample = Buffer.alloc(2400, 32).toString('base64');
-      // Model the TV's continuous 50 ms stream, just as in the direct call.
-      // A fixed burst can end before a busy browser samples the live status
-      // and the real silence watchdog then correctly disconnects the TV.
       const lost = c.getByText('TV disconnected. Your group call continues here.', { exact: true });
-      const feed = setInterval(() => input('voice', sample), 50);
+      const stopFeed = tv.startMicrophone(input);
       try {
-        await live.or(lost).waitFor({ timeout: 5000 });
-        assert.ok(await live.isVisible(), 'TV disconnected before group mic playback');
-        for (let i = 0; i < 50; i++) {
-          if ((await energy()).every((n, j) => n > prior[j])) {
-            assert.ok(await live.isVisible(), 'TV mic stopped during group playback');
-            return;
-          }
-          await new Promise(resolve => setTimeout(resolve, 50));
-        }
-        assert.fail('TV audio did not reach both other Homes');
+        const [heard] = await Promise.all([
+          energy(prior),
+          live.or(lost).waitFor({ timeout: 5000 }).then(async () => {
+            assert.ok(await live.isVisible(), 'TV disconnected before group mic playback');
+          }),
+        ]);
+        assert.ok(heard.every((n, j) => n > prior[j]), 'TV audio did not reach both other Homes');
+        assert.ok(await live.isVisible(), 'TV mic stopped during group playback');
       } finally {
-        clearInterval(feed);
+        stopFeed();
       }
     }
     async function restoredMic(senders = 2) {
