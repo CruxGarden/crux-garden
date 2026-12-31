@@ -1177,7 +1177,7 @@
 +        z: 200
 +        active: false
 +        presented: win.filesOpen && !win.mapOpen
-+        authorized: !gardenNav || (!gardenNav.privateAtlas && !gardenNav.error)
++        authorized: !gardenNav || !gardenNav.privateAtlas // Offline Files still owns Back to Retry.
 +        sourceComponent: Component {
 +            GardenView {
 +                routeProgress: filesPane.routeProgress; fileInspector:gardenNav

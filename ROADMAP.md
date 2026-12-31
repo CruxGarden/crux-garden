@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 30 · Offline Files.** The [OS build](https://github.com/CruxGarden/crux-garden/actions/runs/52886177361) on `c79ac073` failed at remote Back during an interrupted import. Reproduced exit 250 with `HOME_DEVICE=ON` on macOS and a generated silent WebM. The [route host](docs/projects/home/design/motion.md) now keeps local recovery interactive during service loss and still hides Files in private Atlas. The same installed device test passed after the fix with seven originals reopened and interrupted export recovery confirmed.
+
+**Verification.** Both desktop pointer checks passed after targeting the visible film instead of a fixed row position. The five web Files checks passed three consecutive runs after waiting for the Graph destination. The previous incomplete pass included all 73 web checks with one retry and the six Android Atlas cases. Android Files access failed at initial pairing. Restart the 247 automated assignments on this revision. Keep the two-TV hardware call separate. [Website PR](https://github.com/CruxGarden/app/pull/17) is staged for after build verification.
+
 **December 30 · Graph camera and Connect.** On `1d81a9e8` the first drag after selecting 2D could hit the parent under a browser transition snapshot. Reproduced in Chromium. The [live view pattern](docs/projects/home/design/motion.md) now keeps the camera interactive through the turn. Home and TV directions use Apps → Connect. The installed checks recognize Welcome and the returning Connect tile. Phone trials wait for the destination and place the cursor before typing into a populated note. They still require the exact draft after resuming and verify revocation.
 
 **Focused evidence.** The bundled drag, six Atlas navigation tests, 11 household browser checks and paired contact, TV, chat and file journeys passed. The iPhone simulator completed the Files access trial including replay, conflicting edits, undo, redo and revocation. The installed image harness reported 27 passes and one skip. Workspace verification passed. Fresh automated results must match this revision. Verify devices and publication separately.

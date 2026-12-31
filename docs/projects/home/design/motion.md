@@ -23,7 +23,7 @@ Resolve the location through Home before exposing its actions. Keep the live sce
 
 On the web, use `changeRoute` to replace a page. For a live control such as the graph camera, use `useRouteProgress` to interpolate the existing view. The graph must receive a drag immediately, even on the first frame after switching mode. Both paths read `--route-ms` from [route motion](../../../../apps/home-web/src/routeMotion.css) and honor reduced motion.
 
-Keep typing, scrolling, selecting and live refreshes immediate. Hand input to the destination only. Clear private views on revocation. Check Back midway through travel, a second visit to the same page, reduced motion and permission loss.
+Keep typing, scrolling, selecting and live refreshes immediate. Hand input to the destination only. Clear private views on revocation. In Qt, use `authorized` for permission changes. A lost connection leaves the local Files recovery screen in charge of Back so the user can reach Retry. Check Back midway through travel, a second visit to the same page, reduced motion and permission loss.
 
 ### Finding your place in the Garden
 
