@@ -651,6 +651,7 @@ function App() {
   return (
     <GyroControl value={{
       open: !visiting && !!gyro && !scope,
+      label: watching ? 'Conversations' : 'Gyro',
       toggle: () => visiting ? visitHost?.querySelector('button')?.focus() : globalChat(gyro && !scope ? undefined : 'choose'),
       setEditor,
     }}>

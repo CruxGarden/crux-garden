@@ -41,10 +41,26 @@ internal class ProfilePanel(
 
     companion object { const val PICK_FILE = 914 }
 
+    private fun icon(name: String, glyph: String, action: () -> Unit) =
+        control(name, action).apply { asToolbarIcon(name, glyph) }
+
+    private fun LinearLayout.toolbarButton(view: View) {
+        addView(view, LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(6) })
+    }
+
+    private val identity = label("", 16).apply {
+        maxLines = 2
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    private val back = icon("Conversations", "‹") { list() }.apply { visibility = View.GONE }
+
     init {
         if (!shared) panel.addView(LinearLayout(host).apply {
-            addView(control("Agent", agent), weight())
-            addView(control(ChatChoice.connected.title, connected), weight())
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            toolbarButton(back)
+            addView(identity, weight())
+            toolbarButton(icon("Agent", "✦", agent))
+            addView(icon(ChatChoice.connected.title, "☏", connected), dp(48), dp(48))
         })
         panel.addView(notice)
         panel.addView(scroll, LayoutParams(full, 0, 1f))
@@ -58,6 +74,8 @@ internal class ProfilePanel(
     private fun resetPage() {
         releasePreview()
         attachment = null
+        identity.text = ""
+        back.visibility = View.GONE
         removeCallbacks(poll)
         transcript.removeAllViews()
         generation++
@@ -169,6 +187,7 @@ internal class ProfilePanel(
         removeCallbacks(poll)
         refresh.isEnabled = false
         body.removeAllViews()
+        back.isEnabled = false
         notice.text = "Working…"
         Thread {
             val result = runCatching {
@@ -345,7 +364,8 @@ internal class ProfilePanel(
 
     private fun showMedia(media: ChatMedia, data: ByteArray) {
         refresh.visibility = View.INVISIBLE
-        button("Back") { releasePreview(); draw() }
+        back.visibility = View.GONE
+        body.addView(icon("Back", "‹") { releasePreview(); draw() }, dp(48), dp(48))
         if (media.mime.startsWith("image/")) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
@@ -419,18 +439,19 @@ internal class ProfilePanel(
         scroll.scrollTo(0, 0)
         val current = page ?: return
         refresh.visibility = if (editing.isEmpty() && audience?.route !is Conversation.Route.Draft) View.VISIBLE else View.INVISIBLE
+        back.isEnabled = true
         if (shared) folder(current) else chat(current)
     }
 
     private fun sender(message: JSONObject) =
         (if (message.optBoolean("agent")) "Agent · " else "") + message.getString("name")
 
-    private fun agentAction(chat: Conversation, names: String) {
+    private fun agentAction(chat: Conversation, names: String, row: LinearLayout) {
         if (chat.route is Conversation.Route.Draft ||
             (0 until messages.length()).none { messages.getJSONObject(it).getString("text").isNotBlank() }) return
         val ticket = generation
-        val action = control("Ask agents") {}.apply { visibility = View.GONE }
-        body.addView(action)
+        val action = icon("Ask agents", "@") {}.apply { visibility = View.GONE }
+        row.addView(action, dp(48), dp(48))
         Thread {
             val choices = runCatching {
                 val list = owner.call("/api/people", JSONObject().put("op", "agents")).getJSONArray("agents")
@@ -440,7 +461,7 @@ internal class ProfilePanel(
                 }
             }.getOrNull() ?: return@Thread
             host.runOnUiThread {
-                if (choices.isEmpty() || !active || ticket != generation || audience != chat || action.parent !== body)
+                if (choices.isEmpty() || !active || ticket != generation || audience != chat || row.parent !== body)
                     return@runOnUiThread
                 action.setOnClickListener { chooseAgents(chat, names, choices) }
                 action.visibility = View.VISIBLE
@@ -497,8 +518,6 @@ internal class ProfilePanel(
 
     private fun chat(current: JSONObject) {
         val me = current.getJSONObject("me")
-        line(me.getString("name"))
-
         val rows = current.getJSONArray("people")
         val people = (0 until rows.length()).associate { i ->
             val person = rows.getJSONObject(i)
@@ -516,7 +535,9 @@ internal class ProfilePanel(
             target.roomTitle(recent[target]) ?: recent[target]?.opt("subject") as? String
                 ?: messages.optJSONObject(0)?.optString("text")
         else focusTitle
-        context?.let { line(it, 14) }
+        back.visibility = if (target == null) View.GONE else View.VISIBLE
+        identity.text = if (target == null) listOfNotNull(me.getString("name"), context).joinToString(" · ")
+            else context ?: me.getString("name")
         if (target == null) {
             selected.retainAll(people.keys)
             fun open(chat: Conversation) {
@@ -575,30 +596,52 @@ internal class ProfilePanel(
             if (people.size > 1) body.addView(open, full, wrap)
             return
         }
-        button("Conversations") { list() }
         val names = target.to.label(people)
         transcript.removeAllViews()
         body.addView(transcript)
         val initial = messages
         messages = JSONArray()
         updateTranscript(initial)
-        agentAction(target, names)
-        line(me.getString("name") + " → " + names)
-        val input = field("Message", draft, 2000) { draft = it }
-        if (scope == null && target.route !is Conversation.Route.Room && context != null) {
-            button("Add context") {
-                val next = ChatChoice.adding(context, draft)
-                if (next == null) notice.text = "Message is too long."
-                else { input.setText(next); input.setSelection(next.length) }
-            }
+        val audienceRow = LinearLayout(host).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(label(me.getString("name") + " → " + names), weight())
         }
+        body.addView(audienceRow, full, wrap)
+        agentAction(target, names, audienceRow)
         val file = attachment
-        if (file == null) button("Attach file") { chooseFile(target, meId) }
-        else button("Remove " + file.media.title) { attachment = null; draw() }
-        button("Send") {
+        val send = control("Send") {
             if (file != null) submit(file.send(target, draft), target, file = file)
             else if (draft.isNotBlank()) submit(target.request(draft), target)
+        }.apply {
+            isActivated = true
+            isEnabled = file != null || draft.isNotBlank()
         }
+        val input = field("Message", draft, 2000) {
+            draft = it
+            send.isEnabled = file != null || it.isNotBlank()
+        }.apply { minLines = 2 }
+        body.addView(LinearLayout(host).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            if (file == null) {
+                toolbarButton(icon("Attach file", "+") { chooseFile(target, meId) })
+            } else {
+                addView(control("Remove " + file.media.title) {
+                    attachment = null
+                    draw()
+                }.apply {
+                    contentDescription = text
+                    text = file.media.title + " ×"
+                }, LayoutParams(wrap, dp(48)).apply { marginEnd = dp(6) })
+            }
+            if (scope == null && target.route !is Conversation.Route.Room && context != null) {
+                toolbarButton(icon("Add context", "◎") {
+                    val next = ChatChoice.adding(context, draft)
+                    if (next == null) notice.text = "Message is too long."
+                    else { input.setText(next); input.setSelection(next.length) }
+                })
+            }
+            addView(send, LayoutParams(0, wrap, 1f))
+        }, full, wrap)
         scroll.post { if (active && audience === target) scroll.fullScroll(View.FOCUS_DOWN) }
     }
 

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { GyroControl } from './GyroButton';
 import { createPortal } from 'react-dom';
 import { Reader } from './Companion';
 import { AccessDenied, IncludeTitle, localError, localHome } from './LocalHome';
@@ -33,6 +34,15 @@ function threadName(thread: Recent) {
   return thread.scopeTitle ? label + ' · ' + thread.scopeTitle : label;
 }
 
+function MessageTime({ at }: { at: number }) {
+  const date = new Date(at);
+  const full = date.toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
+  const today = date.toDateString() === new Date().toDateString();
+  return <time dateTime={date.toISOString()} title={full} aria-label={full}>
+    {today ? date.toLocaleTimeString([], { timeStyle: 'short' }) : full}
+  </time>;
+}
+
 function draftKey(me: string, to: Recipient, room?: string, scope?: string, start=false) {
   return JSON.stringify([me,to,room ? ['room',room] : start ? ['new',scope] : ['direct']]);
 }
@@ -46,6 +56,7 @@ function Messages({
   title,
   drafts,
   conversation,
+  subject,
   start,
   scope,
   room,
@@ -57,6 +68,7 @@ function Messages({
   title?: string;
   drafts: Map<string, Draft>;
   conversation: string;
+  subject?: string;
   start: boolean;
   scope?: string;
   room?: string;
@@ -176,27 +188,36 @@ function Messages({
     updated={display} close={()=>ask(false)} locked={locked}/>;
   return (
     <>
-      <div role="log" aria-label="Messages" ref={log}>
+      {subject && !lines?.[0]?.text.startsWith(subject) &&
+        <p className="thread-subject"><bdi>{subject}</bdi></p>}
+      <div className="conversation-log" role="log" aria-label="Messages" ref={log}>
         {lines?.length === 0 && <p>No messages yet</p>}
         {lines?.map((line) => (
           <div key={line.id} className="companion-turn">
             <strong>{line.agent ? <><bdi>{line.name}</bdi> · Agent</> : line.from === me.id ? 'You' : <bdi>{line.name}</bdi>}</strong>{' '}
-            <small>
-              {new Date(line.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
-            </small>
+            <small><MessageTime at={line.at}/></small>
             {'\n'}
             <bdi>{line.text}</bdi>
             {line.attachment && <ChatMedia token={token} message={line.id} media={line.attachment} locked={locked}/>}
           </div>
         ))}
       </div>
-      <form
+      <form className="conversation-composer"
         onSubmit={(e) => {
           e.preventDefault();
           void load(true);
         }}
       >
         <fieldset disabled={busy || !lines}>
+          <IncludeTitle title={title} text={text} edit={edit} />
+          <div className="conversation-tools">
+          <AttachMedia value={file} choose={(next,problem) => {
+            if (!problem) {
+              edit(text);
+              attach(next);
+            }
+            report(problem ?? '');
+          }}/>
           <textarea
             aria-label="Message"
             placeholder="Message"
@@ -210,18 +231,13 @@ function Messages({
               }
             }}
           />
-          <button className="primary" disabled={!text.trim() && !file}>
-            Send
+          {!!captions?.length && <button type="button" onClick={()=>ask(true)}>
+            <ToolIcon name="orbit" label="Ask agents"/>
+          </button>}
+          <button type="submit" className="primary" disabled={!text.trim() && !file}>
+            <ToolIcon name="forward" label="Send" />
           </button>
-          <AttachMedia value={file} choose={(next,problem) => {
-            if (!problem) {
-              edit(text);
-              attach(next);
-            }
-            report(problem ?? '');
-          }}/>
-          <IncludeTitle title={title} text={text} edit={edit} />
-          {!!captions?.length && <button type="button" onClick={()=>ask(true)}>Ask agents</button>}
+          </div>
         </fieldset>
         {progress !== undefined && <button type="button" onClick={()=>active.current?.abort()}>
           Cancel upload · {progress}%
@@ -280,6 +296,7 @@ export function GyroDrawer({
   const agentKey = scope?.id ?? '';
   const [agent, mount] = useState<string>();
   const open = !!mode;
+  const control = useContext(GyroControl);
   useLayoutEffect(() => {
     if (open) panel.current?.scrollTo(0, 0);
     if (mode !== 'thread' && mode !== 'home') setOpened(undefined);
@@ -382,7 +399,7 @@ export function GyroDrawer({
       {createPortal(
         <dialog
           className="connections companion gyro-drawer"
-          aria-label="Gyro"
+          aria-label={control?.label}
           ref={panel}
           onCancel={(e) => {
             e.preventDefault();
@@ -396,7 +413,7 @@ export function GyroDrawer({
           }}
         >
           <div ref={visitSlot} className="visit-slot" />
-          {mode !== 'visit' && <>
+          {open && mode !== 'visit' && <>
           <div className="companion-heading">
             {mode !== 'choose' && (
               <button onClick={() => choose('choose')}>
@@ -417,12 +434,10 @@ export function GyroDrawer({
                     ? 'Home'
                     : mode === 'people'
                       ? 'People'
-                      : scope
-                        ? 'Conversations'
-                        : 'Gyro'}
+                      : 'Conversations'}
             </h2>
             {house && (
-              <small>
+              <small title={house.me.name}>
                 As <bdi>{house.me.name}</bdi>
               </small>
             )}
@@ -430,13 +445,12 @@ export function GyroDrawer({
               <ToolIcon name="close" label="Close" />
             </button>
           </div>
-          {opened?.subject && <p><bdi>{opened.subject}</bdi></p>}
-          {subject && (
+          {subject && mode !== 'choose' && (
             <p className="gyro-context">
               <span title={subject}>About <bdi>{subject}</bdi></span>
             </p>
           )}
-          {!room && !scope && title && (
+          {(mode === 'people' || mode === 'agent') && !scope && title && (
             <p className="gyro-context" title={title}>
               <span aria-hidden="true">
                 <ToolIcon name="atlas" label="Viewing" />
@@ -448,27 +462,43 @@ export function GyroDrawer({
           )}
           {mode === 'choose' && (
             <>
-            {scope ? <button onClick={all}>All conversations</button> : atItem && <button onClick={atItem}>At this item</button>}
-            <h3>New conversation</h3>
-            <div className="actions" role="group" aria-label="Conversation">
-              <button onClick={() => choose('agent')}>Agent</button>
-              <button onClick={() => choose('home')}>Home</button>
+            {scope ? (
+              <button className="conversation-place" onClick={all} aria-label="All conversations">
+                <ToolIcon name="back" label="All conversations" />
+                <span title={scope.title}>About <bdi>{scope.title}</bdi></span>
+              </button>
+            ) : atItem && (
+              <button className="conversation-place" onClick={atItem} aria-label="At this item">
+                <ToolIcon name="atlas" label="At this item" />
+                <span title={title}>Viewing <bdi>{title}</bdi></span>
+              </button>
+            )}
+            <h3 className="conversation-label" aria-label="New conversation">New</h3>
+            <div className="conversation-audience" role="group" aria-label="Conversation">
+              <button onClick={() => choose('agent')}>
+                <ToolIcon name="orbit" label="Agent" /><span aria-hidden="true">Agent</span>
+              </button>
+              <button onClick={() => choose('home')}>
+                <ToolIcon name="home" label="Home" /><span aria-hidden="true">Home</span>
+              </button>
               <button
                 onClick={() => {
                   select([]);
                   choose('people');
                 }}
               >
-                People
+                <ToolIcon name="account" label="People" /><span aria-hidden="true">People</span>
               </button>
-              {!scope && <button onClick={connected}>Connected people</button>}
+              {!scope && <button onClick={connected}>
+                <ToolIcon name="visit" label="Connected people" /><span aria-hidden="true">Visit</span>
+              </button>}
             </div></>
           )}
           {error && <p role="alert">{error}</p>}
           {mode === 'choose' && house && (
             <>
-              <div className="actions">
-                <h3>Recent</h3>
+              <div className="conversation-pages">
+                <h3 className="conversation-label">Recent</h3>
                 {(current > 0 || house.more) && <>
                   <button disabled={!current} onClick={() => turn({scope: scope?.id, page: current - 1})}>
                     <ToolIcon name="back" label="Newer conversations" />
@@ -496,11 +526,9 @@ export function GyroDrawer({
                   }}
                 >
                   <span>
-                    <bdi>{threadName(thread)}</bdi>
-                    <small>
-                      <bdi>{thread.subject || thread.text}</bdi>
-                    </small>
-                    {thread.at && <small><time dateTime={new Date(thread.at).toISOString()}>{new Date(thread.at).toLocaleString([],{dateStyle:'short',timeStyle:'short'})}</time></small>}
+                    <bdi title={threadName(thread)}>{threadName(thread)}</bdi>
+                    {thread.at && <small><MessageTime at={thread.at}/></small>}
+                    <small className="recent-subject"><bdi>{thread.subject || thread.text}</bdi></small>
                   </span>
                   {thread.unread > 0 && <strong>{thread.unread} unread</strong>}
                 </button>
@@ -523,12 +551,12 @@ export function GyroDrawer({
               />
             </div>
           )}
-          {mode === 'home' && <p>Everyone on this Home</p>}
+          {mode === 'home' && <small>Everyone on this Home</small>}
           {mode === 'people' && house && (
             <fieldset className="local-people">
               <legend>
                 {local.length
-                  ? 'Choose one or more people on this Home'
+                  ? 'On this Home'
                   : 'No other profiles on this Home'}
               </legend>
               {local.map((p) => (
@@ -551,7 +579,8 @@ export function GyroDrawer({
                   disabled={!chosen.length}
                   onClick={() => choose('thread')}
                 >
-                  Open conversation
+                  <ToolIcon name="forward" label="Open conversation"/>
+                  <span aria-hidden="true">Start</span>
                 </button>
               )}
             </fieldset>
@@ -561,6 +590,7 @@ export function GyroDrawer({
             <Messages
               key={key}
               conversation={key}
+              subject={opened?.subject}
               start={!opened}
               token={token}
               scope={scope?.id}

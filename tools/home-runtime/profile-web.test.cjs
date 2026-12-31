@@ -154,11 +154,11 @@ test(
     }
     const button = (view, name) => view.getByRole('button', { name, exact: true });
     const click = (view, name) => button(view, name).click();
-    const drawer = (page) => page.getByRole('dialog', { name: 'Gyro' });
+    const drawer = (page) => page.getByRole('dialog', { name: 'Conversations' });
     const shared = (page) => page.getByRole('dialog', { name: 'Shared' });
     const read = (panel) => panel.getByRole('log');
     const first = await open(unlock(anna.id));
-    await click(first, 'Open Gyro');
+    await click(first, 'Open Conversations');
     const panel = drawer(first);
     await click(panel,'Connected people');
     const visit=panel.getByRole('dialog',{name:'Visit'});
@@ -309,7 +309,7 @@ test(
     await related.filter({hasText:'Bring the map'}).click();
     await read(panel).getByText('Bring the map').waitFor();
     const independent=separated && !(await read(panel).innerText()).includes('Check the weather');
-    await click(first, 'Open Gyro');
+    await click(first, 'Open Conversations');
     await click(panel, 'Open conversation with Sam');
     await read(panel).getByText(direct).waitFor();
     assert.equal(await read(panel).getByText('Bring the map').count(), 0);
@@ -337,7 +337,7 @@ test(
     requireUnlock(join(root, 'Home-v1'));
 
     const second = await open(unlock(sam.id));
-    await click(second, 'Open Gyro');
+    await click(second, 'Open Conversations');
     const replies = drawer(second);
     await button(replies,'Open conversation with Anna').filter({hasText:'Bring the map'}).click();
     await read(replies).getByText('Bring the map').waitFor();
@@ -390,7 +390,7 @@ test(
     await second.close();
     requireUnlock(join(root, 'Profiles-v1', sam.id, 'Home-v1'));
     const third = await open(launch);
-    await click(third, 'Open Gyro');
+    await click(third, 'Open Conversations');
     const groupChat = drawer(third);
     await groupChat.getByText('1 unread').waitFor();
     assert.equal(await button(groupChat, 'Open conversation with Anna').count(), 0);
@@ -501,10 +501,10 @@ test('The bundled drawer sends only explicitly selected lines to two local agent
     return route.abort();
   });
   await page.goto(home.url);
-  const panel=page.getByRole('dialog',{name:'Gyro'});
+  const panel=page.getByRole('dialog',{name:'Conversations'});
   const button=name=>panel.getByRole('button',{name,exact:true});
   const click=name=>button(name).click();
-  await page.getByRole('button',{name:'Open Gyro',exact:true}).click();
+  await page.getByRole('button',{name:'Open Conversations',exact:true}).click();
   await click('Home');
   const log=panel.getByRole('log');
   for(const text of ['Start here','Unselected plan','End here']){

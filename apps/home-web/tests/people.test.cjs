@@ -236,9 +236,30 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
   const route = await page.evaluate(() => history.state);
   const article = page.locator('.panes > article');
   const before = await article.boundingBox();
-  await button('Open Gyro').click();
-  const panel = page.getByRole('dialog', { name: 'Gyro' });
+  await button('Open Conversations').click();
+  const panel = page.getByRole('dialog', { name: 'Conversations' });
+  async function checkEdges() {
+    const {width,height} = page.viewportSize();
+    const box = await panel.boundingBox();
+    assert.equal(box.y,0);
+    assert.equal(box.height,height);
+    assert.equal(box.x+box.width,width);
+    assert.ok(await panel.evaluate(el => el.scrollWidth === el.clientWidth));
+  }
   await panel.getByText('3 unread').waitFor();
+  const toggle=button('Close Conversations');
+  await toggle.hover();
+  const clipped=()=>toggle.locator('.tool-label').evaluate(el=>getComputedStyle(el).clipPath!=='none');
+  assert.equal(await clipped(),false);
+  await page.mouse.move(0,0);
+  assert.equal(await clipped(),true);
+  await checkEdges();
+  await panel.getByRole('heading',{name:'Conversations'}).waitFor();
+  for(const name of ['Agent','Home','People','Connected people']) {
+    const item=button(name,panel);
+    assert.equal(await item.locator('svg').count(),1);
+    assert.ok((await item.boundingBox()).height>=44);
+  }
   const left = await page.locator('.panes > section').boundingBox();
   const work = await article.boundingBox();
   const right = await panel.boundingBox();
@@ -389,7 +410,7 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
   });
   assert.equal(log.filter(([,body])=>body.start && body.requestId===sent.requestId).length,2);
   await input.fill('Scoped draft');
-  await button('Open Gyro').click();
+  await button('Open Conversations').click();
   await button('Open conversation with Jo', panel).filter({hasText:'New subject'}).click();
   await panel.getByText('New subject', { exact: true }).waitFor();
   assert.equal(await panel.getByText('Viewing Dawn').count(),0);
@@ -424,7 +445,7 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
     {op:'topic',scope:'note',topicId:'scoped-agent',revision:'v0'},
     {op:'send',scope:'note',text:'A new question\nDawn',share:true,session:'example',topicId:'scoped-agent',revision:'v0'}
   ]);
-  await button('Open Gyro').click();
+  await button('Open Conversations').click();
   await button('Home',panel).click();
   await button('Home', page.getByRole('group', { name: 'Places' })).click();
   await panel.getByText('Viewing Gyro').waitFor();
@@ -479,8 +500,14 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
   await button('Cancel', editor).click();
   assert.equal(await input.inputValue(), 'For everyone');
   await page.setViewportSize({ width: 390, height: 780 });
-  if (!(await panel.isVisible())) await button('Open Gyro').click();
-  await page.waitForFunction(() => document.querySelector('dialog[aria-label="Gyro"]:modal'));
+  if (!(await panel.isVisible())) await button('Open Conversations').click();
+  await page.waitForFunction(() => document.querySelector('dialog[aria-label="Conversations"]:modal'));
+  await checkEdges();
+  assert.ok((await button('Send',panel).boundingBox()).y>page.viewportSize().height-100);
+  assert.equal(await panel.locator('input[type="file"]:visible').count(),0);
+  await back();
+  await button('Connected people',panel).waitFor();
+  await checkEdges();
   await button('Close', panel).click();
   await button('Atlas').click();
   await button('Shared').click();
@@ -492,14 +519,14 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
   await button('New note', library).click();
   await library.getByLabel('Title').fill('Trip');
   await library.getByRole('textbox', { name: 'Note', exact: true }).fill('Lake');
-  await button('Open Gyro', library).click();
+  await button('Open Conversations', library).click();
   await button('Home', panel).click();
   await panel.getByText('Viewing Trip').waitFor();
   await button('Include title', panel).click();
   assert.equal(await input.inputValue(), 'For everyone\nTrip');
   await input.fill('For everyone');
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.waitForFunction(() => !document.querySelector('dialog[aria-label="Gyro"]:modal'));
+  await page.waitForFunction(() => !document.querySelector('dialog[aria-label="Conversations"]:modal'));
   const writer = await library.boundingBox();
   const side = await panel.boundingBox();
   assert.ok(writer.x + writer.width < side.x);
@@ -555,13 +582,13 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
   );
   await page.keyboard.press('Escape');
   await button('New note').click();
-  await button('Open Gyro').click();
+  await button('Open Conversations').click();
   await button('Home', panel).click();
   // An unnamed draft must not inherit the title of the previous selection.
   assert.equal(await button('Include title', panel).count(), 0);
   await button('Close', panel).click();
   await page.getByLabel('Name', { exact: true }).fill('Secret draft');
-  await button('Open Gyro').click();
+  await button('Open Conversations').click();
   await button('Home', panel).click();
   await button('Include title', panel).click();
   assert.equal(await input.inputValue(), 'For everyone\nSecret draft');
@@ -590,12 +617,14 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
     await page.goto('http://localhost/#visit-pane:'+invite+token);
     await button('Create invitation').waitFor();
     assert.deepEqual(await page.evaluate(()=>window.events),['ready']);
+    assert.equal(await button('Open Conversations').count(),0);
     assert.equal(await button('Open Gyro').count(),0);
     assert.ok(await page.evaluate(()=>!location.hash && !sessionStorage.getItem('home')));
     await button(action).click();
     assert.deepEqual(await page.evaluate(()=>window.events),['ready',signal]);
     await page.reload();
     await page.getByText('Open Visit from Home.').waitFor();
+    assert.equal(await button('Open Conversations').count(),0);
     assert.equal(await button('Open Gyro').count(),0);
   }
   assert.deepEqual(errors, []);

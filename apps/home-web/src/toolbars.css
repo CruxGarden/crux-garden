@@ -27,6 +27,7 @@ button:has(> .tool-icon) {
   white-space: nowrap;
   pointer-events: none;
 }
+.conversation-toggle:not(:hover, :focus-visible, :active) > .tool-icon > .tool-label,
 button:not(:hover, :focus-visible, :active, [aria-pressed=true], [aria-expanded=true]) > .tool-icon > .tool-label,
 .scene-picker:not(:hover, :focus-within) .tool-label,
 :is(header, .atlas-tools, .file-tools, .item-tools):has(button:enabled:hover, button:focus-visible, .scene-picker:hover)

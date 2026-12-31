@@ -1,3 +1,4 @@
+import {ToolIcon} from './ToolIcon';
 // Use the owner session only. People and Shared have independent phone grants.
 export async function localHome<T>(
   token: string,
@@ -40,18 +41,22 @@ export function localError(error: unknown) {
 // address or file contents. A change to an agent draft needs fresh consent.
 export function IncludeTitle({
   title,
+  compact,
   text,
   edit,
 }: {
   title?: string;
+  compact?: boolean;
   text: string;
   edit: (next: string) => void;
 }) {
   if (!title) return null;
   const next = text ? text + '\n' + title : title;
   return (
-    <button type="button" disabled={next.length > 2000} onClick={() => edit(next)}>
-      Include title
+    <button type="button" className={compact ? undefined : 'conversation-place'} aria-description={title}
+      disabled={next.length > 2000} onClick={() => edit(next)}>
+      <ToolIcon name={compact ? 'atlas' : 'add'} label="Include title"/>
+      {!compact && <span aria-hidden="true" title={title}>Viewing <bdi>{title}</bdi></span>}
     </button>
   );
 }

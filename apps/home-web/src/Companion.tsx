@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IncludeTitle } from './LocalHome';
+import { ToolIcon } from './ToolIcon';
 
 type Entry = { id: string; revision: string; name: string };
 type Topic = Entry & { turns: string[] };
@@ -224,7 +225,7 @@ export function Reader({
       {wiki ? <div className="companion-heading">
         <h2>Offline Wikipedia</h2>
         <button onClick={close}>Close</button>
-      </div> : topic && <h3>{topic.name}</h3>}
+      </div> : topic && !topic.turns[0]?.startsWith(topic.name) && <h3>{topic.name}</h3>}
       {!atEnd && status}
       <fieldset disabled={busy}>
         {createdId && visit && (
@@ -320,12 +321,18 @@ export function Reader({
           )
         ) : (
           <>
+            <div className="agent-tools">
+            <small>
+              {history.session
+                ? [history.cloud ? 'Cloud agent' : 'Local agent', history.provider, history.model].join(' · ')
+                : !notice && !busy && 'Choose a model on Home.'}
+            </small>
             <button
               onClick={() => {
                 void request('list');
               }}
             >
-              History
+              <ToolIcon name="list" label="History" />
             </button>
             <button
               onClick={() => {
@@ -337,13 +344,9 @@ export function Reader({
                 report('');
               }}
             >
-              New chat
+              <ToolIcon name="add" label="New chat" />
             </button>
-            <p>
-              {history.session
-                ? [history.cloud ? 'Cloud agent' : 'Local agent', history.provider, history.model].join(' · ')
-                : 'Choose a model on Home to start chatting.'}
-            </p>
+            </div>
             {topic?.turns.map((turn, i) => (
               <p key={i} className="companion-turn">
                 <strong>{i % 2 ? 'Gyro' : 'You'}</strong>
@@ -351,6 +354,20 @@ export function Reader({
                 {turn}
               </p>
             ))}
+            {!topic &&
+              history.topics?.map((h) => (
+                <button
+                  key={h.id}
+                  onClick={() => {
+                    void request('topic', {
+                      topicId: h.id,
+                      revision: h.revision,
+                    });
+                  }}
+                >
+                  {h.name}
+                </button>
+              ))}
             {pending.review || pending.choice ? (
               <>
                 {pending.choice?.options.map((v, index) => (
@@ -386,23 +403,10 @@ export function Reader({
               </>
             ) : (
               history.session && (
-                <>
-                  {!scope && topic && !text && (
-                    <button
-                      onClick={() =>
-                        request('saveReply', {
-                          session: history.session,
-                          topicId: topic.id,
-                          revision: topic.revision,
-                        })
-                      }
-                    >
-                      Save reply as note
-                    </button>
-                  )}
+                <div className="agent-compose">
                   <textarea
                     aria-label={scope ? 'Message Gyro' : 'Message or Library command'}
-                    placeholder={scope ? 'Ask Gyro' : 'Ask Gyro or enter a Library command'}
+                    placeholder="Ask Gyro"
                     maxLength={2000}
                     value={text}
                     onChange={(e) => {
@@ -410,10 +414,6 @@ export function Reader({
                       consent(false);
                     }}
                   />
-                  <IncludeTitle title={title} text={text} edit={next => {
-                    edit(next);
-                    consent(false);
-                  }} />
                   {history.cloud && (
                     <label>
                       <input
@@ -425,6 +425,30 @@ export function Reader({
                       {history.provider}. Charges may apply.
                     </label>
                   )}
+                  <div className="agent-tools">
+                  <IncludeTitle compact title={title} text={text} edit={next => {
+                    edit(next);
+                    consent(false);
+                  }} />
+                  {!scope && topic && !text && (
+                    <button
+                      onClick={() =>
+                        request('saveReply', {
+                          session: history.session,
+                          topicId: topic.id,
+                          revision: topic.revision,
+                        })
+                      }
+                    >
+                      <ToolIcon name="note" label="Save reply as note" />
+                    </button>
+                  )}
+                  {!scope && <button
+                    disabled={!text.trim()}
+                    onClick={() => request('plan', { session: history.session, text })}
+                  >
+                    <ToolIcon name="library" label="Files & navigation" />
+                  </button>}
                   <button
                     className="primary"
                     disabled={!text.trim() || (history.cloud && !share)}
@@ -438,18 +462,11 @@ export function Reader({
                       })
                     }
                   >
-                    Send
+                    <ToolIcon name="forward" label="Send" />
                   </button>
-                  {!scope && <><button
-                    disabled={!text.trim()}
-                    onClick={() =>
-                      request('plan', { session: history.session, text })
-                    }
-                  >
-                    Files &amp; navigation
-                  </button>
-                  <details>
-                    <summary>How to work with files</summary>
+                  </div>
+                  {!scope && <details>
+                    <summary>File commands</summary>
                     <p>
                       Type a request, then choose Files &amp; navigation. You’ll
                       review any changes first.
@@ -459,24 +476,10 @@ export function Reader({
                       <li>Create a note called Picnic: Bring apples.</li>
                       <li>Show Picnic in Atlas</li>
                     </ul>
-                  </details></>}
-                </>
+                  </details>}
+                </div>
               )
             )}
-            {!topic &&
-              history.topics?.map((h) => (
-                <button
-                  key={h.id}
-                  onClick={() => {
-                    void request('topic', {
-                      topicId: h.id,
-                      revision: h.revision,
-                    });
-                  }}
-                >
-                  {h.name}
-                </button>
-              ))}
           </>
         )}
       </fieldset>
@@ -485,5 +488,5 @@ export function Reader({
   return wiki ? (
     <dialog ref={panel} className="connections atlas-editor companion" onClose={close}
       aria-label="Offline Wikipedia">{body}</dialog>
-  ) : <div ref={agent}>{body}</div>;
+  ) : <div className="agent-chat" ref={agent}>{body}</div>;
 }

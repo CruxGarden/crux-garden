@@ -21,6 +21,14 @@ async function waitForFiles(page) {
   await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 30000 });
 }
 
+// Opening or restoring a file should change the active heading. A closed
+// conversation must not keep a second, hidden copy of its title.
+async function expectOpenFile(page, title) {
+  await page.getByRole('heading', { level: 1, name: title, exact: true }).waitFor();
+  assert.equal(await page.locator('dialog.gyro-drawer:not([open])')
+    .getByText(title, { exact: true }).count(), 0);
+}
+
 test('browser keeps the local edit across conflicts and refreshes desktop updates', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-browser-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -381,7 +389,7 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   await press('Trash');
   await press('Restore');
   await press('Confirm restore');
-  await page.getByText('Sunlight.txt', { exact: true }).first().waitFor();
+  await expectOpenFile(page, 'Sunlight.txt');
 });
 
 test('Weather follows the visible picker, route and lighting without resetting the scene', async (t) => {
@@ -1304,7 +1312,7 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
   assert.equal(await page.getByText(/Private[.]paper/).count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
   await open('Rain.txt');
-  await page.getByText('Rain.txt', { exact: true }).first().waitFor();
+  await expectOpenFile(page, 'Rain.txt');
   assert.equal(
     await scene.evaluate(
       (el) => el === document.querySelector('canvas.understory'),
