@@ -55,6 +55,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       runners: ${{ steps.targets.outputs.runners }}
+      kit_sha256: ${{ steps.kit.outputs.sha256 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -62,15 +63,6 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
-      - name: Check the family relay fixture dependencies
-        working-directory: tools/home-runtime/visit-relay
-        run: |
-          go version
-          go list -mod=readonly -deps . > /dev/null
-          go mod verify
-          go test -mod=readonly ./cmd/tv-stun ./cmd/family-relay
-          go build -mod=readonly -o "$RUNNER_TEMP/tv-stun" ./cmd/tv-stun
-          go build -mod=readonly -o "$RUNNER_TEMP/family-relay" ./cmd/family-relay
       - run: |
           python3 -B -m unittest discover -s apps/home-desktop
           python3 -B -m unittest discover -s experiments/home-audit
@@ -89,62 +81,134 @@ jobs:
           from release import package_runners
           print("runners=" + json.dumps(package_runners(os.environ["HOME_CHANNEL"])))
           PYTHON
-      - name: Check the bundled web client against Home
+      - name: Identify the tested Home kit
+        id: kit
         run: |
-          node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
-          export HOME_RUNTIME="$RUNNER_TEMP/kit/src/runtime"
-          node --jitless --test apps/home-desktop/garden-view/visit-transport.test.cjs
-          node --test tools/home-runtime/companion.test.cjs tools/home-runtime/paired-library.test.cjs
-          # Both suites draw Plasma on the runner's software GPU.
-          node --test --test-concurrency=1 tools/home-runtime/browser.test.cjs tools/home-runtime/atlas-builder.test.cjs
-          node --test --test-concurrency=1 apps/home-web/tests/*.test.cjs
-          node --test tools/home-runtime/household-access.test.cjs
-          TV_PILOT_BIN="$RUNNER_TEMP" node --test tools/home-runtime/tv-connect-server.test.cjs tools/home-runtime/tv-gardens.test.cjs tools/home-runtime/tv-installed.test.cjs tools/home-runtime/tv-pilot.test.cjs
-          node --test tools/home-runtime/visit-lan.test.cjs
-          node --test tools/home-runtime/peer-probe.test.cjs tools/home-runtime/peer-group-mesh.test.cjs tools/home-runtime/peer-call.test.cjs tools/home-runtime/peer-files.test.cjs tools/home-runtime/peer-recovery.test.cjs
-          node --test --test-name-pattern "a fresh visit checks" tools/home-runtime/peer-disk.test.cjs
-          node --test tools/home-runtime/peer-group-size.test.cjs
-          node --test tools/home-runtime/peer-host-review.test.cjs tools/home-runtime/peer-host-probe.test.cjs
-          node --test tools/home-runtime/peer-meeting-setup.test.cjs tools/home-runtime/visit-pair.test.cjs
-          bash tools/home-runtime/family-room/ci-server
-          export LIVEKIT_SERVER="$RUNNER_TEMP/livekit-server"
-          node --jitless --test tools/home-runtime/visit-forwarder.test.cjs tools/home-runtime/visit-service.test.cjs
-          node --test --test-concurrency=1 tools/home-runtime/visit-service.test.cjs tools/home-runtime/peer-room-check.test.cjs tools/home-runtime/peer-service-review.test.cjs
-          # Check refusal, TV handoffs, a planned route change and loss mid-handoff.
-          for mode in '' decline audio 1 loss video-move backup backup-end backup-control handoff handoff-guest handoff-video handoff-cameras; do
-            CG_ROOM_MEDIA="$mode" CG_TEST_ROOM_SERVER="$LIVEKIT_SERVER" CG_TEST_VISIT_FORWARDER="$LIVEKIT_SERVER" node --test --test-name-pattern 'three personal Homes' tools/home-runtime/peer-contacts.test.cjs
-          done
-          CG_LINUX_LIVEKIT="$LIVEKIT_SERVER" tools/home-runtime/check-room-networks
-          unset LIVEKIT_SERVER
-          npm run --silent parity -- check --feature garden-visits --target web --level ui --strict
-          export CG_TV_VISIT="$RUNNER_TEMP/visit-tv"
-          node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT"
-          node --test tools/home-runtime/peer-tv.test.cjs
-          CG_TV_VISIT="$RUNNER_TEMP/tv-call"
-          node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT" --tv-call
-          (cd tools/home-runtime/visit-relay && go build -mod=readonly -o "$RUNNER_TEMP/tv-relay" ./cmd/family-relay)
-          CG_TV_RELAY_BIN="$RUNNER_TEMP/tv-relay" node --test --test-name-pattern='mobile assisted profiles' tools/home-runtime/peer-mobile.test.cjs
-          CG_TV_RELAY_BIN="$RUNNER_TEMP/tv-relay" node --test tools/home-runtime/peer-tv-call.test.cjs
-          CG_TV_RELAY_BIN="$RUNNER_TEMP/tv-relay" node --test tools/home-runtime/peer-tv-group.test.cjs
-          tools/home-runtime/check-visit-relay
-          tools/home-runtime/check-family-relay
-          tools/home-runtime/check-visit-networks
-          # Keep the panel palette and the separate TV call bundle from this kit.
-          mkdir "$RUNNER_TEMP/visit-tv/tv"
-          cp "$RUNNER_TEMP/kit/src/tv/Palettes.js" "$RUNNER_TEMP/visit-tv/tv/"
-          cp -R "$RUNNER_TEMP/tv-call" "$RUNNER_TEMP/visit-tv/"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          digest=$(sha256sum "$RUNNER_TEMP/kit/Home-sources.tar.gz")
+          echo "sha256=${digest%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: source-kit
           path: ${{ runner.temp }}/kit/Home-sources.tar.gz
           retention-days: 7
+          if-no-files-found: error
+
+  # Every runner tests the same packaged service. Keep the original test
+  # concurrency within each group and isolate the mutable fixtures.
+  bundled:
+    needs: source
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [web, visits, rooms, tv, relays]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: source-kit
+          path: ${{ runner.temp }}/kit
+      - name: Verify and unpack the source kit
+        env:
+          KIT_SHA256: ${{ needs.source.outputs.kit_sha256 }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/kit"
+          printf '%s  Home-sources.tar.gz\n' "$KIT_SHA256" | sha256sum --check
+          mkdir src
+          tar -xzf Home-sources.tar.gz -C src
+          test -f src/runtime/home.cjs
+      - name: Install test clients
+        run: |
+          npm ci
+          node tools/home-runtime/install-locked.mjs
+          node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
+      - name: Check the family relay fixture dependencies
+        if: matrix.suite == 'visits'
+        working-directory: tools/home-runtime/visit-relay
+        run: |
+          go version
+          go list -mod=readonly -deps . > /dev/null
+          go mod verify
+          go test -mod=readonly ./cmd/tv-stun ./cmd/family-relay
+          go build -mod=readonly -o "$RUNNER_TEMP/tv-stun" ./cmd/tv-stun
+          go build -mod=readonly -o "$RUNNER_TEMP/family-relay" ./cmd/family-relay
+      - name: Check the bundled web client against Home
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          export HOME_RUNTIME="$RUNNER_TEMP/kit/src/runtime"
+          case "$SUITE" in
+            web)
+              node --jitless --test apps/home-desktop/garden-view/visit-transport.test.cjs
+              node --test tools/home-runtime/companion.test.cjs tools/home-runtime/paired-library.test.cjs
+              # Both suites draw Plasma on the runner's software GPU.
+              node --test --test-concurrency=1 tools/home-runtime/browser.test.cjs tools/home-runtime/atlas-builder.test.cjs
+              node --test --test-concurrency=1 apps/home-web/tests/*.test.cjs
+              node --test tools/home-runtime/household-access.test.cjs
+              ;;
+            visits)
+              TV_PILOT_BIN="$RUNNER_TEMP" node --test tools/home-runtime/tv-connect-server.test.cjs tools/home-runtime/tv-gardens.test.cjs tools/home-runtime/tv-installed.test.cjs tools/home-runtime/tv-pilot.test.cjs
+              node --test tools/home-runtime/visit-lan.test.cjs
+              node --test tools/home-runtime/peer-probe.test.cjs tools/home-runtime/peer-group-mesh.test.cjs tools/home-runtime/peer-call.test.cjs tools/home-runtime/peer-files.test.cjs tools/home-runtime/peer-recovery.test.cjs
+              node --test --test-name-pattern "a fresh visit checks" tools/home-runtime/peer-disk.test.cjs
+              node --test tools/home-runtime/peer-group-size.test.cjs
+              node --test tools/home-runtime/peer-host-review.test.cjs tools/home-runtime/peer-host-probe.test.cjs
+              node --test tools/home-runtime/peer-meeting-setup.test.cjs tools/home-runtime/visit-pair.test.cjs
+              npm run --silent parity -- check --feature garden-visits --target web --level ui --strict
+              ;;
+            rooms)
+              bash tools/home-runtime/family-room/ci-server
+              export LIVEKIT_SERVER="$RUNNER_TEMP/livekit-server"
+              node --jitless --test tools/home-runtime/visit-forwarder.test.cjs tools/home-runtime/visit-service.test.cjs
+              node --test --test-concurrency=1 tools/home-runtime/visit-service.test.cjs tools/home-runtime/peer-room-check.test.cjs tools/home-runtime/peer-service-review.test.cjs
+              # Check refusal, TV handoffs, a planned route change and loss mid-handoff.
+              for mode in '' decline audio 1 loss video-move backup backup-end backup-control handoff handoff-guest handoff-video handoff-cameras; do
+                CG_ROOM_MEDIA="$mode" CG_TEST_ROOM_SERVER="$LIVEKIT_SERVER" CG_TEST_VISIT_FORWARDER="$LIVEKIT_SERVER" node --test --test-name-pattern 'three personal Homes' tools/home-runtime/peer-contacts.test.cjs
+              done
+              ;;
+            tv)
+              bash tools/home-runtime/family-room/ci-server
+              export LIVEKIT_SERVER="$RUNNER_TEMP/livekit-server"
+              CG_LINUX_LIVEKIT="$LIVEKIT_SERVER" tools/home-runtime/check-room-networks
+              unset LIVEKIT_SERVER
+              export CG_TV_VISIT="$RUNNER_TEMP/visit-tv"
+              node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT"
+              node --test tools/home-runtime/peer-tv.test.cjs
+              CG_TV_VISIT="$RUNNER_TEMP/tv-call"
+              node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT" --tv-call
+              (cd tools/home-runtime/visit-relay && go build -mod=readonly -o "$RUNNER_TEMP/tv-relay" ./cmd/family-relay)
+              CG_TV_RELAY_BIN="$RUNNER_TEMP/tv-relay" node --test --test-name-pattern='mobile assisted profiles' tools/home-runtime/peer-mobile.test.cjs
+              CG_TV_RELAY_BIN="$RUNNER_TEMP/tv-relay" node --test tools/home-runtime/peer-tv-call.test.cjs
+              CG_TV_RELAY_BIN="$RUNNER_TEMP/tv-relay" node --test tools/home-runtime/peer-tv-group.test.cjs
+              # Keep the panel palette and the separate TV call bundle from this kit.
+              mkdir "$RUNNER_TEMP/visit-tv/tv"
+              cp "$RUNNER_TEMP/kit/src/tv/Palettes.js" "$RUNNER_TEMP/visit-tv/tv/"
+              cp -R "$RUNNER_TEMP/tv-call" "$RUNNER_TEMP/visit-tv/"
+              ;;
+            relays)
+              tools/home-runtime/check-visit-relay
+              tools/home-runtime/check-family-relay
+              tools/home-runtime/check-visit-networks
+              ;;
+            *) echo "Unknown Home test suite" >&2; exit 1 ;;
+          esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: matrix.suite == 'tv'
         with:
           name: simulated-visit
           path: ${{ runner.temp }}/visit-tv
           retention-days: 1
+          if-no-files-found: error
+
   visit-tv:
-    needs: source
+    needs: [source, bundled]
     strategy:
       fail-fast: false
       matrix:
@@ -233,7 +297,7 @@ jobs:
           python3 -IB os/poc/visit/test_routed_pair.py
           CG_TV_RELAY_BIN="$RUNNER_TEMP/relay" python3 -IB os/poc/visit/routed_pair.py "$RUNNER_TEMP/visit-tv/tv-call"
   package:
-    needs: source
+    needs: [source, bundled]
     outputs:
       windows_ready: ${{ steps.windows_upload.outputs.ready }}
     environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.HOME_RELEASE_ENABLED == 'true' && 'home-release' || 'home-testing' }}
