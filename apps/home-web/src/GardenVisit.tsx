@@ -39,6 +39,7 @@ import { VisitScreen, closeScreen, type Display } from './CallScreen';
 import { watchController } from './visitController';
 import { GroupDestination } from './GroupFiles';
 import { VisitGroups } from './VisitGroups';
+import { VisitAgents } from './AskAgents';
 import { useFamilyRelay } from './FamilyRelay';
 import { FamilyConnection, loadPass, type RelayPass } from './FamilyConnection';
 import type { WaitingTV } from './waitingTV';
@@ -1073,6 +1074,10 @@ export function Visit({
             state={contactState}
             save={(name) => active.saveContact(name)}
           />
+        )}
+      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+        token && ready && !interruption && (
+          <VisitAgents token={token} lines={lines} draft={draft} edit={setDraft} />
         )}
       {endedOnOwner && draft.trim() && (
         <label>

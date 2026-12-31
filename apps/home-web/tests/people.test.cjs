@@ -147,6 +147,7 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
       }
       if (op === 'list' && body.scope) {
         assert.ok(['agent','note'].includes(body.scope));
+        assert.equal(body.page,undefined);
         return route.fulfill({
           json: { me, people: [me, { id: 'c', name: 'Jo' }], threads: body.scope==='note'&&scoped ? [scoped] : [] },
         });
@@ -162,10 +163,17 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
           json: { to: body.to, room: body.room ?? scoped?.room, messages: [] },
         });
       }
+      if (op === 'list' && body.page!==undefined) {
+        assert.equal(body.page,1);
+        return route.fulfill({json:{me,people:[me,{id:'c',name:'Jo'}],threads:[
+          {to:'c', name:'Jo', room:'early', subject:'An older idea', text:'Hello', unread:0,at:1}
+        ]}});
+      }
       if (op === 'list')
         return route.fulfill({
           json: {
             me,
+            more:true,
             people: [me, { id: 'c', name: 'Jo' }, { id: 'b', name: 'Sam' }, ...neighbors],
             threads: [
               ...(scoped
@@ -253,9 +261,21 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
     await button('Back', panel).click();
   }
   await panel.getByRole('heading',{name:'New conversation'}).waitFor();
+  const older=button('Older conversations',panel),newer=button('Newer conversations',panel);
+  assert.ok(await newer.isDisabled());
+  await older.click();
+  await panel.getByText('An older idea').waitFor();
+  assert.ok(await older.isDisabled());
+  await newer.click();
+  await panel.getByText('3 unread').waitFor();
+  await older.click();
+  await panel.getByText('An older idea').waitFor();
   await button('At this item', panel).click();
   await panel.getByText('About Dawn').waitFor();
+  await panel.getByText('Choose who to talk to.').waitFor();
+  assert.equal(await older.count()+await newer.count(),0);
   await button('All conversations', panel).click();
+  await panel.getByText('3 unread').waitFor();
   await button('Agent', panel).click();
   await panel.getByText('Gyro is off on Home.').waitFor();
   await back();

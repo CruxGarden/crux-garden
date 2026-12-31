@@ -89,7 +89,9 @@ internal data class Conversation(val to: LocalAudience, val route: Route) {
         data class Room(val id: String) : Route
     }
     companion object {
-        fun list(scope: String?) = JSONObject().put("op", "list").put("scope", scope)
+        fun list(scope: String?, page: Int = 0) = JSONObject().put("op", "list").put("scope", scope).apply {
+            if (page > 0) put("page", page)
+        }
 
         fun recent(to: LocalAudience, thread: JSONObject): Conversation? {
             if (!thread.has("room")) return Conversation(to, Route.Global)
@@ -147,9 +149,9 @@ internal class AgentSelection(lines: JSONArray, selected: Set<String>, val agent
 
 /** Bound to one visible profile, audience and action. Polls are always read-only. */
 internal data class ConversationRead(val me: String, val target: Conversation?, val generation: Int,
-                                     val scope: String? = null) {
+                                     val scope: String? = null, val page: Int = 0) {
     init { require(target?.route !is Conversation.Route.Draft) }
-    fun packet() = target?.request() ?: Conversation.list(scope)
+    fun packet() = target?.request() ?: Conversation.list(scope, page)
     fun accepts(reply: JSONObject) = if (target == null)
         reply.optJSONObject("me")?.opt("id") == me && reply.optJSONArray("people") != null
     else target.resolved(reply) != null

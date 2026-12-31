@@ -597,7 +597,7 @@ async function startHome(
     }
     return { error: 'Unsupported action.' };
   }
-  // Local conversations are data, never agent inputs. Membership is resolved
+  // A message alone cannot invoke an agent. Membership is resolved
   // by the owner and cannot be selected by a paired or connected device.
   let shared;
   async function localPeople(area, value, allowed, gyroAllowed) {
@@ -619,7 +619,7 @@ async function startHome(
       try {
         return await betweenItems(async () => {
           if (!valid()) return unavailable;
-          const ids=scope===undefined ? person.locations() : [scope];
+          const ids=scope===undefined ? person.locations(value.page) : [scope];
           const titles=ids.length ? await owner.conversationTitles(ids) : new Map();
           return valid() ? person.chat(value,titles) : unavailable;
         });
@@ -1039,7 +1039,10 @@ async function startHome(
         const valid = () => !res.destroyed && !!person?.active() && (!phone || allowed());
         if (!valid() || (phone && localArea === 'shared' && !phone.edit && !['list','open'].includes(input.op)))
           return send(403);
-        const result = await localPeople(localArea, input, valid, phone?.gyroAllowed);
+        const visitRequest=localArea==='people' && input.op==='askVisit';
+        if (visitRequest && (phone || !personal)) return send(403);
+        const result = visitRequest ? await person.askVisit(input,chat,valid)
+          : await localPeople(localArea, input, valid, phone?.gyroAllowed);
         if (!valid()) return send(403);
         return send(200, JSON.stringify(result), 'application/json');
       }

@@ -220,11 +220,14 @@ function openPeople(location, now = Date.now) {
     }
     // A location is a private index into a conversation. A recipient only
     // receives its opaque room ID. Neither the title nor the Atlas ID travels.
-    function threads(local, scope, titles) {
-      // Only select threads in which the current local person participates.
-      const rows = db
-        .prepare(
-          `WITH recent AS (
+    const pageSize = 100;
+    const validPage = (page) =>
+      Number.isSafeInteger(page) &&
+      page >= 0 &&
+      Number.isSafeInteger(page * pageSize);
+    // Limit after membership and scope checks. Use the same page for local
+    // title resolution so an older room never loses its location.
+    const recent = `WITH recent AS (
     SELECT m.thread,max(m.seq) AS lastSeq,
      sum(CASE WHEN m.seq>coalesce(s.seq,0) AND m.sender<>? THEN 1 ELSE 0 END) AS unread
     FROM message m LEFT JOIN seen s ON m.thread=s.thread AND s.reader=?
@@ -232,43 +235,70 @@ function openPeople(location, now = Date.now) {
     WHERE (? IS NULL OR (r.author=? AND r.scope=?)) AND
      (coalesce(r.audience,m.thread)='home' OR instr('/'||coalesce(r.audience,m.thread)||'/','/'||?||'/')>0)
     GROUP BY m.thread
-    ORDER BY lastSeq DESC LIMIT 100)
+    ORDER BY lastSeq DESC LIMIT ? OFFSET ?)`;
+    const params = (scope, page, count) => [
+      p.id,
+      p.id,
+      scope ?? null,
+      p.id,
+      scope ?? null,
+      p.id,
+      count,
+      pageSize * page,
+    ];
+    function threads(local, scope, titles, page) {
+      const rows = db
+        .prepare(
+          `${recent}
     SELECT coalesce(r.audience,recent.thread) thread,r.id room,r.author,r.scope,unread,text,at,
       (SELECT substr(first.text,1,72) FROM message first WHERE first.thread=recent.thread ORDER BY first.seq LIMIT 1) subject
     FROM recent JOIN message m ON lastSeq=m.seq LEFT JOIN room r ON recent.thread='@'||r.id
     ORDER BY lastSeq DESC`,
         )
-        .all(p.id, p.id, scope ?? null, p.id, scope ?? null, p.id);
-      return rows.map(({ thread, room, author, scope: location, ...item }) => {
-        if (room) {
-          item.room = room;
-          if (p.id === author && titles?.has(location))
-            item.scopeTitle = titles.get(location);
-        }
-        const others = thread.split("/").filter((id) => id !== p.id);
-        const name =
-          thread === "home"
-            ? "Home"
-            : others
-                .map((id) => local.find((o) => o.id === id)?.name)
-                .join(", ");
-        return { ...item, name, to: others.length === 1 ? others[0] : others };
-      });
+        .all(...params(scope, page, pageSize + 1));
+      const items = rows
+        .slice(0, pageSize)
+        .map(({ thread, room, author, scope: location, ...item }) => {
+          if (room) {
+            item.room = room;
+            if (p.id === author && titles?.has(location))
+              item.scopeTitle = titles.get(location);
+          }
+          const others = thread.split("/").filter((id) => id !== p.id);
+          const name =
+            thread === "home"
+              ? "Home"
+              : others
+                  .map((id) => local.find((o) => o.id === id)?.name)
+                  .join(", ");
+          return {
+            ...item,
+            name,
+            to: others.length === 1 ? others[0] : others,
+          };
+        });
+      return { threads: items, ...(rows.length > pageSize && { more: true }) };
     }
-    function locations() {
-      if (!active()) return [];
+    function locations(page = 0) {
+      if (!active() || !validPage(page)) return [];
       return db
         .prepare(
-          `SELECT scope FROM room JOIN message ON thread='@'||room.id
-        WHERE author=? AND scope<>'' GROUP BY scope ORDER BY max(seq) DESC LIMIT 100`,
+          `${recent}
+        SELECT scope FROM recent JOIN room ON thread='@'||room.id
+        WHERE author=? AND scope<>'' GROUP BY scope ORDER BY max(lastSeq) DESC`,
         )
-        .all(p.id)
+        .all(...params(undefined, page, pageSize), p.id)
         .map((row) => row.scope);
     }
     function chat(input, titles, reply) {
       if (!active()) return failure;
       const invalid = { error: "Check the conversation and try again." };
-      const { scope, room, start } = input || {};
+      const { scope, room, start, page = 0 } = input || {};
+      if (
+        !validPage(page) ||
+        (input?.page !== undefined && input.op !== "list")
+      )
+        return invalid;
       if (
         start !== undefined &&
         (start !== true || input.op !== "send" || room !== undefined)
@@ -283,7 +313,7 @@ function openPeople(location, now = Date.now) {
         return invalid;
       if (input?.op === "list") {
         const local = people();
-        return { me, people: local, threads: threads(local, scope, titles) };
+        return { me, people: local, ...threads(local, scope, titles, page) };
       }
       if (!["read", "send"].includes(input?.op)) return invalid;
       const { to, text, requestId } = input;
@@ -398,6 +428,53 @@ function openPeople(location, now = Date.now) {
         return { to, messages, ...(roomId ? { room: roomId } : {}) };
       });
     }
+    function reserve(requestId, signature) {
+      return transaction(() => {
+        const earlier = db
+          .prepare(
+            "SELECT signature FROM addressed WHERE sender=? AND request=?",
+          )
+          .get(p.id, requestId);
+        const done = db
+          .prepare("SELECT 1 FROM message WHERE sender=? AND request=?")
+          .get(p.id, requestId);
+        if (earlier || done)
+          return earlier?.signature === signature && done ? "done" : "reject";
+        db.prepare("INSERT INTO addressed VALUES(?,?,?)").run(
+          p.id,
+          requestId,
+          signature,
+        );
+        return "new";
+      });
+    }
+    // Unlike local messages, a live Visit has no server-side transcript.
+    // The private owner UI sends one reviewed excerpt. No names, room,
+    // agent answer or excerpt are retained here or delivered to the peer.
+    async function askVisit(input, engine, valid) {
+      const invalid = { error: "Review the messages and agent again." };
+      const { agent, requestId, text, confirm } = input;
+      if (
+        !active() ||
+        !valid() ||
+        confirm !== true ||
+        Object.keys(input).some(
+          (k) => !["op", "agent", "text", "requestId", "confirm"].includes(k),
+        ) ||
+        typeof text !== "string" ||
+        !text.trim() ||
+        text.length > 2000 ||
+        typeof requestId !== "string" ||
+        !uuid.test(requestId)
+      )
+        return invalid;
+      const target = engine.agents().find((item) => item.id === agent);
+      if (!target || reserve(requestId, "visit") !== "new") return invalid;
+      const result = await engine.address(agent, text, valid);
+      return active() && valid() && result.answer
+        ? { name: target.name, answer: result.answer }
+        : invalid;
+    }
     async function ask(input, engine, valid) {
       const invalid = { error: "Review the selected messages and agent." };
       if (
@@ -442,24 +519,7 @@ function openPeople(location, now = Date.now) {
       // Reserve before inference. An interrupted network call might already
       // be billable. A retry cannot silently run a second generation.
       const signature = digest(JSON.stringify([to, room, agent, messageIds]));
-      const claimed = transaction(() => {
-        const earlier = db
-          .prepare(
-            "SELECT signature FROM addressed WHERE sender=? AND request=?",
-          )
-          .get(p.id, requestId);
-        const done = db
-          .prepare("SELECT 1 FROM message WHERE sender=? AND request=?")
-          .get(p.id, requestId);
-        if (earlier || done)
-          return earlier?.signature === signature && done ? "done" : "reject";
-        db.prepare("INSERT INTO addressed VALUES(?,?,?)").run(
-          p.id,
-          requestId,
-          signature,
-        );
-        return "new";
-      });
+      const claimed = reserve(requestId, signature);
       if (claimed !== "new") return claimed === "done" ? current : invalid;
       const result = await engine.address(agent, prompt, valid);
       if (!valid() || !active() || !result.answer)
@@ -475,6 +535,7 @@ function openPeople(location, now = Date.now) {
       active,
       chat: (input, titles) => chat(input, titles),
       ask,
+      askVisit,
       locations,
       topicsAt(scope) {
         if (!active()) throw Error("Locked");

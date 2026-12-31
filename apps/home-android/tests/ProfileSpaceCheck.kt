@@ -43,6 +43,9 @@ fun main() {
     check(first.roomTitle(title) == "Plans" && second.roomTitle(null) == null)
     val scoped = listing.copy(scope = "stable").packet()
     check(scoped.length() == 2 && scoped.getString("scope") == "stable" && scoped.getString("op") == "list")
+    val older = listing.copy(scope = "stable", page = 1)
+    check(older != listing && older.packet().getString("scope") == "stable" && older.packet().getInt("page") == 1)
+    check(Conversation.list(null, 2).getInt("page") == 2 && !Conversation.list(null).has("page"))
     for (to in listOf(home, direct, team)) {
         val draft = Conversation.start(to, "stable")
         check(runCatching { draft.request() }.isFailure)
@@ -61,7 +64,7 @@ fun main() {
     check(newChat.resolved(empty) == null && newChat.resolved(empty, true) == null)
     check(newChat.resolved(assigned, true) == first && first.resolved(assigned) == first)
     check(first.resolved(empty) == null && second.resolved(assigned) == null && global.resolved(assigned) == null)
-    val poll = ConversationRead("a", first, 5, "stable").packet()
+    val poll = ConversationRead("a", first, 5, "stable", 1).packet()
     check(poll.length() == 3 && poll.getString("op") == "read" && poll.getString("to") == "b" && poll.getString("room") == "first")
     check(first.request("Hi").keys().asSequence().toSet() == setOf("op","to","room","text","requestId"))
     fun lines(vararg ids: String) = JSONArray(ids.map { JSONObject().put("id", it) })

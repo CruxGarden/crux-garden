@@ -1558,21 +1558,24 @@ dialog.gyro-drawer {
 }
 .visit-slot .visit-heading { justify-content: space-between; }
 .visit-slot .visit-heading h2 { margin-block: .5rem; }
+.visit-photo { width: 100%; max-height: 40dvh; object-fit: contain; }
 .gyro-drawer .companion-heading .tool-label { inset-inline-start: auto; transform: none; }
 .gyro-context { display: flex; align-items: center; gap: .6rem; color: var(--quiet); }
 .gyro-context .tool-label { display: none; }
 .gyro-context > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gyro-drawer .actions button { margin: 0; padding-inline: .85rem; }
 .gyro-drawer .local-people label { margin: .3rem 0; }
-.gyro-drawer .message-selection {
+.ask-agents .message-selection {
   max-height: 46dvh;
   overflow: auto;
   white-space: pre-wrap;
 }
-.gyro-drawer .ask-agents label { margin-block: .75rem; }
-.gyro-drawer .ask-agents label span { min-width: 0; }
-.gyro-drawer .ask-agents input[type="checkbox"] { flex: none; }
-.gyro-drawer .ask-agents small { display: block; }
+.ask-agents label { margin-block: .75rem; }
+.ask-agents label span { min-width: 0; }
+.ask-agents input[type="checkbox"] { flex: none; }
+.ask-agents small { display: block; }
+.visit .ask-agents fieldset { min-width: 0; }
+.visit .ask-agents .companion-turn { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gyro-drawer [role='log'] { overflow: auto; max-height: 38dvh; }
 .gyro-drawer .companion-turn { margin-block: .8rem; }
 .gyro-drawer .companion-turn small { margin-inline-start: .35rem; }

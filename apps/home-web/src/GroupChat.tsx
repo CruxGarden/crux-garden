@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react';
 import { GroupFiles } from './GroupFiles';
+import { VisitAgents } from './AskAgents';
 import type { Contact } from './VisitContacts';
 import { GuestRecovery, type Regroup } from './GuestRecovery';
 import { GroupTVLink } from './GroupTVVisit';
@@ -391,6 +392,7 @@ export function GroupChat({
                   </div>
                 ))}
               </div>
+              <VisitAgents token={token} lines={lines} draft={draft} edit={edit} />
               <form
                 onSubmit={(e) => {
                   e.preventDefault();

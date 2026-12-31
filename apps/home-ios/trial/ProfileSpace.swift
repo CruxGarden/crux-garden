@@ -97,8 +97,9 @@ struct Conversation: Hashable {
     return false
   }
 
-  static func list(_ scope: String?) -> [String: Any] {
-    var packet = ["op": "list"]
+  static func list(_ scope: String?, page: Int = 0) -> [String: Any] {
+    var packet: [String: Any] = ["op": "list"]
+    if page > 0 { packet["page"] = page }
     packet["scope"] = scope
     return packet
   }
@@ -136,9 +137,10 @@ struct ConversationRead: Equatable {
   let target: Conversation?
   let generation: Int
   var scope: String? = nil
+  var page: Int = 0
   var packet: [String: Any]? {
     if let target { return target.request() }
-    return Conversation.list(scope)
+    return Conversation.list(scope, page: page)
   }
   func accepts(_ reply: ProfileReply) -> Bool {
     if let target { return target.resolved(reply) != nil }
@@ -171,6 +173,7 @@ struct ProfileReply: Decodable {
     var label: String { [name, scopeTitle].compactMap { $0 }.joined(separator: " · ") }
   }
   let threads: [Recent]?
+  let more: Bool?
   let room: String?
   let me: Person?
   let people: [Person]?
@@ -265,6 +268,7 @@ struct ProfileSpace: View {
   @Environment(\.scenePhase) private var phase
   @State private var pending: Task<Void, Never>?
   @State private var page: ProfileReply?
+  @State private var pageIndex = 0
   @State private var generation = 0
   @State private var visibleMessage: String?
   @State private var selected = Set<String>()
@@ -284,6 +288,7 @@ struct ProfileSpace: View {
     pending?.cancel()
     pending = nil
     page = nil
+    pageIndex = 0
     target = nil
     selected.removeAll()
     drafts.removeAll()
@@ -303,7 +308,7 @@ struct ProfileSpace: View {
 
   private var visibleChat: ConversationRead? {
     guard !shared, target?.isDraft != true, phase == .active, pending == nil, let me = page?.me else { return nil }
-    return ConversationRead(me: me.id, target: target, generation: generation, scope: scope)
+    return ConversationRead(me: me.id, target: target, generation: generation, scope: scope, page: pageIndex)
   }
 
   // Keep stable row identities, the editor and the scroll position intact.
@@ -320,7 +325,7 @@ struct ProfileSpace: View {
         guard read.accepts(reply) else { denied(); return }
         if let messages = reply.messages {
           if messages != lines { lines = messages }
-        } else if reply.threads != page?.threads || reply.people != page?.people {
+        } else if reply.threads != page?.threads || reply.people != page?.people || reply.more != page?.more {
           page = reply
           selected.formIntersection((reply.people ?? []).map(\.id))
         }
@@ -389,6 +394,7 @@ struct ProfileSpace: View {
                        : (reply.me != nil && reply.people != nil) else { throw URLError(.badServerResponse) }
           if let target { drafts[target] = text.isEmpty ? nil : text }
           page = reply
+          pageIndex = packet["page"] as? Int ?? 0
           visibleMessage = nil
           target = nil
           selected.removeAll()
@@ -404,8 +410,8 @@ struct ProfileSpace: View {
     }
   }
 
-  private func list(_ id: String? = nil) {
-    var packet = Conversation.list(scope)
+  private func list(_ id: String? = nil, at index: Int? = nil) {
+    var packet = Conversation.list(scope, page: index ?? pageIndex)
     if let id { packet["id"] = id }
     submit(packet)
   }
@@ -454,8 +460,17 @@ struct ProfileSpace: View {
       let threads = (page.threads ?? []).filter { scope == nil || $0.room != nil }
       let unsent = drafts.keys.filter { to in !threads.contains { $0.chat == to } }
         .sorted { $0.to.label(in: people) < $1.to.label(in: people) }
-      if !threads.isEmpty || !unsent.isEmpty {
-        Text("Recent").font(.headline)
+      if !threads.isEmpty || !unsent.isEmpty || pageIndex > 0 || page.more == true {
+        HStack {
+          Text("Recent").font(.headline)
+          Spacer()
+          if pageIndex > 0 {
+            Button { list(at: pageIndex - 1) } label: { ToolbarIcon("Newer conversations", "chevron.left") }
+          }
+          if page.more == true {
+            Button { list(at: pageIndex + 1) } label: { ToolbarIcon("Older conversations", "chevron.right") }
+          }
+        }
         ForEach(unsent, id: \.self) { to in
           Button("Draft · " + to.to.label(in: people) + " · " + (drafts[to] ?? "")) { open(to) }
         }
@@ -574,6 +589,7 @@ struct ProfileSpace: View {
       .task(id: visibleChat) { await observeChat() }
       .onAppear { list() }
       .onDisappear { reset() }
+      .onChange(of: scope) { reset(); list() }
       .onChange(of: phase) { if phase == .active { list() } else { reset() } }
   }
 }

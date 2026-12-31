@@ -20,6 +20,7 @@ internal class ProfilePanel(
     private val poll = Runnable { observeChat() }
     private var generation = 0
     private var page: JSONObject? = null
+    private var pageIndex = 0
     private val selected = mutableSetOf<String>()
     private var audience: Conversation? = null
     private val drafts = mutableMapOf<Conversation, String>()
@@ -47,6 +48,7 @@ internal class ProfilePanel(
         transcript.removeAllViews()
         generation++
         page = null
+        pageIndex = 0
         audience = null
         messages = JSONArray()
         selected.clear()
@@ -63,7 +65,7 @@ internal class ProfilePanel(
         if (!active || shared || audience?.route is Conversation.Route.Draft || !refresh.isEnabled || !hasWindowFocus() || !isShown ||
             host.isFinishing || host.isDestroyed) return null
         val me = page?.optJSONObject("me")?.opt("id") as? String ?: return null
-        return ConversationRead(me, audience, generation, scope)
+        return ConversationRead(me, audience, generation, scope, pageIndex)
     }
 
     private fun watchChat() {
@@ -137,7 +139,8 @@ internal class ProfilePanel(
         else if (target.route !is Conversation.Route.Draft) submit(target.request(), target)
     }
 
-    private fun list(id: String? = null) = submit(Conversation.list(scope).put("id", id))
+    private fun list(id: String? = null, index: Int = pageIndex) =
+        submit(Conversation.list(scope, index).put("id", id))
 
     private fun submit(packet: JSONObject, target: Conversation? = null,
                        remaining: List<JSONObject> = emptyList()) {
@@ -179,6 +182,7 @@ internal class ProfilePanel(
                         audience?.let { if (draft.isEmpty()) drafts.remove(it) else drafts[it] = draft }
                         resetPage()
                         page = reply
+                        pageIndex = packet.optInt("page", 0)
                         if (packet.optString("op") == "open") {
                             editing = "save"
                             title = reply.optJSONObject("note")?.optString("title").orEmpty()
@@ -337,7 +341,16 @@ internal class ProfilePanel(
                 messages = JSONArray()
                 draw()
             }
-            if (recent.isNotEmpty() || drafts.isNotEmpty()) line("Recent", 19)
+            if (pageIndex > 0 || current.optBoolean("more")) {
+                body.addView(LinearLayout(host).apply {
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    addView(label("Recent", 19), weight())
+                    if (pageIndex > 0) addView(control("Newer conversations") { list(index = pageIndex - 1) }
+                        .apply { asToolbarIcon("Newer conversations", "‹") }, dp(48), dp(48))
+                    if (current.optBoolean("more")) addView(control("Older conversations") { list(index = pageIndex + 1) }
+                        .apply { asToolbarIcon("Older conversations", "›") }, dp(48), dp(48))
+                }, full, wrap)
+            } else if (recent.isNotEmpty() || drafts.isNotEmpty()) line("Recent", 19)
             for (chat in drafts.keys - recent.keys) {
                 button("Draft · " + chat.to.label(people) + " · " + drafts[chat].orEmpty().take(72)) { open(chat) }
             }

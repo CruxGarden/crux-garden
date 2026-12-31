@@ -59,6 +59,13 @@ Item {
     property var selected: []
     property var messages: []
     property var drafts: ({})
+    property int inboxPage: 0
+    function turnPage(delta) {
+        if (pending || inboxPage+delta<0) return
+        inboxPage+=delta
+        inbox.contentItem.contentY=0
+        refresh()
+    }
     property int serial: 810000
     property string pending: ""
     property string operation: ""
@@ -89,6 +96,7 @@ Item {
         scope=id
         scopeTitle=label
         roster={}
+        inboxPage=0
         go("inbox")
         open()
     }
@@ -117,6 +125,7 @@ Item {
         clearReview()
         messages=[]
         selected=[]
+        if (next==="new") inboxPage=0
         mode=next
         fresh=create
         topic=null
@@ -156,7 +165,7 @@ Item {
     }
     function refresh() {
         if (!expanded || !active || pending || picking) return
-        if (mode==="inbox" || mode==="new") request({op:"list"})
+        if (mode==="inbox" || mode==="new") request(inboxPage ? {op:"list",page:inboxPage} : {op:"list"})
         else if (mode==="chat" && !fresh) request({op:"read",to:to})
         else if (gyro && !agent.disabledByHost && !history.topics) request({op:"list"})
     }
@@ -293,6 +302,7 @@ Item {
                 wrapMode:Text.Wrap
             }
             C.ScrollView {
+                id:inbox
                 visible:!dock.writing && dock.mode!=="lock"
                 Layout.fillWidth:true; Layout.fillHeight:true
                 contentWidth:availableWidth; clip:true
@@ -337,6 +347,12 @@ Item {
                         text:qsTr("No other profiles"); horizontalAlignment:Text.AlignHCenter
                     }
                 }
+            }
+            RowLayout {
+                visible:dock.mode==="inbox" && (dock.inboxPage>0 || !!dock.roster.more)
+                Layout.alignment:Qt.AlignHCenter
+                Action { text:qsTr("Newer conversations"); glyph:"back"; enabled:!dock.pending && dock.inboxPage>0; onClicked:dock.turnPage(-1) }
+                Action { text:qsTr("Older conversations"); glyph:"forward"; enabled:!dock.pending && !!dock.roster.more; onClicked:dock.turnPage(1) }
             }
             RowLayout {
                 visible:dock.mode==="inbox" && !dock.modalTool && !dock.scope

@@ -165,6 +165,11 @@ test(
     await click(panel, 'Send');
     await read(panel).getByText(direct).waitFor();
     assert.equal(await draft.inputValue(), '');
+    await click(panel,'Ask agents');
+    await panel.getByLabel(/A private plan/).check();
+    await click(panel,'Choose agents');
+    await panel.getByText('No agents available.').waitFor();
+    await click(panel,'Cancel');
     await click(panel, 'Back');
     await click(panel, 'People');
     await panel.getByLabel('Sam').check();

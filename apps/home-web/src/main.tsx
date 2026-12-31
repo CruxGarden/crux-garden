@@ -5,6 +5,7 @@ import { Shared } from './Shared';
 import { ToolIcon } from './ToolIcon';
 import { NoteEditor, LinkName, type Link } from './NoteLinks';
 import { GardenVisit, Visit } from './GardenVisit';
+import { PersonalVisit } from './AskAgents';
 import { OriginalPreview } from './OriginalPreview';
 import { useWeather } from './Weather';
 import { Account } from './Account';
@@ -104,7 +105,7 @@ if (key) sessionStorage.setItem('home', key);
 
 const root = createRoot(document.getElementById('home')!);
 let watching = false;
-function watchProfile() {
+function watchProfile(owner=key) {
   if (watching) return;
   watching = true;
   // An editor suspends shelf updates. Independently recheck the private
@@ -120,7 +121,7 @@ function watchProfile() {
     try {
       const response = await fetch('/api/session', {
         method: 'HEAD',
-        headers: { Authorization: 'Bearer ' + key },
+        headers: { Authorization: 'Bearer ' + owner },
         cache: 'no-store',
         redirect: 'error',
         signal: AbortSignal.any([signal, AbortSignal.timeout(3500)]),
@@ -142,8 +143,8 @@ function watchProfile() {
     }
     lifetime.abort();
     window.clearInterval(timer);
-    if (sessionStorage.getItem('home') === key) sessionStorage.removeItem('home');
-    history.replaceState(null, '', '/');
+    if (sessionStorage.getItem('home') === owner) sessionStorage.removeItem('home');
+    history.replaceState(pane ? {visitPane:true} : null, '', '/');
     root.render(<main style={surfaceStyle(lightingAt(localHour()), 'Clear')}>
       <p role="alert">{expiredMessage}</p>
     </main>);
@@ -739,6 +740,7 @@ function App() {
             </div>
           </div>
           {snapshot && (
+            <PersonalVisit.Provider value={watching}>
             <GardenVisit
               launcher={launchVisit} host={visitHost} dock={setVisiting}
               token={key}
@@ -805,6 +807,7 @@ function App() {
                   : undefined
               }
             />
+            </PersonalVisit.Provider>
           )}
           {snapshot && <GyroButton />}
           {snapshot && <Account token={key} visit={!!accountLink} />}
@@ -1289,8 +1292,24 @@ function App() {
 }
 function VisitPane() {
   const [ended, finish] = useState(false);
+  const [personal,enable] = useState(false);
   const sent=useRef(false);
   useEffect(()=>{bridge?.postMessage('ready')},[]);
+  useEffect(()=>{
+    if (!visitLink || ended) return;
+    const owner=visitLink[2];
+    const controller=new AbortController();
+    void fetch('/api/session', {
+      method:'HEAD', cache:'no-store', redirect:'error',
+      headers:{Authorization:'Bearer '+owner}, signal:controller.signal,
+    }).then(response=>{
+      if(response.status===204 && !controller.signal.aborted) {
+        watchProfile(owner);
+        enable(true);
+      }
+    }).catch(()=>{ /* Without an authenticated profile, keep agents unavailable. */ });
+    return ()=>controller.abort();
+  },[ended]);
   function leave(action:'close'|'browser') {
     if(sent.current)return;
     sent.current=true;
@@ -1299,8 +1318,10 @@ function VisitPane() {
   }
   return <main className="visit-pane" style={surfaceStyle(lightingAt(localHour()), 'Clear')}>
     {visitLink && !ended ?
-      <Visit token={visitLink[2]} inviteId={visitLink[1]} leave={()=>leave('close')}
-        browser={bridge?()=>leave('browser'):undefined}/> :
+      <PersonalVisit.Provider value={personal}>
+        <Visit token={visitLink[2]} inviteId={visitLink[1]} leave={()=>leave('close')}
+          browser={bridge?()=>leave('browser'):undefined}/>
+      </PersonalVisit.Provider> :
       <p role="status">Open Visit from Home.</p>}
   </main>;
 }

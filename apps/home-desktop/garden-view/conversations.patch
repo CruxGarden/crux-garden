@@ -1,6 +1,6 @@
 --- a/Home.qml
 +++ b/Home.qml
-@@ -9,4 +9,47 @@
+@@ -9,4 +9,52 @@
  Window {
      id: win
 +    // The work surface stays mounted while the second pane moves.
@@ -14,10 +14,15 @@
 +        clip: chatRail.reserved>0
 +        enabled: !chatRail.covering
 +    }
++    readonly property bool visitPaneAllowed: win.canVisit && win.linked && !gardenNav.privateAtlas &&
++        !win.menuOpen && !shared.visible && !studio.visible && !localChat.choosing &&
++        !visitError.visible && !visitRemote.visible && !visitSetup.visible &&
++        !household.visible && !companions.visible && !naming.visible && !guide.visible &&
++        !win.showingDemo && !win.customizing && !filesPane.item?.editing
 +    property Item conversations: ConversationDock {
 +        id: chatRail
 +        parent: modalTool ? studio.parent : win.contentItem
-+        visitVisible: visitRemote.visible || visitSetup.visible
++        visitVisible: visitRemote.visible || visitSetup.visible || !!fileSession?.visitPaneOpen
 +        modalTool: studio.visible || household.visible || companions.visible
 +
 +        anchors.fill: parent
@@ -48,69 +53,118 @@
 +    }
      width: 960
      height: 540
-@@ -148,5 +191,5 @@
+@@ -148,5 +196,5 @@
      Settings {
          id: memory
 -        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-home-study.ini"
 +        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-home-study"+(profiles?.settingsSuffix || "")+".ini"
      }
      Component.onCompleted: {
-@@ -453,5 +496,5 @@
+@@ -372,11 +420,11 @@
+     readonly property real columnOffset: 224
+     readonly property real contentWidth: 380
+-    readonly property real contentX: (960-contentWidth)/2-direction*columnOffset
++    readonly property real contentX: (homeStage.width-contentWidth)/2-direction*columnOffset
+     readonly property real reveal: smooth((Math.abs(layoutTime)-.45)/.55)
+     // One live Gyro. The handoff changes the projection, never its spin.
+     property real flight: startTab===0 ? 0 : 1
+     readonly property real dock: ease(flight)
+-    readonly property real homeX: .5+side*columnOffset/960
+-    readonly property real homeY: .53+(headerCenter/540-.53)*dock
++    readonly property real homeX: .5+side*columnOffset/homeStage.width
++    readonly property real homeY: .53+(headerCenter/homeStage.height-.53)*dock
+     readonly property real homeScale: .68+(sky.headerScale-.68)*dock
+     readonly property real tabAlpha: ease(tabVisibility)
+@@ -453,5 +501,5 @@
      Controls.ToolTip {
          id: visitError
 -        x: (win.width-width)/2
 +        x: (workPane.width-width)/2
          y: win.height-height-16
          timeout: 4000
-@@ -749,4 +792,5 @@
+@@ -749,4 +797,5 @@
          !engaged && !customizing && preview<0 && !deviceOverlay.item?.opened && !measuring
      RouteLoader {
 +        parent: workPane
          id:interfaceShell
          anchors.fill:parent; z:50
-@@ -762,4 +806,5 @@
+@@ -762,4 +811,5 @@
      }
      MoodArt {
 +        parent: workPane
          anchors.fill:parent
          z:-2
-@@ -1069,5 +1114,5 @@
+@@ -1069,5 +1119,5 @@
      property real chatTime: chatPreview ? 1 : 0
      readonly property real paper: ease(chatTime)
 -    readonly property bool editingText: studio.visible || guide.visible || household.visible || inCompanions || localChat.choosing || naming.visible || composer.activeFocus || titleField.activeFocus || finder.activeFocus
 +    readonly property bool editingText: chatRail.typing || shared.visible || studio.visible || guide.visible || household.visible || inCompanions || localChat.choosing || naming.visible || composer.activeFocus || titleField.activeFocus || finder.activeFocus
      property bool renaming: false
      property var positions: ({})
-@@ -1076,5 +1121,5 @@
+@@ -1076,5 +1126,5 @@
      Settings {
          id: notebook
 -        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-chat-study.ini"
 +        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-chat-study"+(profiles?.settingsSuffix || "")+".ini"
      }
      function saveTopics() {
-@@ -1522,4 +1567,5 @@
+@@ -1522,4 +1572,5 @@
      }
      RouteLoader {
 +        parent: workPane
          id: atlas
          anchors.fill:parent; z:201
-@@ -1611,4 +1657,5 @@
+@@ -1611,4 +1662,5 @@
      }
      RouteLoader {
 +        parent: workPane
          id: filesPane
          anchors.fill: parent
-@@ -1654,10 +1701,11 @@
-     // Preserve the TV composition on other aspect ratios.
+@@ -1652,12 +1704,17 @@
+         return filesOpen ? "waiting" : "Find from Gyro failed"
+     }
+-    // Preserve the TV composition on other aspect ratios.
++    // Scale controls from the TV design size, then render the entire work
++    // area at its own aspect ratio, including while the side pane moves.
      Item {
 -        enabled: !win.alternateHome && !win.filesOpen && !win.mapOpen
 +        enabled: !chatRail.covering && !win.alternateHome && !win.filesOpen && !win.mapOpen
          opacity: 1-interfaceShell.routeProgress
          visible: opacity>0 && (studio.visible || (filesPane.opacity<1 && atlas.opacity<1))
-         width: 960; height: 540
+-        width: 960; height: 540
++        id: homeStage
++        objectName: "homeStage"
          anchors.centerIn: parent
 -        scale: Math.min(win.width/width,win.height/height)
 +        anchors.horizontalCenterOffset: -chatRail.reserved/2
-+        scale: Math.min(workPane.width/width,win.height/height)
++        scale: Math.max(1/960, Math.min(workPane.width/960,workPane.height/540))
++        width: Math.max(1,workPane.width/scale)
++        height: Math.max(1,workPane.height/scale)
          clip: true
      // Use the same scaled stage as the settings icon and the rest of Home.
+@@ -1750,6 +1807,7 @@
+         smooth: true
+         live: !win.custom
+-        readonly property int pixels: Math.round(Math.min(maxGardenWidth, width * Screen.devicePixelRatio * parent.scale))
+-        textureSize: Qt.size(pixels, Math.round(pixels*9/16))
++        readonly property real density: Math.min(maxGardenWidth/Math.max(width,height),
++                                                 Screen.devicePixelRatio * homeStage.scale)
++        textureSize: Qt.size(Math.max(4,Math.round(width*density)), Math.max(4,Math.round(height*density)))
+         anchors.fill: parent
+     }
+@@ -1760,5 +1818,7 @@
+         emblem: Qt.vector2d(1,0)
+         center: win.lampPosition
+-        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
++        // A docked Gyro must still fit the header when the stage grows taller.
++        readonly property real headerFit: 540/Math.min(width,height)
++        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale*(1-win.dock*(1-headerFit))*(1-win.shot)+win.speakerSize*win.shot)*win.showUI
+         ground: win.sw[1]
+         canopy: win.sw[2]
+@@ -2719,5 +2779,5 @@
+     MouseArea {
+         enabled: win.headerEnabled
+-        width: Math.max(48,376*win.homeScale); height: width
++        width: Math.max(48,376*win.homeScale*(1+win.dock*(1/vista.headerFit-1))); height: width
+         x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
+         cursorShape: Qt.PointingHandCursor

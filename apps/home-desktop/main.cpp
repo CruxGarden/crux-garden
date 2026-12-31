@@ -564,6 +564,7 @@ int main(int argc, char **argv) {
 #endif
 #ifdef HOME_SERVICE
     if (checkingProfiles) return checkProfileJourney(window,context);
+    if (privateHome && args.filter("--check").isEmpty()) session.attachVisitPanel(window);
     if (checkingNavigation) {
         GardenActivity activity(window);
         const int result=checkHomeNavigation(engine, window, *navigation, session, *disposable);

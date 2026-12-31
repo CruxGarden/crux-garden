@@ -16,7 +16,7 @@ type Recent = {
   subject?: string;
   scopeTitle?: string;
 };
-type Household = { me: Person; people: Person[]; threads: Recent[] };
+type Household = { me: Person; people: Person[]; threads: Recent[]; more?: boolean };
 type Recipient = string | string[];
 type Draft = { text: string; requestId?: string };
 
@@ -235,8 +235,12 @@ export function GyroDrawer({
   }, [host, editor]);
   const drafts = useRef(new Map<string, Draft>());
   const agentDrafts = useRef(new Map<string,string>());
-  const [directory, show] = useState<{ house: Household; scope?: string }>();
+  type Page = { scope?: string; page: number };
+  const [cursor, turn] = useState<Page>();
+  const page = cursor?.scope === scope?.id ? cursor?.page ?? 0 : 0;
+  const [directory, show] = useState<Page & { house: Household }>();
   const house = directory?.scope === scope?.id ? directory?.house : undefined;
+  const current = directory?.page ?? 0;
   const [opened, setOpened] = useState<Recent>();
   const [error, report] = useState('');
   const [peers, select] = useState<string[]>([]);
@@ -247,6 +251,9 @@ export function GyroDrawer({
     if (open) panel.current?.scrollTo(0, 0);
     if (mode !== 'thread' && mode !== 'home') setOpened(undefined);
   }, [mode, scope?.id]);
+  useLayoutEffect(() => {
+    turn(undefined);
+  }, [scope?.id, open]);
   function locked() {
     drafts.current.clear();
     agentDrafts.current.clear();
@@ -287,13 +294,17 @@ export function GyroDrawer({
       void localHome<Household>(
         token,
         'people',
-        { op: 'list', scope: scope?.id },
+        { op: 'list', scope: scope?.id, page: page || undefined },
         controller.signal,
       )
         .then((value) => {
           if (controller.signal.aborted) return;
           if (scope && value.threads.some(t=>!t.room)) throw new Error('Reopen this item in Atlas.');
-          show({ house: value, scope: scope?.id });
+          if (page && !value.threads.length) {
+            turn(undefined);
+            return;
+          }
+          show({ house: value, scope: scope?.id, page });
           report('');
         })
         .catch((reason) => {
@@ -313,7 +324,7 @@ export function GyroDrawer({
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [token, open, mode === 'choose', scope?.id]);
+  }, [token, open, mode === 'choose', scope?.id, page]);
   useEffect(() => {
     if (mode === 'agent') mount(agentKey);
     else if (agent !== agentKey) mount(undefined);
@@ -423,7 +434,18 @@ export function GyroDrawer({
           {error && <p role="alert">{error}</p>}
           {mode === 'choose' && house && (
             <>
-              <h3>Recent</h3>
+              <div className="actions">
+                <h3>Recent</h3>
+                {(current > 0 || house.more) && <>
+                  <button disabled={!current} onClick={() => turn({scope: scope?.id, page: current - 1})}>
+                    <ToolIcon name="back" label="Newer conversations" />
+                  </button>
+                  <small role="status" aria-label="Conversation page">{current + 1}</small>
+                  <button disabled={!house.more} onClick={() => turn({scope: scope?.id, page: current + 1})}>
+                    <ToolIcon name="forward" label="Older conversations" />
+                  </button>
+                </>}
+              </div>
               {!house.threads?.length && <p>Choose who to talk to.</p>}
               {house.threads?.map((thread) => (
                 <button

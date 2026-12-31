@@ -412,3 +412,82 @@ test("two addressed models see only reviewed text, once each, and never save pri
     "ollama · large",
   );
 });
+
+test("a connected Visit only invokes an explicitly addressed agent for this excerpt", async (t) => {
+  const { p, sign } = fixture(t);
+  const launch = sign("River");
+  const user = p.session(launch.directory, launch.ticket);
+  const seen = [];
+  const engine = {
+    agents: () => [{ id: "one", name: "Test" }],
+    address: async (id, text) => {
+      seen.push({ id, text });
+      return { answer: "Local review" };
+    },
+  };
+  const input = {
+    op: "askVisit",
+    agent: "one",
+    text: "Only this",
+    confirm: true,
+    requestId: randomUUID(),
+  };
+  const send = (body) => user.askVisit(body, engine, () => true);
+  assert.ok((await send({ ...input, confirm: false })).error);
+  assert.ok((await send({ ...input, history: [] })).error);
+  assert.ok((await send({ ...input, agent: "unknown" })).error);
+  assert.deepEqual(await send(input), { name: "Test", answer: "Local review" });
+  assert.ok((await send(input)).error);
+  assert.deepEqual(seen, [{ id: "one", text: "Only this" }]);
+  assert.deepEqual(user.chat({ op: "list" }).threads, []);
+});
+
+test("Inbox can page back across many rooms without losing private scope or membership", (t) => {
+  const { p, sign } = fixture(t);
+  const a = sign("River");
+  const b = sign("Willow");
+  const stranger = sign("Brook");
+  const logged = p.control({ op: "unlock", id: a.id, pin: "312843" });
+  const user = p.session(logged.directory, logged.ticket);
+  const here = randomUUID(),
+    there = randomUUID();
+  const titles = new Map([
+    [here, "Now"],
+    [there, "Earlier"],
+  ]);
+  for (let i = 0; i < 106; i++) {
+    assert.ok(
+      user.chat(
+        {
+          op: "send",
+          to: b.id,
+          text: "Thread " + i,
+          start: true,
+          scope: i === 0 ? there : here,
+          requestId: randomUUID(),
+        },
+        titles,
+      ).room,
+    );
+  }
+  const first = user.chat({ op: "list" }, titles);
+  assert.equal(first.more, true);
+  assert.equal(first.threads.length, 100);
+  assert.deepEqual(user.locations(1).sort(), [here, there].sort());
+  const older = user.chat({ op: "list", page: 1 }, titles);
+  assert.ok(!older.more);
+  assert.equal(older.threads.length, 6);
+  assert.equal(older.threads.at(-1).scopeTitle, "Earlier");
+  assert.equal(
+    user.chat({ op: "list", page: 1, scope: here }, titles).threads.length,
+    5,
+  );
+  for (const page of [-1, 1.1, null, "1", Number.MAX_SAFE_INTEGER])
+    assert.ok(user.chat({ op: "list", page }, titles).error);
+  const outsider = p.control({ op: "unlock", id: stranger.id, pin: "312843" });
+  assert.deepEqual(
+    p.session(outsider.directory, outsider.ticket).chat({ op: "list", page: 1 })
+      .threads,
+    [],
+  );
+});

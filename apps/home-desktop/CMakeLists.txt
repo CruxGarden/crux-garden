@@ -264,6 +264,17 @@ if(APPLE)
   enable_language(OBJCXX)
   if(HOME_SERVICE)
     if(NOT HOME_DEVICE AND NOT HOME_GARDEN_TRIAL)
+      target_compile_definitions(crux-home PRIVATE HOME_MAC_VISIT)
+      target_sources(crux-home PRIVATE garden-view/MacVisitPanel.h garden-view/MacVisitPanel.mm)
+      set_source_files_properties(garden-view/MacVisitPanel.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+      target_link_libraries(crux-home PRIVATE "-framework WebKit")
+      add_executable(home-visit-pane-check MACOSX_BUNDLE EXCLUDE_FROM_ALL
+        tests/MacVisitPanelCheck.mm garden-view/MacVisitPanel.h garden-view/MacVisitPanel.mm)
+      set_target_properties(home-visit-pane-check PROPERTIES OBJCXX_STANDARD 17
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/HomeInfo.plist.in")
+      target_compile_options(home-visit-pane-check PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
+      target_link_libraries(home-visit-pane-check PRIVATE Qt6::Quick Qt6::Network
+        "-framework AppKit" "-framework AVFoundation" "-framework WebKit")
       target_compile_definitions(crux-home PRIVATE HOME_QUIT_ALERTS)
       target_sources(crux-home PRIVATE garden-view/QuitAlerts.h garden-view/MacAlerts.mm)
       set_source_files_properties(garden-view/MacAlerts.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -283,7 +294,9 @@ if(APPLE)
     # Preserve Qt’s deployment target, localization and graphics metadata.
     file(READ "${Qt6_DIR}/macos/Info.plist.app.in" homeInfo)
     string(REPLACE "</dict>" "<key>NSMicrophoneUsageDescription</key>
-    <string>Listen to a short request when you choose Speak in Gyro.</string>
+    <string>Use the microphone when you choose Speak in Gyro or allow audio during a visit.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Use the camera when you allow video during a visit.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Recognize a timer, light or thermostat request on this Mac for your review.</string>
     </dict>" homeInfo "${homeInfo}")

@@ -24,6 +24,10 @@
 #include "BackupVolumes.h"
 #include "VisitDisplaySession.h"
 #include "VisitLinkSession.h"
+#include <QWindow>
+#ifdef HOME_MAC_VISIT
+#include "MacVisitPanel.h"
+#endif
 #ifdef HOME_QUIT_ALERTS
 #include "QuitAlerts.h"
 #include "QuitPlan.h"
@@ -34,6 +38,10 @@ class FileSession final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool browserAvailable READ browserAvailable NOTIFY browserChanged)
     Q_PROPERTY(bool visitAvailable READ personalBrowserAvailable NOTIFY browserChanged)
+    Q_PROPERTY(bool visitPaneOpen READ visitPaneOpen NOTIFY visitPaneChanged)
+#ifdef HOME_MAC_VISIT
+    MacVisitPanel visitPane;
+#endif
     Q_PROPERTY(QObject* visitControls READ visitControls CONSTANT)
     Q_PROPERTY(bool visitTV READ visitTV NOTIFY browserChanged)
     Q_PROPERTY(QObject* visitLink READ visitLink CONSTANT)
@@ -140,6 +148,18 @@ class FileSession final : public QObject {
     int chatReadId=0;
     QProcess child;
     QUrl browserUrl;
+    bool openPersonalVisit(const QString &invite={}) {
+        if (!personalBrowserAvailable()) return false;
+        const auto page=invite.isEmpty() ? QStringLiteral("visit") : "visit:"+invite;
+#ifdef HOME_MAC_VISIT
+        if (visitPane.active()) return false;
+        if (visitPane.open(browserUrl,invite,[this,page]{
+            if (personalBrowserAvailable() && child.state()==QProcess::Running)
+                openOwnerPage(page);
+        })) return true;
+#endif
+        return openOwnerPage(page);
+    }
     bool openOwnerPage(const QString &page) const {
         if (!browserAvailable()) return false;
         // Only fixed native actions choose the page. Keep the owner credential
@@ -216,6 +236,10 @@ class FileSession final : public QObject {
 public:
     std::function<void(QProcessEnvironment&)> authorizeProfile;
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
+#ifdef HOME_MAC_VISIT
+        connect(&visitPane,&MacVisitPanel::changed,this,&FileSession::visitPaneChanged);
+        connect(this,&FileSession::failed,&visitPane,&MacVisitPanel::close);
+#endif
         connect(&display,&VisitDisplaySession::changed,this,[this] {
             if (screen.linked() && !display.available()) screen.cancel();
             else if (screen.linked()) screen.displayChanged(display.stage());
@@ -423,6 +447,9 @@ public:
     std::optional<QuitAlerts::Shutdown> quitHandoff;
 #endif
     ~FileSession() {
+#ifdef HOME_MAC_VISIT
+        visitPane.close();
+#endif
         flushPlayback(true);
         child.disconnect(this);
 #ifdef HOME_QUIT_ALERTS
@@ -569,13 +596,28 @@ public:
         return submitFolder(url,true);
     }
     QObject *visitControls() { return display.controls(); }
-    bool openProjectVisit(const QString &invite) const {
+    Q_SIGNAL void visitPaneChanged();
+    void attachVisitPanel(QWindow *window) {
+#ifdef HOME_MAC_VISIT
+        visitPane.attach(window);
+#else
+        Q_UNUSED(window)
+#endif
+    }
+    bool visitPaneOpen() const {
+#ifdef HOME_MAC_VISIT
+        return visitPane.active();
+#else
+        return false;
+#endif
+    }
+    bool openProjectVisit(const QString &invite) {
         const QUuid id(invite);
         return personalBrowserAvailable() && id.version()==QUuid::Random && id.variant()==QUuid::DCE &&
-            id.toString(QUuid::WithoutBraces)==invite && openOwnerPage("visit:"+invite);
+            id.toString(QUuid::WithoutBraces)==invite && openPersonalVisit(invite);
     }
-    Q_INVOKABLE bool openVisit() const {
-        return personalBrowserAvailable() && openOwnerPage("visit");
+    Q_INVOKABLE bool openVisit() {
+        return openPersonalVisit();
     }
     Q_INVOKABLE bool openAccount() const {
         return backupAvailable() && openOwnerPage("account");

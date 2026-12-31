@@ -11,7 +11,14 @@ export async function localHome<T>(
     redirect: 'error',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(area === 'people' && 'op' in body && body.op === 'ask' ? 120000 : 15000)]),
+    signal: AbortSignal.any([
+      signal,
+      AbortSignal.timeout(
+        area === 'people' && 'op' in body && (body.op === 'ask' || body.op === 'askVisit')
+          ? 120000
+          : 15000,
+      ),
+    ]),
   });
   if (response.status === 401 || response.status === 403)
     throw new AccessDenied('Reopen Home to check access.');

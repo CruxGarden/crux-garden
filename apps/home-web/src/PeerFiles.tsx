@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { VisitPhoto } from './VisitPhoto';
 
 import {
   canRecover,
@@ -216,6 +217,7 @@ function ReceivedFile({
 
   return (
     <>
+      {(typeof __MOBILE_VISIT__ === 'undefined' || !__MOBILE_VISIT__) && <VisitPhoto file={download.file} />}
       {deviceSave ? (
         <button
           type="button"

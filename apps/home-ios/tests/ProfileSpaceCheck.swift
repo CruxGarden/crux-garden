@@ -50,6 +50,11 @@ enum ProfileSpaceCheck {
     precondition(threads[1].label == "Bay · Plans" && threads[2].label == "Bay" && threads[2].subject == "Tea")
     let scoped = ConversationRead(me: "a", target: nil, generation: 1, scope: "stable")
     precondition(scoped.packet as? [String: String] == ["op": "list", "scope": "stable"])
+    let next = ConversationRead(me: "a", target: nil, generation: 1, scope: "stable", page: 1)
+    precondition(next != scoped && next.packet?["scope"] as? String == "stable" && next.packet?["page"] as? Int == 1)
+    precondition(Conversation.list(nil, page: 2)["page"] as? Int == 2 && Conversation.list(nil)["page"] == nil)
+    let older = try decode(#"{"more":true,"threads":[]}"#)
+    precondition(older.more == true && directory.more == nil)
     for to in [home, direct, team] {
       let draft = Conversation.start(to, scope: "stable")
       precondition(draft.isDraft && draft.request() == nil)
@@ -69,7 +74,7 @@ enum ProfileSpaceCheck {
     precondition(new.resolved(empty) == nil && new.resolved(empty, sent: true) == nil)
     precondition(new.resolved(assigned, sent: true) == first && first.resolved(assigned) == first)
     precondition(first.resolved(empty) == nil && second.resolved(assigned) == nil && global.resolved(assigned) == nil)
-    let poll = ConversationRead(me: "a", target: first, generation: 5, scope: "stable")
+    let poll = ConversationRead(me: "a", target: first, generation: 5, scope: "stable", page: 1)
     precondition(poll.packet as? [String: String] == ["op": "read", "to": "b", "room": "first"])
     precondition(Set(first.request("Hi")!.keys) == ["op", "to", "room", "text", "requestId"])
     for op in ["list", "topic", "send"] {

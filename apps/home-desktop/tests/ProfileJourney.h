@@ -64,7 +64,25 @@ static int checkProfileJourney(QQuickWindow *window, QQmlContext *context) {
     if (!wait("welcomeReady && conversations.active && Number.isFinite(homeY) && Number.isFinite(homeScale) && Number.isFinite(side)")) return 151;
     if (!evaluate("conversations.open(); true") ||
         !wait("conversations.roster.me?.name==='River' && workspace.width<1050")) return 152;
+    // Cover the entire working area at rest, including non-TV aspect ratios.
+    auto *stage=window->findChild<QQuickItem *>("homeStage");
+    auto *work=window->findChild<QQuickItem *>("workspace");
+    const auto fillsWorkspace=[&] {
+        if (!stage || !work) return false;
+        const auto bounds=stage->mapRectToItem(work,stage->boundingRect());
+        return qAbs(bounds.left())<0.5 && qAbs(bounds.top())<0.5 &&
+            qAbs(bounds.right()-work->width())<0.5 && qAbs(bounds.bottom()-work->height())<0.5;
+    };
+    if (!fillsWorkspace()) return 163;
     capture("Home-Conversations.png");
+    window->resize(1680,640);
+    if (!wait("workspace.width>1200 && workspace.height===640") || !fillsWorkspace()) return 164;
+    capture("Wide-Conversations.png");
+    window->resize(960,840);
+    if (!wait("workspace.width<700 && workspace.height===840") || !fillsWorkspace()) return 165;
+    capture("Tall-Conversations.png");
+    window->resize(1360,810);
+    if (!wait("workspace.width>900 && workspace.height===810") || !fillsWorkspace()) return 166;
     if (!evaluate("conversations.go('chat','home','Home'); true") ||
         !wait("!conversations.pending && !conversations.warning")) return 153;
     auto *input=window->findChild<QObject *>("conversationInput");
