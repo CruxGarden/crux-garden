@@ -42,6 +42,7 @@ def exercise(h):
         with h["vm"](phase, args) as (process, _):
             log = h["evidence"] / f"{phase}.log"
             deadline = time.monotonic() + 1500
+            entered = False
             while process.poll() is None and time.monotonic() < deadline:
                 data = log.read_bytes() if log.exists() else b""
                 if expected in data:
@@ -49,6 +50,14 @@ def exercise(h):
                 if b"CG failure" in data:
                     time.sleep(2)
                     raise RuntimeError(f"Update guest failed at {phase}")
+                if phase == "confirm" and not entered and b"CG profile required" in data:
+                    # This disposable disk was installed before profiles existed.
+                    # Drive its visible picker once, then wait for real health confirmation.
+                    def expect(name, pattern, timeout):
+                        h["wait_for_screen"](name, process, pattern, timeout)
+
+                    h["enter_profile"](False, expect, h["press"])
+                    entered = True
                 time.sleep(3)
             else:
                 h["screen"](phase + "-failed")
