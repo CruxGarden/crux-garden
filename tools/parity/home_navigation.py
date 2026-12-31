@@ -6,6 +6,7 @@ import re
 import shutil
 import sys
 import tempfile
+from household_pair import build_kit
 from probes import run
 
 
@@ -26,8 +27,10 @@ def check_installed(binary, qt, *flags, **env):
 
 
 def observe(work):
-    kit, native, stage = work / 'kit', work / 'native', work / 'installed'
-    run('apps/home-desktop/source-kit', kit, '--home-service')
+    # Home CI runs the full service suite when making release archives.
+    # Use the same fresh scene and runtime as Atlas for this timed UI probe.
+    kit = build_kit(work)
+    native, stage = work / 'native', work / 'installed'
     qt = Path(os.environ['QT_HOST'])
     run(qt / 'bin/qt-cmake', '-G', 'Ninja', '-S', kit / 'src/apps/home-desktop',
         '-B', native, f'-DKIT={kit}/src', '-DCMAKE_BUILD_TYPE=Release')

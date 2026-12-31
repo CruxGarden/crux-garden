@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 
+from household_pair import build_kit
 from probes import run
 
 
@@ -17,8 +18,7 @@ def visit(work):
     if os.environ.get('HOME_VISIT_KIT'):
         kit = Path(os.environ['HOME_VISIT_KIT']).resolve(strict=True)
     else:
-        run('apps/home-desktop/source-kit', work / 'kit', '--home-service')
-        kit = work / 'kit/src'
+        kit = build_kit(work) / 'src'
     build = work / 'qt'
     options = []
     if sys.platform == 'darwin':
