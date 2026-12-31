@@ -98,6 +98,44 @@ fun main() {
     check(!AgentSelection(mixed, setOf("1"), emptyList()).ready && !AgentSelection(mixed, emptySet(), agents).ready)
     mixed.put(JSONObject().put("id","4").put("text","x".repeat(1996)))
     check(!AgentSelection(mixed, setOf("1","4"), agents).ready)
+    val emptyMedia = JSONObject("""{"id":"photo","text":"","attachment":{"mime":"image/png","bytes":49153}}""")
+    val media = checkNotNull(ChatMedia.from(emptyMedia))
+    check(media.title == "Photo" && !AgentSelection(JSONArray().put(emptyMedia), setOf("photo"), agents).ready)
+    val raw = ByteArray(ChatMedia.CHUNK) { 42 } + 1.toByte()
+    val upload = ChatUpload.read("image/png", raw.inputStream())
+    val parts = mutableListOf<JSONObject>()
+    check(runCatching { upload.upload { part ->
+        parts.add(part)
+        JSONObject().put("offset", 1)
+    } }.isFailure)
+    upload.upload { part ->
+        parts.add(part)
+        JSONObject().put("offset", minOf(raw.size, part.getInt("offset") + ChatMedia.CHUNK))
+    }
+    check(parts.size == 3 && parts.map { it.getInt("offset") } == listOf(0,0,49152))
+    check(parts.first().keys().asSequence().toSet() == setOf("op","upload","offset","bytes","mime","data"))
+    check(parts.map { it.getString("upload") }.toSet().size == 1 && parts.first().getInt("bytes") == raw.size)
+    check(parts.first().getString("data").length == 65536 && parts.last().getString("data") == "AQ==")
+    upload.upload { error("Acknowledged chunks must not be uploaded again") }
+    val received = media.download("photo") { packet ->
+        check(packet.keys().asSequence().toSet() == setOf("op","message","offset") && packet.getString("message") == "photo")
+        val at = packet.getInt("offset")
+        JSONObject().put("offset", minOf(raw.size, at + ChatMedia.CHUNK))
+            .put("data", parts.first { it.getInt("offset") == at }.getString("data"))
+    }
+    check(received.contentEquals(raw))
+    check(runCatching { media.download("photo") { JSONObject("""{"offset":49152,"data":"AA=="}""") } }.isFailure)
+    check(runCatching { ChatUpload.read("audio/wav", byteArrayOf().inputStream()) }.isFailure)
+    check(runCatching { ChatUpload.read("application/pdf", raw.inputStream()) }.isFailure)
+    check(!ChatMedia("video/mp4", ChatMedia.LIMIT + 1).valid)
+    for (chat in listOf(first, Conversation.start(team, "stable"))) {
+        val message = upload.send(chat,"")
+        check(message.getString("attachment") == parts.first().getString("upload"))
+        check(message.getString("text") == "" && !message.has("data"))
+        check(message.getString("requestId") == upload.send(chat,"").getString("requestId"))
+        if (chat.route is Conversation.Route.Draft) check(message.getString("scope") == "stable" && message.getBoolean("start"))
+        else check(message.getString("room") == "first" && !message.has("scope"))
+    }
     val context = "App · Gallery"
     check(ChatChoice.adding(context, "") == context)
     check(ChatChoice.adding(context, "Discuss") == "Discuss\n$context")

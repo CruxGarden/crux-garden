@@ -1,6 +1,8 @@
 #pragma once
 #include <QElapsedTimer>
 #include <QQmlExpression>
+#include <QImage>
+#include <QRandomGenerator>
 #include <QTemporaryDir>
 #include <QThread>
 
@@ -109,9 +111,48 @@ static int checkProfileJourney(QQuickWindow *window, QQmlContext *context) {
     window->resize(390,760);
     if (!wait("conversations.covering && workspace.width===390")) return 157;
     capture("Compact-Conversations.png");
+    // Exercise the installed app, private pipe and owner with a synthetic
+    // multi-block photo. Never open a system picker on the user's files.
+    QTemporaryDir photos;
+    if (!photos.isValid()) return 167;
+    QImage sample(160,160,QImage::Format_RGB32);
+    QRandomGenerator random(87);
+    for (int y=0; y<sample.height(); ++y)
+        for (int x=0; x<sample.width(); ++x) sample.setPixel(x,y,random.generate()|0xff000000u);
+    const auto photo=photos.filePath("sample.png");
+    auto *dock=window->property("conversations").value<QObject *>();
+    if (!dock || !sample.save(photo) || QFileInfo(photo).size()<=48*1024 ||
+        !evaluate("conversations.pickerKey=conversations.key; true") ||
+        !QMetaObject::invokeMethod(dock,"chooseFile",Q_ARG(QVariant,QVariant(QUrl::fromLocalFile(photo)))) ||
+        !evaluate("!!conversations.attachment && !conversations.media")) return 168;
+    if (!evaluate("conversations.send(); true") ||
+        !wait("!conversations.sending && conversations.messages.length===2 && conversations.messages[1].attachment?.mime==='image/png' && !conversations.media")) return 169;
+    if (!evaluate("conversations.openFile(conversations.messages[1]); true") ||
+        !wait("conversations.media?.kind==='image' && !conversations.sending")) return 170;
+    // The transfer finishes before the asynchronous Image decoder. Wait for
+    // the actual viewer before pressing Back and removing the temporary file.
+    QElapsedTimer decoding;
+    decoding.start();
+    const auto pictureReady=[&] {
+        auto *image=dock->findChild<QQuickItem *>("mediaPhoto");
+        if (!image || !image->isVisible() || image->property("paintedWidth").toReal()<=0) return false;
+        const auto *meta=image->metaObject();
+        const int index=meta->indexOfProperty("status");
+        return index>=0 && image->property("status").toInt()==meta->property(index).enumerator().keyToValue("Ready");
+    };
+    while (!pictureReady() && decoding.elapsed()<6500) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents,25);
+        QThread::msleep(12);
+    }
+    if (!pictureReady()) return 173;
+    const auto opened=dock->property("media").toMap().value("source").toUrl().toLocalFile();
+    if (opened.isEmpty() || QImage(opened).convertToFormat(sample.format())!=sample) return 171;
+    if (!evaluate("conversations.back(); true") ||
+        !wait("!conversations.media && conversations.expanded && conversations.messages.length===2") ||
+        QFileInfo::exists(opened)) return 172;
     if (!evaluate("conversations.close(); true") ||
         !wait("mapOpen && workspace.enabled && !conversations.expanded")) return 158;
     qInfo("Profile creation, Home chat, Library navigation and narrow return passed with AI off");
-    std::puts("{\"profile-conversations\":true}");
+    std::puts("{\"profile-conversations\":true,\"profile-media\":true}");
     return 0;
 }

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as C
+import QtQuick.Dialogs as Native
 import QtQuick.Layouts
 
 Item {
@@ -36,7 +37,8 @@ Item {
     property var choices: []
     property var targets: []
     property var queue: []
-    readonly property string preview: messages.filter(m=>picks.includes(m.id)).map(m=>m.text).join("\n\n")
+    readonly property var excerpts: messages.filter(m=>m.text?.trim() && picks.includes(m.id))
+    readonly property string preview: excerpts.map(m=>m.text).join("\n\n")
     readonly property bool remote: choices.some(a=>a.remote && targets.includes(a.id))
     function clearReview() {
         picking=false
@@ -47,10 +49,10 @@ Item {
         consent=false
     }
     function askNext() {
-        if (!expanded || !active || !queue.length) { clearReview(); return }
+        if (!expanded || !active || !queue.length || !excerpts.length || !picking) { clearReview(); return }
         const id=queue[0]
         queue=queue.slice(1)
-        request({op:"ask",agent:id,messageIds:picks,to:to,confirm:true,requestId:identity.requestId()})
+        request({op:"ask",agent:id,messageIds:excerpts.map(m=>m.id),to:to,confirm:true,requestId:identity.requestId()})
     }
     required property string location
     readonly property string audience: scope ? scopeTitle : qsTr("Conversations")
@@ -70,7 +72,70 @@ Item {
     property string pending: ""
     property string operation: ""
     property string warning: ""
-    readonly property bool sending: !!pending && (operation==="send" || operation==="ask")
+    readonly property bool sending: !!pending && ["send","ask","upload","download"].includes(operation)
+    property string pickerKey: ""
+    property var attachment: null
+    property int uploaded: 0
+    property var opening: null
+    property int received: 0
+    property var media: null
+    function mediaName(type) {
+        return type==="image" ? qsTr("Photo") : type==="audio" ? qsTr("Audio") : qsTr("Video")
+    }
+    function releaseMedia(selection) {
+        if (operation==="download" || (selection && operation==="upload")) pending=""
+        media=null
+        opening=null
+        received=0
+        if (selection) {
+            pickerKey=""
+            attachment=null
+            uploaded=0
+        }
+        fileSession?.releaseConversationMedia(selection)
+    }
+    function chooseFile(url) {
+        const current=pickerKey
+        if (!current || current!==key || !expanded || !active || mode!=="chat" || picking || sending) {
+            pickerKey=""
+            return
+        }
+        // selectedFile refers to the live dialog. Read it before unloading it.
+        const file=fileSession.chooseConversationFile(url)
+        pickerKey=""
+        attachment=file.upload ? file : null
+        uploaded=0
+        drafts[key]={text:input.text}
+        warning=attachment ? "" : qsTr("Choose a photo, audio or video up to 16 MiB")
+        input.forceActiveFocus()
+    }
+    function openFile(row) {
+        if (!expanded || !active || mode!=="chat" || sending || picking || !row.attachment || !row.id) return
+        pending="" // supersede the read
+        releaseMedia(false)
+        opening=row
+        request({op:"download",message:row.id,offset:0})
+    }
+    function nextChunk(result) {
+        const uploading=operation==="upload"
+        const size=uploading ? attachment?.bytes : opening?.attachment?.bytes
+        const offset=uploading ? uploaded : received
+        if (!active || !expanded || mode!=="chat" || !size ||
+                result.offset!==Math.min(offset+49152,size)) { failed(); return }
+        if (uploading) {
+            uploaded=result.offset
+            send()
+            return
+        }
+        const part=fileSession.receiveConversationFile(opening.attachment.mime,size,received,result.data)
+        if (part.offset!==result.offset || (part.offset===size && !part.media)) { failed(); return }
+        received=part.offset
+        if (received<size) request({op:"download",message:opening.id,offset:received})
+        else {
+            opening=null
+            media=part.media
+        }
+    }
     readonly property bool gyro: mode==="gyro"
     readonly property bool writing: gyro || mode==="chat"
     readonly property string key: gyro ? JSON.stringify(["agent",scope,topic?.id || "new"]) : JSON.stringify([room || scope,to,fresh])
@@ -110,6 +175,7 @@ Item {
     }
     function close() {
         clearReview()
+        releaseMedia(true)
         expanded=false
         if (!sending) pending=""
         if (previous && previous.visible && previous.enabled) previous.forceActiveFocus()
@@ -117,10 +183,17 @@ Item {
         previous=null
     }
     onActiveChanged: if (!active && expanded) close()
+    // Names are free text. Keep a person called Home distinct from broadcasts.
+    function audienceName(recipient,name) {
+        if (recipient==="home") return qsTr("Everyone at Home")
+        if (Array.isArray(recipient)) return qsTr("Group · %1").arg(name)
+        return name
+    }
     function start(recipient,name) { go("chat",recipient,name,"",true) }
     function go(next,recipient=null,name="",thread="",create=false) {
         if (sending) return
         pending=""
+        releaseMedia(true)
         warning=""
         clearReview()
         messages=[]
@@ -133,7 +206,7 @@ Item {
         consent=false
         room=thread
         to=recipient
-        title=name
+        title=next==="chat" ? audienceName(recipient,name) : name
         input.text=drafts[key]?.text || ""
         change.replay()
         refresh()
@@ -141,13 +214,14 @@ Item {
         else closeAction.forceActiveFocus()
     }
     function back() {
-        if (picking && !sending) clearReview()
+        if (media || opening) { releaseMedia(false); input.forceActiveFocus() }
+        else if (picking && !sending) clearReview()
         else if (mode==="inbox" || sending) close()
         else go("inbox")
     }
     function request(value) {
         if (pending || !expanded || !active) return
-        if (value.op!=="agents") {
+        if (!["agents","upload","download"].includes(value.op)) {
             if (room && value.op!=="list") value.room=room
             else if (scope && value.op!=="ask") value.scope=scope
         }
@@ -160,17 +234,19 @@ Item {
     }
     function failed(reason="") {
         pending=""
+        if (opening || media) releaseMedia(false)
         clearReview()
         warning=reason || qsTr("Try again")
     }
     function refresh() {
-        if (!expanded || !active || pending || picking) return
+        // Continue checking the room grant while the reader is open.
+        if (!expanded || !active || pending || picking || opening) return
         if (mode==="inbox" || mode==="new") request(inboxPage ? {op:"list",page:inboxPage} : {op:"list"})
         else if (mode==="chat" && !fresh) request({op:"read",to:to})
         else if (gyro && !agent.disabledByHost && !history.topics) request({op:"list"})
     }
     function send() {
-        if (!input.text.trim() || sending || !active || !expanded) return
+        if ((!input.text.trim() && !attachment) || sending || !active || !expanded || picking || media) return
         if (gyro) {
             if (pending || !history.session || agent.disabledByHost || (history.cloud && !consent)) return
             request({op:"send",session:history.session,topicId:topic?.id || "",
@@ -179,20 +255,50 @@ Item {
             return
         }
         if (mode!=="chat") return
-        if (!drafts[key]?.id) drafts[key]={text:input.text,id:identity.requestId()}
+        // Retry only this exact message. Removing a file, editing its caption
+        // or choosing another file must not replay a previous send.
+        const upload=attachment?.upload
+        if (!drafts[key]?.id || drafts[key].text!==input.text || drafts[key].upload!==upload)
+            drafts[key]={text:input.text,id:identity.requestId(),upload:upload}
         pending="" // supersede a refresh, never a send
-        request({op:"send",to:to,text:input.text,requestId:drafts[key].id})
+        if (attachment && uploaded<attachment.bytes) {
+            request({op:"upload",upload:attachment.upload,offset:uploaded})
+            return
+        }
+        const value={op:"send",to:to,text:input.text,requestId:drafts[key].id}
+        if (attachment) value.attachment=attachment.upload
+        request(value)
     }
     Timer { id:timeout; interval:dock.gyro || dock.operation==="ask" ? 120000 : 15000; onTriggered:if (dock.pending) dock.failed() }
     Timer { running:dock.expanded && dock.host.active && !dock.gyro; repeat:true; interval:4000; onTriggered:dock.refresh() }
     Connections {
         target: fileSession
+        function onFailed() {
+            dock.pending=""
+            dock.releaseMedia(true)
+            dock.clearReview()
+            dock.messages=[]
+        }
         function onHouseholdReply(id,result) {
             if (!id || id!==dock.pending) return
             timeout.stop()
             dock.pending=""
-            if (result.error) { dock.failed(result.error); return }
+            if (result.error) {
+                // A refusal is different from an unacknowledged transfer.
+                // Discard pending media on denial. A timeout keeps its replay IDs.
+                if (!dock.gyro && !["agents","ask"].includes(dock.operation)) {
+                    dock.releaseMedia(true)
+                    dock.messages=[]
+                    dock.roster={}
+                }
+                dock.failed(result.error)
+                return
+            }
             dock.warning=""
+            if (dock.operation==="upload" || dock.operation==="download") {
+                dock.nextChunk(result)
+                return
+            }
             if (dock.operation==="agents") {
                 dock.choices=result.agents || []
                 if (!dock.choices.length) dock.failed(qsTr("No connected agents"))
@@ -215,6 +321,7 @@ Item {
             }
             if ((dock.room && result.room!==dock.room) || (dock.fresh && !result.room)) { dock.failed(); return }
             if (dock.operation==="send") {
+                dock.releaseMedia(true)
                 input.clear()
                 delete dock.drafts[dock.key]
                 if (result.room) dock.room=result.room
@@ -230,6 +337,20 @@ Item {
                 const follow=log.atYEnd || !dock.messages.length || dock.operation==="send"
                 dock.messages=rows
                 if (follow) Qt.callLater(()=>log.positionViewAtEnd())
+            }
+        }
+    }
+    Loader {
+        active:!!dock.pickerKey
+        onLoaded:item.open()
+        sourceComponent:Component {
+            Native.FileDialog {
+                objectName:"conversationFilePicker"
+                title:qsTr("Attach media")
+                fileMode:Native.FileDialog.OpenFile
+                nameFilters:[qsTr("Media (*.jpg *.jpeg *.png *.mp3 *.wav *.m4a *.weba *.webm *.mp4 *.m4v *.mov)")]
+                onAccepted:dock.chooseFile(selectedFile)
+                onRejected:dock.pickerKey=""
             }
         }
     }
@@ -263,7 +384,22 @@ Item {
         Keys.onBackPressed:dock.back()
         Rectangle { anchors.fill:parent; color:theme.finishColors.inset }
         MouseArea { anchors.fill:parent; onWheel:event=>event.accepted=true }
+        Loader {
+            anchors.fill:parent
+            active:!!dock.media && dock.expanded
+            sourceComponent:Component {
+                HomeMedia {
+                    host:({mood:{ink:dock.host.ink,rule:dock.host.rule,focus:dock.host.mint,
+                                 family:outfitFamily,type:dock.host.sky},
+                           finishColors:dock.host.finishColors,current:0,rows:[{title:dock.mediaName(dock.media?.kind)}]})
+                    media:dock.media
+                    privateView:true
+                    onBackRequested:dock.back()
+                }
+            }
+        }
         ColumnLayout {
+            visible:!dock.media
             anchors.fill:parent; anchors.margins:14; spacing:10
             RowLayout {
                 Layout.fillWidth:true
@@ -281,7 +417,8 @@ Item {
                     onClicked:dock.go("new")
                 }
                 Action {
-                    visible:dock.mode==="chat" && !dock.fresh && !dock.agent.disabledByHost && !television
+                    visible:dock.mode==="chat" && !dock.fresh && !dock.agent.disabledByHost && !television &&
+                        !dock.attachment && dock.messages.some(m=>m.text?.trim())
                     enabled:!dock.pending; glyph:"orbit"; text:qsTr("Ask agents")
                     chosen:dock.picking
                     onClicked:{
@@ -334,7 +471,7 @@ Item {
                         delegate: Action {
                             required property var modelData
                             width:parent.width; chosen:dock.selected.includes(modelData.id) || !!modelData.unread
-                            text:modelData.name+(!dock.scope && modelData.scopeTitle ? " · "+modelData.scopeTitle : "")+(modelData.subject ? " · "+modelData.subject.slice(0,32) : "")+(modelData.unread ? "  ·  "+modelData.unread : "")
+                            text:dock.audienceName(modelData.to,modelData.name)+(!dock.scope && modelData.scopeTitle ? " · "+modelData.scopeTitle : "")+(modelData.subject ? " · "+modelData.subject.slice(0,32) : "")+(modelData.unread ? "  ·  "+modelData.unread : "")
                             onClicked:{
                                 const id=modelData.id
                                 if (dock.mode!=="new") dock.go("chat",modelData.to,modelData.name,modelData.room || "")
@@ -414,7 +551,8 @@ Item {
                         text:(parent.modelData.agent ? qsTr("Agent")+" · " : "")+parent.modelData.name
                     }
                     Action {
-                        visible:dock.picking; width:parent.width; enabled:!dock.pending
+                        visible:dock.picking && !!parent.modelData.text?.trim()
+                        width:parent.width; enabled:!dock.pending
                         chosen:dock.picks.includes(parent.modelData.id)
                         text:chosen ? qsTr("Selected") : qsTr("Select")
                         onClicked:{
@@ -422,7 +560,15 @@ Item {
                             dock.picks=chosen ? dock.picks.filter(m=>m!==id) : [...dock.picks,id]
                         }
                     }
-                    Label { width:parent.width; text:parent.modelData.text; wrapMode:Text.Wrap }
+                    Action {
+                        objectName:"openMessageMedia"
+                        visible:!dock.picking && !!parent.modelData.attachment
+                        enabled:!dock.sending
+                        glyph:"open"; showLabel:true
+                        text:visible ? dock.mediaName(parent.modelData.attachment.mime.split("/")[0]) : ""
+                        onClicked:dock.openFile(parent.modelData)
+                    }
+                    Label { width:parent.width; visible:!!text; text:parent.modelData.text; wrapMode:Text.Wrap }
                 }
             }
             C.ScrollView {
@@ -454,7 +600,7 @@ Item {
             }
             Action {
                 visible:dock.picking; Layout.fillWidth:true
-                enabled:!dock.pending && dock.picks.length>0 && dock.targets.length>0 && dock.preview.length<=2000
+                enabled:!dock.pending && dock.excerpts.length>0 && dock.targets.length>0 && dock.preview.length<=2000
                 text:dock.preview.length>2000 ? qsTr("Select less text") : qsTr("Send to selected agents")
                 onClicked:{ dock.queue=dock.targets.slice(); dock.askNext() }
             }
@@ -483,8 +629,30 @@ Item {
                 onClicked:dock.consent=!dock.consent
             }
             RowLayout {
+                visible:!!dock.attachment || !!dock.opening
+                Layout.fillWidth:true
+                Label {
+                    Layout.fillWidth:true
+                    text:dock.opening ? qsTr("Opening…") : dock.attachment ?
+                        dock.mediaName(dock.attachment.kind)+(dock.sending ?
+                            " · "+Math.floor(100*dock.uploaded/dock.attachment.bytes)+"%" : "") : ""
+                }
+                Action {
+                    glyph:"close"; text:dock.opening ? qsTr("Cancel download") : qsTr("Remove attachment")
+                    enabled:!dock.sending || !!dock.opening || dock.operation==="upload"
+                    onClicked:{ dock.releaseMedia(!dock.opening); input.forceActiveFocus() }
+                }
+            }
+            RowLayout {
                 id:composer
                 visible:dock.writing && !dock.picking && (!dock.gyro || !!dock.history.session)
+                Action {
+                    objectName:"attachMessageMedia"
+                    visible:!television && dock.mode==="chat" && !dock.attachment
+                    text:qsTr("Attach media"); glyph:"upload"
+                    enabled:!dock.sending && !dock.pickerKey
+                    onClicked:dock.pickerKey=dock.key
+                }
                 C.TextField {
                     id: input
                     objectName:"conversationInput"
@@ -495,11 +663,11 @@ Item {
                     color:surface.ink; placeholderTextColor:surface.secondary
                     background:ControlFrost { id:surface; mood:theme.finishColors; bright:false; resting:true; keyboard:input.activeFocus }
                     onTextEdited:{ dock.consent=false; dock.drafts[dock.key]={text:text} }
-                    onAccepted:dock.send()
+                    onAccepted:if (!dock.attachment) dock.send()
                 }
                 Action {
                     glyph:"forward"; text:qsTr("Send")
-                    enabled:!!input.text.trim() && !dock.sending && (!dock.gyro || (!dock.pending && (!dock.history.cloud || dock.consent)))
+                    enabled:(!!input.text.trim() || !!dock.attachment) && !dock.sending && (!dock.gyro || (!dock.pending && (!dock.history.cloud || dock.consent)))
                     onClicked:dock.send()
                 }
             }

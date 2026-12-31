@@ -4,6 +4,7 @@ import { Reader } from './Companion';
 import { AccessDenied, IncludeTitle, localError, localHome } from './LocalHome';
 import { ToolIcon } from './ToolIcon';
 import { AskAgents, type Line, type Thread } from './AskAgents';
+import { AttachMedia, ChatMedia, uploadMedia, type Upload } from './ChatMedia';
 
 type Person = { id: string; name: string };
 type Recent = {
@@ -64,13 +65,20 @@ function Messages({
   const activeRoom = useRef(room);
   const draft = useRef(conversation);
   const [text, change] = useState(() => drafts.get(draft.current)?.text ?? '');
+  // Only a text draft follows its recipient. A local file stays in the open
+  // composer and has to be chosen again after leaving the conversation.
+  const [file, attach] = useState<Upload>();
+  const mediaRequest = useRef<string | undefined>(undefined);
+  const [progress, advance] = useState<number>();
   const [lines, display] = useState<Line[] | undefined>(start ? [] : undefined);
   const [busy, wait] = useState(false);
   const [asking,ask] = useState(false);
   const [error, report] = useState('');
   const log = useRef<HTMLDivElement>(null);
   const active = useRef<AbortController | undefined>(undefined);
+  useLayoutEffect(() => () => active.current?.abort(), []);
   function edit(next: string) {
+    mediaRequest.current = undefined;
     change(next);
     if (next) drafts.set(draft.current, { text: next });
     else drafts.delete(draft.current);
@@ -78,7 +86,7 @@ function Messages({
   }
   async function load(send = false) {
     if (send) {
-      if (!text.trim() || busy || !lines) return;
+      if ((!text.trim() && !file) || busy || !lines) return;
       active.current?.abort();
       wait(true);
     } else {
@@ -92,15 +100,23 @@ function Messages({
     const controller = (active.current = new AbortController());
     // A lost acknowledgement must never turn a retry into a duplicate.
     const requestId = send
-      ? (drafts.get(draft.current)?.requestId ?? crypto.randomUUID())
+      ? ((file ? mediaRequest.current : drafts.get(draft.current)?.requestId) ?? crypto.randomUUID())
       : undefined;
-    if (requestId) drafts.set(draft.current, { text, requestId });
+    if (requestId && file) mediaRequest.current = requestId;
+    else if (requestId) drafts.set(draft.current, { text, requestId });
     const target = activeRoom.current ? { room: activeRoom.current } : start ? {start:true,scope} : {};
     try {
+      if (send && file) {
+        report('');
+        advance(0);
+        await uploadMedia(token, file, controller.signal, advance);
+        controller.signal.throwIfAborted();
+        advance(undefined);
+      }
       const result = await localHome<Thread>(
         token,
         'people',
-        send ? { op: 'send', to, text, requestId, ...target } : { op: 'read', to, ...target },
+        send ? { op: 'send', to, text, requestId, attachment: file?.upload, ...target } : { op: 'read', to, ...target },
         controller.signal,
       );
       if (controller.signal.aborted) return;
@@ -120,8 +136,10 @@ function Messages({
         draft.current = draftKey(me.id,to,result.room);
       }
       display(result.messages);
-      if (send) edit('');
-      else if (!drafts.get(draft.current)?.requestId) report('');
+      if (send) {
+        attach(undefined);
+        edit('');
+      } else if (!drafts.get(draft.current)?.requestId && !mediaRequest.current) report('');
     } catch (reason) {
       if (controller.signal.aborted) return;
       if (reason instanceof AccessDenied) return locked();
@@ -129,7 +147,10 @@ function Messages({
     } finally {
       if (active.current === controller) {
         active.current = undefined;
-        if (send) wait(false);
+        if (send) {
+          advance(undefined);
+          wait(false);
+        }
       }
     }
   }
@@ -150,7 +171,8 @@ function Messages({
     const list = log.current;
     if (list) list.scrollTop = list.scrollHeight;
   }, [lines?.at(-1)?.id,asking]);
-  if(asking && lines) return <AskAgents token={token} thread={{to,room:activeRoom.current,messages:lines}}
+  const captions = lines?.filter(line => line.text.trim()).map(({id,from,name,text,at,agent}) => ({id,from,name,text,at,agent}));
+  if(asking && captions) return <AskAgents token={token} thread={{to,room:activeRoom.current,messages:captions}}
     updated={display} close={()=>ask(false)} locked={locked}/>;
   return (
     <>
@@ -164,6 +186,7 @@ function Messages({
             </small>
             {'\n'}
             <bdi>{line.text}</bdi>
+            {line.attachment && <ChatMedia token={token} message={line.id} media={line.attachment} locked={locked}/>}
           </div>
         ))}
       </div>
@@ -187,12 +210,22 @@ function Messages({
               }
             }}
           />
-          <button className="primary" disabled={!text.trim()}>
+          <button className="primary" disabled={!text.trim() && !file}>
             Send
           </button>
+          <AttachMedia value={file} choose={(next,problem) => {
+            if (!problem) {
+              edit(text);
+              attach(next);
+            }
+            report(problem ?? '');
+          }}/>
           <IncludeTitle title={title} text={text} edit={edit} />
-          {!!lines?.length && <button type="button" onClick={()=>ask(true)}>Ask agents</button>}
+          {!!captions?.length && <button type="button" onClick={()=>ask(true)}>Ask agents</button>}
         </fieldset>
+        {progress !== undefined && <button type="button" onClick={()=>active.current?.abort()}>
+          Cancel upload · {progress}%
+        </button>}
       </form>
       {error && <p role="alert">{error}</p>}
     </>

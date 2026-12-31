@@ -104,8 +104,46 @@ enum ProfileSpaceCheck {
     }
     precondition(choice.requests(in: new).isEmpty && choice.requests(in: global)[0]["room"] == nil)
     precondition(!AgentSelection(lines: lines, agents: []).ready && !AgentSelection(lines: [], agents: agents).ready)
-    let long = ProfileReply.Line(id: "long", from: "a", name: "A", text: String(repeating: "x", count: 1996), agent: nil)
+    let long = ProfileReply.Line(id: "long", from: "a", name: "A", text: String(repeating: "x", count: 1996), agent: nil, attachment: nil)
     precondition(!AgentSelection(lines: [lines[0], long], agents: agents).ready)
+    let emptyMedia = try decode("""
+      {"messages":[{"id":"photo","from":"b","name":"Bay","text":"",
+                    "attachment":{"mime":"image/png","bytes":49153}}]}
+      """).messages!.first!
+    precondition(emptyMedia.attachment?.title == "Photo")
+    precondition(!AgentSelection(lines: [emptyMedia], agents: agents).ready)
+    var raw = Data(repeating: 42, count: ChatMedia.chunk)
+    raw.append(1)
+    let upload = ChatUpload(mime: "image/png", bytes: raw)!
+    let initial = upload.packet!
+    precondition(Set(initial.keys) == ["op","upload","offset","bytes","mime","data"])
+    precondition(initial["offset"] as? Int == 0 && initial["bytes"] as? Int == raw.count)
+    precondition((initial["data"] as! String).utf8.count == 65536)
+    let wrong = try decode(#"{"offset":1,"data":"AA=="}"#)
+    precondition((try? upload.accept(wrong)) == nil && upload.offset == 0)
+    precondition(upload.packet?["upload"] as? String == initial["upload"] as? String)
+    let full = try decode(#"{"offset":49152}"#)
+    try upload.accept(full)
+    let last = upload.packet!
+    precondition(last["data"] as? String == "AQ==" && last["offset"] as? Int == 49152)
+    let final = try decode(#"{"offset":49153,"data":"AQ=="}"#)
+    try upload.accept(final)
+    precondition(upload.packet == nil)
+    let media = emptyMedia.attachment!
+    let part = try media.piece(final, at: 49152)
+    precondition(part == Data([1]) && (try? media.piece(wrong, at: 0)) == nil)
+    let short = try decode(#"{"offset":49152,"data":"AA=="}"#)
+    precondition((try? media.piece(short, at: 0)) == nil)
+    precondition(!ChatMedia(mime: "video/mp4", bytes: ChatMedia.limit + 1).valid)
+    precondition(ChatUpload(mime: "application/pdf", bytes: raw) == nil && ChatUpload(mime: "audio/wav", bytes: Data()) == nil)
+    for chat in [first, Conversation.start(team, scope: "stable")] {
+      let message = upload.send(in: chat, caption: "")!
+      precondition(message["attachment"] as? String == initial["upload"] as? String)
+      precondition(message["text"] as? String == "" && message["data"] == nil)
+      precondition(message["requestId"] as? String == upload.send(in: chat, caption: "")?["requestId"] as? String)
+      if chat.isDraft { precondition(message["scope"] as? String == "stable" && message["start"] as? Bool == true) }
+      else { precondition(message["room"] as? String == "first" && message["scope"] == nil) }
+    }
     let context = "App · Gallery"
     precondition(ChatChoice.adding(context, to: "") == context)
     precondition(ChatChoice.adding(context, to: "Discuss") == "Discuss\n" + context)

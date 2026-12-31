@@ -554,7 +554,7 @@
       "feature": "messages",
       "level": "ui",
       "target": "web",
-      "environment": "Bundled web client in Chromium with synthetic profiles and AI Off",
+      "environment": "Isolated Chromium profiles, AI Off and separate simulated agent checks",
       "command": ["python3", "-B", "tools/parity/household_web.py"]
     },
     {

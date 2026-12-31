@@ -491,3 +491,149 @@ test("Inbox can page back across many rooms without losing private scope or memb
     [],
   );
 });
+
+test("Private room clips stay with the audience, send once, and expose only a chosen caption to agents", async (t) => {
+  const { p, sign } = fixture(t),
+    b = sign("Maple"),
+    c = sign("Ash"),
+    a = sign("River");
+  const auth = (id) => {
+    const u = p.control({ op: "unlock", id, pin: "312843" });
+    return p.session(u.directory, u.ticket);
+  };
+  const user = p.session(a.directory, a.ticket),
+    size = 48 * 1024;
+  const data = Buffer.alloc(size + 4, 75);
+  data.write("ftyp", 4);
+  const upload = randomUUID();
+  const put = (offset) => ({
+    op: "upload",
+    upload,
+    mime: "video/mp4",
+    bytes: data.length,
+    offset,
+    data: data.subarray(offset, offset + size).toString("base64"),
+  });
+  const send = {
+    op: "send",
+    to: b.id,
+    start: true,
+    attachment: upload,
+    requestId: randomUUID(),
+    text: "",
+  };
+  assert.ok(user.chat(put(size)).error);
+  assert.ok(user.chat({ ...put(0), path: "secret" }).error);
+  assert.ok(user.chat({ ...put(0), mime: "image/png" }).error);
+  assert.ok(user.chat({ ...put(0), bytes: 16 * 1024 * 1024 + 1 }).error);
+  assert.ok(user.chat({ ...put(0), data: "AA==" }).error);
+  assert.deepEqual(user.chat(put(0)), { offset: size });
+  assert.deepEqual(user.chat(put(0)), { offset: size });
+  assert.ok(user.chat(send).error);
+  assert.deepEqual(user.chat(put(size)), { offset: data.length });
+  const result = user.chat(send);
+  const line = result.messages[0];
+  assert.deepEqual(line.attachment, { mime: "video/mp4", bytes: data.length });
+  assert.equal(line.text, "");
+  assert.equal(user.chat({ op: "list" }).threads[0].subject, "Video");
+  assert.deepEqual(user.chat(send), result);
+  assert.ok(user.chat({ ...send, attachment: randomUUID() }).error);
+  assert.ok(user.chat({ ...send, requestId: randomUUID(), to: c.id }).error);
+  assert.ok(user.chat(put(0)).error);
+  assert.ok(!JSON.stringify(result).includes(upload));
+  const engine = {
+    agents: () => [{ id: "test", name: "Test" }],
+    address: async (id, text) => {
+      assert.equal(text, "Chosen");
+      return { answer: "OK" };
+    },
+  };
+  const ask = {
+    op: "ask",
+    agent: "test",
+    messageIds: [line.id],
+    requestId: randomUUID(),
+    confirm: true,
+    to: b.id,
+    room: result.room,
+  };
+  assert.ok((await user.ask(ask, engine, () => true)).error);
+  const photo = randomUUID(),
+    jpg = Buffer.from([255, 216, 255, 217]);
+  assert.equal(
+    user.chat({
+      op: "upload",
+      upload: photo,
+      mime: "image/jpeg",
+      bytes: 4,
+      offset: 0,
+      data: jpg.toString("base64"),
+    }).offset,
+    4,
+  );
+  const caption = user.chat({
+    op: "send",
+    attachment: photo,
+    text: "Chosen",
+    to: b.id,
+    room: result.room,
+    requestId: randomUUID(),
+  });
+  assert.equal(
+    (
+      await user.ask(
+        { ...ask, messageIds: [caption.messages[1].id] },
+        engine,
+        () => true,
+      )
+    ).messages.at(-1).text,
+    "OK",
+  );
+  const read = { op: "download", message: line.id, offset: 0 };
+  assert.ok(user.chat({ ...read, offset: 1 }).error);
+  assert.ok(user.chat({ ...read, to: "home" }).error);
+  const outsider = auth(c.id);
+  assert.ok(user.chat(read).error);
+  assert.ok(outsider.chat(read).error);
+  const recipient = auth(b.id);
+  assert.equal(recipient.chat(read).data, put(0).data);
+  assert.deepEqual(recipient.chat({ ...read, offset: size }), {
+    offset: data.length,
+    data: put(size).data,
+  });
+});
+test("An unfinished photo cannot cross a profile, browser or replaced phone grant", (t) => {
+  const { p, sign } = fixture(t),
+    a = sign("River");
+  const user = p.session(a.directory, a.ticket);
+  let granted = true;
+  const device = { id: Symbol(), valid: () => granted };
+  const upload = randomUUID(),
+    data = Buffer.from([255, 216, 255, 217]).toString("base64");
+  const put = {
+    op: "upload",
+    mime: "image/jpeg",
+    offset: 0,
+    bytes: 4,
+    upload,
+    data,
+  };
+  assert.equal(user.chat(put, undefined, device).offset, 4);
+  const send = {
+    op: "send",
+    attachment: upload,
+    requestId: randomUUID(),
+    text: "",
+    to: "home",
+  };
+  assert.ok(user.chat(send).error);
+  assert.ok(
+    user.chat(send, undefined, { id: Symbol(), valid: () => true }).error,
+  );
+  granted = false;
+  assert.ok(user.chat(send, undefined, device).error);
+  assert.ok(
+    user.chat(send, undefined, { id: device.id, valid: () => true }).error,
+  );
+  assert.deepEqual(user.chat({ op: "list" }).threads, []);
+});

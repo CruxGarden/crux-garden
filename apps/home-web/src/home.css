@@ -1578,6 +1578,13 @@ dialog.gyro-drawer {
 .visit .ask-agents .companion-turn { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gyro-drawer [role='log'] { overflow: auto; max-height: 38dvh; }
 .gyro-drawer .companion-turn { margin-block: .8rem; }
+.gyro-drawer .chat-media :is(img,video,audio) {
+  display: block;
+  width: 100%;
+  max-height: 32dvh;
+  object-fit: contain;
+}
+.gyro-drawer fieldset bdi { overflow-wrap: anywhere; }
 .gyro-drawer .companion-turn small { margin-inline-start: .35rem; }
 .gyro-drawer small, .shared small { color: var(--quiet); }
 .shared-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; }

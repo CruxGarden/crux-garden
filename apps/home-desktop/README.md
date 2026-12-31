@@ -63,6 +63,17 @@ On a personal Home, choose **Atlas → Apps → New app**. Name it and try the s
 
 Choose **Save in Library**, then **Add to Apps**. You can **Run app** from either location. **Edit app** updates the same Library item. **Remove from Apps** removes the shortcut and keeps the project in Library. A copy received from another person through Connect cannot be added to Apps this way.
 
+## Profiles and Conversations
+
+Create a profile and choose a 6–12 digit PIN. The first profile takes ownership of the existing Library. Home remembers the last profile and asks for its PIN at launch. To switch, open **Conversations** and choose your name. Each person has a private Library. **Shared** and the **Home** conversation are visible to everyone with a local profile.
+
+- Open **Conversations** for the inbox, or use the conversation icon in **Atlas** for the selected item. **+** starts a separate thread. Add the title only when you want to share it.
+- Choose the recipients before sending a photo, audio or video file (up to 16 MiB). The original may include embedded location data. Recipients choose when to open it.
+- To ask an agent, select the messages and review the recipients. Agents receive the chosen text, including selected captions. Media stays on Home. AI Off leaves human conversations available.
+- Use **Visit** to invite someone outside Home. Inviting them leaves Shared and local conversations private. A Visit agent reply stays private until you copy it into a draft and send it.
+
+The PIN controls access within the app. Protect your operating system account and back up the full Home directory, including the profile index and owner marker. There is no PIN reset.
+
 ## Get started
 
 A fresh Home offers a short guide after its first local page loads. Press **F1** or use **Settings → Get started** to return. Use the arrow keys and Enter, or a remote and Select. Back dismisses the guide.

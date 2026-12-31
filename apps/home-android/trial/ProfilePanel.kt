@@ -1,6 +1,10 @@
 package garden.crux.home
 
 import android.app.Activity
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import java.io.File
 import android.text.InputFilter
 import android.view.View
 import android.widget.*
@@ -18,7 +22,7 @@ internal class ProfilePanel(
     private val scroll = ScrollView(host).apply { addView(body) }
     private val transcript = LinearLayout(host).apply { orientation = VERTICAL }
     private val poll = Runnable { observeChat() }
-    private var generation = 0
+    @Volatile private var generation = 0
     private var page: JSONObject? = null
     private var pageIndex = 0
     private val selected = mutableSetOf<String>()
@@ -28,6 +32,14 @@ internal class ProfilePanel(
     private var editing = ""
     private var title = ""
     private var draft = ""
+    private var attachment: ChatUpload? = null
+    private var clip: File? = null
+    private var player: VideoView? = null
+    private data class Pick(val me: String, val chat: Conversation, val caption: String, val index: Int)
+    private var picking: Pick? = null
+    private var selectedFile: Uri? = null
+
+    companion object { const val PICK_FILE = 914 }
 
     init {
         if (!shared) panel.addView(LinearLayout(host).apply {
@@ -44,6 +56,8 @@ internal class ProfilePanel(
     }
 
     private fun resetPage() {
+        releasePreview()
+        attachment = null
         removeCallbacks(poll)
         transcript.removeAllViews()
         generation++
@@ -74,6 +88,8 @@ internal class ProfilePanel(
     }
 
     private fun denied() {
+        picking = null
+        selectedFile = null
         clearData()
         notice.text = if (shared) "Ask Home for Shared access." else "Ask Home for local chat access."
     }
@@ -123,7 +139,11 @@ internal class ProfilePanel(
                 orientation = VERTICAL
                 setPadding(dp(6), dp(6), dp(6), dp(6))
                 addView(label(sender(message), 14))
-                addView(label(message.getString("text")).apply { setTextIsSelectable(true) })
+                val caption = message.getString("text")
+                if (caption.isNotBlank()) addView(label(caption).apply { setTextIsSelectable(true) })
+                ChatMedia.from(message)?.let { media ->
+                    addView(control(media.title) { download(message.getString("id"), media) })
+                }
             })
         }
         messages = next
@@ -143,7 +163,7 @@ internal class ProfilePanel(
         submit(Conversation.list(scope, index).put("id", id))
 
     private fun submit(packet: JSONObject, target: Conversation? = null,
-                       remaining: List<JSONObject> = emptyList()) {
+                       remaining: List<JSONObject> = emptyList(), file: ChatUpload? = null) {
         if (!active || !refresh.isEnabled) return
         val ticket = ++generation
         removeCallbacks(poll)
@@ -151,7 +171,10 @@ internal class ProfilePanel(
         body.removeAllViews()
         notice.text = "Working…"
         Thread {
-            val result = runCatching { owner.call(if (shared) "/api/shared" else "/api/people", packet) }
+            val result = runCatching {
+                file?.upload { part -> transfer(ticket, part) }
+                if (shared) owner.call("/api/shared", packet) else transfer(ticket, packet)
+            }
             host.runOnUiThread {
                 if (!active || ticket != generation || host.isFinishing || host.isDestroyed) return@runOnUiThread
                 val reply = result.getOrNull()
@@ -172,6 +195,7 @@ internal class ProfilePanel(
                             audience = resolved
                             messages = reply.getJSONArray("messages")
                             if (sent) {
+                                attachment = null
                                 drafts.remove(target)
                                 draft = ""
                             }
@@ -201,6 +225,168 @@ internal class ProfilePanel(
                 }
             }
         }.start()
+    }
+
+    private fun transfer(ticket: Int, packet: JSONObject): JSONObject {
+        check(generation == ticket)
+        return owner.call("/api/people", packet)
+    }
+
+    private fun chooseFile(chat: Conversation, me: String) {
+        if (!active || picking != null || audience != chat) return
+        picking = Pick(me, chat, draft, pageIndex)
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).apply {
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, (ChatMedia.formats.keys + listOf("audio/x-wav", "audio/vnd.wave", "audio/x-m4a")).toTypedArray())
+        }
+        try {
+            host.startActivityForResult(intent, PICK_FILE)
+        } catch (_: android.content.ActivityNotFoundException) {
+            picking = null
+            notice.text = "File picker unavailable."
+        }
+    }
+
+    fun picked(uri: Uri?) {
+        if (picking == null) return
+        selectedFile = uri
+        if (active) refreshOnFocus()
+    }
+
+    // The system picker pauses the activity. Retain only the unsent caption
+    // and destination, then revalidate both grants before restoring any view.
+    override fun refreshOnFocus() {
+        val pick = picking ?: return refreshData()
+        val uri = selectedFile
+        picking = null
+        selectedFile = null
+        resetPage()
+        val ticket = generation
+        refresh.isEnabled = false
+        notice.text = "Working…"
+        Thread {
+            val state = runCatching {
+                val listing = transfer(ticket, Conversation.list(scope, pick.index))
+                check(listing.getJSONObject("me").getString("id") == pick.me)
+                val people = listing.getJSONArray("people")
+                val directory = (0 until people.length()).associate {
+                    val row = people.getJSONObject(it)
+                    row.getString("id") to row.getString("name")
+                }
+                check(LocalAudience.recent(pick.chat.to.request(), directory, pick.me) == pick.chat.to)
+                val lines = if (pick.chat.route is Conversation.Route.Draft) JSONArray() else {
+                    val result = transfer(ticket, pick.chat.request())
+                    check(pick.chat.resolved(result) == pick.chat)
+                    result.getJSONArray("messages")
+                }
+                listing to lines
+            }.getOrNull()
+            val file = if (state == null || uri == null || ticket != generation) null else runCatching {
+                require(uri.scheme == "content" && uri.authority?.startsWith(host.packageName) == false)
+                val resolver = host.contentResolver
+                val mime = when (val type = resolver.getType(uri)) {
+                    "audio/x-wav", "audio/vnd.wave" -> "audio/wav"
+                    "audio/x-m4a" -> "audio/mp4"
+                    else -> checkNotNull(type)
+                }
+                ChatUpload.read(mime, checkNotNull(resolver.openInputStream(uri)))
+            }.getOrNull()
+            host.runOnUiThread {
+                if (ticket != generation || !active) return@runOnUiThread
+                if (state == null) return@runOnUiThread denied()
+                page = state.first
+                messages = state.second
+                pageIndex = pick.index
+                audience = pick.chat
+                draft = pick.caption
+                attachment = file
+                notice.text = if (uri != null && file == null)
+                    "Choose a supported photo, audio or video file up to 16 MiB." else ""
+                refresh.isEnabled = true
+                draw()
+                watchChat()
+            }
+        }.start()
+    }
+
+    private fun releasePreview() {
+        player?.stopPlayback()
+        player = null
+        clip?.delete()
+        clip = null
+    }
+
+    private fun download(id: String, media: ChatMedia) {
+        if (!active || !refresh.isEnabled) return
+        val ticket = ++generation
+        removeCallbacks(poll)
+        refresh.isEnabled = false
+        body.removeAllViews()
+        notice.text = "Opening " + media.title + "…"
+        Thread {
+            val result = runCatching { media.download(id) { transfer(ticket, it) } }
+            host.runOnUiThread {
+                if (ticket != generation || !active) return@runOnUiThread
+                val status = (result.exceptionOrNull() as? HomeLink.Failure)?.status
+                if (status == 401 || status == 403) return@runOnUiThread denied()
+                refresh.isEnabled = true
+                notice.text = ""
+                try {
+                    showMedia(media, result.getOrThrow())
+                } catch (_: Exception) {
+                    releasePreview()
+                    notice.text = "Couldn’t open this file. Check Home and try again."
+                    draw()
+                }
+                watchChat()
+            }
+        }.start()
+    }
+
+    private fun showMedia(media: ChatMedia, data: ByteArray) {
+        refresh.visibility = View.INVISIBLE
+        button("Back") { releasePreview(); draw() }
+        if (media.mime.startsWith("image/")) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+            require(bounds.outMimeType == media.mime && bounds.outWidth > 0 && bounds.outHeight > 0)
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > 2048) inSampleSize *= 2
+            }
+            val image = checkNotNull(BitmapFactory.decodeByteArray(data, 0, data.size, options))
+            body.addView(ImageView(host).apply {
+                contentDescription = media.title
+                adjustViewBounds = true
+                setImageBitmap(image)
+            }, full, wrap)
+        } else {
+            val file = File.createTempFile("message-", "." + ChatMedia.formats.getValue(media.mime), host.cacheDir)
+            clip = file
+            file.writeBytes(data)
+            val video = VideoView(host)
+            player = video
+            body.addView(video, full, dp(if (media.mime.startsWith("video/")) 250 else 1))
+            val play = control("Play") {}
+            play.isEnabled = false
+            body.addView(play, full, wrap)
+            video.setOnPreparedListener { if (video === player) play.isEnabled = true }
+            video.setOnCompletionListener { play.text = "Play"; play.contentDescription = play.text }
+            video.setOnErrorListener { _, _, _ ->
+                if (video === player) {
+                    notice.text = "This file cannot be played on this phone."
+                    play.isEnabled = false
+                }
+                true
+            }
+            play.setOnClickListener {
+                if (video.isPlaying) { video.pause(); play.text = "Play" }
+                else { video.start(); play.text = "Pause" }
+                play.contentDescription = play.text
+            }
+            video.setVideoPath(file.absolutePath)
+        }
+        scroll.scrollTo(0, 0)
     }
 
     private fun line(value: String, size: Int = 16) {
@@ -240,7 +426,8 @@ internal class ProfilePanel(
         (if (message.optBoolean("agent")) "Agent · " else "") + message.getString("name")
 
     private fun agentAction(chat: Conversation, names: String) {
-        if (chat.route is Conversation.Route.Draft || messages.length() == 0) return
+        if (chat.route is Conversation.Route.Draft ||
+            (0 until messages.length()).none { messages.getJSONObject(it).getString("text").isNotBlank() }) return
         val ticket = generation
         val action = control("Ask agents") {}.apply { visibility = View.GONE }
         body.addView(action)
@@ -281,7 +468,8 @@ internal class ProfilePanel(
         line("Messages", 19)
         for (index in 0 until messages.length()) {
             val row = messages.getJSONObject(index)
-            option(sender(row) + "\n" + row.getString("text"), row.getString("id"), selected)
+            if (row.getString("text").isNotBlank())
+                option(sender(row) + "\n" + row.getString("text"), row.getString("id"), selected)
         }
         line("Agents", 19)
         for (agent in agents) option(agent.label, agent.id, recipients)
@@ -404,7 +592,13 @@ internal class ProfilePanel(
                 else { input.setText(next); input.setSelection(next.length) }
             }
         }
-        button("Send") { if (draft.isNotBlank()) submit(target.request(draft), target) }
+        val file = attachment
+        if (file == null) button("Attach file") { chooseFile(target, meId) }
+        else button("Remove " + file.media.title) { attachment = null; draw() }
+        button("Send") {
+            if (file != null) submit(file.send(target, draft), target, file = file)
+            else if (draft.isNotBlank()) submit(target.request(draft), target)
+        }
         scroll.post { if (active && audience === target) scroll.fullScroll(View.FOCUS_DOWN) }
     }
 

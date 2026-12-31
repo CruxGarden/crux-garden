@@ -176,6 +176,10 @@ class GardenTrial : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == PhoneImport.REQUEST) return reviewFiles(data.takeIf { resultCode == RESULT_OK })
         val uri = data?.data?.takeIf { resultCode == RESULT_OK }
+        if (requestCode == ProfilePanel.PICK_FILE) {
+            (household as? ProfilePanel)?.picked(uri)
+            return
+        }
         if (requestCode == COPY_NOTE) {
             val copy = noteCopy ?: return
             noteCopy = null

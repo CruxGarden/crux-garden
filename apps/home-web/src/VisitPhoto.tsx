@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from 'react';
 
 // A remote name only suggests a photo. Before letting the browser decode
 // anything, check the raster header and bound both axes and the pixel count.
-function raster(bytes: DataView) {
+export function raster(bytes: DataView) {
   const checked = (type: string, width: number, height: number) =>
     width && height && width <= 8192 && height <= 8192 && width * height <= 16 * 1024 * 1024
       ? type

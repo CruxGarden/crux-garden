@@ -62,15 +62,16 @@ enum LocalAudience: Decodable, Hashable {
     }
   }
 
-  func request(_ text: String? = nil) -> [String: Any]? {
+  func request(_ text: String? = nil, attachment: UUID? = nil) -> [String: Any]? {
     var body: [String: Any] = ["op": text == nil ? "read" : "send"]
     switch self {
     case .person(let id): body["to"] = id
     case .group(let ids): body["to"] = ids
     }
     if let text {
-      guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf16.count <= 2000
+      guard attachment != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf16.count <= 2000
       else { return nil }
+      if let attachment { body["attachment"] = attachment.uuidString.lowercased() }
       body["text"] = text
       body["requestId"] = UUID().uuidString.lowercased()
     }
@@ -104,8 +105,8 @@ struct Conversation: Hashable {
     return packet
   }
 
-  func request(_ text: String? = nil) -> [String: Any]? {
-    guard var packet = to.request(text) else { return nil }
+  func request(_ text: String? = nil, attachment: UUID? = nil) -> [String: Any]? {
+    guard var packet = to.request(text, attachment: attachment) else { return nil }
     switch route {
     case .global: break
     case .draft(let id, let scope):
@@ -153,7 +154,9 @@ struct ProfileReply: Decodable {
   struct Line: Decodable, Identifiable, Equatable {
     let id, from, name, text: String
     let agent: Bool?
+    let attachment: ChatMedia?
     var label: String { agent == true ? "Agent · " + name : name }
+    var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
   }
   struct Agent: Decodable, Identifiable, Equatable {
     let id, name: String
@@ -180,6 +183,8 @@ struct ProfileReply: Decodable {
   let to: LocalAudience?
   let messages: [Line]?
   let revision, error: String?
+  let offset: Int?
+  let data: String?
   let folder: Folder?
   let rows: [Entry]?
   let note: Note?
@@ -196,13 +201,71 @@ struct ProfileReply: Decodable {
   }
 }
 
+/// Only MIME type, byte count and bounded binary chunks cross the pairing.
+struct ChatMedia: Decodable, Equatable {
+  static let limit = 16 * 1024 * 1024
+  static let chunk = 48 * 1024
+  static let formats = ["image/jpeg":"jpg", "image/png":"png", "audio/mpeg":"mp3",
+                        "audio/wav":"wav", "audio/mp4":"m4a", "audio/webm":"webm",
+                        "video/webm":"webm", "video/mp4":"mp4", "video/quicktime":"mov"]
+  let mime: String
+  let bytes: Int
+  var valid: Bool { Self.formats[mime] != nil && (1...Self.limit).contains(bytes) }
+  var title: String { mime.hasPrefix("image/") ? "Photo" : mime.hasPrefix("audio/") ? "Audio" : "Video" }
+  var icon: String { mime.hasPrefix("image/") ? "photo" : mime.hasPrefix("audio/") ? "waveform" : "video" }
+
+  func piece(_ reply: ProfileReply, at offset: Int) throws -> Data {
+    let count = min(Self.chunk, bytes - offset)
+    guard valid, offset >= 0, count > 0, reply.error == nil, reply.offset == offset + count,
+          let encoded = reply.data, encoded.utf8.count == 4 * ((count + 2) / 3),
+          let part = Data(base64Encoded: encoded), part.count == count,
+          part.base64EncodedString() == encoded else { throw URLError(.badServerResponse) }
+    return part
+  }
+}
+
+final class ChatUpload {
+  let media: ChatMedia
+  private let bytes: Data
+  private let id = UUID()
+  private let requestID = UUID()
+  private(set) var offset = 0
+
+  init?(mime: String, bytes: Data) {
+    media = ChatMedia(mime: mime, bytes: bytes.count)
+    guard media.valid else { return nil }
+    self.bytes = bytes
+  }
+
+  var packet: [String: Any]? {
+    guard offset < media.bytes else { return nil }
+    let end = min(offset + ChatMedia.chunk, media.bytes)
+    return ["op": "upload", "upload": id.uuidString.lowercased(), "mime": media.mime,
+            "bytes": media.bytes, "offset": offset, "data": bytes[offset..<end].base64EncodedString()]
+  }
+
+  func accept(_ reply: ProfileReply) throws {
+    let end = min(offset + ChatMedia.chunk, media.bytes)
+    guard end > offset, reply.error == nil, reply.offset == end else { throw URLError(.badServerResponse) }
+    offset = end
+  }
+
+  func send(in chat: Conversation, caption: String) -> [String: Any]? {
+    guard var send = chat.request(caption, attachment: id) else { return nil }
+    if !chat.isDraft { send["requestId"] = requestID.uuidString.lowercased() }
+    return send
+  }
+}
+
 /// Build every request from one explicit selection before asking the first
 /// agent. New replies cannot become inputs to any remaining agent.
 struct AgentSelection {
   let lines: [ProfileReply.Line]
   let agents: [ProfileReply.Agent]
   var prompt: String { lines.map(\.text).joined(separator: "\n\n") }
-  var ready: Bool { !agents.isEmpty && !lines.isEmpty && prompt.utf16.count <= 2000 }
+  var ready: Bool {
+    !agents.isEmpty && !lines.isEmpty && lines.allSatisfy(\.hasText) && prompt.utf16.count <= 2000
+  }
 
   func requests(in chat: Conversation) -> [[String: Any]] {
     guard ready, let base = chat.request() else { return [] }
@@ -220,6 +283,56 @@ struct AgentSelection {
 
 #if os(iOS)
 import SwiftUI
+import UniformTypeIdentifiers
+import AVKit
+import ImageIO
+
+private struct ChatPreview: View {
+  let media: ChatMedia
+  let data: Data
+  @State private var image: UIImage?
+  @State private var player: AVPlayer?
+  @State private var file: URL?
+  @State private var failed = false
+
+  var body: some View {
+    Group {
+      if let image { Image(uiImage: image).resizable().scaledToFit() }
+      else if let player { VideoPlayer(player: player).frame(minHeight: 240) }
+      else if failed { Text("This file cannot be opened on this phone.") }
+      else { ProgressView() }
+    }
+    .onAppear {
+      if media.mime.hasPrefix("image/") {
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 2048] as [CFString: Any]
+        if let source = CGImageSourceCreateWithData(data as CFData, nil),
+           let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+          image = UIImage(cgImage: thumb)
+        } else { failed = true }
+      } else if let ext = ChatMedia.formats[media.mime] {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+          .appendingPathExtension(ext)
+        file = url
+        do {
+          try data.write(to: url, options: [.atomic, .completeFileProtection])
+          let av = AVPlayer(url: url)
+          av.allowsExternalPlayback = false
+          player = av
+        } catch { failed = true }
+      }
+    }
+    .onDisappear {
+      player?.pause()
+      player?.replaceCurrentItem(with: nil)
+      player = nil
+      image = nil
+      if let file { try? FileManager.default.removeItem(at: file) }
+      file = nil
+    }
+  }
+}
 
 private struct AskAgents: View {
   let lines: [ProfileReply.Line]
@@ -276,6 +389,10 @@ struct ProfileSpace: View {
   @State private var lines: [ProfileReply.Line] = []
   @State private var agents: [ProfileReply.Agent] = []
   @State private var asking = false
+  @State private var choosingFile = false
+  @State private var pickingFor: Conversation?
+  @State private var upload: ChatUpload?
+  @State private var preview: (ChatMedia, Data)?
   @State private var drafts: [Conversation: String] = [:]
   @State private var editing = ""
   @State private var title = ""
@@ -294,6 +411,10 @@ struct ProfileSpace: View {
     drafts.removeAll()
     agents = []
     asking = false
+    choosingFile = false
+    pickingFor = nil
+    preview = nil
+    upload = nil
     lines = []
     editing = ""
     title = ""
@@ -370,13 +491,93 @@ struct ProfileSpace: View {
     }
   }
 
-  private func submit(_ packet: [String: Any]?, to audience: Conversation? = nil) {
+  private static func readFile(_ url: URL) async throws -> ChatUpload {
+    let granted = url.startAccessingSecurityScopedResource()
+    defer { if granted { url.stopAccessingSecurityScopedResource() } }
+    let meta = try url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey, .isRegularFileKey])
+    let type = meta.contentType?.preferredMIMEType ?? ""
+    let aliases = ["audio/x-wav": "audio/wav", "audio/vnd.wave": "audio/wav",
+                   "audio/x-m4a": "audio/mp4", "video/x-m4v": "video/mp4"]
+    let mime = aliases[type] ?? type
+    guard meta.isRegularFile == true, let size = meta.fileSize, ChatMedia(mime: mime, bytes: size).valid
+    else { throw URLError(.cannotOpenFile) }
+    let input = try FileHandle(forReadingFrom: url)
+    defer { try? input.close() }
+    var bytes = Data()
+    while let chunk = try input.read(upToCount: ChatMedia.chunk), !chunk.isEmpty {
+      try Task.checkCancellation()
+      guard bytes.count + chunk.count <= size else { throw URLError(.dataLengthExceedsMaximum) }
+      bytes.append(chunk)
+    }
+    guard bytes.count == size, let file = ChatUpload(mime: mime, bytes: bytes)
+    else { throw URLError(.cannotDecodeContentData) }
+    return file
+  }
+
+  private func picked(_ result: Result<URL, Error>) {
+    defer { pickingFor = nil }
+    guard let chat = pickingFor, target == chat, case .success(let url) = result,
+          phase == .active, pending == nil else { return }
+    generation += 1
+    notice = ""
+    pending = Task { @MainActor in
+      defer { if !Task.isCancelled { pending = nil } }
+      do {
+        let file = try await Self.readFile(url)
+        guard !Task.isCancelled, phase == .active, target == chat else { return }
+        upload = file
+      } catch {
+        if !Task.isCancelled { notice = "Choose a supported photo, audio or video file up to 16 MiB." }
+      }
+    }
+  }
+
+  private func download(_ line: ProfileReply.Line) {
+    guard let media = line.attachment, media.valid, pending == nil, phase == .active,
+          let target, !target.isDraft else { return }
+    generation += 1
+    notice = ""
+    pending = Task { @MainActor in
+      defer { if !Task.isCancelled { pending = nil } }
+      do {
+        var bytes = Data()
+        while bytes.count < media.bytes {
+          try Task.checkCancellation()
+          let reply = try await post(["op": "download", "message": line.id, "offset": bytes.count])
+          guard !Task.isCancelled, phase == .active, self.target == target else { return }
+          guard let reply else { denied(); return }
+          bytes.append(try media.piece(reply, at: bytes.count))
+        }
+        preview = (media, bytes)
+      } catch {
+        if !Task.isCancelled { notice = "Couldn’t open this file. Check Home and try again." }
+      }
+    }
+  }
+
+  private func sendMessage(_ chat: Conversation) {
+    if let upload { submit(upload.send(in: chat, caption: text), to: chat, file: upload) }
+    else { submit(chat.request(text), to: chat) }
+  }
+
+  private func submit(_ packet: [String: Any]?, to audience: Conversation? = nil,
+                      file: ChatUpload? = nil) {
     guard pending == nil, let packet, phase == .active else { return }
     generation += 1
     notice = ""
     pending = Task { @MainActor in
       defer { if !Task.isCancelled { pending = nil } }
       do {
+        if let file {
+          while let part = file.packet {
+            try Task.checkCancellation()
+            let receipt = try await post(part)
+            guard !Task.isCancelled, phase == .active, target == audience else { return }
+            guard let receipt else { denied(); return }
+            try file.accept(receipt)
+          }
+        }
+        try Task.checkCancellation()
         let reply = try await post(packet)
         guard !Task.isCancelled, phase == .active else { return }
         guard let reply else { denied(); return }
@@ -388,11 +589,13 @@ struct ProfileSpace: View {
           if target != audience { text = drafts[chat] ?? "" }
           target = chat
           lines = messages
-          if sent { text = ""; drafts[audience] = nil }
+          if sent { text = ""; drafts[audience] = nil; upload = nil }
         } else {
           guard shared ? (reply.folder != nil && reply.revision != nil && reply.rows != nil)
                        : (reply.me != nil && reply.people != nil) else { throw URLError(.badServerResponse) }
           if let target { drafts[target] = text.isEmpty ? nil : text }
+          upload = nil
+          preview = nil
           page = reply
           pageIndex = packet["page"] as? Int ?? 0
           visibleMessage = nil
@@ -432,29 +635,42 @@ struct ProfileSpace: View {
 
   @ViewBuilder private func contacts(_ page: ProfileReply) -> some View {
     let people = (page.people ?? []).filter { $0.id != page.me?.id }
-    if let target, asking {
-      AskAgents(lines: lines, agents: agents, audience: target.to.label(in: people),
+    let eligible = lines.filter(\.hasText)
+    if let (media, data) = preview {
+      Button("Close", systemImage: "xmark") { preview = nil }
+      ChatPreview(media: media, data: data)
+    } else if let target, asking {
+      AskAgents(lines: eligible, agents: agents, audience: target.to.label(in: people),
                 cancel: { asking = false }, send: { ask($0, in: target) })
     } else if let target {
       ForEach(lines) { line in
         VStack(alignment: .leading) {
           Text(line.label).font(.caption.bold())
-          Text(line.text).textSelection(.enabled)
+          if line.hasText { Text(line.text).textSelection(.enabled) }
+          if let media = line.attachment, media.valid {
+            Button(media.title, systemImage: media.icon) { download(line) }
+          }
         }.id(line.id)
       }
-      if !target.isDraft && !agents.isEmpty && !lines.isEmpty {
+      if !target.isDraft && !agents.isEmpty && !eligible.isEmpty {
         Button("Ask agents", systemImage: "sparkles") { asking = true }
       }
       Text("To " + target.to.label(in: people)).font(.headline)
       TextField("Message", text: $text, axis: .vertical).lineLimit(2...6).textFieldStyle(.roundedBorder)
+      if let upload {
+        Button("Remove " + upload.media.title, systemImage: "xmark.circle") { self.upload = nil }
+      }
       HStack {
+        if upload == nil {
+          Button { pickingFor = target; choosingFile = true } label: { ToolbarIcon("Attach file", "paperclip") }
+        }
         if scope == nil, !target.isRoom, let context {
           let next = ChatChoice.adding(context, to: text)
-          Button("Add context", systemImage: "paperclip") { if let next { text = next } }
+          Button("Add context", systemImage: "scope") { if let next { text = next } }
             .disabled(next == nil).accessibilityHint("Add the current title to this draft")
         }
-        Button("Send", systemImage: "paperplane") { submit(target.request(text), to: target) }
-          .disabled(text.utf16.count > 2000 || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        Button("Send", systemImage: "paperplane") { sendMessage(target) }
+          .disabled(text.utf16.count > 2000 || (upload == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
       }
     } else {
       let threads = (page.threads ?? []).filter { scope == nil || $0.room != nil }
@@ -556,7 +772,7 @@ struct ProfileSpace: View {
         if let name = page?.me?.name ?? profileName { Label(name, systemImage: "person") }
         Spacer()
         if pending != nil { ProgressView() }
-        if !asking, editing.isEmpty, target?.isDraft != true {
+        if !asking, preview == nil, editing.isEmpty, target?.isDraft != true {
           Button(action: refresh) { ToolbarIcon("Refresh", "arrow.clockwise") }
         }
       }
@@ -585,6 +801,10 @@ struct ProfileSpace: View {
         .scrollPosition(id: $visibleMessage)
         .scrollDismissesKeyboard(.interactively)
     }.disabled(pending != nil)
+      .fileImporter(isPresented: $choosingFile,
+                    allowedContentTypes: ChatMedia.formats.keys.compactMap { UTType(mimeType: $0) }
+                      + [.mpeg4Audio, .wav],
+                    onCompletion: picked)
       .task(id: target) { await loadAgents() }
       .task(id: visibleChat) { await observeChat() }
       .onAppear { list() }

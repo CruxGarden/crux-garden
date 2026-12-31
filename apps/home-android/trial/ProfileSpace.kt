@@ -1,6 +1,9 @@
 package garden.crux.home
 
 import java.util.UUID
+import java.util.Base64
+import java.io.InputStream
+import java.io.ByteArrayOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -63,11 +66,12 @@ internal class LocalAudience private constructor(private val ids: List<String>) 
     fun label(people: Map<String, String>) =
         if (this === home) "Everyone at Home" else ids.joinToString(", ") { people.getValue(it) }
 
-    fun request(text: String? = null): JSONObject {
+    fun request(text: String? = null, attachment: UUID? = null): JSONObject {
         val packet = JSONObject().put("op", if (text == null) "read" else "send")
         if (ids.size == 1) packet.put("to", ids.single()) else packet.put("to", JSONArray(ids))
         if (text != null) {
-            require(text.isNotBlank() && text.length <= 2000)
+            require((attachment != null || text.isNotBlank()) && text.length <= 2000)
+            if (attachment != null) packet.put("attachment", attachment.toString())
             packet.put("text", text).put("requestId", UUID.randomUUID().toString())
         }
         return packet
@@ -102,7 +106,7 @@ internal data class Conversation(val to: LocalAudience, val route: Route) {
         fun start(to: LocalAudience, scope: String?) = Conversation(to, Route.Draft(UUID.randomUUID(), scope))
     }
 
-    fun request(text: String? = null): JSONObject = to.request(text).apply {
+    fun request(text: String? = null, attachment: UUID? = null): JSONObject = to.request(text, attachment).apply {
         when (route) {
             Route.Global -> Unit
             is Route.Draft -> {
@@ -125,6 +129,85 @@ internal data class Conversation(val to: LocalAudience, val route: Route) {
     fun roomTitle(thread: JSONObject?) = thread?.opt("scopeTitle") as? String
 }
 
+internal data class ChatMedia(val mime: String, val bytes: Int) {
+    companion object {
+        const val LIMIT = 16 * 1024 * 1024
+        const val CHUNK = 48 * 1024
+        val formats = mapOf("image/jpeg" to "jpg", "image/png" to "png", "audio/mpeg" to "mp3",
+            "audio/wav" to "wav", "audio/mp4" to "m4a", "audio/webm" to "webm",
+            "video/webm" to "webm", "video/mp4" to "mp4", "video/quicktime" to "mov")
+
+        fun from(row: JSONObject) = row.optJSONObject("attachment")?.let {
+            ChatMedia(it.optString("mime"), it.optInt("bytes"))
+        }?.takeIf { it.valid }
+    }
+
+    val valid get() = bytes in 1..LIMIT && mime in formats
+    val title get() = when (mime.substringBefore('/')) {
+        "image" -> "Photo"
+        "audio" -> "Audio"
+        else -> "Video"
+    }
+
+    fun download(message: String, call: (JSONObject) -> JSONObject): ByteArray {
+        require(valid)
+        val result = ByteArray(bytes)
+        var offset = 0
+        while (offset < bytes) {
+            val reply = call(JSONObject().put("op", "download").put("message", message).put("offset", offset))
+            val count = minOf(CHUNK, bytes - offset)
+            require(!reply.has("error") && reply.opt("offset") == offset + count)
+            val encoded = reply.getString("data")
+            require(encoded.length == 4 * ((count + 2) / 3))
+            val data = Base64.getDecoder().decode(encoded)
+            require(data.size == count && Base64.getEncoder().encodeToString(data) == encoded)
+            data.copyInto(result, offset)
+            offset += count
+        }
+        return result
+    }
+}
+
+/** A bounded copy of one selected document. No source path, URI or name is sent. */
+internal class ChatUpload private constructor(val media: ChatMedia, private val data: ByteArray) {
+    companion object {
+        fun read(mime: String, input: InputStream): ChatUpload = input.use {
+            require(mime in ChatMedia.formats)
+            val copy = ByteArrayOutputStream()
+            val buffer = ByteArray(ChatMedia.CHUNK)
+            while (true) {
+                val n = it.read(buffer)
+                if (n < 0) break
+                require(n > 0 && n <= ChatMedia.LIMIT - copy.size())
+                copy.write(buffer, 0, n)
+            }
+            val media = ChatMedia(mime, copy.size())
+            require(media.valid)
+            ChatUpload(media, copy.toByteArray())
+        }
+    }
+
+    private val id = UUID.randomUUID()
+    private val requestId = UUID.randomUUID()
+    private var offset = 0
+
+    fun upload(call: (JSONObject) -> JSONObject) {
+        while (offset < data.size) {
+            val end = minOf(offset + ChatMedia.CHUNK, data.size)
+            val packet = JSONObject().put("op", "upload").put("upload", id.toString())
+                .put("mime", media.mime).put("bytes", data.size).put("offset", offset)
+                .put("data", Base64.getEncoder().encodeToString(data.copyOfRange(offset, end)))
+            val receipt = call(packet)
+            require(!receipt.has("error") && receipt.opt("offset") == end)
+            offset = end
+        }
+    }
+
+    fun send(chat: Conversation, caption: String) = chat.request(caption, id).apply {
+        if (chat.route !is Conversation.Route.Draft) put("requestId", requestId.toString())
+    }
+}
+
 internal data class AgentChoice(val id: String, val name: String, val remote: Boolean) {
     val label get() = name + if (remote) " · Remote" else " · Local"
 }
@@ -135,7 +218,8 @@ internal class AgentSelection(lines: JSONArray, selected: Set<String>, val agent
     private val chosen = (0 until lines.length()).map { lines.getJSONObject(it) }
         .filter { it.getString("id") in selected }
     val prompt = chosen.joinToString("\n\n") { it.getString("text") }
-    val ready = agents.isNotEmpty() && chosen.isNotEmpty() && chosen.size == selected.size && prompt.length <= 2000
+    val ready = agents.isNotEmpty() && chosen.isNotEmpty() && chosen.size == selected.size &&
+        chosen.none { it.getString("text").isBlank() } && prompt.length <= 2000
 
     fun requests(chat: Conversation): List<JSONObject> {
         if (!ready || chat.route is Conversation.Route.Draft) return emptyList()

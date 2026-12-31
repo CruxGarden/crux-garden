@@ -100,6 +100,12 @@ function openPeople(location, now = Date.now) {
     db.close();
     throw Error("Restore the profile index.");
   }
+  db.exec(`CREATE TABLE IF NOT EXISTS attachment(
+    message TEXT PRIMARY KEY REFERENCES message(id),owner TEXT NOT NULL REFERENCES person,
+    upload TEXT NOT NULL,mime TEXT NOT NULL,label TEXT NOT NULL,bytes INTEGER NOT NULL,UNIQUE(owner,upload));
+    CREATE TABLE IF NOT EXISTS attachment_part(
+      message TEXT NOT NULL REFERENCES attachment(message),offset INTEGER NOT NULL,
+      part BLOB NOT NULL,PRIMARY KEY(message,offset)) WITHOUT ROWID`);
   function transaction(action) {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -220,6 +226,12 @@ function openPeople(location, now = Date.now) {
     }
     // A location is a private index into a conversation. A recipient only
     // receives its opaque room ID. Neither the title nor the Atlas ID travels.
+    const media = require("./conversation-media.cjs").mediaSession(
+      db,
+      p.id,
+      uuid,
+    );
+    const desktop = { id: "desktop", valid: active };
     const pageSize = 100;
     const validPage = (page) =>
       Number.isSafeInteger(page) &&
@@ -250,9 +262,10 @@ function openPeople(location, now = Date.now) {
       const rows = db
         .prepare(
           `${recent}
-    SELECT coalesce(r.audience,recent.thread) thread,r.id room,r.author,r.scope,unread,text,at,
-      (SELECT substr(first.text,1,72) FROM message first WHERE first.thread=recent.thread ORDER BY first.seq LIMIT 1) subject
-    FROM recent JOIN message m ON lastSeq=m.seq LEFT JOIN room r ON recent.thread='@'||r.id
+    SELECT coalesce(r.audience,recent.thread) thread,r.id room,r.author,r.scope,unread,coalesce(nullif(m.text,''),a.label) text,at,
+      (SELECT substr(coalesce(nullif(first.text,''),f.label),1,72) FROM message first
+        LEFT JOIN attachment f ON f.message=first.id WHERE first.thread=recent.thread ORDER BY first.seq LIMIT 1) subject
+    FROM recent JOIN message m ON lastSeq=m.seq LEFT JOIN attachment a ON a.message=m.id LEFT JOIN room r ON recent.thread='@'||r.id
     ORDER BY lastSeq DESC`,
         )
         .all(...params(scope, page, pageSize + 1));
@@ -290,8 +303,10 @@ function openPeople(location, now = Date.now) {
         .all(...params(undefined, page, pageSize), p.id)
         .map((row) => row.scope);
     }
-    function chat(input, titles, reply) {
-      if (!active()) return failure;
+    function chat(input, titles, reply, source = desktop) {
+      if (!active() || !source.valid()) return failure;
+      if (input?.op === "upload") return media.upload(input, source);
+      if (input?.op === "download") return media.download(input);
       const invalid = { error: "Check the conversation and try again." };
       const { scope, room, start, page = 0 } = input || {};
       if (
@@ -316,7 +331,15 @@ function openPeople(location, now = Date.now) {
         return { me, people: local, ...threads(local, scope, titles, page) };
       }
       if (!["read", "send"].includes(input?.op)) return invalid;
-      const { to, text, requestId } = input;
+      const { to, text, requestId, attachment } = input;
+      if (
+        attachment !== undefined &&
+        (reply ||
+          input.op !== "send" ||
+          typeof attachment !== "string" ||
+          !uuid.test(attachment))
+      )
+        return invalid;
       const recipients = Array.isArray(to) ? to : [to];
       if (!recipients.length || new Set(recipients).size !== recipients.length)
         return invalid;
@@ -342,17 +365,18 @@ function openPeople(location, now = Date.now) {
               "scope",
               "room",
               "start",
+              "attachment",
             ].includes(k),
         ) ||
           typeof text !== "string" ||
-          !text.trim() ||
+          (!text.trim() && !attachment) ||
           text.length > (reply ? 32768 : 2000) ||
           typeof requestId !== "string" ||
           !uuid.test(requestId))
       )
         return invalid;
-      return transaction(() => {
-        if (!active()) return failure;
+      const result = transaction(() => {
+        if (!active() || !source.valid()) return failure;
         // A new conversation is a separate identity, even if its people and
         // location match. Replaying its first send must recover the same ID.
         const creation = start ? requestId : "";
@@ -377,13 +401,17 @@ function openPeople(location, now = Date.now) {
         if (input.op === "send") {
           const duplicate = db
             .prepare(
-              "SELECT thread,text FROM message WHERE sender=? AND request=?",
+              "SELECT thread,text,a.upload FROM message m LEFT JOIN attachment a ON a.message=m.id WHERE sender=? AND request=?",
             )
             .get(p.id, requestId);
           if (
             duplicate &&
-            (duplicate.thread !== thread || duplicate.text !== text)
+            (duplicate.thread !== thread ||
+              duplicate.text !== text ||
+              (duplicate.upload ?? undefined) !== attachment)
           )
+            return invalid;
+          if (attachment && !duplicate && !media.ready(attachment, source))
             return invalid;
           if (scope !== undefined || start)
             db.prepare("INSERT OR IGNORE INTO room VALUES(?,?,?,?,?)").run(
@@ -405,6 +433,7 @@ function openPeople(location, now = Date.now) {
             db.prepare(
               "INSERT INTO message(thread,id,sender,request,text,at) VALUES(?,?,?,?,?,?)",
             ).run(thread, id, p.id, requestId, text, now());
+            if (attachment) media.save(attachment, id);
             if (reply)
               db.prepare("INSERT INTO response VALUES(?,?,?)").run(
                 id,
@@ -415,18 +444,24 @@ function openPeople(location, now = Date.now) {
         }
         const messages = db
           .prepare(
-            `SELECT m.id,coalesce(r.agent,m.sender) AS "from",coalesce(r.name,p.name) name,m.text,m.at,r.agent
-     FROM message m JOIN person p ON p.id=m.sender LEFT JOIN response r ON r.message=m.id
+            `SELECT m.id,coalesce(r.agent,m.sender) AS "from",coalesce(r.name,p.name) name,m.text,m.at,r.agent,a.mime,a.bytes
+     FROM message m JOIN person p ON p.id=m.sender LEFT JOIN response r ON r.message=m.id LEFT JOIN attachment a ON a.message=m.id
      WHERE thread=? ORDER BY m.seq DESC LIMIT 200`,
           )
           .all(thread)
           .reverse()
-          .map(({ agent, ...m }) => (agent ? { ...m, agent: true } : m));
+          .map(({ agent, mime, bytes, ...m }) => ({
+            ...m,
+            ...(agent && { agent: true }),
+            ...(mime && { attachment: { mime, bytes } }),
+          }));
         db.prepare(
           "INSERT OR REPLACE INTO seen SELECT ?,?,max(seq) FROM message WHERE thread=? HAVING count(*)>0",
         ).run(p.id, thread, thread);
         return { to, messages, ...(roomId ? { room: roomId } : {}) };
       });
+      if (attachment && result.messages) media.discard(attachment);
+      return result;
     }
     function reserve(requestId, signature) {
       return transaction(() => {
@@ -512,7 +547,11 @@ function openPeople(location, now = Date.now) {
       const selected = current.messages.filter((m) =>
         messageIds.includes(m.id),
       );
-      if (selected.length !== messageIds.length) return invalid;
+      if (
+        selected.length !== messageIds.length ||
+        selected.some((m) => !m.text.trim())
+      )
+        return invalid;
       const prompt = selected.map((m) => m.text).join("\n\n");
       if (prompt.length > 2000)
         return { error: "Select up to 2,000 characters." };
@@ -533,7 +572,7 @@ function openPeople(location, now = Date.now) {
     return {
       me,
       active,
-      chat: (input, titles) => chat(input, titles),
+      chat: (input, titles, source) => chat(input, titles, undefined, source),
       ask,
       askVisit,
       locations,

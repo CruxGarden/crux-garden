@@ -405,6 +405,8 @@ endif()
 
 # Isolated client discovery and loopback protocol tests. No real player launches.
 if(HOME_SERVICE AND NOT HOME_DEVICE)
+  add_executable(home-conversation-media-check EXCLUDE_FROM_ALL tests/ConversationMediaCheck.cpp)
+  target_link_libraries(home-conversation-media-check PRIVATE Qt6::Core)
   add_executable(home-backup-volumes-check EXCLUDE_FROM_ALL tests/BackupVolumesCheck.cpp)
   target_link_libraries(home-backup-volumes-check PRIVATE Qt6::Core)
   add_executable(home-retro-check EXCLUDE_FROM_ALL tests/RetroLibraryCheck.cpp)
@@ -466,10 +468,13 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
     set(routes "${CMAKE_CURRENT_BINARY_DIR}/route-tests")
     add_custom_target(check-routes
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${routes}"
+      COMMAND "${CMAKE_COMMAND}" -E touch "${routes}/clip.wav"
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${scene}/ControlFrost.qml" "${scene}/Palettes.js"
         "${scene}/RouteMotion.qml" "${scene}/RouteLoader.qml"
         "${view}/Map.js" "${view}/GraphMode.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
+        "${view}/ConversationDock.qml" "${view}/HomeMedia.qml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_conversationmedia.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_atlaslocations.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_routes.qml" "${routes}"
       COMMAND "${CMAKE_COMMAND}" -E env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
@@ -477,6 +482,7 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
       VERBATIM)
   endif()
   add_custom_target(check-companions
+    COMMAND home-conversation-media-check
     COMMAND home-tray-check
     COMMAND home-tray-policy-check
     COMMAND home-quit-plan-check
@@ -495,6 +501,7 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
     COMMAND home-kiwix-check
     COMMAND home-controller-check
     DEPENDS home-visit-camera-check home-visit-microphone-check home-visit-display-check home-visit-playback-check home-backup-volumes-check home-tray-check home-tray-policy-check home-quit-plan-check home-tv-focus-check home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
+  add_dependencies(check-companions home-conversation-media-check)
   if(UNIX)
     add_dependencies(check-companions check-tv-wikipedia)
   endif()

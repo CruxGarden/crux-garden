@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { AccessDenied, localError, localHome } from './LocalHome';
 import type { Line as VisitLine } from './VisitHistory';
+import type { Media } from './ChatMedia';
 import { messageLimit } from './gardenPeer';
 
 type Agent = { id: string; name: string; remote: boolean };
@@ -11,6 +12,7 @@ export type Line = {
   text: string;
   at: number;
   agent?: boolean;
+  attachment?: Media;
 };
 export type Thread = { to: string | string[]; room?: string; messages: Line[] };
 

@@ -40,7 +40,8 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
   };
   const messages = new Map();
   const exchange=[
-    {id:'one',from:'b',name:'Sam',text:'A first line',at:120},
+    {id:'one',from:'b',name:'Sam',text:'A first line',at:120,attachment:{mime:'image/png',bytes:128}},
+    {id:'media',from:'b',name:'Sam',text:'',at:125,attachment:{mime:'video/mp4',bytes:1024}},
     {id:'two',from:'c',name:'Jo',text:'Not selected'.padEnd(2000,'.'),at:130},
     {id:'three',from:'agent',name:'Local model',agent:true,text:'Previous answer',at:140},
   ];
@@ -310,7 +311,10 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
   assert.deepEqual(sends[0], sends[1]);
   assert.doesNotMatch(JSON.stringify(log), /Private body|Just Jo|For everyone/);
   await input.fill('Unsent human draft');
+  assert.equal(await button('Open photo',panel).count(),1);
+  assert.equal(await button('Open video',panel).count(),1);
   await button('Ask agents',panel).click();
+  assert.equal(await panel.getByRole('checkbox').count(),4);
   await panel.getByLabel(/Previous answer/).check();
   await panel.getByLabel(/Not selected/).check();
   assert.equal(await button('Choose agents',panel).isDisabled(),true);
@@ -326,6 +330,8 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
   await button('Send',panel).click();
   await panel.getByRole('log').getByText('Reply from remote').waitFor();
   const asks=log.filter(([,b])=>b.op==='ask').map(([,b])=>b);
+  assert.ok(!log.some(([,b])=>b.op==='download'));
+  assert.ok(!JSON.stringify(asks).includes('attachment'));
   assert.equal(asks.length,2);
   assert.notEqual(asks[0].requestId,asks[1].requestId);
   assert.deepEqual(asks,['local','remote'].map((agent,i)=>({op:'ask',to:['b','c'],room:'new-group',agent,

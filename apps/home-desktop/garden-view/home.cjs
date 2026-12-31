@@ -600,7 +600,7 @@ async function startHome(
   // A message alone cannot invoke an agent. Membership is resolved
   // by the owner and cannot be selected by a paired or connected device.
   let shared;
-  async function localPeople(area, value, allowed, gyroAllowed) {
+  async function localPeople(area, value, allowed, gyroAllowed, source) {
     const valid = () => !!person?.active() && (!allowed || allowed());
     const unavailable = {error:'Unlock your profile.'};
     if (!valid() || !value || Array.isArray(value)) return unavailable;
@@ -613,7 +613,7 @@ async function startHome(
         return person.ask(value,chat,access);
       }
       const {scope}=value;
-      if (scope===undefined && value.op!=='list') return person.chat(value);
+      if (scope===undefined && value.op!=='list') return person.chat(value,undefined,source);
       if (scope!==undefined && (typeof scope!=='string' || !scope || scope.length>128))
         return {error:'Choose a location in Atlas.'};
       try {
@@ -621,7 +621,7 @@ async function startHome(
           if (!valid()) return unavailable;
           const ids=scope===undefined ? person.locations(value.page) : [scope];
           const titles=ids.length ? await owner.conversationTitles(ids) : new Map();
-          return valid() ? person.chat(value,titles) : unavailable;
+          return valid() ? person.chat(value,titles,source) : unavailable;
         });
       } catch {
         return {error:'Choose a location in Atlas.'};
@@ -1042,7 +1042,8 @@ async function startHome(
         const visitRequest=localArea==='people' && input.op==='askVisit';
         if (visitRequest && (phone || !personal)) return send(403);
         const result = visitRequest ? await person.askVisit(input,chat,valid)
-          : await localPeople(localArea, input, valid, phone?.gyroAllowed);
+          : await localPeople(localArea, input, valid, phone?.gyroAllowed,
+            phone ? {id:phone.grant,valid:phone.peopleAllowed} : {id:'browser',valid:()=>true});
         if (!valid()) return send(403);
         return send(200, JSON.stringify(result), 'application/json');
       }

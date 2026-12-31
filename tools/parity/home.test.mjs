@@ -34,7 +34,7 @@ test('local messaging UI checks do not claim paired delivery or privacy coverage
   assert.ok(directions.has('ios->android') && directions.has('android->ios'));
   const ui = run(0, 'plan', '--feature', 'messages', '--level', 'ui');
   assert.deepEqual(ui.rows.filter(r => r.required).map(r => r.test).sort(),
-    ['compose', 'group', 'independent', 'rejection', 'scope', 'shared']);
+    ['addressed', 'compose', 'group', 'independent', 'media', 'rejection', 'scope', 'shared']);
   const report = run(1, 'check', '--feature', 'messages', '--level', 'pair', '--strict');
   assert.equal(report.gate, false);
   assert.equal(report.selectedComplete, false);
