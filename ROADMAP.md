@@ -2,9 +2,11 @@
 
 ## TL;DR
 
+**December 30 · [PR #12](https://github.com/CruxGarden/crux-garden/pull/12).** The interface and route motion changes are on `7a4c9a2b`. Its first Home and OS builds stopped when the Gyro test expected old wording. Test corrections now check the full unavailable message, the Home breadcrumb on both phones and Details in web Files. The focused Parity checks, five Gyro setup tests, 94 Python tests and workspace verification passed locally. Rerun all 247 on the corrected revision. Keep automated results separate from physical calls, signed releases and website publication.
+
 **December 30 · Home release review.** The owner validates exact locations and shortcut context. Web and Qt share 42 toolbar glyphs. Phones use native selectors. Route transitions leave the scene mounted and respect reduced motion. Keep UI language to the visible object or action. Address inspection and the API retain the model names.
 
-**Verification and rollout.** On the pinned baseline `0f062841`, 220 of 247 automated assignments passed by 20:44 EST, including all desktop and web assignments. The simulator and emulator queues are still running. Separate the two-TV physical call from automated evidence. Verify current branch builds, signed previews and the public website in that order. Keep PR #11 separate. The hourly release follow-up is active.
+**Verification and rollout.** On the pinned baseline `0f062841`, 223 of 247 automated assignments passed by 20:50 EST, including all desktop and web assignments. The simulator and emulator queues are still running. Separate the two-TV physical call from automated evidence. Verify current branch builds, signed previews and the public website in that order. Keep PR #11 separate. The hourly release follow-up is active.
 
 **December 30 · Paired Home verification.** On `codex/home-library`, the Android trial now waits for Home’s own controls after startup and for Library and Dewdrop together after pairing. It never repeats a tap or submission. The [two-TV trial](https://github.com/CruxGarden/crux-garden/blob/313a3951618a10814c7e637fe11d00bc6a309810/parity/features/garden-visits.json#L9) needs two controllers, a saved contact and consenting participants. Ring, decline, accept, switch to audio, mute, hang up and return Home. Confirm neither locked TV shows private history.
 

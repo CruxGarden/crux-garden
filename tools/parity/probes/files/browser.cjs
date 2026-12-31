@@ -47,7 +47,7 @@ module.exports = async function browser(url, observe) {
       .getByRole('button', { name: 'First light' })
       .click();
     await page.getByRole('heading', { name: 'First light' }).waitFor();
-    await click('Meta');
+    await click('Details');
     const facts = page.getByRole('region', { name: 'Atlas' }).locator('.facts');
     await facts.waitFor();
     const parent = await facts

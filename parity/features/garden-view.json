@@ -28,7 +28,7 @@
       "test": "path",
       "expect": "Opening the score updates the breadcrumb.",
       "expected": [
-        "My Garden",
+        "Home",
         "Music",
         "Tidal Forms"
       ]
@@ -72,7 +72,7 @@
       "test": "search",
       "expect": "Searching for Estuary reveals its ancestors.",
       "expected": [
-        "My Garden",
+        "Home",
         "Music",
         "Field recordings",
         "Estuary"
