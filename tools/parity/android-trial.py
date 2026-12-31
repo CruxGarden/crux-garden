@@ -106,8 +106,8 @@ def wait_for_screen(name, heading, context, *, timeout=15):
 
 
 def check(out):
-    def screen(name, heading, context):
-        nodes = wait_for_screen(name, heading, context)
+    def screen(name, heading, context, *, timeout=15):
+        nodes = wait_for_screen(name, heading, context, timeout=timeout)
         png = capture_frame(png=True)
         (out / f'{name}.png').write_bytes(png)
         return nodes
@@ -210,6 +210,25 @@ def check(out):
     print('Compact Garden navigation passed on Android API', call('shell', 'getprop', 'ro.build.version.sdk'))
 
 
+def action(label, nodes=None):
+    # The launcher or a loading view can still own the first frame. Retry
+    # observation only. A caller-supplied frame binds the tap to that view.
+    deadline = time.monotonic() + 15
+    while True:
+        tree = nodes
+        if tree is None:
+            time.sleep(.5)
+            tree = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+        match = next((n for n in tree if label.lower() in
+                      (n.get('text', '').lower(), n.get('content-desc', '').lower())), None)
+        if match:
+            break
+        if nodes is not None or time.monotonic() >= deadline:
+            raise ValueError(f'Missing {label}')
+    x1,y1,x2,y2 = map(int, re.findall(r'\d+',match['bounds']))
+    call('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
+
+
 def connected(runtime, screen):
     from paired import paired_owner
     palettes = json.loads((ROOT / 'apps/home-scene/lighting.json').read_text())
@@ -250,17 +269,6 @@ def connected(runtime, screen):
     def check_colors(light, weather='Clear', keys=('panel', 'action', 'field', 'ink', 'rest'), bounds=None):
         check_regions(light, weather, {'surface': (bounds, keys)})
 
-    def action(label, nodes=None):
-        if nodes is None:
-            time.sleep(.5)
-            nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
-        match = next((n for n in nodes if label.lower() in
-                      (n['text'].lower(), n['content-desc'].lower())), None)
-        if not match:
-            raise ValueError(f'Missing {label}')
-        x1,y1,x2,y2 = map(int, re.findall(r'\d+',match['bounds']))
-        call('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
-
     def wait_for_text(label):
         deadline = time.monotonic() + 35
         while time.monotonic() < deadline:
@@ -270,14 +278,14 @@ def connected(runtime, screen):
             time.sleep(.4)
         raise ValueError(f'Missing {label}')
 
-    def pair(code):
+    def pair(code, name):
         tunnel='tcp:'+code.split(':')[2]
         call("reverse",tunnel,tunnel)
         action("Pairing code")
         for j in range(0, len(code), 20):
             call('shell', 'input', 'text', code[j:j+20])
         action("Pair device")
-        time.sleep(3)
+        return screen(name, 'Library', 'Dewdrop', timeout=35)
 
     def calendar_colors(agenda, light, weather, *, empty=False):
         # Sample the actual header and tabs. The underlying Library uses
@@ -554,8 +562,7 @@ def connected(runtime, screen):
             return {n[key] for n in nodes for key in ('text', 'content-desc')}
 
         def fresh_pair(step, name):
-            pair(owner.step(step))
-            nodes = screen(name, 'Library', 'Dewdrop')
+            nodes = pair(owner.step(step), name)
             if labels(nodes) & {'Back', 'Forward'}:
                 raise ValueError('Navigation history survived pairing')
             return nodes
@@ -620,8 +627,7 @@ def connected(runtime, screen):
                       household_only=HOUSEHOLD_ONLY, preview_only=PREVIEW_ONLY, apps_only=APPS_ONLY) as owner:
         action("File actions")
         action("Connect to Home")
-        pair(owner.step('invite'))
-        screen('live','Library','Dewdrop')
+        pair(owner.step('invite'), 'live')
         if APPS_ONLY:
             app_path = owner.step('allow-versions')
             action('Search', wait_for_text('Search'))

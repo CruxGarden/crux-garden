@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 30 · Paired Home verification.** On `codex/home-library`, the Android trial now waits for Home’s own controls after startup and for Library and Dewdrop together after pairing. It never repeats a tap or submission. The [two-TV trial](https://github.com/CruxGarden/crux-garden/blob/313a3951618a10814c7e637fe11d00bc6a309810/parity/features/garden-visits.json#L9) needs two controllers, a saved contact and consenting participants. Ring, decline, accept, switch to audio, mute, hang up and return Home. Confirm neither locked TV shows private history.
+
+**MVP status.** All 247 automated assignments have passing observations across focused branch runs and reruns. Matching client and criterion against the 248 required assignments gives 77 logic, 111 interface and 59 paired results. The outstanding assignment is AC-garden-visits-2 on two real TVs. These results span revisions and working trees. They do not certify one clean build, household hardware, unrelated networks, live model or microphone use, or a release.
+
 **December 30 · Keep a private review and recover offline reading.** On `codex/home-library`, if a Connect peer leaves during a save, the personal browser keeps the reviewed copy and its private name for this visit. The newer shared draft stays separate. Only the owner can retry or cancel. Ending the session releases permission to edit the original. In the offline Wikipedia reader, a failed page turn keeps the article. Web shows the failure beside the retry button. Changing a query or edition removes stale hits. If Home replaces an edition, web, iPhone and Android keep only the query until the reader searches again. Loss of permission clears even that query.
 
 **December 30 · Files checks by client.** The pinned Parity CLI sent two phone models to the desktop and web Files runners. The web run failed before reporting any shared results. Keep the five common Files checks on all clients and run playback positions and import batches under `phone-files` on iOS and Android. All 248 assignments retain their original workflow, client and test level. The Mac call fixture also passes the OpenSSL path through Bash to Qt.
@@ -1506,6 +1510,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 ## Home MVP completion plan
 
 ### December 30 cross-platform review
+
+**MVP status.** All 247 automated assignments have passing observations across focused branch runs and reruns. Matching client and criterion against the 248 required assignments gives 77 logic, 111 interface and 59 paired results. The outstanding assignment is AC-garden-visits-2 on two real TVs. These results span revisions and working trees. They do not certify one clean build, household hardware, unrelated networks, live model or microphone use, or a release.
 
 **Files checks.** [Shared actions](parity/features/personal-files.json) run on every client. [Phone playback and imports](parity/features/phone-files.json) exercise both native implementations. Use the [Files commands](tools/parity/README.md#files-and-previews) to check each group. The reviewed baseline retains 77 logic, 111 interface, 59 paired and one physical TV assignment.
 

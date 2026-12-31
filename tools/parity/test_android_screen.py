@@ -61,3 +61,33 @@ class AndroidScreen(unittest.TestCase):
         trial.wait_for_screen('empty-calendar', 'Calendar', 'No upcoming items.', timeout=35)
         self.assertEqual(read.call_count, 3)
         call.assert_not_called()
+
+    @patch.object(trial, 'call')
+    @patch.object(trial.time, 'sleep')
+    @patch.object(trial, 'hierarchy')
+    def test_startup_waits_for_our_file_actions_and_taps_once(self, read, sleep, call):
+        ready = frame('')
+        ready[0].attrib.update({'content-desc': 'File actions', 'bounds': '[0,0][80,100]'})
+        read.side_effect = [frame('File actions', package='other'), frame('Loading'), ready]
+        trial.action('File actions')
+        self.assertEqual(read.call_count, 3)
+        call.assert_called_once_with('shell', 'input', 'tap', '40', '50')
+
+    @patch.object(trial, 'call')
+    @patch.object(trial, 'hierarchy')
+    def test_action_on_a_checked_frame_cannot_tap_a_later_screen(self, read, call):
+        with self.assertRaisesRegex(ValueError, 'Missing Save'):
+            trial.action('Save', [{'text': 'Cancel', 'content-desc': ''}])
+        read.assert_not_called()
+        call.assert_not_called()
+
+    @patch.object(trial, 'call')
+    @patch.object(trial.time, 'monotonic', side_effect=[0, 8, 16])
+    @patch.object(trial.time, 'sleep')
+    @patch.object(trial, 'hierarchy', return_value=frame('private text'))
+    def test_startup_fails_without_exposing_the_screen(self, read, sleep, clock, call):
+        with self.assertRaises(ValueError) as error:
+            trial.action('File actions')
+        self.assertEqual(str(error.exception), 'Missing File actions')
+        self.assertEqual(read.call_count, 2)
+        call.assert_not_called()

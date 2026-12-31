@@ -529,6 +529,14 @@ can select another unused even port with `GARDEN_AVD_PORT`. On a Mac where
 software rendering stalls, run the affected pair on the host GPU. Keep
 both reports under the tested revision and identify the rerun in the review.
 
+The [Android paired runner](android-trial.py) waits for Home’s own controls
+after startup. It reads the display again only until the requested control
+appears. When a test already checked a frame, it uses that frame for the tap.
+Each pairing must show Library and Dewdrop together within 35 seconds.
+A delayed response never triggers a second tap or a second submission.
+On a busy Mac, let the other simulator finish before repeating a timed-out
+lighting run. Both platforms still check all 20 lighting and weather pairs.
+
 ```sh
 GARDEN_AVD_HOST_GPU=1 npm run --silent parity -- check --level pair \
   --target 'android->desktop' --feature lighting --json > /tmp/home-android-lighting.json
