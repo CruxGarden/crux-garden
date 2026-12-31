@@ -2056,6 +2056,12 @@ test(
                 tv.status.splice(0);
                 assert.notEqual((await input())[0],original);
                 assert.equal(await a.getByText('TV microphone live.',{exact:false}).count(),0);
+                // Settle the full-screen video layout before starting the
+                // synthetic TV clock. Stop must already be reachable by remote.
+                await button(a,'Focus call').click();
+                await button(a,'Show visit').waitFor();
+                const stopTVMic=button(a,'Stop TV mic');
+                assert.ok(await stopTVMic.evaluate(el=>el===document.activeElement));
                 // Capture the simulated sender's first non-silent block.
                 await a.evaluate(()=>{
                   const track=window.pc.getSenders().find(s=>s.track?.kind==='audio').track;
@@ -2078,10 +2084,16 @@ test(
                 });
                 // Observe the receiver too. These test bytes never touch
                 // either machine's physical audio devices.
-                const energy=()=>b.evaluate(async()=>{
-                  const stats=await window.pc.getStats();
-                  return [...stats.values()].find(stat=>stat.type==='inbound-rtp'&&stat.kind==='audio')?.totalAudioEnergy;
-                });
+                // Poll inside the receiver. The driver is also forwarding
+                // playback requests, each with a strict latency limit.
+                const energy=(baseline)=>b.evaluate(async before=>{
+                  for(let n=0;;n++){
+                    const stats=await window.pc.getStats();
+                    const value=[...stats.values()].find(stat=>stat.type==='inbound-rtp'&&stat.kind==='audio')?.totalAudioEnergy;
+                    if(before===undefined || value>before || n===12)return value;
+                    await new Promise(resolve=>setTimeout(resolve,50));
+                  }
+                },baseline);
                 const prior=await energy();
                 assert.equal(typeof prior,'number');
                 const sample=Buffer.alloc(2400,32).toString('base64');
@@ -2106,15 +2118,12 @@ test(
                   await requireLiveMic();
                   checkpoint('tv-mic-started');
                   await a.waitForFunction(()=>window.voiceHeard);
-                  for(let n=0;n<12 && (await energy())<=prior;n++)
-                    await new Promise(resolve=>setTimeout(resolve,50));
-                  assert.ok((await energy())>prior,'Missing TV sound at the second Garden');
+                  assert.ok((await energy(prior))>prior,'Missing TV sound at the second Home');
                   await requireLiveMic();
                   checkpoint('tv-mic');
                   observations.tvMicrophone=true;
-                  await button(a,'Focus call').click();
                   await a.getByText('Playing on TV',{exact:true}).waitFor();
-                  await button(a,'Stop TV mic').click();
+                  await stopTVMic.click();
                 } finally {
                   clearInterval(micFeed);
                 }

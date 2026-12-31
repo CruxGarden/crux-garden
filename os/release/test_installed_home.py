@@ -517,6 +517,34 @@ class InstalledHome(unittest.TestCase):
                 self.assertNotIn("private fixture", str(output.call_args_list))
                 self.assertEqual(received, [keys for _, keys in prompts])
 
+    def test_installer_shutdown_drains_private_uart_with_one_deadline(self):
+        wait = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["wait_for_shutdown"]
+        for cpu, kvm, budget in (("aarch64", False, 900), ("aarch64", True, 180), ("x86_64", False, 180)):
+            with self.subTest(cpu=cpu, kvm=kvm):
+                proc = Mock()
+                proc.poll.return_value = None
+                proc.wait.return_value = 0
+                port = Mock()
+                port.recv.side_effect = [TimeoutError(), b"private console output", b""]
+                clock = Mock()
+                clock.monotonic.side_effect = [0, 1, 2, 3, 4]
+                with patch.dict(wait.__globals__, dict(cpu=cpu, kvm=kvm, time=clock)), patch("builtins.print") as out:
+                    wait(proc, "Installer", port)
+                self.assertEqual(port.recv.call_count, 3)
+                proc.wait.assert_called_once_with(timeout=budget - 4)
+                self.assertNotIn("private", str(out.call_args_list))
+
+    def test_shutdown_requires_a_clean_exit(self):
+        wait = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["wait_for_shutdown"]
+        with patch.dict(wait.__globals__, dict(cpu="aarch64", kvm=False)):
+            proc = Mock()
+            proc.wait.return_value = 1
+            with self.assertRaisesRegex(RuntimeError, "did not exit cleanly"):
+                wait(proc, "First boot")
+            proc.wait.side_effect = subprocess.TimeoutExpired("qemu", 900)
+            with self.assertRaisesRegex(RuntimeError, "did not power down in time"):
+                wait(proc, "Installer")
+
     def test_arm_emulation_only_extends_boot_and_install_time(self):
         install = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["serial_install"]
         for emulated, boot, copy in ((False, 900, 1800), (True, 1500, 3600)):
