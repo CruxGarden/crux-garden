@@ -515,7 +515,7 @@ test(
     // the actual stages returned by the shared service, never a UI self-report.
     const linkedStages=[];
     async function linkTV(page,tv,stage) {
-      await button(page, 'Use a Crux Garden TV').click();
+      await button(page, 'Use a TV').click();
       await button(page, '127.0.0.1').click();
       const address = await page.locator('strong').filter({hasText:/^127\.0\.0\.1:\d+$/}).innerText();
       const setup = await tv.enter(address);
@@ -830,7 +830,7 @@ test(
                       ['No working route', 'route'],
                       ['This invitation is invalid', 'invite'],
                       ['This reply is invalid', 'reply'],
-                      ['The other Garden left', 'left'],
+                      ['They left', 'left'],
                       ['No direct route', 'direct'],
                       ['Could not create', 'create'],
                       ['The invitation expired', 'expired'],
@@ -868,7 +868,7 @@ test(
         }
         if (returning)
           await p
-            .getByText('Saved contact verified · ' + labels[i], { exact: true })
+            .getByText('Saved device verified · ' + labels[i], { exact: true })
             .waitFor();
         assert.equal(await button(p, 'Video call').count(), 0);
         assert.equal(
@@ -1210,7 +1210,7 @@ test(
               );
               await p.waitForFunction((video) => {
                 const media = document.querySelector(
-                  '.peer-call [aria-label="Other Garden"]',
+                  '.peer-call [aria-label="Remote participant"]',
                 );
                 return (
                   media &&
@@ -1341,6 +1341,7 @@ test(
             mimeType: 'application/octet-stream',
             buffer: bytes,
           });
+          await b.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
           await button(a, 'Accept file').waitFor();
           const link = a.getByRole('link', { name: 'Download file' });
           assert.equal(await link.count(), 0);
@@ -1638,7 +1639,7 @@ test(
                     url = await page.getByLabel('One-time TV link').inputValue();
                   }
                   await button(page, 'Use Home app').click();
-                  await page.getByText('Open Apps → Visit family in Home.').waitFor();
+                  await page.getByText('Open Apps → Connect in Home.').waitFor();
                   assert.equal(await page.getByLabel('One-time TV link').count(), 0);
                   assert.ok(actions.includes('home'));
                   assert.equal(actions.includes('link'), !direct);
@@ -1854,7 +1855,7 @@ test(
             await b.waitForFunction(() => window.alerts.length === 1);
             assert.deepEqual(await b.evaluate(() => window.alerts), [
               {
-                title: 'Crux Garden',
+                title: 'Visit',
                 settings: { body: 'A visit request is waiting.', silent: true },
                 closed: false,
               },
@@ -2009,7 +2010,7 @@ test(
                 await button(a,'Play call on TV').waitFor();
                 assert.equal(tv.status.length,0);
                 await button(a,'Play call on TV').click();
-                const localSound = a.locator('.call-picture [aria-label="Other Garden"]');
+                const localSound = a.locator('.call-picture [aria-label="Remote participant"]');
                 const counts={audio:0,video:0};
                 for(let pass=0;pass<40;pass++){
                   await new Promise(r=>setTimeout(r,100));
@@ -2055,6 +2056,12 @@ test(
                 tv.status.splice(0);
                 assert.notEqual((await input())[0],original);
                 assert.equal(await a.getByText('TV microphone live.',{exact:false}).count(),0);
+                // Settle the full-screen video layout before starting the
+                // synthetic TV clock. Stop must already be reachable by remote.
+                await button(a,'Focus call').click();
+                await button(a,'Show visit').waitFor();
+                const stopTVMic=button(a,'Stop TV mic');
+                assert.ok(await stopTVMic.evaluate(el=>el===document.activeElement));
                 // Capture the simulated sender's first non-silent block.
                 await a.evaluate(()=>{
                   const track=window.pc.getSenders().find(s=>s.track?.kind==='audio').track;
@@ -2077,27 +2084,49 @@ test(
                 });
                 // Observe the receiver too. These test bytes never touch
                 // either machine's physical audio devices.
-                const energy=()=>b.evaluate(async()=>{
-                  const stats=await window.pc.getStats();
-                  return [...stats.values()].find(stat=>stat.type==='inbound-rtp'&&stat.kind==='audio')?.totalAudioEnergy;
-                });
+                // Poll inside the receiver. The driver is also forwarding
+                // playback requests, each with a strict latency limit.
+                const energy=(baseline)=>b.evaluate(async before=>{
+                  for(let n=0;;n++){
+                    const stats=await window.pc.getStats();
+                    const value=[...stats.values()].find(stat=>stat.type==='inbound-rtp'&&stat.kind==='audio')?.totalAudioEnergy;
+                    if(before===undefined || value>before || n===12)return value;
+                    await new Promise(resolve=>setTimeout(resolve,50));
+                  }
+                },baseline);
                 const prior=await energy();
                 assert.equal(typeof prior,'number');
                 const sample=Buffer.alloc(2400,32).toString('base64');
-                for(let n=0;n<7;n++){
-                  linked.input('voice',sample);
-                  await new Promise(resolve=>setTimeout(resolve,50));
+                // Keep sending synthetic mic frames while checking playback and
+                // focus. A short burst can trip the real 1.5 s silence watchdog
+                // while the remote browser is still collecting audio stats.
+                const micFeed=setInterval(()=>linked.input('voice',sample),50);
+                try {
+                  // Check the live indicator as the mic starts, then again
+                  // after the receiver reports audio. Distinguish a dropped
+                  // link from a missing indicator without logging call data.
+                  const live=a.getByText('TV microphone live.',{exact:true});
+                  const lost=a.getByText('Home controls disconnected. Your call continues here.',{exact:true});
+                  async function requireLiveMic() {
+                    await live.or(lost).waitFor();
+                    if (await lost.isVisible()) {
+                      checkpoint('tv-mic-disconnected');
+                      assert.fail('TV mic link dropped during playback');
+                    }
+                    assert.ok(await live.isVisible(),'Missing live TV mic indicator');
+                  }
+                  await requireLiveMic();
+                  checkpoint('tv-mic-started');
+                  await a.waitForFunction(()=>window.voiceHeard);
+                  assert.ok((await energy(prior))>prior,'Missing TV sound at the second Home');
+                  await requireLiveMic();
+                  checkpoint('tv-mic');
+                  observations.tvMicrophone=true;
+                  await a.getByText('Playing on TV',{exact:true}).waitFor();
+                  await stopTVMic.click();
+                } finally {
+                  clearInterval(micFeed);
                 }
-                await a.waitForFunction(()=>window.voiceHeard);
-                for(let n=0;n<12 && (await energy())<=prior;n++)
-                  await new Promise(resolve=>setTimeout(resolve,50));
-                assert.ok((await energy())>prior,'Missing TV sound at the second Garden');
-                await a.getByText('TV microphone live.',{exact:false}).waitFor();
-                checkpoint('tv-mic');
-                observations.tvMicrophone=true;
-                await button(a,'Focus call').click();
-                await a.getByText('Playing on TV',{exact:true}).waitFor();
-                await button(a,'Stop TV mic').click();
                 await tv.closed();
                 await a.getByText('Playing on TV',{exact:true}).waitFor({state:'detached'});
                 await button(a,'Show visit').click();
@@ -2109,7 +2138,7 @@ test(
                 const videoRemote=await linkTV(a,tv,'mutedVideo');
                 videoRemote.watch();
                 await button(a,'Play call on TV').click();
-                await a.waitForFunction(()=>document.querySelector('.call-picture [aria-label="Other Garden"]')?.muted);
+                await a.waitForFunction(()=>document.querySelector('.call-picture [aria-label="Remote participant"]')?.muted);
                 const videoInput=()=>a.evaluate(()=>{
                   const t=window.pc.getSenders().find(s=>s.track?.kind==='video').track;
                   return [t.id,t.enabled];
@@ -2138,7 +2167,7 @@ test(
                   return c.toDataURL('image/jpeg').split(',')[1];
                 });
                 const received=()=>b.evaluate(()=>{
-                  const v=document.querySelector('.call-picture [aria-label="Other Garden"]');
+                  const v=document.querySelector('.call-picture [aria-label="Remote participant"]');
                   if(!v?.videoWidth)return false;
                   const ctx=document.createElement('canvas').getContext('2d');
                   ctx.drawImage(v,0,0,2,2);
@@ -2167,7 +2196,7 @@ test(
                 assert.deepEqual(offers, []);
                 const enable = async (stage) => {
                   await button(a, 'Allow Home controls').click();
-                  await a.getByText('Open Apps → Visit family in Home. Your call stays here.').waitFor();
+                  await a.getByText('Open Apps → Connect in Home. Your call stays here.').waitFor();
                   const packet = offers.shift();
                   assert.deepEqual(packet, { key: packet.key, offer: true, stage });
                   return action => home.control({ key: packet.key, action })?.stage;
@@ -2269,6 +2298,7 @@ test(
                     input.files = files.files;
                     input.dispatchEvent(new Event('change', { bubbles: true }));
                   }, videoBytes);
+                  await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
                   await b.getByText('Keep progress if disconnected', { exact: true }).click();
                 };
                 // Drop the visit mid-transfer, then hold the disk commit open.
@@ -3383,7 +3413,7 @@ test(
           await route.fulfill({ response, json: { ...await response.json(), remainingMs: 1800 } });
         };
         await a.route(endpoint, shorten);
-        await click(a,'Use a Crux Garden TV');
+        await click(a,'Use a TV');
         await click(a,'127.0.0.1');
         await addr.waitFor({ timeout: 5000 });
         await timer.waitFor({ timeout: 3000 });
@@ -3817,7 +3847,7 @@ test(
         (quiet) => {
           const players = [
             ...document.querySelectorAll(
-              '.group-tile [aria-label="Other Garden"]',
+              '.group-tile [aria-label="Remote participant"]',
             ),
           ];
           return (
@@ -5005,7 +5035,7 @@ test(
       await click(a, 'Start video on TV');
     } else await click(a, inviteVideo);
     await click(c, camera);
-    assert.equal(await button(c, 'Use a Crux Garden TV').count(), 0);
+    assert.equal(await button(c, 'Use a TV').count(), 0);
     assert.equal(await button(c, 'Remember TV for one return').count(), 0);
     const guestTV = relay ? null : await launchTV(b);
     if (guestTV) {
@@ -5174,7 +5204,7 @@ test(
           } else await click(c, 'Allow this TV once');
         }
       } else {
-        await click(c, 'Use a Crux Garden TV');
+        await click(c, 'Use a TV');
         await button(c, '127.0.0.1').waitFor({ timeout: 5000 });
         assert.equal(await button(c, 'Use recent TV').count(), 0);
         await click(c, '127.0.0.1');
@@ -5328,16 +5358,25 @@ test(
       const prior = await energy();
       assert.ok(prior.every(Number.isFinite));
       const sample = Buffer.alloc(2400, 32).toString('base64');
-      for (let i = 0; i < 10; i++) {
-        input('voice', sample);
-        await new Promise(resolve => setTimeout(resolve, 50));
+      // Model the TV's continuous 50 ms stream, just as in the direct call.
+      // A fixed burst can end before a busy browser samples the live status
+      // and the real silence watchdog then correctly disconnects the TV.
+      const lost = c.getByText('TV disconnected. Your group call continues here.', { exact: true });
+      const feed = setInterval(() => input('voice', sample), 50);
+      try {
+        await live.or(lost).waitFor({ timeout: 5000 });
+        assert.ok(await live.isVisible(), 'TV disconnected before group mic playback');
+        for (let i = 0; i < 50; i++) {
+          if ((await energy()).every((n, j) => n > prior[j])) {
+            assert.ok(await live.isVisible(), 'TV mic stopped during group playback');
+            return;
+          }
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        assert.fail('TV audio did not reach both other Homes');
+      } finally {
+        clearInterval(feed);
       }
-      await live.waitFor({ timeout: 2500 });
-      for (let i = 0; i < 12; i++) {
-        if ((await energy()).every((n, j) => n > prior[j])) return;
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
-      assert.fail('TV audio did not reach both other Homes');
     }
     async function restoredMic(senders = 2) {
       await remoteSound(false);
@@ -5442,7 +5481,7 @@ test(
       assert.equal(tv.status.pop()?.state, 'idle');
       assert.ok(tv.status.splice(0).every(p => p.state === 'media'));
       remoteStages.push(closed);
-      await button(c, 'Use a Crux Garden TV').waitFor({ timeout: 5000 });
+      await button(c, 'Use a TV').waitFor({ timeout: 5000 });
       await restoredMic();
     }
     if (hostTV && guestTV) {
@@ -5522,7 +5561,7 @@ test(
       // computer microphone or end the call on any of the three Homes.
       second.input('cancel');
       await restoredMic();
-      await button(c, 'Use a Crux Garden TV').waitFor({ timeout: 5000 });
+      await button(c, 'Use a TV').waitFor({ timeout: 5000 });
     }
     const lastTV = !split && await linkGroupTV('groupMuted');
     if (lastTV) {
@@ -5818,6 +5857,7 @@ test(
         },
         { timeout: 6000 },
       );
+      await p.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
     };
     await shareFile(a);
     await click(b, 'Decline file');
@@ -5908,6 +5948,7 @@ test(
           el.files = selection.files;
           el.dispatchEvent(new Event('change', { bubbles: true }));
         }, size);
+        await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
         await privateBox(b).getByText('Keep progress if disconnected').click({timeout:6000});
         assert.ok(!(await privateBox(c).innerText()).includes('private-family'));
         assert.equal(await c.evaluate(() => window.privateChannels), 0);
@@ -6027,7 +6068,10 @@ test(
     const privateFile = {
       name: 'guest-only.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(65553, 29),
     };
-    const selectGuestFile = () => c.getByLabel('Send file', {exact:true}).setInputFiles(privateFile);
+    const selectGuestFile = async () => {
+      await c.getByLabel('Send file', {exact:true}).setInputFiles(privateFile);
+      await click(c, 'Offer 1 file');
+    };
     await selectGuestFile();
     await click(b, 'Decline file');
     await c.getByText('File declined.').waitFor({timeout:5000});
@@ -6337,7 +6381,7 @@ test(
       privateReturn = true;
       for (const [p] of guests) await click(p, 'Meet now');
       for (const [p, local] of guests) {
-        await p.getByText('Saved contact verified · ' + local, {exact:true}).waitFor({timeout:12000});
+        await p.getByText('Saved device verified · ' + local, {exact:true}).waitFor({timeout:12000});
         assert.equal(await field(p, 'Visit message').count(), 0);
       }
       assert.ok((await b.locator('.visit-number').innerText()) === (await c.locator('.visit-number').innerText()));
@@ -7199,8 +7243,11 @@ test(
 
     const browser = await visitBrowser(t);
     t.after(() => closeVisitBrowser(browser));
+    // Both Homes draw Plasma. Keep their CSS viewports but use the same
+    // software-rendering budget as the other two-Home visit checks.
+    const display = { reducedMotion: 'reduce', deviceScaleFactor: 0.35 };
     const page = await browser.newPage({
-      reducedMotion: 'reduce',
+      ...display,
       viewport: { width: 900, height: 600 },
     });
     page.setDefaultTimeout(7000);
@@ -7222,6 +7269,7 @@ test(
     await limitRequests(page, new URL(home.url).origin, false, errors);
     await page.goto(home.url.replace('#', '#visit:'));
     const button = (name) => page.getByRole('button', { name, exact: true });
+    await button('Saved contacts').waitFor({ timeout: 30000 });
     await button('Saved contacts').click();
     await button('Listen for several people').click();
     const begin = button('Listen for five minutes');
@@ -7286,12 +7334,13 @@ test(
       await page.getByRole('checkbox', { name }).check();
     await begin.click();
     await button('Keep listening in Home').click();
-    const visitor = await browser.newPage({ reducedMotion: 'reduce' });
+    const visitor = await browser.newPage(display);
     visitor.setDefaultTimeout(9000);
     await limitRequests(visitor, new URL(fern.url).origin, false, errors);
     await visitor.goto(fern.url.replace('#', '#visit:'));
     const press = (name) =>
       visitor.getByRole('button', { name, exact: true }).click();
+    await visitor.getByRole('button', { name: 'Saved contacts', exact: true }).waitFor({ timeout: 30000 });
     await press('Saved contacts');
     await press('Owner');
     await press('Ask to visit');
@@ -7301,8 +7350,12 @@ test(
       /Fern would like to visit/,
     );
     await button('Accept visit').click();
+    // Allow the same connection deadline as a direct visit. Keep both
+    // identities unconfirmed until the two actual numbers agree.
     const digits = await Promise.all(
-      [page, visitor].map((p) => p.locator('.visit-number').innerText()),
+      [page, visitor].map((p) =>
+        p.locator('dialog.visit .visit-number').innerText({ timeout: 32000 }),
+      ),
     );
     assert.match(digits[0], /^\d{4} \d{4}$/);
     assert.equal(digits[0], digits[1]);

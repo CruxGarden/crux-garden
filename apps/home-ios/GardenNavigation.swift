@@ -71,6 +71,7 @@ struct GardenItem: Identifiable {
     var modifiable = false
     var canCreate = false
     var tags: [String] = []
+    var symbol: String? = nil  // Artwork only. Navigation uses the item ID.
 }
 
 /// Local navigation over a snapshot. Moves are in-memory proposals only.
@@ -249,6 +250,63 @@ struct GardenNavigation {
 struct HomeVisit: Equatable {
     let id, query, lastFile: String
     let page, mode, group: Int
+    var graft: String? = nil
+    var address: String? = nil
+    var front: String? = nil
+    var reveal: String? = nil
+
+    // Files can display the same Library item but not a tool or an exact route.
+    func leavesAtlas(openable: Bool) -> Bool {
+        mode != 0 && (!openable || address != nil || graft != nil)
+    }
+
+    // Change a single dimension of an exact visit. Home validates the result.
+    private func replacing(_ key: String, with value: String?) -> String? {
+        guard let address else { return nil }
+        let parts = address.split(separator: "?", maxSplits: 1)
+        var fields = parts.dropFirst().flatMap { $0.split(separator: "&") }
+            .filter { !$0.hasPrefix(key + "=") }.map(String.init)
+        if let value { fields.append(key + "=" + value) }
+        return String(parts.first ?? "") + (fields.isEmpty ? "" : "?" + fields.joined(separator: "&"))
+    }
+
+    func growthAddress(_ version: String?) -> String? { replacing("growth", with: version) }
+
+    // Only after Home confirms removal. Preserve any independent Gate.
+    func withoutShortcut(_ apps: String) -> HomeVisit {
+        guard graft == apps else { return self }
+        var visit = self
+        visit.graft = nil
+        visit.address = replacing("graft", with: nil)
+        return visit
+    }
+
+    // Search hits, Up and dedicated Apps pins follow their own routes.
+    func graphAddress(_ linkedAddress: String?, shortcut: Bool) -> String? {
+        mode == 1 && query.isEmpty && !shortcut ? linkedAddress : nil
+    }
+}
+
+/// Exact routes are validated by Home. An ID or Apps shortcut can never
+/// be silently replaced with a different focus or a plain Library visit.
+struct AtlasTarget {
+    let id: String
+    let address, graft: String?
+    static func dimensions(_ path: String) -> String {
+        let keys = path.split { $0 == "?" || $0 == "&" }.dropFirst()
+            .map { String($0.prefix { $0 != "=" }) }
+        var labels = ["Location"]
+        if keys.contains("gate") { labels.append("Origin") }
+        if keys.contains("graft") { labels.append("Link") }
+        if keys.contains("growth") { labels.append("Version") }
+        return labels.joined(separator: " · ")
+    }
+
+    var named: Bool { !id.isEmpty || address != nil || graft != nil }
+
+    func confirmed(focus: String, exact: Bool, via: String?) -> Bool {
+        (id.isEmpty || id == focus) && (address == nil || exact) && (graft == nil || via == graft)
+    }
 }
 
 struct HomeHistory {
@@ -276,6 +334,22 @@ struct HomeHistory {
         } else {
             guard past.popLast() != nil else { return }
             if previous != current { Self.push(previous, onto: &future) }
+        }
+    }
+}
+
+/// Keep the paired wire and history values independent of the displayed names.
+enum HomeView: Int {
+    case files = 0, graph = 1, meta = 2, orbit = 3, browse = 4, atlas = 5
+
+    var title: String {
+        switch self {
+        case .files: "Files"
+        case .graph: "Graph"
+        case .meta: "Details"
+        case .orbit: "Orbit"
+        case .browse: "Browse"
+        case .atlas: "Atlas"
         }
     }
 }

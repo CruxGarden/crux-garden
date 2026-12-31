@@ -86,7 +86,7 @@ private struct ProfileReview: View {
             Text("While browsing")
           } footer: {
             Text(
-              "Wait for one invitation on this route while Crux Garden is open. Other callers wait until you stop listening. You decide whether to join. Camera and microphone stay off."
+              "Keep the app open for one invitation. Other callers wait until you stop listening. You choose whether to join. Camera and microphone stay off."
             )
           }
         }
@@ -257,7 +257,7 @@ private struct VisitSheet: View {
         Text(
           visits.assisted
             ? "This visit uses your file once. Closing it or switching apps ends the call."
-            : "Saved contacts can ring while Crux Garden is open. Closing a visit or switching apps ends the call."
+            : "Saved contacts can ring while the app is open. Closing the visit or switching apps ends the call."
         )
         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
         VisitPage(visits: visits, id: id, download: $download, failure: $failure)
@@ -403,6 +403,25 @@ private struct VisitPage: UIViewRepresentable {
         let data = message.body as? VisitExchange.Object
       else {
         replyHandler(nil, "Unavailable")
+        return
+      }
+      if data["action"] as? String == "visit-archive" {
+        guard UIApplication.shared.applicationState == .active,
+          let input = try? JSONSerialization.data(withJSONObject: data, options: .withoutEscapingSlashes)
+        else {
+          replyHandler(nil, "Unavailable")
+          return
+        }
+        Task { @MainActor [weak self] in
+          let (status, output) = await VisitArchive.shared.handle(input)
+          guard let self, self.current, UIApplication.shared.applicationState == .active,
+            let result = try? JSONSerialization.jsonObject(with: output)
+          else {
+            replyHandler(nil, "Unavailable")
+            return
+          }
+          replyHandler(["status": status, "data": result], nil)
+        }
         return
       }
       owner.visits.handle(data) { status, body in

@@ -175,7 +175,7 @@ test(
       }, !!relay && !split);
       if(width>800) {
         await page.goto(url.href.replace('#','#visit:'));
-        await page.getByRole('dialog',{name:'Visit another Garden'}).waitFor();
+        await page.getByRole('dialog',{name:'Visit'}).waitFor();
         assert(!page.url().includes('#'));
       } else {
         await page.goto(url.href);
@@ -399,9 +399,11 @@ test(
         buffer: payload,
       };
       await a.getByLabel('Send file', { exact: true }).setInputFiles(file);
+      await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
       await button(b, 'Decline file').click();
       await a.getByText('File declined.').waitFor();
       await a.getByLabel('Send file', { exact: true }).setInputFiles(file);
+      await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
       if (!relay) {
         // Stall one disk write so the credit window fills even on loopback.
         await b.evaluate(() => {
@@ -444,6 +446,7 @@ test(
       const followUp = { ...file, name: 'next.bin', buffer: Buffer.from('next') };
       await a.getByText('File delivered.').waitFor();
       await a.getByLabel('Send file', { exact: true }).setInputFiles(followUp);
+      await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
       await button(b, 'Accept file').waitFor();
       assert(await button(b, 'Accept file').isDisabled());
       await a.getByText('Waiting for acceptance · next.bin').waitFor();
@@ -561,14 +564,14 @@ test(
           }
           await page.waitForFunction((video) => {
             const media = document.querySelector(
-              '.peer-call [aria-label="Other Garden"]',
+              '.peer-call [aria-label="Remote participant"]',
             );
             return (
               media && media.currentTime > 0 && (!video || media.videoWidth > 0)
             );
           }, kind === 'Video');
         }
-        const media = a.locator('.peer-call [aria-label="Other Garden"]');
+        const media = a.locator('.peer-call [aria-label="Remote participant"]');
         const original = await media.elementHandle();
         await button(a, 'Focus call').click();
         assert.equal(await a.locator('[role="log"]').isVisible(), false);
@@ -664,10 +667,12 @@ test(
       await a.getByLabel('Send file', { exact: true }).setInputFiles({
         ...file, name: 'last.bin', buffer: Buffer.from('goodbye'),
       });
+      await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
       await button(b, 'Accept file').click();
       await button(b, 'Save to Files').waitFor();
       await a.getByText('File delivered.').waitFor();
       await a.getByLabel('Send file', { exact: true }).setInputFiles(followUp);
+      await a.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
       await button(b, 'Decline file').waitFor();
       // Lose a receipt right before the recipient leaves. The sender must
       // know delivery is uncertain, even though text actually arrived.
@@ -684,7 +689,7 @@ test(
       await b.getByLabel('Visit message', { exact: true }).fill(draft);
       await button(a, 'Leave visit').click();
       await button(b, 'Start over').waitFor();
-      await b.getByText(/didn’t confirm every message/).waitFor();
+      await b.getByText(/Some messages are unconfirmed/).waitFor();
       assert.equal(await button(b, 'Accept file').count(), 0);
       assert.equal(await button(b, 'Decline file').count(), 0);
       const log = b.getByRole('log', { name: 'Visit messages' });
@@ -713,7 +718,7 @@ test(
       await button(b, 'Join visit').click();
       await button(b, 'Start over').waitFor();
       assert.equal(await b.getByText('Save conversation').count(), 0);
-      assert.equal(await b.getByText(/didn’t confirm every message/).count(), 0);
+      assert.equal(await b.getByText(/Some messages are unconfirmed/).count(), 0);
       for (const page of [b, a]) {
         await page.reload();
         await page.getByRole('button', { name: 'Visit', exact: true }).click();

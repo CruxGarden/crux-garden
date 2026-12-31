@@ -13,6 +13,8 @@
 #include <QTimer>
 #ifdef HOME_SERVICE
 #include "../garden-view/FileSession.h"
+#include "BuilderOutput.h"
+#include <QUuid>
 #endif
 
 // This model owns visits, not placement. The running scene accepts a staged
@@ -29,6 +31,7 @@ class GardenNavigation final : public QAbstractListModel {
     Q_PROPERTY(bool canForward READ canForward NOTIFY changed)
     Q_PROPERTY(int count READ count NOTIFY changed)
     Q_PROPERTY(QString route READ route NOTIFY changed)
+    Q_PROPERTY(QJsonObject atlasView READ atlasView NOTIFY changed)
     Q_PROPERTY(QVariantList backKeys READ backKeys CONSTANT)
     Q_PROPERTY(QVariantList forwardKeys READ forwardKeys CONSTANT)
     static QVariantList historyKeys(QKeySequence::StandardKey action, Qt::Key hardware, Qt::Key arrow) {
@@ -52,7 +55,7 @@ class GardenNavigation final : public QAbstractListModel {
         QString filesIntent;
         // Bounded, in-memory return position. Never add this to a URL or
         // send it to the owner along with the route.
-        QJsonObject atlas;
+        QJsonObject atlas, view;
     };
     enum Mode { Push, Replace, Back, Forward };
     QList<Visit> past, future;
@@ -71,16 +74,19 @@ class GardenNavigation final : public QAbstractListModel {
     };
     std::array<AtlasRequests,2> atlas{};
     bool privateBrowsing = false;
-    int filePreview = 0;
+    int filePreview = 0, builder = 0, invitePane = -1;
     void checkTimeout() {
 #ifdef HOME_SERVICE
         if (awaitingHello) return;
 #endif
-        if (!pending && !edit && !filePreview && atlas[0].idle() && atlas[1].idle()) timeout.stop();
+        if (!pending && !edit && !filePreview && !builder && atlas[0].idle() && atlas[1].idle()) timeout.stop();
     }
     QString message, film, films;
 #ifdef HOME_SERVICE
     FileSession &session;
+    BuilderOutput output;
+    QString bridgeId;
+    int duet=0;
     bool awaitingHello = false;
 #else
     QString profile;
@@ -93,8 +99,9 @@ class GardenNavigation final : public QAbstractListModel {
     bool connected = false, dirty = false;
     static constexpr int maxBytes = 256 * 1024;
 
-    void fail(QString text = QStringLiteral("Garden unavailable")) {
-        pending = edit = 0;
+    void fail(QString text = QStringLiteral("Home unavailable")) {
+        pending = edit = builder = 0;
+        invitePane = -1;
         atlas = {};
         filePreview = 0;
         staged = {};
@@ -123,7 +130,7 @@ class GardenNavigation final : public QAbstractListModel {
         data.insert("id", ++serial);
 #ifdef HOME_SERVICE
         if (!session.navigate(data)) {
-            fail("Garden disconnected");
+            fail("Home disconnected");
             return 0;
         }
 #else
@@ -203,6 +210,35 @@ class GardenNavigation final : public QAbstractListModel {
         }
         const int id = packet["id"].toInt();
         auto result = packet["result"].toObject();
+#ifdef HOME_SERVICE
+        if (duet && id==duet) {
+            duet=0;
+            emit duetResult(result);
+            return;
+        }
+#endif
+        if (builder && id==builder) {
+            builder=0;
+            checkTimeout();
+#ifdef HOME_SERVICE
+            // Never send a browser handoff (or the owner URL) to the scene.
+            if (invitePane>=0) {
+                const int pane=invitePane;
+                invitePane=-1;
+                QString error=result["error"].toString();
+                if (error.isEmpty() && (privateBrowsing || !session.openProjectVisit(result["inviteId"].toString())))
+                    error="Could not open Connect. Try again.";
+                emit projectInvited(pane,error);
+                return;
+            }
+#endif
+            if (result["builderApps"].isArray() && !privateBrowsing) {
+                catalog.insert("builderApps",result["builderApps"]);
+                emit changed();
+            }
+            emit builderResult(result);
+            return;
+        }
         if (filePreview && id == filePreview) {
             filePreview = 0;
             result.insert("requestId",id);
@@ -267,7 +303,7 @@ class GardenNavigation final : public QAbstractListModel {
         }
 #endif
         if (status == "unplaced")
-            return fail("This item has no Garden");
+            return fail("Folder unavailable");
         // When the chain ends at a fork, Up asks for a parent. Resolve
         // again so a move between the original visit and Up is respected.
         if (requested.chooseParent && status == "ready") {
@@ -286,7 +322,7 @@ class GardenNavigation final : public QAbstractListModel {
             result.insert("items", options);
             if (list.size() > 4)
                 result.insert("next", "choice");
-            result.insert("breadcrumb", "Choose a Garden");
+            result.insert("breadcrumb", "Choose a folder");
             result.insert("tab", 1);
         } else if (status == "ready") {
             const auto garden = result["garden"].toObject()["id"].toString();
@@ -341,6 +377,8 @@ class GardenNavigation final : public QAbstractListModel {
             return;
         }
 #endif
+        if (result["builderApps"].isArray() && !privateBrowsing)
+            catalog.insert("builderApps",result.take("builderApps"));
         staged = result;
         emit ready(result["tab"].toInt());
     }
@@ -387,7 +425,7 @@ public:
         connect(&owner,&FileSession::revisionChanged,this,invalidate);
         connect(&owner,&FileSession::failed,this,[this] {
             awaitingHello = connected = false;
-            fail("Garden disconnected");
+            fail("Home disconnected");
         });
         QTimer::singleShot(0,this,&GardenNavigation::start);
     }
@@ -412,11 +450,11 @@ public:
         });
         connect(&child, &QProcess::finished, this, [this] {
             connected = false;
-            fail("Garden disconnected");
+            fail("Home disconnected");
         });
         connect(&child, &QProcess::errorOccurred, this, [this](auto error) {
             if (error == QProcess::FailedToStart)
-                fail("Could not start Garden");
+                fail("Could not start Home");
         });
     }
     bool launch() {
@@ -461,16 +499,56 @@ public:
         request(target,Push,origin);
     }
     // Browsing quickly may supersede an inspection, never a map operation.
+    // Addresses are public identities. The shell's internal lookup requests
+    // can omit a parent during discovery and must never appear on the clipboard.
     Q_INVOKABLE QVariantMap parseAddress(const QString &route) const {
-        QJsonObject fields;
-        if (!parse(route, fields)) return {{"invalid", true}};
-        return fields.toVariantMap();
+        static const QString uuid =
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+        static const QRegularExpression path(
+            "\\A/garden/(" + uuid + ")(?:/crux/(" + uuid + "))?\\z");
+        static const QRegularExpression option(
+            "\\A(gate|graft|growth)=(" + uuid + ")\\z");
+        const QVariantMap invalid{{"invalid",true}};
+        if (shortcuts.isEmpty() || route.size()>320) return invalid;
+        const auto parts=route.split('?');
+        const auto match=path.match(parts.first());
+        if (!match.hasMatch() || parts.size()>2) return invalid;
+        const auto garden=match.captured(1).toLower();
+        const auto item=match.captured(2).toLower();
+        const auto root=shortcuts[0].toString();
+        QVariantMap fields{{"gardenId",garden}};
+        if (item.isEmpty()) return garden==root && parts.size()==1 ? fields : invalid;
+        if (item==root) return invalid;
+        fields.insert("cruxId",item);
+        if (parts.size()==2) {
+            const auto parameters=parts.last().split('&');
+            for (const auto &parameter:parameters) {
+                const auto pair=option.match(parameter);
+                const auto key=pair.captured(1)+"Id";
+                if (!pair.hasMatch() || fields.contains(key)) return invalid;
+                fields.insert(key,pair.captured(2).toLower());
+            }
+        }
+        return fields;
     }
-    Q_INVOKABLE bool copyAddress(const QString &id, bool garden) const {
+    Q_INVOKABLE QString addressFor(const QString &id, const QString &parent, const QVariantMap &context) const {
+        if (shortcuts.isEmpty() || id.isEmpty()) return {};
+        const bool root=id==shortcuts[0].toString();
+        QString route=root ? "/garden/"+id : "/garden/"+parent+"/crux/"+id;
+        QVariantMap expected{{"gardenId",root?id:parent}};
+        if (!root) expected.insert("cruxId",id);
+        for (const QString key:{"gate","graft","growth"}) {
+            const auto value=context.value(key+"Id").toString();
+            if (value.isEmpty()) continue;
+            route+=(route.contains('?') ? "&" : "?")+key+"="+value;
+            expected.insert(key+"Id",value);
+        }
+        return parseAddress(route)==expected ? route : QString();
+    }
+    Q_INVOKABLE bool copyAddress(const QString &id, const QString &parent, const QVariantMap &context) const {
         if (privateBrowsing) return false;
-        const QString route = garden ? home(id) : "/c/" + id;
-        QJsonObject fields;
-        if (!parse(route, fields) || fields.size() != 1) return false;
+        const auto route = addressFor(id, parent, context);
+        if (route.isEmpty()) return false;
         auto *board = QGuiApplication::clipboard();
         if (!board) return false;
         board->setText(route);
@@ -484,6 +562,43 @@ public:
     }
     // The Files inspector shares the authorized preview endpoint but never
     // replaces an outstanding request in either Atlas pane.
+#ifdef HOME_SERVICE
+    bool sendBuilder(const QVariantMap &value,const QString &revision) {
+        if (!connected || privateBrowsing || builder || !message.isEmpty()) return false;
+        builder=send({{"op","builder"},{"value",QJsonObject::fromVariantMap(value)},{"revision",revision}});
+        return builder!=0;
+    }
+    Q_INVOKABLE bool builderCommand(const QVariantMap &value,const QString &revision) {
+        return value.value("action").toString()!="invite" && sendBuilder(value,revision);
+    }
+    Q_INVOKABLE bool inviteProject(const QString &id,const QString &revision,int pane) {
+        if (pane<0 || pane>=int(atlas.size()) || id.isEmpty() || revision.isEmpty() ||
+            busy() || !session.personalBrowserAvailable()) return false;
+        if (!sendBuilder({{"action","invite"},{"id",id}},revision)) return false;
+        invitePane=pane;
+        return true;
+    }
+    Q_INVOKABLE bool livePattern(QString action,QString body,int voice) {
+        if (!connected || privateBrowsing || !message.isEmpty()) return false;
+        if (action=="join") bridgeId=QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if (bridgeId.isEmpty() || (duet && action=="poll")) return false;
+        const bool leave=action=="leave";
+        QJsonObject value{{"action",action},{"bridgeId",bridgeId}};
+        if (!leave) { value["body"]=body; value["voice"]=voice; }
+        // A music update is disposable and must never restart the timeout on a navigation.
+        const int id=++serial;
+        if (!session.navigate({{"v",1},{"id",id},{"op","jam"},{"value",value}})) return false;
+        duet=leave ? 0 : id;
+        if (leave) bridgeId.clear();
+        return true;
+    }
+    Q_INVOKABLE bool playStep(int row, int voice) { return output.play(row,voice,-1,0); }
+    Q_INVOKABLE bool playDuet(int row,int voice,int other,int second) { return output.play(row,voice,other,second); }
+    Q_INVOKABLE void stopSteps() { output.stop(); }
+    Q_INVOKABLE bool exportProject(QUrl url,QString kind,QString contents) {
+        return !privateBrowsing && BuilderOutput::save(url,kind,contents);
+    }
+#endif
     Q_INVOKABLE int inspectFile(QString id, QString revision) {
         if (!connected) return 0;
         return filePreview = send({{"op","atlasPreview"},{"cruxId",id},{"revision",revision}});
@@ -522,18 +637,32 @@ public:
     QString error() const { return message; }
     bool canBack() const { return !past.empty(); }
     bool canForward() const { return !future.empty(); }
-    QString route() const { return current.route; }
+    QJsonObject atlasView() const { return privateBrowsing ? QJsonObject{} : current.view; }
+    QString route() const {
+        const auto chain = shown["chain"].toArray();
+        const auto parent = !shown["cruxId"].toString().isEmpty() ? shown["garden"].toObject() :
+            chain.size()>1 ? chain.at(chain.size()-2).toObject() : QJsonObject{};
+        const auto id=shown["item"].toObject()["id"].toString();
+        const auto place=current.view["place"].toObject();
+        const auto context=place["id"]==id && place["contextRevision"]==shown["revision"]
+            ? place["context"].toObject().toVariantMap() : QVariantMap{};
+        return addressFor(id,parent["id"].toString(),context);
+    }
     Q_INVOKABLE int accept() {
         if (staged.isEmpty())
             return -1;
         const bool same = current.route == requested.route && current.after == requested.after &&
                           current.contents == requested.contents &&
                           current.chooseParent == requested.chooseParent;
+        const auto place=pendingOrigin.value("place").toObject();
+        const bool sameView=mode==Push && !pendingOrigin.isEmpty() &&
+            place["id"]==staged["item"].toObject()["id"] && !pendingOrigin.value("shelf").isObject();
+        if (sameView) requested.view=pendingOrigin;
         if (mode == Back) {
             future.append(current);
             past.removeLast();
         }
-        if (mode == Forward || (mode == Push && (!same || !pendingOrigin.isEmpty()))) {
+        if (mode == Forward || (mode == Push && (!same || (!pendingOrigin.isEmpty() && !sameView)))) {
             // Attach the origin only after the new destination was accepted.
             // Cancellation and superseded requests must leave history alone.
             current.atlas = pendingOrigin;
@@ -658,7 +787,7 @@ public:
         pendingOrigin={};
         dirty=false;
         endResetModel();
-        if (!session.reconnect()) return fail("Garden disconnected");
+        if (!session.reconnect()) return fail("Home disconnected");
 #endif
         start();
     }
@@ -694,6 +823,9 @@ signals:
     void changed();
     void resumeAtlas(QJsonObject origin);
     void mapResult(QJsonObject result);
+    void duetResult(QJsonObject result);
+    void builderResult(QJsonObject result);
+    void projectInvited(int pane,QString error);
     void previewResult(QJsonObject result);
     void savedResult(QJsonObject result);
     void deviceResult(QJsonObject result);

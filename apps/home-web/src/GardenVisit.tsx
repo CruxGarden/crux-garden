@@ -1,6 +1,14 @@
+import { ToolIcon } from './ToolIcon';
 import { ConnectionHealth } from './ConnectionHealth';
 import { SaveVisit, VisitHistory, type Line } from './VisitHistory';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useImperativeHandle,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   discoveryServer,
   GardenPeer,
@@ -33,46 +41,58 @@ import { VisitGroups } from './VisitGroups';
 import { useFamilyRelay } from './FamilyRelay';
 import { FamilyConnection, loadPass, type RelayPass } from './FamilyConnection';
 import type { WaitingTV } from './waitingTV';
+import { SaveProject, VisitReview, type Creation } from './SaveProject';
+import { SessionBuilder } from './SessionBuilder';
 import { PeerCall } from './PeerCall';
 
 // The isolated TV probe has no owner session or filesystem actions.
 declare const __TV_PROBE__: boolean;
 
 export function GardenVisit({
+  launcher,
   token,
   initial,
+  inviteId,
   groups,
   destination,
 }: {
   destination?: FileDestination;
   token: string;
   initial: boolean;
+  launcher?: React.Ref<() => void>;
+  inviteId?: string;
   groups?: boolean;
 }) {
   const [open, show] = useState(initial);
   const [resume, reset] = useState(groups);
+  const [ticket, setTicket] = useState(inviteId);
   const [listening, listen] = useState(false);
+  function openVisit() {
+    listen(false);
+    show(true);
+  }
+  useImperativeHandle(launcher, () => openVisit);
   function leave() {
     listen(false);
     reset(false);
+    setTicket(undefined);
     show(false);
   }
   return (
     <>
       <button
         className="devices"
-        onClick={() => {
-          listen(false);
-          show(true);
-        }}
+        onClick={openVisit}
       >
-        {listening ? 'Visit · Listening' : 'Visit'}
+        <ToolIcon name="visit" label="Visit" />
+        {listening && <span className="tool-state"> · Listening</span>}
       </button>
       {open && (
         <Visit
           token={token}
           destination={destination}
           groups={resume}
+          inviteId={ticket}
           leave={leave}
           listening={listening}
           listen={listen}
@@ -116,6 +136,7 @@ export function Visit({
   listen,
   groups,
   leave,
+  inviteId,
   token,
   destination,
 }: {
@@ -124,6 +145,7 @@ export function Visit({
   listening?: boolean;
   listen?: (enabled: boolean) => void;
   leave: () => void;
+  inviteId?: string;
   token?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -228,6 +250,8 @@ export function Visit({
     if (el) el.scrollTop = el.scrollHeight;
   }, [lines]);
   function startOver() {
+    setRecovery(undefined);
+    block(undefined);
     setCanReview(false);
     setSavingProgress(false);
     setWaitingTV(undefined);
@@ -350,6 +374,8 @@ export function Visit({
           : undefined,
         directOnly,
         directOnly ? helper.trim() : '',
+        false,
+        typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__,
       );
       peer.current = active;
       if (meeting) void active.meet();
@@ -358,11 +384,21 @@ export function Visit({
       request.abort();
       set({
         state: 'error',
-        value: 'Use a browser with WebRTC to visit another Garden.',
+        value: 'Visits require WebRTC.',
       });
     }
   }
   const active = peer.current;
+  // Disconnection can unmount Builder before its data channel closes. Keep
+  // only the last visible draft in memory on this visit, never an owner grant.
+  const [recovery, setRecovery] = useState<{ draft: Creation; id: number }>();
+  const recover = useCallback(
+    (draft: Creation) => {
+      if (token && active && active === peer.current && draft.body.trim())
+        setRecovery((last) => ({ draft, id: (last?.id ?? 0) + 1 }));
+    },
+    [active, token],
+  );
   const endedOnOwner =
     event.state === 'error' &&
     (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
@@ -377,6 +413,19 @@ export function Visit({
         : first && selected && isFirstVisit(code)
           ? 'Ask for a new invitation sent from Saved contacts.'
           : '';
+  const [blocked, block] = useState<GardenPeer>();
+  function stopBuilder() {
+    if (!active) return;
+    active.blockBuilder();
+    block(active);
+    const safety =
+      dialog.current?.querySelector<HTMLDetailsElement>('.visit-safety');
+    if (safety) {
+      safety.open = true;
+      safety.querySelector('summary')?.focus();
+    }
+  }
+  const recipient = selected?.name || 'Guest';
   const ready = event.state === 'connected' && active;
   useLayoutEffect(() => {
     if (display && ((first && !requesting) || event.state === 'error'))
@@ -404,7 +453,7 @@ export function Visit({
   return (
     <dialog
       className="connections visit"
-      aria-label="Visit another Garden"
+      aria-label="Visit"
       ref={dialog}
       onCancel={leave}
       onKeyDown={(e) => {
@@ -447,13 +496,25 @@ export function Visit({
               ? route
                 ? 'Connected · ' + route
                 : 'Connected'
-              : 'Visit another Garden')}
+              : 'Visit')}
         </h2>
+        {ready && (
+          <small className="visit-identity">
+            {selected ? 'Saved device · ' : 'This visit · '}
+            <bdi>{recipient}</bdi>
+          </small>
+        )}
         <button onClick={leave}>{ready ? 'Leave visit' : 'Close'}</button>
       </div>
       {first && (
         <>
           <div hidden={requesting}>
+            {inviteId && (
+              <p className="builder-launch">
+                <strong>Build together</strong> Connect with one person. You’ll
+                review the project before inviting them.
+              </p>
+            )}
             <p>
               {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token
                 ? 'Chat, call or share a file. Choose Groups to visit several people together. Each person can save messages on their own Home.'
@@ -461,7 +522,7 @@ export function Visit({
             </p>
             <p>
               Exchange codes privately with someone you trust. They can include
-              network addresses. No access to your Garden is granted.
+              network addresses. Your files stay private.
             </p>
             {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
               token &&
@@ -733,7 +794,7 @@ export function Visit({
           }}
         >
           <label>
-            {first ? 'Received an invitation?' : 'Reply from the other Garden'}
+            {first ? 'Received an invitation?' : 'Their reply'}
             <textarea
               rows={2}
               spellCheck={false}
@@ -798,7 +859,7 @@ export function Visit({
         <p role="status">
           {event.state === 'preparing'
             ? 'Checking connection options…'
-            : 'Connecting to the other Garden…'}
+            : 'Connecting…'}
         </p>
       )}
       {(event.state === 'compare' || event.state === 'waiting') && (
@@ -809,7 +870,7 @@ export function Visit({
           </p>
           {selected && (
             <p>
-              Saved contact verified · <bdi>{selected.name}</bdi>
+              Saved device verified · <bdi>{selected.name}</bdi>
             </p>
           )}
           <strong className="visit-number">{event.value}</strong>
@@ -844,7 +905,7 @@ export function Visit({
           <p role="alert">{event.value}</p>
           {(active?.lastSent ?? 0) > delivered && (
             <p>
-              The other Garden didn’t confirm every message. Check before
+              Some messages are unconfirmed. Check before
               resending.
             </p>
           )}
@@ -888,10 +949,30 @@ export function Visit({
           </p>
         </details>
       )}
-      {ready && selected && (
-        <p>
-          Visiting <bdi>{selected.name}</bdi>
-        </p>
+      {ready && (
+        <details className="visit-safety">
+          <summary>Visit safety</summary>
+          <p>
+            A device match cannot tell you who is speaking. If someone asks for
+            money or private information, leave and call a number you already
+            know. Never share passwords or sign-in codes.
+          </p>
+          {blocked === active ? (
+            <p role="status">
+              Builder is off for this visit. Chat and calls are still available.
+            </p>
+          ) : (
+            (active.project || active.jam) && (
+              <button onClick={stopBuilder}>
+                Turn off Builder for this visit
+              </button>
+            )
+          )}
+          <p>
+            If you need to report an incident, contact the service operator
+            through a trusted channel. Keep private details out of public posts.
+          </p>
+        </details>
       )}
       {ready && (
         <PeerCall
@@ -907,6 +988,32 @@ export function Visit({
           video={active.video}
         />
       )}
+      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+        (ready || endedOnOwner) && (
+          <VisitReview token={token}>
+            {ready && !interruption && blocked !== active && (
+              <SessionBuilder
+                recover={recover}
+                music={active.jam}
+                project={active.project}
+                token={token}
+                block={stopBuilder}
+                recipient={recipient}
+                inviteId={inviteId}
+              />
+            )}
+            {recovery && (
+              <details key={recovery.id} className="builder-recovery">
+                <summary>Keep the last Builder draft</summary>
+                <p>
+                  Check the copy before leaving. The last changes may have reached
+                  only one person.
+                </p>
+                <SaveProject token={token} {...recovery.draft} />
+              </details>
+            )}
+          </VisitReview>
+        )}
       {(ready || (endedOnOwner && lines.length > 0)) && (
         <div role="log" aria-label="Visit messages" ref={bottom}>
           {!lines.length && (
@@ -1002,6 +1109,7 @@ export function Visit({
         active &&
         (ready || endedOnOwner) && (
           <PeerFiles
+            recipient={recipient}
             channel={active.files}
             token={token}
             destination={destination}

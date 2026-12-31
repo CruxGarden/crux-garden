@@ -421,7 +421,7 @@ export function HomeCallControls({
               ? sending
                 ? 'Playing on the TV. Keep this page visible.'
                 : 'TV controls are on. Use the remote to select “Play on this TV”, then approve here.'
-              : 'Open Apps → Visit family in Home. Your call stays here.'
+              : 'Open Apps → Connect in Home. Your call stays here.'
             : video()
               ? 'Let the Home app mute your microphone, switch both sides to audio or end this call. Only you can unmute.'
               : 'Let the Home app on this computer mute your microphone or end this call. Only you can unmute.'}

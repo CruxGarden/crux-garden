@@ -15,7 +15,10 @@ def run(*command, timeout=900, **extra):
     result = subprocess.run(command, cwd=ROOT, env={**os.environ, **extra}, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
     if result.returncode:
-        raise RuntimeError(f'{command[0]} failed ({result.returncode})\n{result.stdout[-1600:]}')
+        # A long TAP run may end with hundreds of successes after the failure.
+        failure = result.stdout.find('\nnot ok ')
+        detail = result.stdout[failure:failure + 1500] if failure >= 0 else result.stdout[-1600:]
+        raise RuntimeError(f'{command[0]} failed ({result.returncode})\n{detail}')
     return result.stdout
 
 

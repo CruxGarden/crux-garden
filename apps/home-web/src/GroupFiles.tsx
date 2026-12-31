@@ -265,6 +265,7 @@ export function GroupFiles({
           )}
           {(share.phase === 'open' || ended) && (
             <PeerFiles
+              recipient={names[share.seat]}
               destination={destination}
               token={token}
               channel={share.channel}

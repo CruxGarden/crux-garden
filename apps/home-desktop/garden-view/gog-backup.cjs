@@ -8,7 +8,7 @@ const maxFiles = 128;
 const invalid =
   'Choose one offline installer and all its matching parts in a separate folder.';
 const changed =
-  'A GOG file changed or is unavailable. Restore the original parts in Files and try again.';
+  'A GOG file changed or is unavailable. Restore the original parts in Library and try again.';
 
 function portable(name) {
   return (

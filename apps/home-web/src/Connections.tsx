@@ -1,3 +1,4 @@
+import { ToolIcon } from './ToolIcon';
 import { expiredMessage, useHomeRead } from './useHomeRead';
 import { ApplianceReview } from './ApplianceReview';
 import { useEffect, useRef, useState } from 'react';
@@ -17,9 +18,25 @@ type Devices = {
     manage?: boolean;
     calendar?: boolean;
     previews?: boolean;
+    originals?: boolean;
+    noteVersions?: boolean;
+    fileImports?: boolean;
+    gyroChat?: boolean;
+    offlineBooks?: boolean;
+    buildApps?: boolean;
     appliances?: { ids: string[]; until: number };
   }[];
 };
+const grantNames = {
+  calendar: 'Calendar', originals: 'original', previews: 'preview',
+  noteVersions: 'note history', fileImports: 'import', buildApps: 'Builder',
+  gyroChat: 'Gyro', offlineBooks: 'Wikipedia',
+} as const;
+type Grant = keyof typeof grantNames;
+function isGrant(op: unknown): op is Grant {
+  return typeof op === 'string' && Object.hasOwn(grantNames, op);
+}
+
 export function Connections({
   token,
   visit,
@@ -40,7 +57,7 @@ export function Connections({
   const [edit, allow] = useState(false);
   const [review, setReview] = useState<{
     id: string;
-    area: 'calendar' | 'appliances' | 'previews';
+    area: Grant | 'appliances';
   }>();
   function open() {
     if (!panel.current || panel.current.open) return;
@@ -125,7 +142,7 @@ export function Connections({
       if (!res.ok) throw Error();
       const data: Devices = await res.json();
       if (!panel.current?.open) return;
-      if (body?.op === 'calendar' || body?.op === 'previews') {
+      if (body && isGrant(body.op)) {
         const device = data.devices.find((d) => d.id === body.id);
         if (!device || (device[body.op] === true) !== body.enabled)
           throw Error();
@@ -143,21 +160,12 @@ export function Connections({
       set(data);
       choose(data.host || data.hosts[0] || '');
     } catch {
-      if (
-        body?.op === 'calendar' ||
-        body?.op === 'appliances' ||
-        body?.op === 'previews'
-      ) {
-        // A dropped response may still mean access changed. Read it back
-        // before offering another action, without resending the change.
+      if (body && (isGrant(body.op) || body.op === 'appliances')) {
+        // Read back the current grant after an uncertain save. Never replay it.
         set(undefined);
-        report(
-          body.op === 'previews'
-            ? 'Couldn’t confirm preview access. Reconnect to check.'
-            : body.op === 'calendar'
-              ? 'Couldn’t confirm Calendar access. Reconnect to check.'
-              : 'Couldn’t confirm appliance access. Reconnect and review the current selection.',
-        );
+        report(body.op === 'appliances'
+          ? 'Couldn’t confirm appliance access. Reconnect and review the current selection.'
+          : 'Couldn’t confirm ' + grantNames[body.op] + ' access. Reconnect to check.');
       } else {
         report('Couldn’t update devices. Check your network and try again.');
       }
@@ -168,7 +176,7 @@ export function Connections({
   return (
     <>
       <button className="devices" disabled={busy} onClick={open}>
-        Devices
+        <ToolIcon name="devices" label="Devices" />
       </button>
       <dialog
         ref={panel}
@@ -209,6 +217,7 @@ export function Connections({
               const name = duplicate
                 ? d.name + ' · ' + d.id.slice(0, 8)
                 : d.name;
+              const offersBuilder = d.edit && d.buildApps !== undefined;
               return (
                 <section
                   key={d.id}
@@ -220,7 +229,15 @@ export function Connections({
                     Files ·{' '}
                     {d.manage ? 'Organize' : d.edit ? 'Edit' : 'Read only'}
                     <br />
+                    Originals · {d.originals ? 'Shared' : 'Private'}
+                    <br />
                     Previews · {d.previews ? 'Shared' : 'Private'}
+                    <br />
+                    {d.edit && <>File imports · {d.fileImports ? 'Allowed' : 'Off'}<br /></>}
+                    {d.gyroChat !== undefined && <>Gyro · {d.gyroChat ? 'Allowed' : 'Off'}<br /></>}
+                    {d.offlineBooks !== undefined && <>Wikipedia · {d.offlineBooks ? 'Allowed' : 'Off'}<br /></>}
+                    {offersBuilder && <>Builder · {d.buildApps ? 'Allowed' : 'Off'}<br /></>}
+                    Note versions · {d.noteVersions ? 'Shared' : 'Private'}
                     <br />
                     Calendar · {d.calendar ? 'Shared' : 'Private'}
                     <br />
@@ -261,6 +278,76 @@ export function Connections({
                       }
                       cancel={() => setReview(undefined)}
                     />
+                  ) : review?.id === d.id &&
+                    review.area === 'fileImports' && d.edit && !d.fileImports ? (
+                    <>
+                      <p>
+                        Allow anyone using {name} to add files to writable Library folders?
+                        Imports use storage on this Home. This does not allow downloading originals.
+                      </p>
+                      <button className="primary" onClick={() =>
+                        request({ op: 'fileImports', id: d.id, enabled: true })
+                      }>Allow imports</button>{' '}
+                      <button onClick={() => setReview(undefined)}>Cancel</button>
+                    </>
+                  ) : review?.id === d.id &&
+                    review.area === 'gyroChat' && d.gyroChat === false ? (
+                    <>
+                      <p>Allow anyone using {name} to read and continue all your personal Gyro conversations and use the active model, including paid cloud requests? Organize permission also lets this device approve Library changes through Gyro.</p>
+                      <button className="primary" onClick={() =>
+                        request({ op: 'gyroChat', id: d.id, enabled: true })
+                      }>Allow Gyro</button>{' '}
+                      <button onClick={() => setReview(undefined)}>Cancel</button>
+                    </>
+                  ) : review?.id === d.id &&
+                    review.area === 'offlineBooks' && d.offlineBooks === false ? (
+                    <>
+                      <p>Allow anyone using {name} to search and read the Wikipedia editions installed on Home?</p>
+                      <button className="primary" onClick={() =>
+                        request({ op: 'offlineBooks', id: d.id, enabled: true })
+                      }>Allow Wikipedia</button>{' '}
+                      <button onClick={() => setReview(undefined)}>Cancel</button>
+                    </>
+                  ) : review?.id === d.id &&
+                    review.area === 'buildApps' && offersBuilder && !d.buildApps ? (
+                    <>
+                      <p>
+                        Allow anyone using {name} to read and edit your personal
+                        app projects, create new ones and add or remove shortcuts
+                        in Apps? Changes affect this Home.
+                      </p>
+                      <button className="primary" onClick={() =>
+                        request({ op: 'buildApps', id: d.id, enabled: true })
+                      }>Allow Builder</button>{' '}
+                      <button onClick={() => setReview(undefined)}>Cancel</button>
+                    </>
+                  ) : review?.id === d.id &&
+                    review.area === 'noteVersions' && !d.noteVersions ? (
+                    <>
+                      <p>
+                        Share all saved note versions with {name}? Earlier text can
+                        include material you’ve removed. Anyone using this phone
+                        can read and copy it.{d.edit && ' They can also save versions and restore earlier text.'}
+                      </p>
+                      <button className="primary" onClick={() =>
+                        request({ op: 'noteVersions', id: d.id, enabled: true })
+                      }>Allow note versions</button>{' '}
+                      <button onClick={() => setReview(undefined)}>Cancel</button>
+                    </>
+                  ) : review?.id === d.id &&
+                    review.area === 'originals' && !d.originals ? (
+                    <>
+                      <p>
+                        Allow {name} to read full photos, PDFs, audio, video and
+                        extracted document text throughout your Library? Anyone
+                        using this phone could keep copies, including embedded
+                        location data. Stopping access won’t erase copies.
+                      </p>
+                      <button className="primary" onClick={() =>
+                        request({ op: 'originals', id: d.id, enabled: true })
+                      }>Allow originals</button>{' '}
+                      <button onClick={() => setReview(undefined)}>Cancel</button>
+                    </>
                   ) : review?.id === d.id &&
                     review.area === 'previews' &&
                     !d.previews ? (
@@ -306,6 +393,52 @@ export function Connections({
                     </>
                   ) : (
                     <>
+                      {d.edit && (d.fileImports ? (
+                        <button onClick={() =>
+                          request({ op: 'fileImports', id: d.id, enabled: false })
+                        }>Turn off imports</button>
+                      ) : (
+                        <button onClick={() => setReview({ id: d.id, area: 'fileImports' })}>
+                          Enable imports
+                        </button>
+                      ))}
+                      {d.gyroChat !== undefined && (d.gyroChat ? (
+                        <button onClick={() => request({ op: 'gyroChat', id: d.id, enabled: false })}>Turn off Gyro</button>
+                      ) : (
+                        <button onClick={() => setReview({ id: d.id, area: 'gyroChat' })}>Share Gyro</button>
+                      ))}
+                      {d.offlineBooks !== undefined && (d.offlineBooks ? (
+                        <button onClick={() => request({ op: 'offlineBooks', id: d.id, enabled: false })}>Turn off Wikipedia</button>
+                      ) : (
+                        <button onClick={() => setReview({ id: d.id, area: 'offlineBooks' })}>Share Wikipedia</button>
+                      ))}
+                      {offersBuilder && (d.buildApps ? (
+                        <button onClick={() =>
+                          request({ op: 'buildApps', id: d.id, enabled: false })
+                        }>Turn off Builder</button>
+                      ) : (
+                        <button onClick={() => setReview({ id: d.id, area: 'buildApps' })}>
+                          Share Builder
+                        </button>
+                      ))}
+                      {d.noteVersions ? (
+                        <button onClick={() =>
+                          request({ op: 'noteVersions', id: d.id, enabled: false })
+                        }>Stop sharing note versions</button>
+                      ) : (
+                        <button onClick={() => setReview({ id: d.id, area: 'noteVersions' })}>
+                          Share note versions
+                        </button>
+                      )}
+                      {d.originals ? (
+                        <button onClick={() =>
+                          request({ op: 'originals', id: d.id, enabled: false })
+                        }>Stop sharing originals</button>
+                      ) : (
+                        <button onClick={() => setReview({ id: d.id, area: 'originals' })}>
+                          Share originals
+                        </button>
+                      )}{' '}
                       {d.previews ? (
                         <button
                           className="primary"
@@ -465,7 +598,7 @@ export function Connections({
                       organize(false);
                     }}
                   />{' '}
-                  Allow new notes and folders, edits and tags
+                  Allow new notes and folders, edits and tags, and changes to Favorites
                 </label>
                 {edit && (
                   <label>
@@ -554,6 +687,7 @@ export async function upload(
   parts: Part[],
   source: 'drop' | 'confirmedVisit' = 'drop',
 ) {
+  if (parts.length > 500) throw Error('Use desktop import for more than 500 files.');
   const files = parts.map(({ path, file }) => ({ path, size: file.size }));
   const head = JSON.stringify({ id, revision, files }) + '\n';
   if (!files.length)
@@ -600,7 +734,7 @@ export async function upload(
     body: new Blob([head, ...parts.map((p) => p.file)]),
   }).catch(() => {
     throw Error(
-      'Home could not confirm the import. Check Files before dropping these items again.',
+      'Home could not confirm the import. Check Files before importing these items again.',
     );
   });
   if (res.status === 401) throw Error(expiredMessage);
@@ -652,7 +786,7 @@ export function Trash({
           dialog.current?.showModal();
         }}
       >
-        Trash
+        <ToolIcon name="trash" label="Trash" />
       </button>
       <dialog
         ref={dialog}

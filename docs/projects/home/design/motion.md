@@ -10,6 +10,21 @@ Home eases into the full camera movement as the interface recedes for idle explo
 
 ## Route motion
 
+### Adding a destination
+
+Resolve the location through Home before exposing its actions. Keep the live scene mounted and change the content in its route host. Name each action once, using the object people see. Use a short label on selection, focus or hover. Never hide consequences, permission scope or recovery behind a glyph.
+
+| Client | Surface | Action |
+| --- | --- | --- |
+| Qt | [RouteLoader](../../../../apps/home-desktop/navigation/RouteLoader.qml) and RouteMotion | [RouteButton](../../../../apps/home-desktop/garden-view/RouteButton.qml) |
+| Web | [changeRoute](../../../../apps/home-web/src/routeMotion.ts) in [navigation](../../../../apps/home-web/src/navigation.ts) | [ToolIcon](../../../../apps/home-web/src/ToolIcon.tsx) inside a native control |
+| iPhone | [RouteMotion](../../../../apps/home-ios/trial/GardenTrial.swift) keyed by page | ToolbarIcon |
+| Android | [RouteMotion](../../../../apps/home-android/trial/RouteMotion.kt) mounted by page | toolbarIcon |
+
+On the web, use `changeRoute` to replace a page. For a live control such as the graph camera, use `useRouteProgress` to interpolate the existing view. The graph must receive a drag immediately, even on the first frame after switching mode. Both paths read `--route-ms` from [route motion](../../../../apps/home-web/src/routeMotion.css) and honor reduced motion.
+
+Keep typing, scrolling, selecting and live refreshes immediate. Hand input to the destination only. Clear private views on revocation. In Qt, use `authorized` for permission changes. A lost connection leaves the local Files recovery screen in charge of Back so the user can reach Retry. Check Back midway through travel, a second visit to the same page, reduced motion and permission loss.
+
 ### Finding your place in the Garden
 
 Start with a readable 3D angle. When someone selects a Crux, keep the orientation, move toward the selection and leave the branch and its way back in view. **Fit** brings the visible neighborhood into frame without changing the selected Crux. On the first switch to 2D, seed the planar layout from the projection. Keep the two simulations independent afterwards. A pearl drag adjusts the visualization only. Preserve the actual placement, selection and navigation history.

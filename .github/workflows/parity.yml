@@ -28,9 +28,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   clients:
-    # macOS 15 defaults to an SDK missing SecIdentityCreate. Use the newer
-    # SDK for ephemeral TLS identities without adding keys to the system.
-    runs-on: macos-26
+    # Use the same Apple silicon host as the preview build. Its default
+    # SDK lacks SecIdentityCreate, so select Xcode 26 for the entire job.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     # This job builds all four clients and the packaged Home runtime.
     # Run 18 reached the former 35-minute limit while compiling native tests.
     timeout-minutes: 90
@@ -49,6 +51,7 @@ jobs:
           python3 -B -m unittest discover -s apps/home-desktop
       - name: Prepare native toolchains
         run: |
+          xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
           swiftc -typecheck apps/home-ios/trial/{VisitRoute,VisitTLS}.swift
           command -v kotlinc || brew install kotlin
@@ -57,6 +60,12 @@ jobs:
           source "$RUNNER_TEMP/sdk/bin/activate"
           python -m pip install aqtinstall==3.3.0 numpy==2.2.6 ninja
           aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
+      - name: Check paired Atlas addresses, history and removal of shortcuts
+        run: |
+          swiftc apps/home-ios/GardenNavigation.swift apps/home-ios/tests/AtlasNavigationCheck.swift -o "$RUNNER_TEMP/ios-atlas"
+          "$RUNNER_TEMP/ios-atlas"
+          kotlinc apps/home-android/GardenNavigation.kt apps/home-android/tests/AtlasNavigationCheck.kt -include-runtime -d "$RUNNER_TEMP/android-atlas.jar"
+          java -jar "$RUNNER_TEMP/android-atlas.jar"
       - name: Check paired light and thermostat receipts without devices
         run: |
           npm run --silent parity -- check --feature household-controls --target ios --level logic --strict
@@ -67,6 +76,12 @@ jobs:
           "$RUNNER_TEMP/ios-review"
           kotlinc apps/home-android/trial/ReviewUpload.kt apps/home-android/tests/ReviewUploadCheck.kt -include-runtime -d "$RUNNER_TEMP/android-review.jar"
           java -jar "$RUNNER_TEMP/android-review.jar"
+      - name: Check offline reader recovery and revocation without devices
+        run: |
+          swiftc apps/home-ios/trial/OfflineReader.swift apps/home-ios/tests/OfflineReaderCheck.swift -o "$RUNNER_TEMP/ios-reader"
+          "$RUNNER_TEMP/ios-reader"
+          kotlinc apps/home-android/trial/OfflineReader.kt apps/home-android/tests/OfflineReaderCheck.kt -include-runtime -d "$RUNNER_TEMP/android-reader.jar"
+          java -jar "$RUNNER_TEMP/android-reader.jar"
       - name: Check paired Calendar count expiry and revocation without devices
         run: |
           swiftc apps/home-ios/trial/CalendarDueCount.swift apps/home-ios/tests/CalendarDueCountCheck.swift -o "$RUNNER_TEMP/ios-count"
@@ -87,6 +102,7 @@ jobs:
         run: |
           export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home)}"
           npm run --silent parity -- check --feature garden-visits --level pair --target 'ios->android'
+          node --test tools/home-runtime/visit-microphone.test.cjs
           node --test tools/home-runtime/peer-mobile.test.cjs
           node apps/home-ios/tests/visit-page-check.mjs
           mkdir "$RUNNER_TEMP/android-visit"
@@ -107,14 +123,19 @@ jobs:
           export HOME_RUNTIME="$HOME_VISIT_KIT/runtime"
           # Paired UI trials need the local iPhone runtime and an accelerated
           # Android emulator. Keep untested directions visible on the dashboard.
+          # Parity exits 1 for the outstanding physical TV visit. Keep its raw
+          # result and require the audit below to check every row on this SHA.
           npm run --silent parity -- check --target desktop --target web --target ios --target android \
-            --json > "$RUNNER_TEMP/parity.json"
+            --json > "$RUNNER_TEMP/parity.json" || test "$?" -eq 1
+      - name: Require current evidence for all automated client checks
+        if: always() && !cancelled()
+        run: npm run parity:baseline -- --automated "$RUNNER_TEMP/parity.json"
       - name: Show evidence by client and level
         if: always()
         run: |
           if test -s "$RUNNER_TEMP/parity.json"; then
             python3 tools/parity/summary.py "$RUNNER_TEMP/parity.json" >> "$GITHUB_STEP_SUMMARY"
-            echo 'Paired phone trials run separately on the Mac test host. See tools/parity/README.md.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Full sign-off requires a controller-only call between two TVs on independent networks. Paired phone trials run separately on the Mac test host. See tools/parity/README.md.' >> "$GITHUB_STEP_SUMMARY"
             npm run --silent parity -- dashboard --report "$RUNNER_TEMP/parity.json" --name "Crux Garden" --out "$RUNNER_TEMP/parity.html"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

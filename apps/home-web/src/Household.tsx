@@ -1,8 +1,9 @@
+import { ToolIcon } from './ToolIcon';
 import { useTimerBell, watchCalendar } from './TimerBell';
 import { CalendarMonth, sameDay } from './CalendarMonth';
 import { GyroRequest } from './GyroRequest';
 import { expiredMessage } from './useHomeRead';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 
 type Entry = {
   id: string;
@@ -333,7 +334,10 @@ type TimerStart = {
   label: string;
 };
 
-export function Household({ token }: { token: string }) {
+export function Household({ token, launcher }: {
+  token: string;
+  launcher?: React.Ref<(target: Area, ask?: boolean) => void>;
+}) {
   const panel = useRef<HTMLDialogElement>(null);
   const [visible, setVisible] = useState(false);
   const [area, show] = useState<Area>('agenda');
@@ -684,7 +688,9 @@ export function Household({ token }: { token: string }) {
     );
     return () => window.clearTimeout(timeout);
   }, [token, visible, area, agenda]);
-  function open(target: Area) {
+  const askOnOpen = useRef(false);
+  function open(target: Area, ask = false) {
+    askOnOpen.current = ask;
     setVisible(true);
     show(target);
     focusMonth.current = false;
@@ -693,6 +699,9 @@ export function Household({ token }: { token: string }) {
     if (!panel.current?.open) panel.current?.showModal();
     void run(target, { op: target === 'agenda' ? 'list' : 'status' });
   }
+  useImperativeHandle(launcher, () => (target, ask) => {
+    if (!pending) open(target, ask);
+  });
   function act(op: string, item: Entry) {
     void run('agenda', {
       op,
@@ -755,15 +764,15 @@ export function Household({ token }: { token: string }) {
         disabled={pending}
         onClick={() => open('agenda')}
       >
-        Calendar
-        <span aria-live="polite">{count ? ' · ' + count + ' due' : ''}</span>
+        <ToolIcon name="calendar" label="Calendar" />
+        <span className="tool-state" aria-live="polite">{count ? ' · ' + count + ' due' : ''}</span>
       </button>
       <button
         className="devices"
         disabled={pending}
         onClick={() => open('lights')}
       >
-        Smart Home
+        <ToolIcon name="smart" label="Smart Home" />
       </button>
       <dialog
         className="connections household"
@@ -914,6 +923,7 @@ export function Household({ token }: { token: string }) {
               )}
               {visible && !pending && agenda && view === 'agenda' && !editing && !timerRetry && (
                 <GyroRequest
+                  askOnOpen={askOnOpen}
                   startTimer={(seconds, label) =>
                     void startTimer({
                       label,
@@ -1201,6 +1211,7 @@ export function Household({ token }: { token: string }) {
                 !pending &&
                 (thermostats.length > 0 || lights.lights.length > 0) && (
                   <GyroRequest
+                    askOnOpen={askOnOpen}
                     devices={thermostats}
                     lamps={lights.lights}
                     label={label}

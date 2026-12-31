@@ -8,7 +8,8 @@ const { chromium } = createRequire(new URL('../../../tools/home-runtime/package.
 const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.CHROMIUM,
-  args: ['--mute-audio', '--disable-background-networking', '--disable-gpu'],
+  // Match the iPhone entry check. Software WebGL can run even without a GPU.
+  args: ['--mute-audio', '--disable-background-networking', '--disable-gpu', '--disable-webgl'],
 });
 try {
   for (const incoming of [false, true]) {

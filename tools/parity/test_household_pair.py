@@ -4,21 +4,48 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import atlas_apps
 from household_pair import calendar_pair, check_calendar, observe, review_result
 
 
 class HouseholdPairTests(unittest.TestCase):
+    @patch('atlas_apps.build_kit', return_value=Path('/kit'))
+    @patch('atlas_apps.run')
+    def test_atlas_keeps_only_the_source_location_and_failure_category(self, run, _kit):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            trial = work / 'trial'
+            trial.mkdir()
+            (trial / 'build.log').write_text('NavigationTests.swift:201:12: error: invitation text')
+            run.side_effect = RuntimeError('private note')
+            with self.assertRaises(RuntimeError) as error:
+                atlas_apps.observe(work, 'ios->desktop')
+            self.assertEqual(str(error.exception),
+                             'ios paired app check failed at PairedTests.swift line 201')
+            run.side_effect = RuntimeError(
+                '  File "/private/android-trial.py", line 745, in connected\nValueError: Expected private title')
+            with self.assertRaises(RuntimeError) as error:
+                atlas_apps.observe(work, 'android->desktop')
+            self.assertEqual(str(error.exception),
+                             'android paired app check failed at android-trial.py line 745 (unexpected screen)')
+
     @patch('household_pair.run')
     def test_previews_require_independent_owner_and_phone_observations(self, run):
         for target in ('android->desktop', 'ios->desktop'):
             def check(output):
                 run.return_value = output
                 return observe(Path('/fresh'), target, kit=Path('/kit'), preview=True)
-            ui = 'FILE_PREVIEW_UI [true,true,true]\n'
-            owner = 'FILE_PREVIEW_OWNER [true,true,true]\n'
-            self.assertEqual(check(ui + owner), {'preview-grant': [True] * 6})
+            ui = 'FILE_PREVIEW_UI [true,true,true,true]\n'
+            owner = 'FILE_PREVIEW_OWNER [true,true,true,true]\n'
+            playback = ui.replace('PREVIEW', 'PLAYBACK') + owner.replace('PREVIEW', 'PLAYBACK')
+            observed = check(ui + owner + playback)
+            self.assertEqual(observed, {'preview-grant': [True] * 6, 'meta-preview': [True] * 4,
+                                        'playback-grant': [True] * 8})
+            self.assertFalse(check(ui + owner + playback.replace('true', 'false', 1))['playback-grant'][0])
             self.assertEqual(run.call_args.kwargs['GARDEN_FILES_PREVIEW_ONLY'], '1')
-            for invalid in [ui, owner, ui + ui + owner, ui + owner.replace('true', '1')]:
+            for invalid in [ui + playback, owner + playback, ui + owner, ui + ui + owner + playback,
+                            ui + owner + playback * 2, ui + owner + playback.replace('true', '1'),
+                            ui + owner.replace('true', '1') + playback]:
                 with self.assertRaises(ValueError):
                     check(invalid)
 
@@ -225,7 +252,7 @@ class HouseholdPairTests(unittest.TestCase):
         directions = {'ios->desktop', 'android->desktop'}
         for name, tests in [
             ('personal-files', {'paired-history'}),
-            ('files-preview', {'preview-grant'}),
+            ('files-preview', {'preview-grant', 'meta-preview', 'playback-grant'}),
             ('files-access', {'withdrawal'}),
             ('lighting', {'paired-surfaces', 'paired-calendar-colors', 'paired-smart-colors'}),
             ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped', 'paired-due', 'paired-count', 'paired-repeated-hour'}),
@@ -347,3 +374,19 @@ class HouseholdPairTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'at android-trial.py line 349') as error:
             observe(work, 'android')
         self.assertNotIn('private draft', str(error.exception))
+
+    @patch('household_pair.run')
+    def test_android_failure_types_are_useful_without_disclosing_contents(self, run):
+        for failure, category in [
+                ('TimeoutError: Android tour deadline reached', 'tour timed out'),
+                ('ValueError: Expected title in personal draft', 'unexpected screen'),
+                ('ValueError: Calendar count did not update in personal draft', 'calendar count did not settle'),
+                ('RuntimeError: personal draft', '')]:
+            run.side_effect = RuntimeError(
+                '  File "/private/android-trial.py", line 815, in connected\n' + failure)
+            with self.assertRaises(RuntimeError) as caught:
+                observe(Path('/fresh'), 'android->desktop', kit=Path('/kit'))
+            suffix = f' ({category})' if category else ''
+            self.assertEqual(str(caught.exception),
+                             'android paired trial failed at android-trial.py line 815'
+                             + suffix + '. Run the native trial locally for diagnostics.')

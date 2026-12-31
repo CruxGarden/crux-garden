@@ -95,6 +95,13 @@
   ],
   "runners": [
     {
+      "feature": "home-account",
+      "level": "ui",
+      "target": "web",
+      "environment": "Private Home browser with disposable backup folders and simulated account responses",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
       "feature": "garden-visits",
       "level": "logic",
       "target": "desktop",
@@ -522,6 +529,27 @@
       ]
     },
     {
+      "feature": "atlas-apps",
+      "level": "ui",
+      "target": "web",
+      "environment": "Two personal Homes and Chromium",
+      "command": ["python3", "-B", "tools/parity/atlas_apps.py"]
+    },
+    {
+      "feature": "atlas-apps",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "SwiftUI paired with a disposable Home",
+      "command": ["python3", "-B", "tools/parity/atlas_apps.py"]
+    },
+    {
+      "feature": "atlas-apps",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Kotlin paired with a disposable Home",
+      "command": ["python3", "-B", "tools/parity/atlas_apps.py"]
+    },
+    {
       "feature": "home-navigation",
       "level": "ui",
       "target": "desktop",
@@ -575,6 +603,20 @@
         "-B",
         "tools/parity/files.py"
       ]
+    },
+    {
+      "feature": "phone-files",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift playback and import models on macOS",
+      "command": ["python3", "-B", "tools/parity/files.py"]
+    },
+    {
+      "feature": "phone-files",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin playback and import models on JVM",
+      "command": ["python3", "-B", "tools/parity/files.py"]
     }
   ]
 }

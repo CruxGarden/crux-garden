@@ -173,7 +173,7 @@ C.Popup {
             if (guideAvailable) return runningName+" is running. Press Guide to return to Home."
             return runningName+" is running. Quit the app to return to Home."
         }
-        if (status==="unmounted") return "No Games folder mounted. Check Library access in Files."
+        if (status==="unmounted") return "No Games folder mounted. Check sharing permissions in Library."
         if (status==="changed") return "Your game list changed. Refresh before continuing."
         if (status==="starting") return "Preparing to open "+labels[client]+". Press Back to cancel."
         if (status==="checking") return "Checking this computer…"
@@ -208,7 +208,7 @@ C.Popup {
             if (client==="kiwix") return "Start Kiwix Serve with a ZIM archive on port 8080, then try again."
             return "Couldn’t find "+labels[client]+" in the usual installation locations."
         }
-        if (status==="opened") return "Switch back to Crux Garden to return here."
+        if (status==="opened") return "Return to Home."
         if (store) return (television ? "Scan with your phone" : "Opens in your browser") +
             "  ·  " + (client==="gog" ? "gog.com" : "gog.com/account")
         if (listing && tvReady && tvGames.count>tvGames.pageSize && tvGames.currentIndex>=0)
@@ -882,9 +882,15 @@ C.Popup {
                 id:header
                 readonly property bool compact:television && width<260
                 width:body.width; height:44
+                RouteBar {
+                    id:route; host:panel.host; role:panel.role
+                    width:Math.max(0,parent.width-closeButton.width-6-(homeButton.visible ? homeButton.width+8 : 0))
+                    visible:!!place && !header.compact && !panel.running && panel.games
+                    onNavigate:id=>host.revealPlace(id,()=>panel.close())
+                }
                 ServiceLabel {
                     anchors.verticalCenter:parent.verticalCenter
-                    visible:!header.compact
+                    visible:!header.compact && !route.visible
                     width:Math.max(0,parent.width-closeButton.width-6-(homeButton.visible ? homeButton.width+8 : 0))
                     font.family:outfitFamily; font.pixelSize:panel.host.sky.eventSize
                     color:panel.host.ink; service:panel.running ? panel.runningClient : panel.games ? "" : panel.client

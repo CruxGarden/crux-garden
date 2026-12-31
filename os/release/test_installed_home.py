@@ -153,7 +153,7 @@ class InstalledPair(unittest.TestCase):
             tv = self.ui["Screen"](Path(scratch), Mock(), controller)
             def check(name, pattern, *args, **kwargs):
                 if name == "Apps":
-                    self.assertRegex("Visit\nfamily", pattern)
+                    self.assertRegex("Connect", pattern)
                     self.assertNotRegex("Home", pattern)
                     self.assertNotRegex("Library", pattern)
                     self.assertNotRegex("Apps", pattern)
@@ -451,7 +451,7 @@ class InstalledHome(unittest.TestCase):
             # Only an actual QEMU boot should print installed milestones to CI.
             with patch.dict(check.__globals__, dict(
                 print=Mock(),
-                cpu="aarch64" if serial else "x86_64", vm=vm, run=Mock(return_value=Mock(stdout=b"")),
+                cpu="aarch64" if serial else "x86_64", kvm=False, vm=vm, run=Mock(return_value=Mock(stdout=b"")),
                 wait_for_screen=verify, screen=Mock(), monitor=Mock(),
                 time=Mock(monotonic=time.monotonic), iso="test.iso", stock=stock, press=keys
             )):
@@ -516,6 +516,53 @@ class InstalledHome(unittest.TestCase):
                 self.assertFalse(thread.is_alive())
                 self.assertNotIn("private fixture", str(output.call_args_list))
                 self.assertEqual(received, [keys for _, keys in prompts])
+
+    def test_installer_shutdown_drains_private_uart_with_one_deadline(self):
+        wait = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["wait_for_shutdown"]
+        for cpu, kvm, budget in (("aarch64", False, 900), ("aarch64", True, 180), ("x86_64", False, 180)):
+            with self.subTest(cpu=cpu, kvm=kvm):
+                proc = Mock()
+                proc.poll.return_value = None
+                proc.wait.return_value = 0
+                port = Mock()
+                port.recv.side_effect = [TimeoutError(), b"private console output", b""]
+                clock = Mock()
+                clock.monotonic.side_effect = [0, 1, 2, 3, 4]
+                with patch.dict(wait.__globals__, dict(cpu=cpu, kvm=kvm, time=clock)), patch("builtins.print") as out:
+                    wait(proc, "Installer", port)
+                self.assertEqual(port.recv.call_count, 3)
+                proc.wait.assert_called_once_with(timeout=budget - 4)
+                self.assertNotIn("private", str(out.call_args_list))
+
+    def test_shutdown_requires_a_clean_exit(self):
+        wait = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["wait_for_shutdown"]
+        with patch.dict(wait.__globals__, dict(cpu="aarch64", kvm=False)):
+            proc = Mock()
+            proc.wait.return_value = 1
+            with self.assertRaisesRegex(RuntimeError, "did not exit cleanly"):
+                wait(proc, "First boot")
+            proc.wait.side_effect = subprocess.TimeoutExpired("qemu", 900)
+            with self.assertRaisesRegex(RuntimeError, "did not power down in time"):
+                wait(proc, "Installer")
+
+    def test_arm_emulation_only_extends_boot_and_install_time(self):
+        install = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["serial_install"]
+        for emulated, boot, copy in ((False, 900, 1800), (True, 1500, 3600)):
+            with self.subTest(emulated=emulated):
+                guest = Mock()
+                guest.recv.side_effect = [
+                    b"Installation Destination", b"1 disk selected; 64 GiB free",
+                    b"Use Free Space", b"Standard Partition", b"Automatic partitioning",
+                    TimeoutError(),
+                ]
+                clock = Mock()
+                clock.monotonic.return_value = 0
+                with patch.dict(install.__globals__, {"time": clock}), \
+                        self.assertRaisesRegex(RuntimeError, "ready to reboot"):
+                    install(guest, emulated=emulated)
+                self.assertEqual([c.args[0] for c in guest.settimeout.call_args_list],
+                                 [boot, 180, 180, 180, 180, copy])
+                self.assertEqual(guest.sendall.call_args.args, (b"b\r",))
 
     def test_arm_installer_stops_at_unexpected_disk(self):
         install = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["serial_install"]

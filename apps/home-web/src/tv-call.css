@@ -140,3 +140,19 @@
   background: var(--rest);
   text-decoration: underline;
 }
+
+/* Expanding Builder keeps call controls and the native visit exit available. */
+.tv-direct .visit-share:has(> .builder-session[data-wide]) > :is(.visit-messages, .visit-recovery) {
+  display: none;
+}
+.tv-direct .visit-share,
+.tv-direct .visit-share .builder-session {
+  min-width: 0;
+}
+.tv-direct .visit-share .builder-copy,
+.tv-direct .visit-share .visit-recovery {
+  margin-block-start: 0.75rem;
+}
+.tv-direct .visit-share .builder-copy[data-review] {
+  flex-basis: 100%;
+}

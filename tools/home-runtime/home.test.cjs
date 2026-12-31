@@ -941,9 +941,36 @@ test('Home is a Garden with durable destinations, Gates, Grafts and marked Growt
     owner.navigate({ v: 1, id: ++id, op, ...args });
   const hello = await send('hello');
   const [root, library, apps] = hello.shortcuts;
-  const files = hello.apps.find((x) => x.role === 'files').id;
+  const files = hello.ids.files;
+  assert.ok(files && files !== library);
+  const alias = async (gardenId) =>
+    (await send('map', {
+      revision: (await get()).revision,
+      address: { cruxId: files, gardenId },
+    })).result.resolved;
+  assert.equal(await alias(apps), library);
+  assert.equal(await alias(root), null);
+  assert.ok(!hello.apps.some((x) => x.id === files || x.role === 'files'));
+  assert.ok(hello.apps.some((x) => x.role === 'migrate'));
+  assert.equal(hello.places.files, undefined);
+  assert.equal(hello.places.home.id, hello.ids.home);
+  assert.deepEqual(
+    Object.keys(hello.places).sort(),
+    Object.keys(hello.ids).filter((key) => key !== 'files').sort(),
+  );
+  for (const [role, place] of Object.entries(hello.places)) {
+    assert.equal(place.id, hello.ids[role]);
+    if (role === 'home') continue;
+    assert.equal(
+      place.parentId,
+      hello.apps.some((x) => x.id === place.id) ? apps : hello.ids.home,
+    );
+    assert.ok(place.title);
+  }
   const page = async (gardenId) => (await send('open', { gardenId })).result;
-  assert.equal((await page(apps)).chain[0].id, root);
+  const catalog = await page(apps);
+  assert.equal(catalog.chain[0].id, root);
+  assert.ok(!catalog.items.some((x) => x.id === files));
   assert.equal((await send('open', { cruxId: files })).result.garden.id, apps);
   const state = await get();
   assert.deepEqual(
@@ -971,17 +998,35 @@ test('Home is a Garden with durable destinations, Gates, Grafts and marked Growt
       (e) => e.src === cruxId && e.dst === snapshotId && e.type === 'growth',
     ),
   );
-  assert.ok(
-    edges.find(
-      (e) => e.src === files && e.dst === library && e.type === 'graft',
-    ),
-  );
+  assert.ok(!nodes.some((n) => n.id === files));
+  assert.ok(!edges.some((e) => e.src === files || e.dst === files));
+  for (const [role, title, parent] of [
+    ['mood', 'Mood', root],
+    ['visit', 'Connect', apps],
+    ['migrate', 'Migrate', apps],
+  ]) {
+    const managed = nodes.find((n) => n.id === hello.ids[role]);
+    assert.equal(managed.title, title);
+    assert.equal(managed.modifiable, false);
+    assert.ok(edges.some((e) => e.src === parent && e.dst === managed.id && e.placement));
+    assert.equal((await send('open', { cruxId: managed.id })).result.role, role);
+  }
+  assert.equal(nodes.filter((n) => n.id === library).length, 1);
   assert.ok(
     edges.find((e) => e.src === library && e.dst === cruxId && e.placement),
   );
   const again = await restart();
   assert.deepEqual(await send('hello', {}, again.home), hello);
   const revision = (await again.get()).revision;
+  const address = { gardenId: library, cruxId, gateId: library, growthId: snapshotId };
+  assert.equal((await send('map', { address, revision }, again.home)).result.resolved, snapshotId);
+  for (const invalid of [
+    { ...address, cruxId: apps },
+    { ...address, growthId: cruxId },
+    { ...address, graftId: snapshotId },
+    { gardenId: library, cruxId: snapshotId },
+  ])
+    assert.equal((await send('map', { address: invalid, revision }, again.home)).result.resolved, null);
   assert.equal(
     (await send('version', { cruxId, snapshotId, revision }, again.home)).result
       .text,
@@ -1622,6 +1667,78 @@ test('Atlas resolves a saved identity after name reuse and denies it outside its
     cruxId: replacement.focus,
   });
   assert.equal(stillThere.teaser, 'New');
+});
+
+test('Atlas accepts a reachable Gate Crux, never an edge ID or an unrelated Crux', async (t) => {
+  const first = await session(t);
+  const library = (await first.get()).items[0].id;
+  const { randomUUID } = require('node:crypto');
+  const [cruxId, gateId, other] = [randomUUID(), randomUUID(), randomUUID()];
+  let edge;
+  const profile = await first.restart(async (db) => {
+    const { home_id: homeId, author_id: authorId } = await db.get(
+      'SELECT home_id,author_id FROM cruxes WHERE id=?',
+      [library],
+    );
+    for (const id of [cruxId, gateId, other])
+      await db.createCrux({
+        homeId, authorId, id, title: 'Same name', slug: id, gardenId: library, kind: 'page',
+      });
+    await db.createDimension({ sourceId: cruxId, targetId: gateId, type: 'gate', homeId });
+    await db.createDimension({ sourceId: other, targetId: cruxId, type: 'graft', homeId });
+    edge = (await db.get("SELECT id FROM dimensions WHERE source_id=? AND type='gate'", [cruxId])).id;
+  });
+  const { revision } = await profile.get();
+  let serial = 0;
+  async function resolve(address) {
+    return (await profile.home.navigate({ v: 1, id: ++serial, op: 'map', address, revision })).result.resolved;
+  }
+  const path = { gardenId: library, cruxId };
+  assert.equal(await resolve(path), cruxId);
+  assert.equal(await resolve({ ...path, gateId }), cruxId);
+  assert.equal(await resolve({ ...path, gateId: library }), cruxId);
+  for (const denied of [other, edge, randomUUID(), ''])
+    assert.equal(await resolve({ ...path, gateId: denied }), null);
+  assert.equal(await resolve({ ...path, gateId, graftId: other }), cruxId);
+  const localPath = '/garden/' + library + '/crux/' + cruxId + '?gate=' + gateId + '&graft=' + other;
+  const response = await fetch(new URL('/api/atlas?place=1&address=' + encodeURIComponent(localPath), profile.url),
+    { headers: profile.headers });
+  assert.equal(response.status, 200);
+  const { place } = await response.json();
+  assert.equal(place.address, localPath);
+  assert.equal(place.exact, true);
+  assert.equal(place.graft, undefined); // A general Graft is not an Apps launch.
+  // All three have the same title. Only the owner knows which direction
+  // the Gate runs, and neither direction of a Graft changes the parent.
+  for (const compact of [0, 1]) {
+    const related = async (from, to) => {
+      const url = new URL('/api/atlas?place=1&compact=' + compact + '&id=' + from, profile.url);
+      const result = await fetch(url, { headers: profile.headers });
+      assert.equal(result.status, 200);
+      const body = await result.json();
+      const item = (compact ? body.items : body.nodes).find(n => n.id === to);
+      assert.ok(item);
+      if (item.linkedAddress) {
+        const follow = new URL('/api/atlas?place=1&id=' + to, profile.url);
+        follow.searchParams.set('address', item.linkedAddress);
+        const opened = await fetch(follow, { headers: profile.headers });
+        assert.equal(opened.status, 200);
+        assert.equal((await opened.json()).place.address, item.linkedAddress);
+      }
+      return item.linkedAddress;
+    };
+    const base = '/garden/' + library + '/crux/';
+    assert.equal(await related(gateId, cruxId), base + cruxId + '?gate=' + gateId);
+    assert.equal(await related(cruxId, gateId), undefined);
+    assert.equal(await related(other, cruxId), base + cruxId + '?graft=' + other);
+    assert.equal(await related(cruxId, other), base + other + '?graft=' + cruxId);
+    assert.equal(await related(library, cruxId), undefined);
+    assert.equal(await related(cruxId, library), undefined);
+  }
+  assert.equal(await resolve({ ...path, graftId: gateId }), null);
+  assert.equal(await resolve({ ...path, gateId, graftId: other, growthId: other }), null);
+  assert.equal(await resolve({ cruxId, gateId }), null);
+  assert.equal(await resolve({ ...path, cruxId: gateId, gateId: cruxId }), null);
 });
 
 test('Atlas inspects one reachable item without opening, mutating or disclosing source paths', async (t) => {
@@ -2723,7 +2840,7 @@ async function phoneSession(
     edit: true,
   });
   const [, host, port, pin, code] = invite.code.split(':');
-  function call(path, token, data, ticket, head = false) {
+  function call(path, token, data, ticket, head = false, range) {
     return new Promise((resolve, reject) => {
       const r = https.request(
         {
@@ -2734,6 +2851,7 @@ async function phoneSession(
           rejectUnauthorized: false,
           agent: false,
           headers: {
+            ...(range ? { Range: range } : {}),
             ...(ticket ? { 'X-Home-History': ticket } : {}),
             Authorization: 'Bearer ' + token,
             'Content-Type': 'application/json',
@@ -2745,7 +2863,7 @@ async function phoneSession(
           res.on('end', () =>
             resolve({
               status: res.statusCode,
-              ...(body ? JSON.parse(body) : {}),
+              ...(range ? { body, range: res.headers['content-range'] } : body ? JSON.parse(body) : {}),
             }),
           );
         },
@@ -2932,6 +3050,11 @@ test('paired Atlas keeps the nearest three authorized folders and no note conten
     if (garden) folders.push({ id, title });
   }
   const read = (key) => call('/api/atlas?compact=1&id=' + key, reader.token);
+  const matches = await call('/api/note-targets?query=Herons', reader.token);
+  assert.equal(matches.status, 200);
+  assert.equal(matches.items[0].id, id);
+  assert.equal(matches.items[0].location, 'Books › Field › Notes');
+  assert.doesNotMatch(JSON.stringify(matches), /Hidden by depth|Private body/);
   const leaf = await read(id);
   assert.equal(leaf.status, 200);
   assert.deepEqual(leaf.detail.ancestors, folders.slice(-3));
@@ -3172,12 +3295,24 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
   await save('restore');
   assert.deepEqual((await read('query=%23dawn')).shelf.ids, [id]);
   assert.deepEqual((await call('/api/trash', owner)).items, []);
+  const reveal = '/api/shelf?view=files&id=' + root + '&reveal=' +
+    encodeURIComponent('/garden/' + root + '/crux/' + id);
+  assert.equal((await call(reveal, token)).shelf?.revealed, id);
+  for (const extra of ['&start=96', '&query=light', '&reveal=x', '?growth=' + id])
+    assert.deepEqual(await call(reveal + extra, token), { status: 400 });
+  for (const extra of ['?gate=' + id, '?growth=' + id])
+    assert.deepEqual(await call(reveal + encodeURIComponent(extra), token), { status: 404 });
+  assert.deepEqual(await call(reveal.replace('id=' + root, 'id=' + id), token), { status: 404 });
   // Revisit the same saved addresses on the revoked device and one that
   // still has access. Denial must carry no details, counts or relationships.
   const addresses = [
+    reveal,
     '/api/atlas?id=' + id,
     '/api/atlas?compact=1&id=' + id,
+    '/api/atlas?place=1&compact=1&address=' +
+      encodeURIComponent('/garden/' + root + '/crux/' + id + '?gate=' + root),
     '/api/shelf?view=files&query=%23dawn',
+    '/api/note-targets?query=First%20light',
   ];
   const revisit = async (credential) => {
     for (const address of addresses) {
@@ -3186,7 +3321,16 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
       if (address.includes('compact=1')) assert.equal(result.items[0].id, id);
       else if (address.startsWith('/api/atlas'))
         assert.equal(result.detail.title, 'First light');
-      else assert.deepEqual(result.shelf.ids, [id]);
+      else if (address.startsWith('/api/note-targets')) {
+        assert.equal(result.items[0].id, id);
+        assert.equal(result.items[0].title, 'First light');
+        assert.equal(result.items[0].kind, 'note');
+        assert.equal(result.items[0].text, undefined);
+      } else if (address === reveal) {
+        assert.equal(result.focus, root);
+        assert.equal(result.shelf.revealed, id);
+        assert.ok(result.shelf.ids.includes(id));
+      } else assert.deepEqual(result.shelf.ids, [id]);
     }
   };
   await revisit(token);
@@ -6188,14 +6332,14 @@ test(
     assert.equal((await next()).atlasBuilding, false);
     const first = (await next()).navigation;
     assert.equal(first.id, 1);
-    // The existing Files link follows the 13,000 membership rows.
-    assert.equal(first.result.window.total, 13001);
+    // Only the 13,000 personal rows belong to this Library.
+    assert.equal(first.result.window.total, 13000);
     assert.equal(first.result.window.ids[0], 'item-1');
     const last = (await next()).navigation;
     assert.equal(last.id, 5);
     assert.deepEqual(last.result.window.ids.slice(-2), [
+      'item-12999',
       'item-13000',
-      ids.files,
     ]);
   },
 );
@@ -6903,6 +7047,14 @@ test('Home vault restores a cloud copy over the account transport and handles qu
         eligible: true,
         windows: [],
       });
+    if (path === '/billing/me')
+      return reply({ plan: { id: 'gardener' }, status: 'active' });
+    if (path === '/home-backups/usage')
+      return reply({
+        planId: 'gardener', planName: 'Gardener', storageBytes: 250, usedBytes: 500,
+        limitBytes: 1000, hardLimitBytes: 2000, publishedBytes: 100,
+        transferBytes: 200, transferLimitBytes: 3000, publishedTransferBytes: 80,
+      });
     if (path === '/home-backups/snapshots') {
       if (method === 'GET')
         return reply({
@@ -6967,6 +7119,7 @@ test('Home vault restores a cloud copy over the account transport and handles qu
   });
   const usage = await call('usage', { revision });
   assert.equal(usage.usage.cloud.storageBytes, 250);
+  assert.deepEqual(usage.usage.subscription, { plan: 'gardener', kind: 'active' });
   assert.equal(usage.usage.ai.plan, 'gardener');
   const args = {
     revision,
@@ -6994,4 +7147,1440 @@ test('Home vault restores a cloud copy over the account transport and handles qu
   assert.equal(signedOut.daily, undefined);
   assert.equal(signedOut.email, undefined);
   await call('backup', args, 400);
+});
+
+test('Builder saves one real Library Crux, preserves its route and reopens the latest source', async (t) => {
+  let profile = await session(t);
+  let seq = 0;
+  const send = (op, options = {}) =>
+    profile.home.navigate({ v: 1, id: ++seq, op, ...options });
+  const command = async (value, revision) =>
+    (await send('builder', { value, revision })).result;
+  const { ids, apps } = await send('hello');
+  assert.ok(
+    apps.some(
+      (a) => a.role === 'builder' && a.parentId === ids.apps && !a.modifiable,
+    ),
+  );
+  assert.equal(apps.at(-1).role, 'visit');
+  const list = await command({ action: 'list' });
+  assert.deepEqual(list.projects, []);
+  const input = {
+    action: 'save',
+    kind: 'quiz',
+    title: 'Builder',
+    body: 'Sky? | Blue | Green',
+  };
+  const saved = await command(input, list.revision);
+  assert.ifError(saved.error);
+  assert.equal(profile.changes(), 1);
+  const { id, parentId } = saved.project;
+  assert.notEqual(id, ids.builder);
+  assert.equal(parentId, ids.library);
+  const address = { cruxId: id, gardenId: ids.library };
+  const { result: detail } = await send('open', address);
+  assert.equal(detail.builder, true);
+  assert.equal(detail.role, undefined);
+  assert.equal(detail.teaser, input.body);
+  assert.equal(
+    (await send('map', { revision: saved.revision, address })).result.resolved,
+    id,
+  );
+  assert.ok((await command(input, list.revision)).error);
+  const edit = { ...input, id, body: 'Ocean? | Blue | Green' };
+  for (const change of [
+    { title: 'Rename' },
+    { kind: 'file' },
+    { id: ids.builder },
+    { id: null },
+  ])
+    assert.ok((await command({ ...edit, ...change }, saved.revision)).error);
+  const edited = await command(edit, saved.revision);
+  assert.ifError(edited.error);
+  assert.equal(edited.project.id, id);
+  assert.equal(profile.changes(), 2);
+  const read = () => command({ action: 'read', id });
+  assert.deepEqual((await read()).project, edited.project);
+  const undone = await profile.home.request({
+    op: 'undo',
+    revision: edited.revision,
+  });
+  assert.ifError(undone.error);
+  assert.deepEqual((await read()).project, saved.project);
+  const fromLibrary = await profile.home.request({
+    op: 'edit',
+    id,
+    revision: undone.revision,
+    value: edit.body,
+  });
+  assert.ifError(fromLibrary.error);
+  profile = await profile.restart();
+  assert.deepEqual((await send('hello')).ids, ids);
+  const reopened = await read();
+  assert.deepEqual(reopened.project, edited.project);
+  const folder = await profile.home.request({
+    op: 'create',
+    revision: reopened.revision,
+    id: ids.library,
+    value: { garden: true, title: 'Games' },
+  });
+  assert.ifError(folder.error);
+  const moved = await profile.home.request({
+    op: 'move',
+    revision: folder.revision,
+    id,
+    expectedParent: ids.library,
+    value: folder.focus,
+  });
+  assert.ifError(moved.error);
+  const relocated = await read();
+  assert.equal(relocated.project.parentId, folder.focus);
+  assert.notEqual(relocated.project.parentId, ids.games);
+  assert.equal(relocated.parentTitle, 'Games');
+  assert.equal(relocated.project.parentTitle, undefined);
+  const trashed = await profile.home.request({
+    op: 'trash',
+    revision: moved.revision,
+    id: folder.focus,
+    value: true,
+  });
+  assert.ifError(trashed.error);
+  assert.ok((await read()).error);
+  assert.ok((await command(edit, trashed.revision)).error);
+  assert.deepEqual((await command({ action: 'list' })).projects, []);
+  const other = await session(t);
+  assert.ok(
+    (
+      await other.home.navigate({
+        v: 1,
+        id: 1,
+        op: 'builder',
+        value: { action: 'read', id },
+      })
+    ).result.error,
+  );
+});
+
+test('Builder validates sources, keeps data inert and pages through recent projects without reading bodies', async (t) => {
+  const first = await session(t);
+  let serial = 0;
+  const command = async (value, fields = {}) =>
+    (
+      await first.home.navigate({
+        v: 1,
+        id: ++serial,
+        op: 'builder',
+        value,
+        ...fields,
+      })
+    ).result;
+  const list = (offset) => command({ action: 'list', offset });
+  let { revision } = await list();
+  const save = (kind, body, fields) =>
+    command(
+      { action: 'save', kind, title: 'Home', body },
+      { revision, ...fields },
+    );
+  const art = Array(16).fill('0123456701234567').join('\n');
+  const music = Array(8).fill('0000000000000000').join('\n');
+  for (const [kind, body] of [
+    ['file', '  '],
+    ['file', 'f\0x'],
+    ['file', 'a'.repeat(12001)],
+    ['file', '\ud800'],
+    ['exe', 'run'],
+    ['quiz', 'one | two'],
+    ['quiz', 'one | two | Two '],
+    ['quiz', 'one | | three'],
+    ['quiz', ' | two | three'],
+    ['quiz', 'one|2|3|4|5|6|7|8'],
+    ['quiz', 'one|2|3\n'.repeat(51)],
+    ['art', art.slice(1)],
+    ['art', art.replace('1', '9')],
+    ['music', music + '\n0'],
+    ['music', music.replace('0', '2')],
+    ['music', music.replace(/^0/gm, '1')],
+  ])
+    assert.ok((await save(kind, body)).error);
+  assert.ok((await list(-1)).error);
+  assert.equal(
+    (await save('file', 'test', { browser: true })).status,
+    'unavailable',
+  );
+  assert.deepEqual((await list()).projects, []);
+  assert.equal(first.changes(), 0);
+  const emitted = [];
+  for (const [kind, body] of [
+    ['quiz', 'One|2|3|4|5|6|7\r\nTwo|Yes|No'],
+    ['website', '<script>throw Error()</script>'],
+    ['art', art],
+    ['music', music],
+    ['music', music.replace('0', '1')],
+    ...Array.from({ length: 13 }, (_, i) => ['file', 'File ' + i]),
+  ]) {
+    const result = await save(kind, body);
+    assert.ifError(result.error);
+    assert.equal(result.project.kind, kind);
+    const { id } = result.project;
+    assert.equal((await command({ action: 'read', id })).project.body, body);
+    emitted.unshift(id);
+    revision = result.revision;
+  }
+  const page1 = await list(0),
+    page2 = await list(page1.next);
+  assert.equal(page1.next, 16);
+  assert.equal(page2.next, undefined);
+  const projects = [...page1.projects, ...page2.projects];
+  assert.ok(projects.every((p) => !Object.hasOwn(p, 'body')));
+  assert.deepEqual(
+    projects.map((p) => p.id),
+    emitted,
+  );
+});
+
+test('Builder upgrades existing Homes without adopting personal namesakes or changing other routes', async (t) => {
+  const first = await session(t);
+  const { ids } = await first.home.navigate({ v: 1, op: 'hello', id: 1 });
+  const { revision } = await first.get();
+  const note = await first.home.request({
+    op: 'create',
+    id: ids.library,
+    revision,
+    value: { title: 'Builder', description: 'My original', builder: 'quiz' },
+  });
+  assert.ifError(note.error);
+  const ready = await first.restart(async (db) => {
+    const key = 'home:destinations:1';
+    const plan = JSON.parse(
+      (await db.listSettings()).find((entry) => entry.key === key).value,
+    );
+    await db.run('DELETE FROM dimensions WHERE source_id=? OR target_id=?', [
+      ids.builder,
+      ids.builder,
+    ]);
+    await db.run('DELETE FROM cruxes WHERE id=?', [ids.builder]);
+    delete plan.ids.builder;
+    await db.putSetting(key, JSON.stringify(plan));
+  });
+  const next = await ready.home.navigate({ v: 1, op: 'hello', id: 1 });
+  assert.notEqual(next.ids.builder, note.focus);
+  assert.deepEqual(next.ids, { ...ids, builder: next.ids.builder });
+  assert.equal(next.apps.filter((a) => a.role === 'builder').length, 1);
+  const { result } = await ready.home.navigate({
+    v: 1,
+    op: 'builder',
+    id: 2,
+    value: { action: 'read', id: note.focus },
+  });
+  assert.equal(result.project.kind, 'file');
+  assert.equal(result.project.body, 'My original');
+  const restarted = await ready.restart();
+  assert.deepEqual(
+    (await restarted.home.navigate({ v: 1, op: 'hello', id: 1 })).ids,
+    next.ids,
+  );
+});
+
+test('Builder reads and edits a single project in a paged Library', async (t) => {
+  const first = await session(t);
+  const { ids } = await first.home.navigate({ v: 1, id: 1, op: 'hello' });
+  const { home } = await first.restart(async (db) => {
+    await db.run(
+      `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10001)
+       INSERT INTO cruxes(id,slug,title,kind,author_id,home_id,meta,created,updated)
+       SELECT 'seed-'||i,'seed-'||i,'Page '||i,'page',author_id,home_id,'{}',created,updated
+       FROM n CROSS JOIN cruxes WHERE id=?`,
+      [ids.library],
+    );
+    await db.run(
+      `INSERT INTO dimensions(id,source_id,target_id,type,kind,author_id,home_id,created,updated)
+       SELECT 'edge-'||id,?,id,'garden','membership',author_id,home_id,created,updated
+       FROM cruxes WHERE id LIKE 'seed-%'`,
+      [ids.library],
+    );
+  });
+  let serial = 1;
+  const send = async (value, revision) =>
+    (
+      await home.navigate({
+        v: 1,
+        id: ++serial,
+        op: 'builder',
+        value,
+        revision,
+      })
+    ).result;
+  const { revision } = await send({ action: 'list' });
+  const draft = {
+    action: 'save',
+    title: 'Landing',
+    kind: 'website',
+    body: 'First',
+  };
+  const created = await send(draft, revision);
+  assert.ifError(created.error);
+  const id = created.project.id;
+  const updated = await send(
+    { ...draft, id, body: 'Second' },
+    created.revision,
+  );
+  assert.ifError(updated.error);
+  assert.equal(updated.project.id, id);
+  assert.equal((await send({ action: 'read', id })).project.body, 'Second');
+  assert.deepEqual((await send({ action: 'list' })).projects, [
+    { id, parentId: ids.library, title: 'Landing', kind: 'website' },
+  ]);
+});
+
+test('Builder Jam bridges only one consenting owner tab to one native session, without saving', async (t) => {
+  const profile = await session(t);
+  const { randomUUID } = require('node:crypto');
+  const origin = profile.url.origin;
+  const web = (frame, headers = {}, path = '/api/jam') =>
+    fetch(origin + path, {
+      method: 'POST',
+      headers: { ...profile.headers, origin, ...headers },
+      body: JSON.stringify(frame),
+    });
+  let serial = 1;
+  const native = async (value, fields = {}) =>
+    (
+      await profile.home.navigate({
+        v: 1,
+        id: ++serial,
+        op: 'jam',
+        value,
+        ...fields,
+      })
+    ).result;
+  const grid = Array(8).fill('0000000000000000').join('\n');
+  const visit = {
+    action: 'join',
+    bridgeId: randomUUID(),
+    voice: 'bell',
+    body: grid.replace('0', '1'),
+    beatEpoch: Date.now(),
+  };
+  const qt = { action: 'join', bridgeId: randomUUID(), voice: 1, body: grid };
+  const ended = { active: false, ended: true };
+  assert.equal(
+    (await web(visit, { Authorization: 'Bearer bogus' })).status,
+    401,
+  );
+  assert.equal(
+    (await web(visit, { origin: 'https://wrong.invalid' })).status,
+    403,
+  );
+  assert.equal((await web(visit, {}, '/api/jam?q=1')).status, 400);
+  assert.equal((await web({ ...visit, body: '0'.repeat(1025) })).status, 413);
+  for (const invalid of [
+    { voice: 1 },
+    { voice: 'unknown' },
+    { body: grid.replace(/^0/gm, '1') },
+    { body: grid + '\n' },
+    { beatEpoch: 0 },
+    { bridgeId: randomUUID() + '!' },
+    { filename: 'hidden.txt' },
+    { action: 'list' },
+  ])
+    assert.equal((await web({ ...visit, ...invalid })).status, 400);
+  assert.deepEqual(await native(qt, { browser: true }), ended);
+  assert.deepEqual(await native({ ...qt, voice: 3 }), ended);
+  assert.deepEqual(await native({ ...qt, body: '0' }), ended);
+  assert.deepEqual(await (await web(visit)).json(), { active: false });
+  assert.deepEqual(await native(qt), {
+    active: true,
+    peerBody: visit.body,
+    peerVoice: 2,
+    beatEpoch: visit.beatEpoch,
+  });
+  const second = randomUUID();
+  for (const action of ['join', 'poll', 'leave']) {
+    const attempt = { action, bridgeId: second };
+    assert.deepEqual(
+      await (
+        await web(action === 'leave' ? attempt : { ...visit, ...attempt })
+      ).json(),
+      ended,
+    );
+    assert.deepEqual(
+      await native(action === 'leave' ? attempt : { ...qt, ...attempt }),
+      ended,
+    );
+  }
+  assert.deepEqual(
+    await (
+      await web({ ...visit, action: 'poll', voice: 'soft', body: grid })
+    ).json(),
+    {
+      active: true,
+      peerBody: grid,
+      peerVoice: 'pluck',
+    },
+  );
+  assert.deepEqual(await native({ ...qt, action: 'poll', body: visit.body }), {
+    active: true,
+    peerBody: grid,
+    peerVoice: 0,
+    beatEpoch: visit.beatEpoch,
+  });
+  assert.deepEqual(
+    await (await web({ action: 'leave', bridgeId: visit.bridgeId })).json(),
+    ended,
+  );
+  assert.deepEqual(await native({ ...qt, action: 'poll' }), ended);
+  assert.deepEqual(await native({ ...qt, bridgeId: second }), {
+    active: false,
+  });
+  assert.equal(
+    (await (await web({ ...visit, bridgeId: randomUUID() })).json()).active,
+    true,
+  );
+  assert.deepEqual(await native({ action: 'leave', bridgeId: second }), ended);
+  assert.equal(profile.changes(), 0);
+  const device = await session(t, { device: true });
+  assert.equal(
+    (
+      await fetch(device.url.origin + '/api/jam', {
+        method: 'POST',
+        headers: { ...device.headers, origin: device.url.origin },
+        body: JSON.stringify(visit),
+      })
+    ).status,
+    403,
+  );
+  assert.deepEqual(
+    (await device.home.navigate({ v: 1, id: 1, op: 'jam', value: qt })).result,
+    ended,
+  );
+});
+
+test('Builder Jam stops both lanes after a silent endpoint and cannot resume by polling', () => {
+  const {
+    createJam,
+  } = require('../../apps/home-desktop/garden-view/builder-jam.cjs');
+  const { randomUUID } = require('node:crypto');
+  let now = 0;
+  const jam = createJam(() => now);
+  const body = Array(8).fill('0000000000000000').join('\n');
+  const web = {
+    action: 'join',
+    body,
+    beatEpoch: Date.now(),
+    voice: 'soft',
+    bridgeId: randomUUID(),
+  };
+  const qt = { action: 'join', body, voice: 0, bridgeId: randomUUID() };
+  assert.equal(jam.native(qt).active, false);
+  assert.equal(jam.web(web).active, true);
+  now = 7999;
+  assert.equal(jam.web({ ...web, action: 'poll' }).active, true);
+  now = 8000;
+  assert.equal(jam.web({ ...web, action: 'poll' }).ended, true);
+  assert.equal(jam.native({ ...qt, action: 'poll' }).ended, true);
+  jam.close();
+});
+
+test('Connect saves an explicitly confirmed local copy and cannot target an existing project', async (t) => {
+  const profile = await session(t);
+  const { home, url, headers } = profile;
+  const request = (frame, extra = {}, target = profile) =>
+    fetch(target.url.origin + '/api/builder-project', {
+      method: 'POST',
+      headers: { ...target.headers, origin: target.url.origin, ...extra },
+      body: JSON.stringify(frame),
+    });
+  const body = Array(8).fill('0000000000000000').join('\n');
+  const tune = {
+    action: 'save',
+    kind: 'music',
+    title: 'Vibe',
+    body,
+    voice: 'bell',
+    confirm: true,
+  };
+  assert.equal(
+    (await request(tune, { Authorization: 'Bearer none' })).status,
+    401,
+  );
+  assert.equal(
+    (await request(tune, { origin: 'https://wrong.invalid' })).status,
+    403,
+  );
+  assert.equal(
+    (await request(tune, { 'Content-Type': 'text/plain' })).status,
+    415,
+  );
+  assert.equal(
+    (await request(tune, {}, await session(t, { device: true }))).status,
+    403,
+  );
+  assert.equal(
+    (await fetch(url.origin + '/api/builder-project', { headers })).status,
+    403,
+  );
+  assert.equal(
+    (await request({ ...tune, body: 'a'.repeat(82000) })).status,
+    413,
+  );
+  for (const invalid of [
+    { action: 'read' },
+    { action: 'poll' },
+    { confirm: false },
+    { confirm: undefined },
+    { confirm: 'true' },
+    { id: null },
+    { fromConnect: false },
+    { title: 'Report\u202Etxt' },
+    { parentId: 'elsewhere' },
+    { title: '   ' },
+    { title: 'a'.repeat(121) },
+    { voice: 2 },
+    { voice: 'unknown' },
+    { voice: undefined },
+    { body: 'instrument: pluck\n' + body },
+    { kind: 'file' },
+    { kind: 'script', voice: undefined },
+    { kind: 'quiz', voice: undefined },
+    { kind: 'art', voice: undefined },
+    { kind: 'website', voice: undefined, body: 'a'.repeat(12001) },
+  ])
+    assert.equal((await request({ ...tune, ...invalid })).status, 400);
+  assert.equal(profile.changes(), 0);
+  let serial = 1;
+  const { ids } = await home.navigate({ v: 1, id: ++serial, op: 'hello' });
+  const read = async (id) =>
+    (
+      await home.navigate({
+        v: 1,
+        id: ++serial,
+        op: 'builder',
+        value: { action: 'read', id },
+      })
+    ).result.project;
+  const outputs = new Set();
+  for (const input of [
+    tune,
+    { kind: 'file', body: 'hello world' },
+    { kind: 'website', body: '🌸'.repeat(6000) },
+    { kind: 'quiz', body: 'What? | This | That' },
+    { kind: 'art', body: Array(16).fill('0123456701234567').join('\n') },
+    tune,
+  ]) {
+    const packet = {
+      action: 'save',
+      title: tune.title,
+      confirm: true,
+      ...input,
+    };
+    const response = await request(packet);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    const { id } = result;
+    assert.deepEqual(result, { id, parentId: ids.library });
+    assert.ok(id && !outputs.has(id));
+    outputs.add(id);
+    assert.equal((await request({ ...packet, id })).status, 400);
+    const project = await read(id);
+    assert.deepEqual(project, {
+      ...result,
+      fromConnect: true,
+      title: packet.title,
+      kind: packet.kind,
+      body: packet.body,
+      ...(packet.kind === 'music' && { voice: 2 }),
+    });
+  }
+  assert.equal(profile.changes(), outputs.size);
+  const id = outputs.values().next().value;
+  const { result } = await home.navigate({
+    v: 1, id: ++serial, op: 'builder', value: { action: 'read', id },
+  });
+  const edited = await home.navigate({
+    v: 1, id: ++serial, op: 'builder', revision: result.revision,
+    value: { action: 'save', id, kind: 'music', title: tune.title, voice: 1, body },
+  });
+  assert.equal(edited.result.project.fromConnect, true);
+  const reopened = await profile.restart();
+  const saved = await reopened.home.navigate({
+    v: 1, id: ++serial, op: 'builder', value: { action: 'read', id },
+  });
+  assert.equal(saved.result.project.fromConnect, true);
+  assert.equal(saved.result.project.voice, 1);
+});
+
+test('Builder stores music instrument with the grid across edit, undo, restart and Growth restore', async (t) => {
+  let profile = await session(t);
+  let serial = 0;
+  const send = async (op, fields = {}) =>
+    (await profile.home.navigate({ v: 1, id: ++serial, op, ...fields })).result;
+  const body = Array(8).fill('0000000000000000').join('\n');
+  const save = (revision, fields) =>
+    send('builder', {
+      revision,
+      value: {
+        action: 'save',
+        kind: 'music',
+        title: 'Bell',
+        body,
+        ...fields,
+      },
+    });
+  const { revision } = await send('builder', { value: { action: 'list' } });
+  const created = await save(revision, {});
+  const { id } = created.project;
+  assert.equal(created.project.voice, 0);
+  assert.equal(created.project.fromConnect, undefined);
+  const read = () => send('builder', { value: { action: 'read', id } });
+  const pluck = await save(created.revision, { id, voice: 1 });
+  assert.equal(pluck.project.voice, 1);
+  assert.equal(pluck.project.body, body);
+  assert.equal(
+    (await send('open', { cruxId: id })).teaser,
+    'instrument: pluck\n' + body,
+  );
+  const { snapshotId } = await send('mark', {
+    cruxId: id,
+    title: 'Plucked',
+    revision: pluck.revision,
+  });
+  assert.ok(snapshotId);
+  const bell = await save(pluck.revision, { id, voice: 2 });
+  assert.equal((await read()).project.voice, 2);
+  const undo = await profile.home.request({
+    op: 'undo',
+    revision: bell.revision,
+  });
+  assert.ifError(undo.error);
+  assert.deepEqual((await read()).project, pluck.project);
+  assert.ok((await save(undo.revision, { id, voice: 3 })).error);
+  assert.ok((await save(undo.revision, { id, voice: 'bell' })).error);
+  assert.ifError((await save(undo.revision, { id, voice: 2 })).error);
+  profile = await profile.restart();
+  const latest = await read();
+  assert.deepEqual(latest.project, bell.project);
+  const restored = await send('restoreVersion', {
+    cruxId: id,
+    snapshotId,
+    revision: latest.revision,
+  });
+  assert.equal(restored.id, id);
+  assert.deepEqual((await read()).project, pluck.project);
+});
+
+async function atlasVisit(profile) {
+  const { home, headers, url } = profile;
+  let seq = 0;
+  const go = (op, extra) => home.navigate({ v: 1, id: ++seq, op, ...extra });
+  const { ids } = await go('hello');
+  const builder = async (value, revision) =>
+    (await go('builder', { value, revision })).result;
+  const revision = async () => (await builder({ action: 'list' })).revision;
+  const post = (frame, extra) =>
+    fetch(url.origin + '/api/builder-project', {
+      method: 'POST',
+      headers: { ...headers, origin: url.origin, ...extra },
+      body: JSON.stringify(frame),
+    });
+  const create = async (extra = {}) => {
+    const result = await builder(
+      {
+        action: 'save',
+        kind: 'file',
+        title: 'Ideas',
+        body: 'A new start',
+        ...extra,
+      },
+      await revision(),
+    );
+    assert.ifError(result.error);
+    return result.project;
+  };
+  const invite = async (id) => {
+    const { inviteId, error } = await builder(
+      { action: 'invite', id },
+      await revision(),
+    );
+    assert.ifError(error);
+    assert.match(inviteId, /^[0-9a-f-]{36}$/);
+    return { action: 'claim', inviteId };
+  };
+  const claim = async (id) => {
+    const response = await post(await invite(id));
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const read = async (id) => (await builder({ action: 'read', id })).project;
+  return { ids, go, builder, revision, post, create, invite, claim, read };
+}
+
+test('Atlas project saves in the selected Library folder and returns to its address after a visit', async (t) => {
+  const profile = await session(t);
+  const { ids, revision, builder, create, go, claim, post, read } =
+    await atlasVisit(profile);
+  const folder = await profile.home.request({
+    op: 'create',
+    revision: await revision(),
+    id: ids.library,
+    value: { garden: true, title: 'Sketchbook' },
+  });
+  assert.ifError(folder.error);
+  const parentId = folder.focus;
+  const project = await create({ parentId });
+  assert.equal(project.parentId, parentId);
+  for (const parent of [ids.home, ids.apps, project.id, null, 'absent']) {
+    const denied = await builder(
+      {
+        action: 'save',
+        kind: 'file',
+        title: 'No',
+        body: 'No',
+        parentId: parent,
+      },
+      await revision(),
+    );
+    assert.ok(denied.error);
+  }
+  const { id } = project;
+  const address = { cruxId: id, gardenId: parentId };
+  assert.equal((await go('open', address)).result.builder, true);
+  const visit = await claim(id);
+  assert.deepEqual(visit.project, {
+    title: 'Ideas',
+    kind: 'file',
+    body: 'A new start',
+  });
+  assert.deepEqual(Object.keys(visit).sort(), ['grant', 'project']);
+  const other = await create();
+  const prior = profile.changes();
+  const update = {
+    action: 'update',
+    grant: visit.grant,
+    body: 'One 🌱 Two',
+    confirm: true,
+  };
+  assert.deepEqual(await (await post(update)).json(), { saved: true });
+  assert.equal(profile.changes(), prior + 1);
+  assert.deepEqual(await read(id), { ...project, body: update.body });
+  assert.deepEqual(await read(other.id), other);
+  assert.equal((await go('open', address)).result.teaser, update.body);
+  assert.equal((await post(update)).status, 200);
+  assert.equal(profile.changes(), prior + 1);
+  assert.equal((await post({ ...update, body: 'Both here' })).status, 200);
+  const restart = await atlasVisit(await profile.restart());
+  assert.equal((await restart.post(update)).status, 409);
+  assert.deepEqual(await restart.read(id), { ...project, body: 'Both here' });
+  assert.equal((await restart.go('open', address)).result.teaser, 'Both here');
+});
+
+test('Atlas invitation is one-use, local, owner-confirmed and scoped to one project', async (t) => {
+  const profile = await session(t);
+  const { create, invite, builder, revision, post, read, go } =
+    await atlasVisit(profile);
+  const { id } = await create({ kind: 'quiz', body: 'Sky? | Blue | Green' });
+  const action = { action: 'invite', id };
+  assert.ok((await builder(action, 'stale')).error);
+  assert.ok(
+    (
+      await go('builder', {
+        browser: true,
+        value: action,
+        revision: await revision(),
+      })
+    ).result.error,
+  );
+  const stale = await invite(id);
+  const frame = await invite(id);
+  assert.equal((await post(stale)).status, 409);
+  assert.equal(
+    (await post(frame, { origin: 'https://unrelated.invalid' })).status,
+    403,
+  );
+  assert.equal(
+    (await post(frame, { Authorization: 'Bearer none' })).status,
+    401,
+  );
+  const second = await atlasVisit(await session(t));
+  assert.equal((await second.post(frame)).status, 409);
+  assert.equal((await post({ ...frame, id })).status, 400);
+  const attempts = await Promise.all([post(frame), post(frame)]);
+  assert.deepEqual(attempts.map((a) => a.status).sort(), [200, 409]);
+  const { grant } = await attempts.find((a) => a.ok).json();
+  assert.notEqual(frame.inviteId, grant);
+  assert.equal((await post({ action: 'claim', inviteId: grant })).status, 409);
+  const save = {
+    action: 'update',
+    grant,
+    body: 'Sky? | Pink | Green',
+    confirm: true,
+  };
+  for (const bad of [
+    { id },
+    { parentId: id },
+    { kind: 'file' },
+    { title: 'Other' },
+    { voice: 'bell' },
+    { body: 'not a quiz' },
+    { confirm: false },
+    { confirm: 1 },
+    { confirm: undefined },
+  ]) {
+    assert.equal((await post({ ...save, ...bad })).status, 400);
+  }
+  assert.equal((await second.post(save)).status, 409);
+  assert.equal(profile.changes(), 1);
+  assert.equal((await post(save)).status, 200);
+  const release = { action: 'release', grant };
+  assert.equal((await post(release)).status, 200);
+  assert.equal((await post({ ...save, body: 'Late? | Yes | No' })).status, 409);
+  assert.equal((await read(id)).body, save.body);
+  assert.equal(profile.changes(), 2);
+});
+
+test('Atlas invitation keeps local links and folder identities on the owner', async (t) => {
+  const { ids, builder, create, read, revision, claim, post } = await atlasVisit(await session(t));
+  const target = await create();
+  const path = '/garden/' + ids.library + '/crux/' + target.id;
+  for (const seed of [
+    { body: 'Notes\n[[' + path + '?gate=' + ids.library + ']]' },
+    { kind: 'app', body: '# First page\n= Score\n' + path },
+    { title: '/garden/' + ids.home },
+    { kind: 'website', body: 'Address ' + encodeURIComponent(path) },
+  ]) {
+    const original = await create(seed);
+    const result = await builder({ action: 'invite', id: original.id }, await revision());
+    assert.equal(result.error, 'Remove private links before sharing.');
+    assert.equal(result.inviteId, undefined);
+    assert.deepEqual(await read(original.id), original);
+  }
+  const original = await create({ body: 'See /garden/flowers' });
+  const { grant } = await claim(original.id);
+  const update = { action: 'update', confirm: true, grant, body: '[[' + path + ']]' };
+  assert.equal((await post(update)).status, 400);
+  const copy = { action: 'save', confirm: true, kind: 'file', title: 'Guest copy', body: update.body };
+  assert.equal((await post(copy)).status, 400);
+  assert.deepEqual(await read(original.id), original);
+  assert.equal((await post({ ...update, body: 'Safe text' })).status, 200);
+});
+
+test('Atlas invitation will not expose or overwrite a project after a local change', async (t) => {
+  const profile = await session(t);
+  const { create, invite, claim, revision, post, read } =
+    await atlasVisit(profile);
+  const { id } = await create();
+  const { grant } = await claim(id);
+  const pending = await invite(id);
+  const changed = await profile.home.request({
+    op: 'edit',
+    id,
+    revision: await revision(),
+    value: 'Local only',
+  });
+  assert.ifError(changed.error);
+  assert.equal((await post(pending)).status, 409);
+  assert.equal(
+    (await post({ action: 'update', grant, confirm: true, body: 'Old visit' }))
+      .status,
+    409,
+  );
+  assert.equal((await read(id)).body, 'Local only');
+  const old = await invite(id);
+  const removed = await profile.home.request({
+    op: 'trash',
+    id,
+    revision: await revision(),
+  });
+  assert.ifError(removed.error);
+  assert.equal((await post(old)).status, 409);
+});
+
+test('Atlas invitation keeps music notes and instrument together', async (t) => {
+  const { create, claim, post, read } = await atlasVisit(await session(t));
+  const body = Array(8).fill('0000000000000000').join('\n');
+  const { id } = await create({ kind: 'music', voice: 2, body });
+  const { project, grant } = await claim(id);
+  assert.deepEqual(project, {
+    title: 'Ideas',
+    kind: 'music',
+    voice: 'bell',
+    body,
+  });
+  const save = {
+    action: 'update',
+    grant,
+    body: '1' + body.slice(1),
+    confirm: true,
+  };
+  assert.equal((await post(save)).status, 400);
+  assert.equal((await post({ ...save, voice: 'pluck' })).status, 200);
+  const updated = await read(id);
+  assert.equal(updated.voice, 1);
+  assert.equal(updated.body, save.body);
+});
+
+test('Atlas invitation expires before claim and after use, and stops on Home shutdown', async (t) => {
+  const {
+    projectVisits,
+  } = require('../../apps/home-desktop/garden-view/builder-visit.cjs');
+  const project = {
+    id: 'only',
+    parentId: 'library',
+    kind: 'file',
+    title: 'Draft',
+    body: 'before',
+  };
+  const owner = {
+    currentRevision: () => 'current',
+    navigate: async (packet) => {
+      assert.equal(packet.value.action, 'read');
+      return { result: { project } };
+    },
+  };
+  let now = 0;
+  const visits = projectVisits(
+    owner,
+    () => assert.fail('No edits expected'),
+    () => now,
+  );
+  t.after(() => visits.close());
+  const invite = async () => ({
+    action: 'claim',
+    inviteId: (
+      await visits.invite({
+        op: 'builder',
+        v: 1,
+        id: 1,
+        value: { action: 'invite', id: 'only' },
+        revision: 'current',
+      })
+    ).inviteId,
+  });
+  const first = await invite();
+  now += 15 * 60_000;
+  assert.equal((await visits.web(first)).status, 409);
+  const claim = await visits.web(await invite());
+  assert.equal(claim.status, 200);
+  now += 240 * 60_000;
+  assert.equal(
+    (
+      await visits.web({
+        action: 'update',
+        grant: claim.result.grant,
+        confirm: true,
+        body: 'late',
+      })
+    ).status,
+    409,
+  );
+  const fresh = await invite();
+  visits.close();
+  assert.equal((await visits.web(fresh)).status, 409);
+});
+
+test('Competing Atlas visits cannot overwrite one another, even on simultaneous saves', async (t) => {
+  const profile = await session(t);
+  const { create, claim, post, read } = await atlasVisit(profile);
+  const { id } = await create();
+  const tabs = [await claim(id), await claim(id)];
+  const results = await Promise.all(
+    tabs.map(({ grant }, i) =>
+      post({ action: 'update', grant, confirm: true, body: 'Tab ' + i }),
+    ),
+  );
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  assert.equal((await read(id)).body, 'Tab ' + results.findIndex((r) => r.ok));
+  assert.equal(profile.changes(), 2);
+});
+
+test('Builder app Grafts launch one live Library Crux and survive a restart', async (t) => {
+  let profile = await session(t);
+  let seq = 0;
+  const send = (op, options = {}) =>
+    profile.home.navigate({ v: 1, id: ++seq, op, ...options });
+  const command = async (value, revision) =>
+    (await send('builder', { value, revision })).result;
+  const { ids } = await send('hello');
+  const shelf = async () => (await send('open', { gardenId: ids.apps })).result.builderApps;
+  const list = await command({ action: 'list' });
+  const input = { action: 'save', kind: 'app', title: 'Scores', body: '# Round\n= Teams' };
+  assert.ok((await command({ ...input, body: '# Game\n> Unknown' }, list.revision)).error);
+  const saved = await command(input, list.revision);
+  assert.ifError(saved.error);
+  const { id, parentId, pinned } = saved.project;
+  assert.equal(parentId, ids.library);
+  assert.equal(pinned, false);
+  const launch = () => command({ action: 'launch', id });
+  const add = { action: 'addToApps', id };
+  const remove = { action: 'removeFromApps', id };
+  assert.ok((await launch()).error);
+  assert.ok((await command(add, list.revision)).error);
+  assert.ok((await command({ ...add, id: ids.builder }, saved.revision)).error);
+  assert.deepEqual(await shelf(), []);
+  const added = await command(add, saved.revision);
+  assert.ifError(added.error);
+  assert.equal(added.project.pinned, true);
+  assert.equal(added.linksChanged, true);
+  assert.notEqual(added.revision, saved.revision);
+  const retry = await command(add, added.revision);
+  assert.equal(retry.revision, added.revision);
+  assert.equal(retry.linksChanged, undefined);
+  assert.deepEqual(await shelf(), [{ id, role: 'builderApp', title: input.title }]);
+  const view = async (focus, options = '', status = 200) => {
+    const url = new URL('/api/atlas?place=1&id=' + focus + options, profile.url);
+    const res = await fetch(url, { headers: profile.headers });
+    assert.equal(res.status, status);
+    if (status === 200) return (await res.json()).place;
+    assert.equal(await res.text(), '');
+  };
+  const path = '/garden/' + parentId + '/crux/' + id;
+  assert.equal((await view(ids.home)).address, '/garden/' + ids.home);
+  assert.deepEqual((await view(ids.apps)).shortcuts, [id]);
+  const direct = await view(id);
+  assert.equal(direct.address, path);
+  assert.equal(direct.app.pages[0].blocks[0].type, 'counter');
+  // An explicit visit must never be silently redirected to another place.
+  await view(id, '&graft=' + ids.home, 404);
+  await view(ids.library, '&graft=' + ids.apps, 404);
+  await view(require('node:crypto').randomUUID(), '&compact=1', 404);
+  for (const bad of ['&id=' + id, '&place=0', '&graft=', '&gate=' + ids.home,
+      '&growth=' + id, '&graft=' + ids.apps + '&graft=' + ids.apps])
+    await view(id, bad, 400);
+  const shortcut = await view(id, '&compact=1&graft=' + ids.apps);
+  assert.deepEqual(shortcut.app, direct.app);
+  assert.equal(shortcut.address, path + '?graft=' + ids.apps);
+  assert.equal(shortcut.graft, ids.apps);
+  const openPath = async (address, suffix = '', status = 200) => {
+    const url = new URL('/api/atlas?place=1&address=' + encodeURIComponent(address) + suffix, profile.url);
+    const res = await fetch(url, { headers: profile.headers });
+    assert.equal(res.status, status);
+    if (status === 200) return res.json();
+  };
+  const viaBoth = path + '?gate=' + parentId + '&graft=' + ids.apps;
+  assert.equal((await openPath('/garden/' + ids.home)).window.focus, ids.home);
+  const located = await openPath(shortcut.address + '&gate=' + parentId, '&compact=1');
+  assert.equal(located.focus, id);
+  assert.equal(located.place.address, viaBoth);
+  assert.equal(located.place.graft, ids.apps);
+  assert.equal(!!located.place.app, true);
+  await openPath(path, '&id=' + ids.home, 404);
+  await openPath(path, '&graft=' + ids.apps, 400);
+  await openPath(path, '?gate=' + ids.home, 400);
+  await openPath(path, '&growth=' + id, 400);
+  await openPath(path, '&address=' + path, 400);
+  await openPath('https://example.invalid/', '', 400);
+  for (const bad of [path + '?gate=' + ids.home, path + '?graft=' + ids.home,
+      viaBoth + '&gate=' + parentId, path + '?growth=' + id, '/garden/' + id,
+      path.replace(parentId, ids.apps), path + '?start=1'])
+    await openPath(bad, '', 404);
+  assert.equal(shortcut.app.body, undefined);
+  const address = { gardenId: parentId, cruxId: id, graftId: ids.apps };
+  const resolve = async (revision) => (await send('map', { revision, address })).result.resolved;
+  assert.equal(await resolve(added.revision), id);
+  const edited = await command({ ...input, id, body: '# New round\n= Teams' }, added.revision);
+  assert.ifError(edited.error);
+  assert.equal(edited.project.pinned, true);
+  profile = await profile.restart();
+  await send('hello');
+  assert.deepEqual(await shelf(), added.builderApps);
+  const launched = await launch();
+  assert.deepEqual(launched.project, edited.project);
+  assert.equal(await resolve(launched.revision), id);
+  const removed = await command(remove, launched.revision);
+  assert.ifError(removed.error);
+  assert.equal(removed.project.pinned, false);
+  assert.deepEqual(await shelf(), []);
+  assert.notEqual(await resolve(removed.revision), id);
+  await openPath(viaBoth, '&compact=1', 404);
+  for (const mode of ['', '&compact=1'])
+    await view(id, mode + '&graft=' + ids.apps, 404);
+  assert.equal((await view(id)).app.pages[0].title, 'New round');
+  assert.ok((await launch()).error);
+  assert.deepEqual((await command({ action: 'read', id })).project, removed.project);
+  assert.equal((await command({ action: 'list' })).projects.length, 1);
+  const again = await command(add, removed.revision);
+  assert.equal(again.project.pinned, true);
+  const broken = await profile.home.request({
+    op: 'edit', id, revision: again.revision, value: '# Incomplete',
+  });
+  assert.ifError(broken.error);
+  assert.equal((await launch()).project.repair, true);
+  assert.ok((await command(add, broken.revision)).error);
+  const repair = await view(id, '&graft=' + ids.apps);
+  assert.deepEqual(repair.repair, { pinned: true });
+  assert.equal(repair.app, undefined);
+  assert.equal(repair.graft, ids.apps);
+  assert.equal(repair.address, shortcut.address);
+  assert.deepEqual((await openPath(viaBoth)).place.repair, { pinned: true });
+  assert.equal((await view(id, '&compact=1')).repair, undefined);
+  assert.equal((await command(remove, broken.revision)).project.pinned, false);
+  await view(id, '&graft=' + ids.apps, 404);
+  assert.deepEqual((await view(id)).repair, { pinned: false });
+});
+
+test('Builder Apps shelf is bounded, private to Home and independent of unrelated Grafts', async (t) => {
+  let profile = await session(t);
+  let seq = 0;
+  const send = async (op, fields) =>
+    (await profile.home.navigate({ v: 1, id: ++seq, op, ...fields })).result;
+  const { ids } = await profile.home.navigate({ v: 1, id: ++seq, op: 'hello' });
+  const list = () => send('builder', { value: { action: 'list' } });
+  const shelf = () => send('open', { gardenId: ids.apps });
+  let { revision } = await list();
+  const command = (action, fields) => send('builder', { value: { action, ...fields }, revision });
+  const save = async (kind, title) => {
+    const result = await command('save', { kind, title, body: '# A\n[ ] Play' });
+    assert.ifError(result.error);
+    revision = result.revision;
+    return result.project.id;
+  };
+  const note = await save('file', 'Apps');
+  assert.ok((await command('addToApps', { id: note })).error);
+  const projects = [];
+  for (let i = 0; i < 6; ++i) {
+    const id = await save('app', 'App ' + i);
+    projects.unshift(id);
+    const pinned = await command('addToApps', { id });
+    assert.ifError(pinned.error);
+    revision = pinned.revision;
+  }
+  const id = projects[0];
+  const recent = async () => (await shelf()).builderApps.map((item) => item.id);
+  assert.deepEqual(await recent(), projects.slice(0, 4));
+  const page = await send('map', { focus: ids.apps, windowed: true, within: ids.apps, revision });
+  assert.deepEqual(page.nodes.filter((node) => node.pinned).map((node) => node.id).sort(),
+    projects.slice().sort());
+  assert.equal((await send('builder', { browser: true, value: { action: 'launch', id } })).status, 'unavailable');
+  assert.ok((await command('launch', { id: projects.at(-1) })).project);
+  const trashed = await profile.home.request({ op: 'trash', revision, id, value: true });
+  assert.ifError(trashed.error);
+  revision = trashed.revision;
+  assert.ok((await command('launch', { id })).error);
+  assert.deepEqual(await recent(), projects.slice(1, 5));
+  const kept = projects[1];
+  profile = await profile.restart(async (db) => {
+    const { home_id: homeId } = await db.get('SELECT home_id FROM cruxes WHERE id=?', [kept]);
+    await db.createDimension({ homeId, sourceId: ids.apps, targetId: kept, type: 'graft', kind: 'reference' });
+  });
+  revision = (await list()).revision;
+  const unpinned = await command('removeFromApps', { id: kept });
+  assert.ifError(unpinned.error);
+  assert.ok((await command('launch', { id: kept })).error);
+  const address = { gardenId: ids.library, cruxId: kept, graftId: ids.apps };
+  assert.equal((await send('map', { revision: unpinned.revision, address })).resolved, kept);
+  assert.deepEqual(await recent(), projects.slice(2));
+});
+
+test('Every installed Atlas destination has a persisted identity, placement and resolvable API address', async (t) => {
+  const profile = await session(t);
+  const { ids, places } = await profile.home.navigate({
+    v: 1,
+    id: 1,
+    op: 'hello',
+  });
+  // Compare the public projection to the database, not to a second copy
+  // of the shell catalog. Files is an internal alias for Library.
+  const again = await profile.restart(async (db) => {
+    for (const [role, place] of Object.entries(places)) {
+      const row = await db.get(
+        'SELECT id, kind, title FROM cruxes WHERE id=? AND deleted IS NULL',
+        [place.id],
+      );
+      assert.equal(row?.id, ids[role], role);
+      const parents = await db.all(
+        `SELECT source_id FROM dimensions WHERE target_id=? AND deleted IS NULL
+          AND type='garden' AND kind='membership'`,
+        [place.id],
+      );
+      if (role === 'home') {
+        assert.deepEqual(parents, []);
+      } else {
+        assert.equal(row.title, place.title, role);
+        assert.deepEqual(parents, [{ source_id: place.parentId }], role);
+      }
+    }
+  });
+  const reached = new Set([ids.home]);
+  for (const [role, place] of Object.entries(places)) {
+    const url = new URL('/api/atlas?place=1&id=' + place.id, again.url);
+    const res = await fetch(url, { headers: again.headers });
+    assert.equal(res.status, 200);
+    const branch = await res.json();
+    assert.equal(branch.window.focus, place.id, role);
+    assert.equal(
+      branch.place.address,
+      role === 'home'
+        ? '/garden/' + place.id
+        : '/garden/' + place.parentId + '/crux/' + place.id,
+      role,
+    );
+    assert.ok(!branch.nodes.some((n) => n.id === ids.files));
+    if (place.garden) {
+      for (const id of branch.window.ids) reached.add(id);
+    }
+  }
+  assert.deepEqual(reached, new Set(Object.values(places).map((p) => p.id)));
+});
+
+test('Note versions require separate phone permission and restore only the reviewed revision', async (t) => {
+  const { devices, call, code, host, home } = await phoneSession(t);
+  const { token } = await call('/api/pair', code, {});
+  const shelf = () => call('/api/shelf', token);
+  const initial = await shelf();
+  const create = async title => call('/api/shelf', token, {
+    op: 'create', id: initial.items[0].id, garden: false, title,
+    revision: (await shelf()).revision, text: 'Old text',
+  });
+  const { focus: cruxId } = await create('Draft');
+  const other = await create('Other');
+  const { revision } = await shelf();
+  const mark = { op: 'mark', cruxId, revision, title: 'First' };
+  const send = (body, key = token) => call('/api/note-version', key, body);
+  const atlas = id => call('/api/atlas?compact=1&id=' + id, token);
+  assert.equal((await send(mark)).status, 403);
+  assert.equal((await atlas(cruxId)).noteVersions, undefined);
+  const [{ id }] = (await devices()).devices;
+  const grant = enabled => devices({ op: 'noteVersions', id, enabled });
+  await grant(true);
+  assert.equal((await atlas(cruxId)).noteVersions, 'edit');
+  assert.equal((await send({ ...mark, op: 'open' })).status, 400);
+  assert.equal((await send({ ...mark, title: ' ' })).status, 400);
+  assert.equal((await send({ ...mark, path: 'note.txt' })).status, 400);
+  const saved = await send(mark);
+  assert.equal(saved.status, 200);
+  const { snapshotId } = saved;
+  const edit = async text => call('/api/shelf', token, {
+    op: 'edit', id: cruxId, revision: (await shelf()).revision, text,
+  });
+  const working = await edit('New text');
+  const read = { op: 'version', cruxId, snapshotId, revision: working.revision };
+  const details = await atlas(snapshotId);
+  assert.equal(details.detail.version, true);
+  assert.doesNotMatch(JSON.stringify(details), /Old text|New text/);
+  assert.equal((await send({ ...read, cruxId: other.focus })).status, 409);
+  // A comparison authorized before revocation cannot piggyback on a fresh grant.
+  const runtimePrototype = require(runtime).LocalGraphRuntime.prototype;
+  const readFile = runtimePrototype.readFileContent;
+  let replaced = false;
+  const pendingRead = t.mock.method(runtimePrototype, 'readFileContent', async function (request, store) {
+    const data = await readFile.call(this, request, store);
+    if (!replaced && request.cruxId === snapshotId) {
+      replaced = true;
+      await grant(false);
+      await grant(true);
+    }
+    return data;
+  });
+  assert.deepEqual(await send(read), { status: 403 });
+  pendingRead.mock.restore();
+  assert.ok(replaced);
+  const pair = await send(read);
+  assert.equal(pair.text, 'Old text');
+  assert.equal(pair.current, 'New text');
+  const invite = await devices({ op: 'invite', host, name: 'Reader', edit: false });
+  const reader = await call('/api/pair', invite.code.split(':').pop(), {});
+  const second = (await devices()).devices.find(d => d.name === 'Reader');
+  assert.equal((await send(read, reader.token)).status, 403);
+  await devices({ op: 'noteVersions', id: second.id, enabled: true });
+  assert.equal((await send(read, reader.token)).text, 'Old text');
+  const restore = { ...read, op: 'restoreVersion' };
+  assert.equal((await send(restore, reader.token)).status, 403);
+  assert.equal((await send(mark, reader.token)).status, 403);
+  const latest = await edit('Latest text');
+  assert.equal((await send(restore)).status, 409);
+  restore.revision = latest.revision;
+  await grant(false);
+  assert.equal((await send(restore)).status, 403);
+  assert.equal((await send({ ...read, revision: latest.revision })).status, 403);
+  const url = new URL(home.url);
+  const owner = body => fetch(url.origin + '/api/note-version', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + url.hash.slice(1),
+      'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const review = await owner({ ...restore, op: 'version' });
+  assert.equal(review.headers.get('cache-control'), 'no-store');
+  assert.equal((await review.json()).current, 'Latest text');
+  assert.equal((await owner(restore)).status, 200);
+  assert.equal((await shelf()).items.find(item => item.id === cruxId).text, 'Old text');
+  const choice = await call('/api/note-targets?query=Settings', token);
+  const note = 'See\n[[' + choice.items[0].path + ']]';
+  const linked = await edit(note);
+  const frozen = await owner({ ...mark, title: 'Link', revision: linked.revision });
+  const linkId = (await frozen.json()).snapshotId;
+  const changed = await edit('Another day');
+  const frozenNote = { ...read, snapshotId: linkId, revision: changed.revision };
+  assert.deepEqual(await (await owner(frozenNote)).json(), {
+    text: 'See\n↗ Settings', current: 'Another day', identical: false,
+  });
+  assert.equal((await owner({ ...frozenNote, op: 'restoreVersion' })).status, 200);
+  assert.equal((await shelf()).items.find(item => item.id === cruxId).text, note);
+  assert.equal((await call('/api/atlas-app', token, { action: 'read', id: cruxId, revision })).status, 403);
+});
+
+test('Paired Builder requires an explicit grant, previews privately and edits the same Library app', async t => {
+  const profile = await phoneSession(t);
+  const { devices, call, code, host } = profile;
+  const { token } = await call('/api/pair', code, {});
+  const { id: device } = (await devices()).devices[0];
+  const grant = enabled => devices({ op: 'buildApps', id: device, enabled });
+  const send = (body, key = token) => call('/api/atlas-app', key, body);
+  const shelf = () => call('/api/shelf', token);
+  const first = await shelf();
+  const library = first.items[0].id;
+  const atlas = (id, key = token) => call('/api/atlas?compact=1&place=1&id=' + id, key);
+  const revision = first.revision;
+  const body = '# Daylight\n= Sunflowers';
+  const create = { action: 'create', title: 'Field journal', body, revision };
+  assert.equal((await atlas(library)).canBuildApps, undefined);
+  assert.equal((await send(create)).status, 403);
+  assert.equal((await grant(true)).devices[0].buildApps, true);
+  assert.equal((await atlas(library)).canBuildApps, true);
+  assert.equal((await send({ action: 'preview', revision, body: '<script>' })).status, 422);
+  const preview = await send({ action: 'preview', revision, body });
+  assert.equal(preview.pages[0].title, 'Daylight');
+  assert.equal((await shelf()).revision, revision);
+  assert.equal((await send({ ...create, fromConnect: false })).status, 400);
+  const app = await send(create);
+  assert.equal(app.status, 200);
+  const id = app.id;
+  assert.equal((await send(create)).status, 409);
+  const act = async (action, extra = {}, key = token) =>
+    send({ action, id, revision: (await shelf()).revision, ...extra }, key);
+  assert.equal((await act('read')).body, body);
+  assert.equal((await act('addToApps')).pinned, true);
+  const next = '# Night\n= Stars';
+  assert.equal((await act('save', { body: next })).id, id);
+  const saved = await atlas(id);
+  assert.equal(saved.place.app.pinned, true);
+  assert.equal(saved.place.app.pages[0].title, 'Night');
+  assert.equal((await act('removeFromApps')).pinned, false);
+  assert.equal((await act('read')).body, next);
+  const byName = await call('/api/note-targets?query=Field%20journal', token);
+  assert.deepEqual(byName.items.map(item => item.id), [id]);
+  await profile.restart();
+  assert.equal((await atlas(id)).canBuildApps, true);
+  assert.equal((await act('read')).body, next);
+  const invitation = await devices({ op: 'invite', host, name: 'Reader', edit: false });
+  const other = await call('/api/pair', invitation.code.split(':').pop(), {});
+  const reader = (await devices()).devices.find(d => d.name === 'Reader');
+  const url = new URL(profile.home.url);
+  const forbidden = await fetch(url.origin + '/api/devices', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + url.hash.slice(1), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'buildApps', id: reader.id, enabled: true }),
+  });
+  assert.equal(forbidden.status, 400);
+  assert.equal((await atlas(id, other.token)).canBuildApps, undefined);
+  assert.equal((await act('read', {}, other.token)).status, 403);
+  await grant(false);
+  for (const action of ['read','addToApps','save','removeFromApps'])
+    assert.equal((await act(action)).status, 403);
+  await profile.restart();
+  const player = await atlas(id);
+  assert.equal(player.canBuildApps, undefined);
+  assert.equal(player.place.app.pages[0].title, 'Night');
+  const broken = await profile.home.request({
+    op: 'edit', id, revision: player.revision, value: '# Incomplete',
+  });
+  assert.ifError(broken.error);
+  for (const mode of ['', '&compact=1']) {
+    const result = await call('/api/atlas?place=1&id=' + id + mode, token);
+    assert.equal(result.status, 200);
+    assert.equal(result.canBuildApps, undefined);
+    assert.equal(result.place.repair, undefined);
+    assert.equal(result.place.app, undefined);
+  }
+  assert.equal((await act('read')).status, 403);
+});
+
+test('Original readers isolate phone grants and stream long media with seek and expiry', async t => {
+  const { home, call, code, devices } = await phoneSession(t);
+  const dir = fs.mkdtempSync(join(tmpdir(), 'original-reader-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { token } = await call('/api/pair', code, {});
+  const { origin, hash } = new URL(home.url);
+  const headers = { Authorization: 'Bearer ' + hash.slice(1) };
+  const start = await (await fetch(origin + '/api/files', { headers })).json();
+  const id = start.items[0].id;
+  const size = 129 * 1024 ** 2;
+  const urls = Object.entries({
+    'Long.wav': 'RIFF....WAVEdata',
+    'Field.docx': fs.readFileSync(join(process.env.HOME_RUNTIME,
+      '../apps/home-desktop/tests/reader-samples/Field.docx')),
+    'Leaf.png': Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+    'Book.pdf': '%PDF-1.7\ncontent',
+    'Danger.pdf': '<script>oops</script>',
+    'Fake.mp4': 'not supported',
+    'Map.html': '<img src="outside">',
+  }).map(([title, bytes]) => {
+    const path = join(dir, title);
+    fs.writeFileSync(path, bytes);
+    if (title === 'Long.wav') {
+      fs.truncateSync(path, size - 3);
+      fs.appendFileSync(path, 'end');
+    }
+    return require('node:url').pathToFileURL(path).href;
+  });
+  const plan = await home.request({
+    op: 'inspect', id, revision: start.revision, value: { folder: false, urls },
+  });
+  assert.ifError(plan.error);
+  const result = await home.request({ op: 'migrate', id, revision: plan.revision });
+  assert.ifError(result.error);
+  const route = (title, revision = result.revision) =>
+    '/api/original?' + new URLSearchParams({ id: result.rows.find(r => r.title === title).id, revision });
+  const wav = route('Long.wav');
+  const player = () => fetch(origin + wav, { method: 'POST', headers: { ...headers, origin } });
+  const phone = () => call(wav + '&describe=1', token);
+  const device = (await devices()).devices[0];
+  assert.equal(device.originals, undefined);
+  const grant = enabled => devices({ op: 'originals', id: device.id, enabled });
+  assert.equal((await fetch(origin + wav)).status, 401);
+  assert.equal((await phone()).status, 403);
+  await devices({ op: 'previews', id: device.id, enabled: true });
+  assert.equal((await phone()).status, 403);
+  assert.equal((await call('/api/devices', token, { op: 'originals', id: device.id, enabled: true })).status, 403);
+  assert.equal((await grant(true)).devices[0].originals, true);
+  assert.deepEqual(await phone(), { status: 200, kind: 'audio', size, mime: 'audio/wav' });
+  assert.equal((await call(wav, token, undefined, undefined, true)).status, 204);
+  assert.equal((await call(wav, token, {})).status, 403);
+  assert.deepEqual(await call(wav, token, undefined, undefined, false, 'bytes=8-11'), {
+    status: 206, body: 'WAVE', range: 'bytes 8-11/' + size,
+  });
+  const office = await call(route('Field.docx') + '&describe=1', token);
+  assert.equal(office.kind, 'document');
+  assert.match(office.text, /Fern & <b>leaf<\/b>/);
+  assert.equal((await call(route('Field.docx'), token)).status, 404);
+  for (const [title, mime] of [['Leaf.png', 'image/png'], ['Book.pdf', 'application/pdf']]) {
+    assert.equal((await call(route(title) + '&describe=1', token)).mime, mime);
+    const res = await fetch(origin + route(title), { headers });
+    assert.equal(res.headers.get('content-type'), mime);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), fs.readFileSync(join(dir, title)));
+  }
+  for (const title of ['Danger.pdf', 'Fake.mp4', 'Map.html'])
+    assert.equal((await call(route(title), token)).status, 404);
+  await grant(false);
+  assert.equal((await phone()).status, 403);
+  assert.equal((await call(wav, token, undefined, undefined, true)).status, 403);
+  assert.equal((await fetch(origin + route('Leaf.png', 'stale'), { headers })).status, 409);
+  const preview = await (await fetch(origin + wav.replace('/original?', '/preview?'), { headers })).json();
+  assert.equal(preview.media.size, size);
+  const res = await player();
+  assert.equal(res.status, 200);
+  const { path } = await res.json();
+  assert.match(path, /^\/api\/playing\/[0-9a-f]{48}$/);
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+  const play = (range, method = 'GET') => fetch(origin + path, {
+    method, headers: { cookie, 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'audio', range },
+  });
+  assert.equal((await fetch(origin + path)).status, 403);
+  const tail = await play('bytes=-3');
+  assert.equal(tail.status, 206);
+  assert.equal(tail.headers.get('content-range'), 'bytes ' + (size - 3) + '-' + (size - 1) + '/' + size);
+  assert.equal(await tail.text(), 'end');
+  assert.equal(await (await play('bytes=8-11')).text(), 'WAVE');
+  for (const invalid of ['bytes=3-1', 'bytes=-0', 'bytes=1-2,4-5', 'bytes=' + size + '-'])
+    assert.equal((await play(invalid)).status, 416);
+  assert.equal((await play('bytes=0-1', 'DELETE')).status, 204);
+  assert.equal((await play('bytes=0-1')).status, 404);
 });

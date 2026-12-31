@@ -8,6 +8,7 @@ Item {
     objectName: "gardenTrail"
     required property var host
     required property var navigation
+    readonly property bool urls: !!host.nerdMode && !!navigation?.route
     readonly property var page: navigation?.page || ({})
     readonly property var destinations: navigation?.destinations || ({})
     readonly property var ids: destinations.ids || ({})
@@ -17,7 +18,7 @@ Item {
     readonly property bool choosing: page.status==="choose"
     readonly property var owner: page.cruxId ? page.garden : chain[chain.length-2]
     readonly property string currentTitle: choosing ? "Choose a location" : titleOf(page.item)
-    readonly property string parentTitle: !choosing && owner && !roots.includes(currentId) ? titleOf(owner) : ""
+    readonly property string parentTitle: !choosing && owner && currentId!==ids.home ? titleOf(owner) : ""
     readonly property bool menuVisible: places.visible
     readonly property bool actionable: host.headerEnabled && !host.changingGarden && !!navigation && !navigation.busy
     function titleOf(item) {
@@ -31,7 +32,10 @@ Item {
         for (const garden of chain)
             if (!roots.includes(garden.id) && garden.id!==currentId)
                 items.push({id:garden.id,title:garden.title,tab:-1})
-        if (ids.home) items.push({title:"Private Atlas",privateView:true})
+        if (ids.gyro) items.push({title:"Gyro",action:"gyro"})
+        if (ids.mood) items.push({title:"Mood",action:"mood"})
+        if (ids.settings) items.push({title:"Settings",action:"settings"})
+        if (ids.home) items.push({title:"Browse privately",privateView:true})
         return items
     }
     function openMenu() {
@@ -43,9 +47,11 @@ Item {
     function visit(index) {
         const item=locations[index]
         if (!places.opened || !item) return
+        places.pendingAction=item.action || ""
         places.close()
+        if (item.action) return
         if (item.privateView) { host.openMap(false,ids.home,true); return }
-        if (item.id===currentId || !navigation || navigation.busy) return
+        if ((item.id===currentId && item.id!==ids.library) || !navigation || navigation.busy) return
         if (item.tab>=0) host.showSection(item.tab)
         else {
             navigation.remember(host.libraryIndex)
@@ -97,7 +103,7 @@ Item {
         Crumb {
             id: previous
             objectName: "trailParent"
-            visible:!!trail.parentTitle
+            visible:!trail.urls && !!trail.parentTitle
             width:Math.min(previousName.implicitWidth+20,trail.width*.45)
             text:trail.parentTitle
             contentItem:Name { id:previousName; text:previous.text; color:previous.background.ink; horizontalAlignment:Text.AlignHCenter }
@@ -107,16 +113,24 @@ Item {
             visible:previous.visible; width:22; height:parent.height
             Chevron { rotation:180; ink:trail.host.finishColors.nightAccent }
         }
+        LocationUrl {
+            objectName:"trailUrl"
+            visible:trail.urls
+            finish:trail.host.finishColors
+            text:visible ? trail.navigation.route : ""
+            width:Math.max(0,trail.width-48); height:trail.height
+        }
         Crumb {
             id: current
             objectName: "trailCurrent"
             current:true
-            text:trail.currentTitle
-            width:Math.min(currentName.implicitWidth+51,trail.width-(previous.visible?previous.width+22:0))
+            text:trail.urls ? "" : trail.currentTitle
+            Accessible.name:trail.urls ? "Locations" : text
+            width:trail.urls ? 44 : Math.min(currentName.implicitWidth+51,trail.width-(previous.visible?previous.width+22:0))
             contentItem:Item {
                 Name {
                     id:currentName
-                    x:16; width:parent.width-47; height:parent.height
+                    x:16; width:Math.max(0,parent.width-47); height:parent.height
                     text:current.text; color:current.background.ink
                 }
                 Chevron {
@@ -134,14 +148,23 @@ Item {
     C.Popup {
         id: places
         objectName:"gardenLocations"
-        x:current.x; y:trail.height+8
+        x:trail.urls ? 0 : current.x; y:trail.height+8
         width:226; height:Math.min(7,trail.locations.length)*42+16
         padding:8; modal:true; focus:true; dim:false
         scale:trail.parent.scale
         transformOrigin:Item.TopLeft
         enter:RouteTransition { entering:true }
         exit:RouteTransition { entering:false }
+        property string pendingAction:""
         onOpened:choices.forceActiveFocus(Qt.TabFocusReason)
+        onClosed: if (pendingAction) {
+            const action=pendingAction
+            pendingAction=""
+            Qt.callLater(function() {
+                if (!trail.actionable) return
+                trail.host.visitView(action)
+            })
+        }
         background:Rectangle { radius:trail.host.sky.sheetRadius; color:trail.host.finishColors.panel }
         contentItem:ListView {
             id:choices

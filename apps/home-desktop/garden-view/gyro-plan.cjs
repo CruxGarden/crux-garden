@@ -2,12 +2,12 @@
 // supplied by a client becomes a Files command. Never return the command to Qt.
 const { editContext } = require('./edit-context.cjs');
 const retry = {
-  error: 'Files changed. Check the item in Files and try again.',
+  error: 'Files changed. Check the item in Library and try again.',
 };
 const ambiguous = {
-  error: 'Several items match that title. Choose one directly in Files.',
+  error: 'Several items match that title. Choose one directly in Library.',
 };
-const missing = { error: 'No exact match. Check the full title in Files.' };
+const missing = { error: 'No exact match. Check the full title in Library.' };
 
 function readable(label) {
   return (

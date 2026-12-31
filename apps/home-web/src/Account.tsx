@@ -1,3 +1,4 @@
+import { ToolIcon } from './ToolIcon';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
@@ -5,6 +6,7 @@ type Destination = 'drive' | 'cloud';
 type Snapshot = { id: string; createdAt: string };
 type Size = { bytes: number; files: number };
 type BackupState = {
+  plans?: Plans;
   revision: string;
   email?: string;
   drive: boolean;
@@ -28,12 +30,41 @@ type BackupState = {
   unreadableSnapshots?: number;
   nextCursor?: string;
   usage?: {
-    cloud?: { storageBytes: number; usedBytes: number; limitBytes: number };
+    subscription?: {
+      plan: string;
+      kind:
+        | 'attention'
+        | 'pending'
+        | 'ending'
+        | 'trial'
+        | 'active'
+        | 'free'
+        | 'unknown';
+      at?: string;
+    };
+    cloud?: {
+      plan: string;
+      name: string;
+      storageBytes: number;
+      usedBytes: number;
+      limitBytes: number;
+      hardLimitBytes: number;
+      publishedBytes: number;
+      transferBytes: number;
+      transferLimitBytes: number;
+      publishedTransferBytes: number;
+    };
     ai?: {
       available: boolean;
       eligible: boolean;
       plan: string;
-      windows: { hours: number; limit: number; remaining: number }[];
+      fits?: boolean;
+      windows: {
+        hours: number;
+        limit: number;
+        remaining: number;
+        nextRelease?: string;
+      }[];
     };
   };
 };
@@ -52,22 +83,67 @@ const label = (dest: Destination) =>
 function Usage({ usage, ai }: Pick<BackupState, 'usage' | 'ai'>) {
   const account = usage?.ai;
   const cloud = usage?.cloud;
+  const subscription = usage?.subscription;
+  const plans = [cloud?.plan, account?.plan, subscription?.plan].filter(
+    Boolean,
+  );
+  if (new Set(plans).size > 1)
+    return (
+      <p role="status">
+        Your plan changed. Refresh usage to see the new allowances.
+      </p>
+    );
+  const event = subscription?.at && new Date(subscription.at);
+  const when = event
+    ? event.toLocaleDateString(undefined, { dateStyle: 'medium' })
+    : '';
+  const message = {
+    attention: when
+      ? 'Payment needs attention. Grace period ends ' + when
+      : 'Payment needs attention.',
+    pending: 'Checkout is pending. Refresh after completing it.',
+    ending: when ? 'Plan ends ' + when : 'Cancellation scheduled',
+    trial: when ? 'Trial ends ' + when : 'Trial active',
+    active: when ? 'Renews ' + when : 'Subscription active',
+    free: 'Free plan',
+    unknown: 'Subscription status unavailable.',
+  };
   return (
     <>
       <section>
-        <h3>Storage</h3>
+        <h3>{cloud ? cloud.name + ' storage' : 'Storage'}</h3>
+        <p>{message[subscription?.kind ?? 'unknown']}</p>
         {cloud ? (
           <>
             <p>{size(cloud.storageBytes)} in Home backups</p>
+            <p>{size(cloud.publishedBytes)} in published sites</p>
             <p>
               All storage · {size(cloud.usedBytes)} of {size(cloud.limitBytes)}
             </p>
             {cloud.limitBytes > 0 && (
               <progress
                 aria-label="All storage"
-                value={cloud.usedBytes}
+                value={Math.min(cloud.usedBytes, cloud.limitBytes)}
                 max={cloud.limitBytes}
               />
+            )}
+            {cloud.hardLimitBytes > 0 &&
+            cloud.usedBytes >= cloud.hardLimitBytes ? (
+              <p role="status">
+                Storage is full. New uploads are paused. You can still restore a
+                saved copy.
+              </p>
+            ) : cloud.usedBytes > cloud.limitBytes ? (
+              <p role="status">
+                Over the included storage by{' '}
+                {size(cloud.usedBytes - cloud.limitBytes)}. Existing backups are
+                still available.
+              </p>
+            ) : (
+              <p>
+                {size(cloud.limitBytes - cloud.usedBytes)} of included storage
+                left
+              </p>
             )}
           </>
         ) : (
@@ -75,20 +151,25 @@ function Usage({ usage, ai }: Pick<BackupState, 'usage' | 'ai'>) {
         )}
       </section>
       <section>
-        <h3>Crux Garden AI</h3>
+        <h3>Included AI</h3>
         {!account ? (
           <p>AI usage unavailable.</p>
         ) : (
           <>
             <p>
-              {account.plan} ·{' '}
+              {!cloud &&
+                account.plan &&
+                account.plan.replaceAll('_', ' ') + ' · '}
               {!account.eligible
                 ? 'Not included'
                 : !account.available
                   ? 'Service unavailable'
                   : !ai
                     ? 'Disabled on this Home'
-                    : 'Available in Gyro'}
+                    : account.fits === false ||
+                        account.windows.some((w) => w.remaining === 0)
+                      ? 'The current allowance may be too low for another reply.'
+                      : 'Available in Gyro'}
             </p>
             {account.windows.map((w) => (
               <p key={w.hours}>
@@ -99,11 +180,214 @@ function Usage({ usage, ai }: Pick<BackupState, 'usage' | 'ai'>) {
                   value={w.remaining}
                   max={w.limit || 1}
                 />
+                {w.nextRelease && (
+                  <small>
+                    More available{' '}
+                    <time dateTime={w.nextRelease}>
+                      {new Date(w.nextRelease).toLocaleString()}
+                    </time>
+                  </small>
+                )}
               </p>
             ))}
           </>
         )}
       </section>
+      {cloud && (
+        <section>
+          <h3>Transfer this billing period</h3>
+          <p>
+            {size(cloud.transferBytes)} of {size(cloud.transferLimitBytes)} used
+          </p>
+          <p>{size(cloud.publishedTransferBytes)} from published sites</p>
+        </section>
+      )}
+    </>
+  );
+}
+
+type Choice = {
+  planId: 'gardener' | 'gardener_plus';
+  interval: 'month' | 'year';
+  amount: number;
+  currency: string;
+  storageBytes: number;
+  fiveHour: number;
+  thirtyDay: number;
+  effort: 'low' | 'medium' | 'high';
+};
+type Plans = {
+  plan: 'free' | Choice['planId'];
+  choices: Choice[];
+  backupsAvailable?: boolean;
+  aiAvailable?: boolean;
+  trialDays?: number;
+  tax?: 'inclusive' | 'exclusive';
+  manage: boolean;
+  pending: boolean;
+  attention: boolean;
+};
+const names = {
+  free: 'Free',
+  gardener: 'Gardener',
+  gardener_plus: 'Gardener Plus',
+};
+function PlansPanel({
+  plans,
+  run,
+}: {
+  plans?: Plans;
+  run: (op: string, data?: Record<string, unknown>) => Promise<void>;
+}) {
+  const [cancel, confirmCancel] = useState(false);
+  return (
+    <>
+      {plans && (
+        <section>
+          <h3>Current plan · {names[plans.plan]}</h3>
+          {plans.backupsAvailable === false && (
+            <p role="status">Cloud backups are unavailable on this server.</p>
+          )}
+          {plans.aiAvailable === false && (
+            <p role="status">Included AI is unavailable right now.</p>
+          )}
+          {plans.attention && (
+            <p role="status">
+              Payment needs attention. Resolve the existing payment before
+              starting another subscription.
+            </p>
+          )}
+          {plans.manage && (
+            <button onClick={() => void run('portal', { confirm: true })}>
+              Manage billing
+            </button>
+          )}
+          {plans.pending && (
+            <>
+              <p>
+                Checkout is pending. Resume it or cancel the unfinished checkout
+                to choose another plan.
+              </p>
+              <div className="actions">
+                <button
+                  onClick={() => void run('resumeCheckout', { confirm: true })}
+                >
+                  Resume checkout
+                </button>
+                {cancel ? (
+                  <>
+                    <button
+                      onClick={() =>
+                        void run('cancelCheckout', { confirm: true })
+                      }
+                    >
+                      Confirm cancellation of checkout
+                    </button>
+                    <button onClick={() => confirmCancel(false)}>
+                      Keep checkout
+                    </button>
+                  </>
+                ) : (
+                  <button onClick={() => confirmCancel(true)}>
+                    Cancel checkout
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          {!plans.manage && !plans.pending && !plans.choices.length && (
+            <p>Plan changes are unavailable right now.</p>
+          )}
+        </section>
+      )}
+      {plans && plans.choices.length > 0 && (
+        <>
+          <p>
+            Storage is shared across backups and published sites. AI allowances
+            renew gradually and never turn AI on automatically.
+          </p>
+          {plans.trialDays ? (
+            <p>
+              Eligible for a {plans.trialDays}-day trial. Your plan renews at
+              the selected price unless you cancel.
+            </p>
+          ) : null}
+          {(['gardener', 'gardener_plus'] as const).map((planId) => {
+            const choices = plans.choices.filter((c) => c.planId === planId);
+            if (!choices[0]) return null;
+            const { storageBytes, fiveHour, thirtyDay, effort } = choices[0];
+            const money = (n: number) =>
+              new Intl.NumberFormat(undefined, {
+                style: 'currency',
+                currency: 'USD',
+              }).format(n / 1e6);
+            return (
+              <section key={planId} aria-label={names[planId]}>
+                <h3>{names[planId]}</h3>
+                <p>
+                  {size(storageBytes)} storage ·{' '}
+                  {effort === 'high' ? 'Deeper' : 'Standard'} thinking
+                </p>
+                <p>
+                  Included AI · {money(fiveHour)} per 5 hours and{' '}
+                  {money(thirtyDay)} per 30 days
+                </p>
+                <div className="actions">
+                  {choices.map(({ interval, amount, currency }) => (
+                    <button
+                      key={interval}
+                      onClick={() =>
+                        void run('checkout', {
+                          confirm: true,
+                          planId,
+                          interval,
+                          amount,
+                          currency,
+                          storageBytes,
+                          fiveHour,
+                          thirtyDay,
+                          effort,
+                          backupsAvailable: plans.backupsAvailable,
+                          aiAvailable: plans.aiAvailable,
+                          trialDays: plans.trialDays,
+                          tax: plans.tax,
+                        })
+                      }
+                    >
+                      {new Intl.NumberFormat(undefined, {
+                        style: 'currency',
+                        currency,
+                        currencyDisplay: 'code',
+                      }).format(amount / 100)}{' '}
+                      per {interval}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+          <p>
+            {plans.tax === 'inclusive'
+              ? 'Prices include tax.'
+              : plans.tax === 'exclusive'
+                ? 'Tax may be added.'
+                : ''}{' '}
+            Review the total and recurring charges in Stripe before subscribing.
+          </p>
+        </>
+      )}
+      <p>
+        Billing opens in a separate tab. When you return, check for changes
+        here.
+      </p>
+      <button
+        onClick={() => {
+          confirmCancel(false);
+          void run('syncPlan');
+        }}
+      >
+        Check for changes
+      </button>
     </>
   );
 }
@@ -117,7 +401,7 @@ export function Account({ token, visit }: { token: string; visit: boolean }) {
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
-        Account
+        <ToolIcon name="account" label="Account" />
       </button>
       {open && <AccountPanel token={token} close={() => setOpen(false)} />}
     </>
@@ -128,7 +412,9 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
   const pending = useRef(false);
   const [waiting, wait] = useState(false);
   const [state, update] = useState<BackupState>();
-  const [tab, view] = useState<'Backups' | 'Sign in' | 'Usage'>('Backups');
+  const [tab, view] = useState<'Backups' | 'Sign in' | 'Usage' | 'Plans'>(
+    'Backups',
+  );
   const [destination, choose] = useState<Destination>('drive');
   const [restore, recover] = useState(false);
   const [sent, to] = useState('');
@@ -136,9 +422,26 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
   const [refresh, redisplay] = useState(0);
   async function run(op: string, data: Record<string, unknown> = {}) {
     if (pending.current) return;
+    // Open only in response to a click. A blocked popup never starts checkout.
+    const redirect = ['checkout', 'resumeCheckout', 'portal'].includes(op);
+    const popup = redirect ? window.open('about:blank', '_blank') : null;
+    if (redirect && !popup) {
+      report('Allow a new tab for billing and try again.');
+      return;
+    }
+    if (popup) popup.opener = null;
+    let opened = false;
     pending.current = true;
     wait(true);
     report('');
+    // Keep the layout stable during a refresh. A failed account check
+    // must never leave the previous subscription on screen.
+    function clearFailedUsage() {
+      if (tab === 'Plans')
+        update((previous) => previous && { ...previous, plans: undefined });
+      if (op === 'usage')
+        update((previous) => previous && { ...previous, usage: undefined });
+    }
     try {
       const response = await fetch('/api/account', {
         method: 'POST',
@@ -150,6 +453,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.revision) {
+        clearFailedUsage();
         report(
           response.status === 403
             ? 'Open Account on your personal Home desktop.'
@@ -157,7 +461,27 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
         );
         return;
       }
+      if (popup) {
+        const origin =
+          op === 'portal'
+            ? 'https://billing.stripe.com'
+            : 'https://checkout.stripe.com';
+        const destination = new URL(body.billingUrl);
+        if (
+          destination.origin !== origin ||
+          destination.username ||
+          destination.password ||
+          !panel.current?.open ||
+          popup.closed
+        )
+          throw new Error();
+        popup.location.replace(destination.href);
+        opened = true;
+      }
+      // The short-lived Stripe URL never enters application state or history here.
+      delete body.billingUrl;
       const next = body as BackupState;
+      if (next.plans || opened) view('Plans');
       update(next);
       if (op === 'code') to(String(data.email));
       if (op === 'login') {
@@ -177,9 +501,11 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
       if (op === 'list') recover(true);
       if (op === 'backup' || op === 'restore') recover(false);
     } catch {
+      clearFailedUsage();
       report('Could not reach Home. Reopen Account to try again.');
     } finally {
       wait(false);
+      if (popup && !opened) popup.close();
       pending.current = false;
       redisplay((n) => n + 1);
     }
@@ -279,6 +605,12 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                     >
                       Usage
                     </button>
+                    <button
+                      aria-pressed={tab === 'Plans'}
+                      onClick={() => void run('plans')}
+                    >
+                      Plans
+                    </button>
                     <button onClick={() => void run('logout')}>Sign out</button>
                   </>
                 ) : (
@@ -296,7 +628,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
               {tab === 'Sign in' ? (
                 <form onSubmit={submit} key={sent}>
                   <p>
-                    Sign in to crux.garden for cloud backups and Crux Garden AI.
+                    Sign in for backups and included AI.
                     Signing in lasts until you quit Home.
                   </p>
                   {sent ? (
@@ -331,6 +663,8 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                     </>
                   )}
                 </form>
+              ) : tab === 'Plans' ? (
+                <PlansPanel plans={state.plans} run={run} />
               ) : tab === 'Usage' ? (
                 <>
                   <Usage usage={state.usage} ai={state.ai} />
@@ -352,7 +686,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                             {result.external
                               ? 'in ' + state.restoreFolder
                               : 'beside your Home folder'}
-                            . Your active Garden is unchanged.
+                            . Your files are unchanged.
                           </>
                         ) : (
                           <>
@@ -474,7 +808,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                                 </button>
                               )}
                               <p>
-                                Your active Garden stays open. Recovered files
+                                Your files stay open. Recovered files
                                 are readable on the destination, so use a
                                 private drive.
                               </p>

@@ -5,8 +5,9 @@ const catalog = [
   ['library', 'Library', 'home', true],
   ['apps', 'Apps', 'home', true],
   ['gyro', 'Gyro', 'home'],
+  ['mood', 'Mood', 'home'],
   ['settings', 'Settings', 'home'],
-  ['files', 'Files', 'apps'],
+  ['files', 'Library', 'apps'],
   ['photos', 'Photos', 'apps'],
   ['music', 'Music', 'apps'],
   ['films', 'Films', 'apps'],
@@ -15,20 +16,40 @@ const catalog = [
   ['books', 'Books', 'apps'],
   ['smartHome', 'Smart Home', 'apps'],
   ['migrate', 'Migrate', 'apps'],
+  ['builder', 'Builder', 'apps'],
+  ['visit', 'Connect', 'apps'],
 ];
+
+// Compact clients get only a known visual role. Never forward an arbitrary
+// Builder payload or use the artwork choice to grant an action.
+const symbols = new Set(['home', ...catalog.map(([role]) => role), 'app', 'file', 'art', 'quiz', 'website']);
+function symbolFor(row) {
+  const kind = row.role || row.builder;
+  return symbols.has(kind) ? kind : undefined;
+}
 
 // Presentation filters only. An extension never grants permission to execute
 // or decode an imported file.
 const media = {
-  photos: /\.(avif|bmp|gif|heic|jpe?g|png|tiff?|webp)$/i,
-  music:
-    /\.(aac|aif|aiff|alac|caf|flac|m4a|m4b|mp3|oga|ogg|opus|wav|wave|wma)$/i,
-  films: /\.(avi|m4v|mkv|mov|mp4|webm)$/i,
-  books: /\.(epub|mobi|pdf)$/i,
-  calendar: /\.ics$/i,
+  photos: 'avif bmp gif heic jpeg jpg png tif tiff webp',
+  music: 'aac aif aiff alac caf flac m4a m4b mp3 oga ogg opus wav wave wma',
+  films: 'avi m4v mkv mov mp4 webm',
+  books: 'epub mobi pdf',
+  calendar: 'ics',
 };
+const bySuffix = new Map();
+for (const [role, kinds] of Object.entries(media)) {
+  media[role] = Object.freeze(kinds.split(' ').map(kind => '.' + kind));
+  for (const suffix of media[role]) bySuffix.set(suffix, role);
+}
+
+function mediaSuffixes(role) {
+  return Object.hasOwn(media, role) ? media[role] : undefined;
+}
+
 function collectionFor(title) {
-  return Object.keys(media).find((role) => media[role].test(title));
+  const start = title.lastIndexOf('.');
+  if (start >= 0) return bySuffix.get(title.slice(start).toLowerCase());
 }
 
 async function installHome(db, scope, home, settings, existingRoot) {
@@ -46,10 +67,13 @@ async function installHome(db, scope, home, settings, existingRoot) {
   const { ids, filesRoot } = plan;
   if (ids.home !== home || ![home, ids.library].includes(filesRoot))
     throw Error('Unexpected Home root');
-  // The original catalog shipped with eight apps. Allocate the new
-  // identity once, before creating it, just as on first install.
-  if (!Object.hasOwn(ids, 'migrate')) {
-    ids.migrate = randomUUID();
+  // Persist new role identities together before creating their Cruxes.
+  // Existing identities, user-created names and membership stay untouched.
+  const additions = ['migrate', 'mood', 'visit', 'builder'].filter(
+    (role) => !Object.hasOwn(ids, role),
+  );
+  if (additions.length) {
+    for (const role of additions) ids[role] = randomUUID();
     plan.ready = false;
     await db.putSetting(key, JSON.stringify(plan));
   }
@@ -119,9 +143,12 @@ async function installHome(db, scope, home, settings, existingRoot) {
 // never change placement. Omit hidden subtrees and foreign endpoints.
 async function mapHome(db, scope, shell, rows, hidden, indexed = false) {
   const { builtins } = shell;
+  // The service command remains addressable for shortcuts and old clients.
+  // Only Library is a destination in the map.
   const nodes = new Map(builtins);
+  nodes.delete(shell.ids.files);
   rows.forEach((r, i) => {
-    if (!hidden(i) && !nodes.has(r.id))
+    if (!hidden(i) && !builtins.has(r.id))
       nodes.set(r.id, {
         ...shell.capabilities(r.id, r.garden),
         id: r.id,
@@ -129,6 +156,7 @@ async function mapHome(db, scope, shell, rows, hidden, indexed = false) {
         ...(r.tags?.length ? { tags: r.tags } : {}),
         garden: r.garden,
         note: r.file === 'note.txt',
+        ...(r.file === 'note.txt' && r.builder ? { builder: r.builder } : {}),
         parentId: rows[r.parent].id,
       });
   });
@@ -153,6 +181,8 @@ async function mapHome(db, scope, shell, rows, hidden, indexed = false) {
         canCreate: false,
       });
     if (!nodes.has(dst)) continue;
+    if (type === 'graft' && kind === 'builder-app' && src === shell.ids.apps &&
+        nodes.get(dst).builder === 'app') nodes.get(dst).pinned = true;
     edges.push({
       src,
       dst,
@@ -162,4 +192,4 @@ async function mapHome(db, scope, shell, rows, hidden, indexed = false) {
   }
   return { nodes: [...nodes.values()], edges };
 }
-module.exports = { installHome, mapHome, collectionFor };
+module.exports = { installHome, mapHome, collectionFor, mediaSuffixes, symbolFor };

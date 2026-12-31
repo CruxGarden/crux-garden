@@ -708,7 +708,14 @@ C.Popup {
         Keys.onEscapePressed:panel.leave()
         Item {
             id:heading; width:parent.width; height:back.height
-            Copy { text:panel.editing?"Edit "+panel.editing.kind:panel.calendar?"Calendar":"Smart Home"; font.pixelSize:panel.host.sky.topicTitle*panel.u; anchors.verticalCenter:parent.verticalCenter }
+            RouteBar {
+                id:route; host:panel.host; role:panel.calendar ? "calendar" : "smartHome"
+                width:Math.max(0,parent.width-back.width-10); height:parent.height
+                visible:!!place && !panel.editing && !panel.lightReview && !panel.adding
+                enabled:!panel.busy
+                onNavigate:id=>host.revealPlace(id,()=>panel.leave())
+            }
+            Copy { visible:!route.visible; text:panel.editing?"Edit "+panel.editing.kind:panel.calendar?"Calendar":"Smart Home"; font.pixelSize:panel.host.sky.topicTitle*panel.u; anchors.verticalCenter:parent.verticalCenter }
             Action { id:back; objectName:"householdBack"; anchors.right:parent.right; text:panel.lightReview?"Cancel":panel.editing?(panel.needsRefresh?"Refresh":"Cancel edits"):"Back"; enabled:!panel.editing||!panel.busy; onClicked:panel.leave() }
         }
         Hint { id:message; width:parent.width; visible:!!text; text:panel.busy && panel.action!=="list"?"Checking…":panel.notice }

@@ -95,6 +95,8 @@ private struct ScheduleDraft {
 struct PairedCalendar: View {
   let style: LightingStyle
   @ObservedObject var filesDue: CalendarDueCount
+  var startWithGyro = false
+  @State private var didChooseStart = false
   let request: ([String: Any]) async throws -> HomeAgenda?
   let review: (String) async throws -> TimerReview?
   @StateObject private var speech = GyroSpeech()
@@ -241,6 +243,10 @@ struct PairedCalendar: View {
           return
         }
         agenda = response
+        if startWithGyro && !didChooseStart {
+          didChooseStart = true
+          screen = .gyro
+        }
         deadlineRetryUsed = false
         nextDeadline = response.nextDeadline(started: started, now: Int64(Date().timeIntervalSince1970 * 1000))
         if let cancellation, !response.items.contains(cancellation) { self.cancellation = nil }
@@ -648,7 +654,7 @@ struct PairedCalendar: View {
           if screen != .agenda { closeEditor(); notice = "" }
           else { clear(); dismiss() }
         } label: {
-          Text(screen == .agenda ? "Done" : "Cancel").padding(.horizontal, 8)
+          ToolbarIcon(screen == .agenda ? "Done" : "Cancel", "xmark")
         }.disabled(pending != nil && !polling && gyroReview.pending == nil)
         Spacer()
         if pending != nil && !polling { ProgressView() }
@@ -659,15 +665,15 @@ struct PairedCalendar: View {
             }.disabled(pending != nil && !polling)
           }
           Button { send() } label: {
-            Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
-          }.accessibilityLabel("Refresh Calendar").disabled(pending != nil && !polling)
+            ToolbarIcon("Refresh Calendar", "arrow.clockwise")
+          }.disabled(pending != nil && !polling)
           if agenda != nil {
             Button { screen = .timer; timelineView = .agenda; notice = "" } label: {
-              Image(systemName: "timer").frame(width: 44, height: 44)
-            }.accessibilityLabel("New timer").disabled(pending != nil && !polling)
+              ToolbarIcon("New timer", "timer")
+            }.disabled(pending != nil && !polling)
             Button { begin() } label: {
-              Image(systemName: "plus").frame(width: 44, height: 44)
-            }.accessibilityLabel("New schedule").disabled(pending != nil && !polling)
+              ToolbarIcon("New schedule", "plus")
+            }.disabled(pending != nil && !polling)
           }
         }
       }.buttonStyle(PlasmaButton(style: style, compact: true))

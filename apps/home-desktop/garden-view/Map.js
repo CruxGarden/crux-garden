@@ -30,6 +30,76 @@ function tree(rows, open, query) {
     return {list:result, matches:matches}
 }
 
+// The owner supplies placement and cross-links separately. An explicit Gate
+// names an origin. It does not move the item or add it to Browse.
+function atlasNeighbors(model, edges) {
+    const ids=new Map(model.map((node,i)=>[node.id,i]))
+    const groups=["Up","Contents","Growth","Origins","Related"]
+    for (const node of model) {
+        node.parent=ids.get(node.parentId) ?? -1
+        node.uses=[]
+        node.neighbors=[]
+    }
+    function connect(from,to,group) {
+        const target=model[to]
+        const row={group,index:to,id:target.id,title:target.title}
+        model[from].neighbors.push(row)
+        return row
+    }
+    // One row per destination, even with both a Gate and a Graft.
+    const related=new Map()
+    function link(from,to,group,dimension) {
+        if (from===to || model[from].parent===to || model[to].parent===from) return
+        const pair=from+":"+to
+        if (!related.has(pair)) related.set(pair,connect(from,to,group))
+        const row=related.get(pair)
+        if (group==="Origins") row.group=group
+        if (dimension) row[dimension]=model[from].id
+    }
+    for (const edge of edges) {
+        const from=ids.get(edge.src), to=ids.get(edge.dst)
+        if (edge.type==="growth") {
+            connect(from,to,"Growth"); connect(to,from,"Growth")
+        } else if (edge.placement) {
+            connect(from,to,"Contents"); connect(to,from,"Up")
+        } else {
+            model[from].uses.push(to)
+            if (edge.type==="gate") {
+                link(from,to,"Origins")
+                link(to,from,"Related","gateId")
+            } else {
+                const context=edge.type==="graft" ? "graftId" : ""
+                link(from,to,"Related",context)
+                link(to,from,"Related",context)
+            }
+        }
+    }
+    for (const row of model) row.neighbors.sort((a,b)=>groups.indexOf(a.group)-groups.indexOf(b.group))
+    return ids
+}
+
+// A paged branch can include the owner's path for this exact focus. The
+// reusable complete graph instead carries the authorized edges in both directions.
+function linkedContext(source,target,navigation) {
+    if (!source?.id || !target?.parentId || target.version || target.id===source.id ||
+        target.id===source.parentId || target.parentId===source.id) return null
+    if (source.role==="apps" && target.pinned) return {graftId:source.id}
+    const context={}
+    if (target.linkedAddress) {
+        const path=navigation.parseAddress(target.linkedAddress)
+        if (path.invalid || path.cruxId!==target.id || path.gardenId!==target.parentId ||
+            path.growthId || (path.gateId && path.gateId!==source.id) ||
+            (path.graftId && path.graftId!==source.id)) return null
+        if (path.gateId) context.gateId=path.gateId
+        if (path.graftId) context.graftId=path.graftId
+    } else {
+        const edge=source.neighbors?.find(link=>link.id===target.id)
+        if (edge?.gateId) context.gateId=edge.gateId
+        if (edge?.graftId) context.graftId=edge.graftId
+    }
+    return context.gateId || context.graftId ? context : null
+}
+
 function edges(rows) {
     const out = []
     const active=rows.map((r,i)=>path(rows,i).every(k=>!rows[k].trashed))

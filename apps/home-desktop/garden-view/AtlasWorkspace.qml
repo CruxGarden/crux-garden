@@ -23,7 +23,6 @@ Item {
     readonly property bool controlsReady:enabled && currentPane.canStep && !currentPane.blocked
     property var pendingPair:null
     onDividedChanged:if (visible) arrival.replay()
-    onActiveIndexChanged:if (!divided && visible) arrival.replay()
     RouteMotion { id:arrival; kind:RouteMotion.Page; instant:first.map.immediate }
 
 
@@ -44,15 +43,15 @@ Item {
         activate(0)
         extra.active=false
     }
-    function begin(id,search) {
+    function begin(id,search,context=null) {
         activeIndex=0
         pendingPair=null
         extra.active=false
-        first.map.begin(id,search)
+        first.map.begin(id,search,context)
     }
     function tick(dt) {
         if (first.visible || !paired) first.map.tick(dt)
-        if (paired && extra.visible) extra.item.map.tick(dt)
+        if (paired && extra.item.visible) extra.item.map.tick(dt)
     }
     function snapshot(shelf) {
         const state=currentPane.snapshot(shelf)
@@ -98,8 +97,18 @@ Item {
         property alias map:browser
         readonly property bool chosen:desk.activeIndex===index
         clip:true
-        opacity:arrival.progress
-        transform:Translate { y:arrival.offset }
+        // The two maps keep their own cameras and focus. Only the active
+        // tab receives input, even while the previous pane is leaving.
+        RouteMotion {
+            id:tab
+            kind:RouteMotion.Page
+            presented:desk.divided || pane.chosen
+            instant:browser.immediate || !desk.navigation || desk.navigation.privateAtlas
+        }
+        visible:tab.presented || tab.progress>0
+        enabled:tab.presented
+        opacity:tab.progress*arrival.progress
+        transform:Translate { y:arrival.offset+tab.offset }
         onActiveFocusChanged:if (activeFocus && !chosen) desk.activate(index,false)
         TapHandler {
             acceptedButtons:Qt.AllButtons
@@ -116,6 +125,11 @@ Item {
             selectedPane:pane.chosen
             backdropParent:desk
             paintsBackdrop:pane.index===0
+            // The first pane paints one forest for the entire workspace.
+            // In tabs both halves follow the visible pane, even on tab two.
+            orbitAmount:desk.divided
+                ? Qt.vector2d(first.map.orbitReveal,extra.item.map.orbitReveal)
+                : Qt.vector2d(desk.currentPane.orbitReveal,desk.currentPane.orbitReveal)
             onNewPane:desk.addPane()
             onDismissed:desk.dismissed()
             onOpened:(identity,garden)=>{ desk.activate(pane.index,false); desk.opened(identity,garden) }
@@ -128,7 +142,6 @@ Item {
     readonly property real paneWidth:divided ? Math.floor(width/2) : width
     Pane {
         id:first; index:0
-        visible:desk.divided || chosen
         y:desk.paneTop; width:desk.paneWidth; height:desk.height-y
         focus:true
     }
@@ -136,28 +149,11 @@ Item {
         id:extra; active:false
         x:desk.divided ? desk.paneWidth : 0; y:desk.paneTop
         width:desk.width-x; height:desk.height-y
-        visible:desk.paired && (desk.divided || desk.activeIndex===1)
+        visible:desk.paired
         sourceComponent:Pane { index:1 }
     }
 
-    component Tool: C.Button {
-        id:control
-        property bool chosen:false
-        height:38
-        implicitWidth:caption.implicitWidth+32
-        Keys.onReturnPressed:event=>{ if (!event.isAutoRepeat) click() }
-        Keys.onEnterPressed:event=>{ if (!event.isAutoRepeat) click() }
-        contentItem:Text {
-            id:caption
-            text:control.text; textFormat:Text.PlainText; elide:Text.ElideRight
-            font.family:first.map.mood.family; font.pixelSize:16; color:control.background.ink
-            horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter
-        }
-        background:ControlFrost {
-            mood:first.map.finishColors; bright:false; resting:true; chosen:control.chosen
-            keyboard:control.visualFocus; hovered:control.hovered; pressed:control.down
-        }
-    }
+    component Tool: RouteButton { host:first.map; height:38 }
     RouteMotion { id:motion; kind:RouteMotion.Pane; presented:desk.paired; instant:first.map.immediate }
     Row {
         id:bar
@@ -180,14 +176,13 @@ Item {
             }
         }
         Tool {
-            objectName:"closeSecondPane"; text:"×"; width:38
-            Accessible.name:"Close second pane"
-            C.ToolTip.text:Accessible.name; C.ToolTip.visible:hovered; C.ToolTip.delay:600
+            objectName:"closeSecondPane"; text:"Close second pane"; glyph:"close"; width:38
             onClicked:desk.closeSecond()
         }
         Tool {
             objectName:"toggleAtlasSplit"
             visible:desk.wide; text:desk.divided ? "Tabs" : "Split"
+            glyph:desk.divided ? "tabs" : "split"
             onClicked:desk.preferSplit=!desk.preferSplit
         }
     }

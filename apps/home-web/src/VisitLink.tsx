@@ -329,7 +329,7 @@ export function VisitLink({
         )}
         {children}
         <button type="button" onClick={() => begin('hosts')}>
-          {allow ? 'Use a Crux Garden TV' : 'Set up TV before call'}
+          {allow ? 'Use a TV' : 'Set up TV before call'}
         </button>
       </>
     );
@@ -393,7 +393,7 @@ export function VisitLink({
       )}
       {phase === 'waiting' && (
         <p role="status">
-          On your TV, open Apps → Visit family and enter{' '}
+          On your TV, open Apps → Connect and enter{' '}
           <strong>{address}</strong>. If the TV offers the same first numbers,
           select them and type the rest. Check the full address before
           connecting.
@@ -401,7 +401,7 @@ export function VisitLink({
       )}
       {phase === 'resuming' && (
         <p role="status">
-          On your TV, open Apps → Visit family and choose Use recent computer.
+          On your TV, open Apps → Connect and choose Use recent computer.
         </p>
       )}
       {phase === 'returning' && (

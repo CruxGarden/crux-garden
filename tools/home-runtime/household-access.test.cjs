@@ -516,7 +516,7 @@ test('a refused Smart Home refresh removes the light and Evening selection', asy
   assert.equal(await page.getByRole('switch').count(), 0);
   assert.equal(await page.getByText('Private lamp').count(), 0);
   assert.equal(await page.getByText(/Run Evening/).count(), 0);
-  assert.match(await page.getByRole('alert').innerText(), /Open this page again from Files/);
+  assert.match(await page.getByRole('alert').innerText(), /Reopen from Files on Home\./);
   await page.getByRole('button', { name: 'Back' }).click();
   await page.evaluate(() => { window.denied = 0; });
   await page.getByRole('button', { name: 'Smart Home' }).click();

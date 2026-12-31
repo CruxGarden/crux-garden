@@ -1,8 +1,8 @@
 --- a/Home.qml
 +++ b/Home.qml
 @@ -86,4 +86,7 @@
-     readonly property var settingsRows: [layouts, choices, lighting, icons.finishes, climates]
-     readonly property var settingsValues: [arrangement, choice, lightChoice, finish, climateChoice]
+     readonly property var settingsRows: [layouts, choices, lighting, icons.finishes, climates, ["Easy Mode","Nerd Mode"]]
+     readonly property var settingsValues: [arrangement, choice, lightChoice, finish, climateChoice, nerdMode ? 1 : 0]
 +    readonly property int wifiRow: settingsRows.length
 +    readonly property int bluetoothRow: wifiRow+1
 +    readonly property int settingCount: bluetoothRow+1
@@ -45,8 +45,8 @@
 +        implicitHeight: win.settingsDetail ? 100+win.settingsRows[win.choiceRow].length*54 : 138+sheet.names.length*46
          color: win.fieldTint; radius: win.sky.sheetRadius
          border.color: win.rule
--        readonly property var names: ["Layout","Display","Light","Icons","Weather"]
-+        readonly property var names: ["Layout","Display","Light","Icons","Weather","Wi-Fi","Bluetooth"]
+-        readonly property var names: ["Layout","Display","Light","Icons","Weather","Navigation"]
++        readonly property var names: ["Layout","Display","Light","Icons","Weather","Navigation","Wi-Fi","Bluetooth"]
          readonly property var marks: win.icons.settings
          readonly property color secondary: win.quietInk
 @@ -1531,12 +1537,12 @@
@@ -69,9 +69,9 @@
                      x: 15; anchors.verticalCenter: parent.verticalCenter; width: 20
                      inkColor: win.mint
 -                    pathData: !win.settingsDetail ? sheet.marks.categories[entry.category] :
-+                    pathData: entry.category===win.bluetoothRow ? "M5 6 L18 17 L12 22 V2 L18 7 L5 18" :
++                    pathData: entry.category===win.bluetoothRow ? sheet.marks.bluetooth :
 +                        entry.category===win.wifiRow ?
-+                        "M2 8 Q12 0 22 8 M5 12 Q12 6 19 12 M8 16 Q12 12 16 16 M11.8 19 H12.2" :
++                        sheet.marks.wifi :
 +                        !win.settingsDetail ? sheet.marks.categories[entry.category] :
                          entry.category===1 ? sheet.marks.cards[index] :
                          entry.category===2 ? sheet.marks.light[index] : entry.category===4 ? sheet.marks.weather[index] : ""

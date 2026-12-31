@@ -159,7 +159,7 @@ if (
 writeFileSync(join(web, 'display.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crux Garden visit</title><link rel="stylesheet" href="/home.css">
+<title>Visit</title><link rel="stylesheet" href="/home.css">
 <script defer src="/display.js"></script></head>
 <body><main class="call-screen"></main><div id="display"></div></body></html>`);
 cpSync('apps/home-web/index.html', join(web, 'index.html'));

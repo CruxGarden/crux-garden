@@ -105,7 +105,10 @@ test('setup requires a fresh native review and never accepts a server, path, mod
   assert.ok((await chat(activate)).error);
   await chat(inspect);
   managedLocal.available = () => false;
-  assert.match((await chat(activate)).error, /engine/);
+  assert.equal(
+    (await chat(activate)).error,
+    'Local AI unavailable. Update the system and retry.',
+  );
   assert.ok((await chat(connect)).error);
   await restart({});
   assert.ok((await chat(inspect)).error);

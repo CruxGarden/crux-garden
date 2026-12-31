@@ -8,6 +8,19 @@ const {
   bundleVisit,
 } = require('./visit-fixtures.cjs');
 
+// Exercise the phone's fallback while Chromium runs live WebRTC peers.
+// Software shader compilation can stall the invitation before its dialog.
+function useMobileFallback(page) {
+  return page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      return type.startsWith('webgl')
+        ? null
+        : getContext.call(this, type, ...args);
+    };
+  });
+}
+
 // Exercise the shared companion UI over two real local GardenPeer connections.
 // No owner API, native bridge, external service, device access or real files.
 test(
@@ -26,20 +39,45 @@ test(
         window.matches = [];
         const peers = ['one','two'].map((name, index) => {
           const peer = new GardenPeer(event => {
-            if (event.state === 'invite') peers[1].start(event.value);
+            if (event.state === 'invite') {
+              if (!window.plainText) peers[1].start(event.value);
+              else {
+                // A compatible peer can offer plain chat without receipts.
+                const prefix = 'crux-visit-1.';
+                const invite = JSON.parse(atob(event.value.slice(prefix.length)));
+                delete invite.receipts;
+                peers[1].start(prefix + btoa(JSON.stringify(invite)));
+              }
+            }
             if (event.state === 'reply') peers[0].finish(event.value);
             if (event.state === 'compare') window.matches[index] = event.value;
             if (event.state === 'connected') {
               const mount = () => createRoot(document.getElementById(name)).render(<MobileVisit peer={peer}/>);
               // A call-only device ignores the hello. Later mount the other
               // companion to test mixed-capability and staggered joins.
-              if (index) window.mountOther = mount;
-              else mount();
+              if (index) {
+                peer.project.addEventListener('message', () => { window.sawInvitation = true; }, {once: true});
+                window.mountOther = mount;
+              } else {
+                if (!window.plainText) {
+                  // RTC ordering is per channel. Hold back the capability
+                  // frames while the first chat travels in the other lane.
+                  const files = peer.files;
+                  const send = files.send.bind(files);
+                  const held = [];
+                  files.send = value => held.push(value);
+                  window.releaseHello = () => {
+                    files.send = send;
+                    held.forEach(send);
+                  };
+                }
+                mount();
+              }
             }
             if (event.state === 'message' || event.state === 'receipt')
               deliverMobile(peer, event);
             if (event.state === 'error') throw Error('Companion handshake failed');
-          });
+          }, undefined, undefined, undefined, false, '', false, true);
           return peer;
         });
         window.accept = () => peers.forEach(peer => peer.confirm());
@@ -75,19 +113,25 @@ test(
       errors.push('unexpected network access');
       return route.abort();
     });
-    await page.goto('https://visit.invalid/');
-    await page.addScriptTag({ content: code });
-    await page.waitForFunction(
-      () => window.matches[0] && window.matches[0] === window.matches[1],
-    );
-    assert.equal(await page.locator('textarea').count(), 0);
-    await page.evaluate(() => window.accept());
-    await page.waitForFunction(() => !!window.mountOther);
     const a = page.locator('#one');
     const b = page.locator('#two');
-    await a.locator('section').waitFor({ state: 'attached' });
-    assert.equal(await a.locator('section').isVisible(), false);
-    await page.evaluate(() => window.mountOther());
+    async function connect(plainText = false) {
+      await page.goto('https://visit.invalid/');
+      await page.evaluate((plain) => {
+        window.plainText = plain;
+      }, plainText);
+      await page.addScriptTag({ content: code });
+      await page.waitForFunction(
+        () => window.matches[0] && window.matches[0] === window.matches[1],
+      );
+      assert.equal(await page.locator('textarea').count(), 0);
+      await page.evaluate(() => window.accept());
+      await page.waitForFunction(() => !!window.mountOther);
+      await a.locator('section').waitFor({ state: 'attached' });
+      assert.equal(await a.locator('section').isVisible(), false);
+      await page.evaluate(() => window.mountOther());
+    }
+    await connect();
     const button = (side, name) =>
       side.getByRole('button', { name, exact: true });
     for (const [from, to, text] of [
@@ -96,8 +140,19 @@ test(
     ]) {
       await from.getByLabel('Visit message', { exact: true }).fill(text);
       await button(from, 'Send').click();
-      await to.getByText(text).waitFor();
       await from.getByText('You · Delivered').waitFor();
+      if (from === a) {
+        await button(a, 'Build together').click();
+        await button(a, 'Write').click();
+        await page.waitForFunction(() => window.sawInvitation);
+        assert.equal(await b.locator('section').isVisible(), false);
+        await page.evaluate(() => window.releaseHello());
+        await button(b, 'Join Builder').waitFor();
+        assert.equal(await b.getByLabel('Project content').count(), 0);
+        await button(b, 'Decline').click();
+        await a.getByText('Invitation declined.').waitFor();
+      }
+      await to.getByText(text).waitFor();
       assert.equal(
         await from
           .locator('input[type=file]')
@@ -105,12 +160,14 @@ test(
         false,
       );
     }
-    const offer = (side) =>
-      side.locator('input[type=file]').setInputFiles({
+    const offer = async (side) => {
+      await side.locator('input[type=file]').setInputFiles({
         name: 'test.txt',
         mimeType: 'text/plain',
         buffer: Buffer.from('two devices'),
       });
+      await button(side, 'Offer 1 file').click();
+    };
     await offer(a);
     await button(b, 'Decline file').click();
     await a.locator('input[type=file]:enabled').waitFor();
@@ -145,6 +202,22 @@ test(
     );
     assert.deepEqual(errors, []);
     await page.evaluate(() => window.disconnect());
+
+    // A plain-text connection has no positive evidence for outbound lines.
+    await connect(true);
+    await a.getByLabel('Visit message', { exact: true }).fill('No receipt');
+    await button(a, 'Send').click();
+    await b.getByText('No receipt', { exact: true }).waitFor();
+    await button(a, 'Keep messages').click();
+    await a.getByText(/Only received messages can be saved/).waitFor();
+    assert.equal(await button(a, 'Save on this device').count(), 0);
+    await button(b, 'Keep messages').click();
+    await b
+      .getByRole('log', { name: 'Saved messages' })
+      .getByText('No receipt')
+      .waitFor();
+    await page.evaluate(() => window.disconnect());
+    assert.deepEqual(errors, []);
   },
 );
 
@@ -164,14 +237,18 @@ test(
     ];
     const errors = [];
     const selected = [];
+    const copies = new Map();
     let offer, reply;
-    async function open(incoming) {
+    async function open(incoming, blocked = false) {
       const page = await browser.newPage({
         viewport: { width: 390, height: 830 },
+        // Match the browser interaction suite's software rendering budget.
+        deviceScaleFactor: 0.35,
         reducedMotion: 'reduce',
       });
       page.setDefaultTimeout(7500);
       page.on('pageerror', (e) => errors.push(e.name));
+      await useMobileFallback(page);
       await page.addInitScript(() => {
         window.captures = 0;
         navigator.mediaDevices.getUserMedia = async () => {
@@ -197,8 +274,30 @@ test(
           return route.abort();
         }
         const { action, id, code, enabled, label } = req.postDataJSON();
+        if (blocked && ['direct-call', 'direct-wait'].includes(action))
+          return route.fulfill({ status: 409, json: {} });
         let json = {};
         switch (action) {
+          case 'visit-archive': {
+            if (incoming) errors.push('Unrequested save on the visitor');
+            const { op, name, snapshot } = req.postDataJSON();
+            if (op === 'save')
+              copies.set(id, { id, name, snapshot, saved: Date.now() });
+            else if (op === 'list' || op === 'drafts')
+              json = {
+                items: [...copies.values()]
+                  .filter(({ snapshot }) => op === 'list' || snapshot.creation)
+                  .map(({ id, name, saved }) => ({
+                  id,
+                  name,
+                  saved,
+                })),
+              };
+            else if (op === 'open') json = copies.get(id);
+            else if (op === 'delete') copies.delete(id);
+            else errors.push('unknown archive action');
+            break;
+          }
           case 'options':
             if (incoming)
               json = {
@@ -241,14 +340,33 @@ test(
       await page.addScriptTag({ content: scripts.js });
       return page;
     }
-    const receiver = await open(true);
-    const caller = await open(false);
     const click = (side, name) =>
       side.getByRole('button', { name, exact: true }).click();
+    for (const incoming of [true, false]) {
+      const blocked = await open(incoming, true);
+      if (incoming) await click(blocked, 'Open visit');
+      else {
+        await click(blocked, 'Direct visit');
+        await click(blocked, 'Willow · Ringing on');
+        await click(blocked, 'Connect to saved TV');
+      }
+      await blocked.getByRole('alert').waitFor();
+      assert.equal(await blocked.getByText('Assisted setup').count(), 0);
+      if (incoming) {
+        assert.equal(await blocked.getByText('Try direct again').count(), 0);
+      } else {
+        await click(blocked, 'Try direct again');
+        await blocked.getByText('Fern · Silent').waitFor();
+      }
+      assert.equal(await blocked.evaluate(() => captures), 0);
+      await blocked.close();
+    }
+    const receiver = await open(true);
     await receiver
       .getByRole('button', { name: 'Decline', exact: true })
       .waitFor();
     assert.equal(offer, undefined);
+    const caller = await open(false);
     await click(caller, 'Direct visit');
     await click(caller, 'Fern · Silent');
     await click(caller, 'Rename TV');
@@ -277,6 +395,96 @@ test(
     await receiver.getByText('A visit again').waitFor();
     await caller.getByText('You · Delivered').waitFor();
     assert.deepEqual(selected, [directory[1].id, directory[1].id]);
+    assert.equal(copies.size, 0);
+    await click(caller, 'Keep messages');
+    await click(caller, 'Cancel');
+    assert.equal(copies.size, 0);
+    await click(caller, 'Keep messages');
+    await textbox(receiver).fill('After review');
+    await click(receiver, 'Send');
+    await caller.getByText('After review', { exact: true }).waitFor();
+    await click(caller, 'Save on this device');
+    await caller.getByText(/Saved on this device/).waitFor();
+    assert.deepEqual([...copies.values()][0].snapshot.messages, [
+      { mine: true, text: 'A visit\nagain' },
+    ]);
+    await click(caller, 'Build together');
+    await click(caller, 'Write');
+    await receiver.getByText(/Join a shared/).waitFor();
+    const content = (page) =>
+      page.getByLabel('Project content', { exact: true });
+    assert.equal(await content(receiver).count(), 0);
+    await click(receiver, 'Join Builder');
+    await content(caller).waitFor();
+    for (const page of [caller, receiver]) {
+      await page.locator('.visit-heading').getByText('Willow').waitFor();
+      assert.equal(
+        await page.getByRole('button', { name: 'Leave visit' }).count(),
+        1,
+      );
+    }
+    assert.equal(await textbox(caller).isVisible(), false);
+    await click(caller, 'Show chat');
+    await textbox(caller).waitFor();
+    await content(caller).fill('Opening');
+    await receiver.waitForFunction(
+      () =>
+        document.querySelector('textarea[aria-label="Project content"]')
+          ?.value === 'Opening',
+    );
+    await content(receiver).fill('Opening together');
+    await caller.waitForFunction(
+      () =>
+        document.querySelector('textarea[aria-label="Project content"]')
+          ?.value === 'Opening together',
+    );
+    await click(caller, 'Keep draft');
+    await click(caller, 'Save on this device');
+    await caller
+      .getByText(/Saved on this device/)
+      .nth(1)
+      .waitFor();
+    assert.equal(copies.size, 2);
+    await click(caller, 'End session');
+    await click(caller, 'Saved drafts');
+    const picker = caller.getByRole('region', { name: 'Choose a saved draft' });
+    assert.equal(await picker.getByText(/Conversation/).count(), 0);
+    await picker.getByRole('button', { name: /Our project ·/ }).click();
+    await picker.getByText('Opening together', { exact: true }).waitFor();
+    await picker.getByText('Willow', { exact: true }).waitFor();
+    await click(picker, 'Cancel');
+    assert.equal(await receiver.getByText(/Join a shared/).count(), 0);
+    await click(caller, 'Music');
+    await click(receiver, 'Join music');
+    await click(receiver, 'Pluck');
+    await click(receiver, 'Row 2, step 2');
+    await caller.getByText('Friend · pluck').waitFor();
+    await caller.getByRole('button', { name: 'Row 2, step 2, friend playing' }).waitFor();
+    await click(receiver, 'End music');
+    await click(caller, 'Write');
+    await click(receiver, 'Block Builder for this visit');
+    await receiver.getByText(/Builder is off/).waitFor();
+    // A failed send must leave the text editable without a phantom message.
+    await caller.evaluate(() => {
+      const send = RTCDataChannel.prototype.send;
+      RTCDataChannel.prototype.send = function (value) {
+        if (this.label === 'messages' && String(value).startsWith('m:')) {
+          RTCDataChannel.prototype.send = send;
+          throw new Error('Channel temporarily unavailable');
+        }
+        return send.call(this, value);
+      };
+    });
+    await textbox(caller).fill('Still connected');
+    await click(caller, 'Send');
+    await caller.getByText('Message not sent. Try again.').waitFor();
+    assert.equal(await textbox(caller).inputValue(), 'Still connected');
+    assert.equal(await caller.getByRole('log').getByText('Still connected').count(), 0);
+    await click(caller, 'Send');
+    await receiver.getByText('Still connected', { exact: true }).waitFor();
+    await caller
+      .getByRole('button', { name: 'Close Builder' })
+      .waitFor({ state: 'hidden' });
     for (const page of [caller, receiver]) {
       assert.equal(await page.evaluate(() => window.captures), 0);
       assert.equal(
@@ -286,6 +494,127 @@ test(
         true,
       );
     }
+    // Lose the receipt, then the visit. Keep local review possible without
+    // turning an uncertain delivery or unsent text into a saved message.
+    await receiver.evaluate(() => {
+      const send = RTCDataChannel.prototype.send;
+      RTCDataChannel.prototype.send = function (value) {
+        if (this.label === 'messages' && String(value).startsWith('a:')) {
+          window.dropVisit = () => this.close();
+          return;
+        }
+        return send.call(this, value);
+      };
+    });
+    await textbox(caller).fill('Did this arrive?');
+    await click(caller, 'Send');
+    await receiver.getByText('Did this arrive?', { exact: true }).waitFor();
+    await textbox(caller).fill('Local only 🌱');
+    await receiver.evaluate(() => window.dropVisit());
+    await caller.getByText('Visit ended', { exact: true }).waitFor();
+    await caller.getByText('You · Delivery unknown').waitFor();
+    assert.equal(await caller.getByLabel('Unsent draft').inputValue(), 'Local only 🌱');
+    assert.equal(await textbox(caller).count(), 0);
+    assert.equal(await caller.getByText('Send', { exact: true }).count(), 0);
+    assert.equal(copies.size, 2);
+    await click(caller, 'Keep messages');
+    await caller.getByRole('log', { name: 'Saved messages' }).getByText('Still connected').waitFor();
+    await caller.getByLabel('Saved copy name').fill('After disconnect');
+    await click(caller, 'Save on this device');
+    await caller.waitForFunction(() => document.querySelector('.builder-copy[data-review]') === null);
+    assert.deepEqual([...copies.values()][2].snapshot.messages, [
+      { mine: true, text: 'A visit\nagain' },
+      { mine: false, text: 'After review' },
+      { mine: true, text: 'Still connected' },
+    ]);
+    await receiver.close();
+    await caller.close();
+    const fresh = await open(false);
+    assert.equal(await fresh.getByLabel('Unsent draft').count(), 0);
+    await click(fresh, 'Saved visits');
+    await fresh.getByRole('button', { name: /After disconnect ·/ }).click();
+    await fresh.getByText('Still connected').waitFor();
+    await click(fresh, 'Delete copy');
+    await click(fresh, 'Delete permanently');
+    await fresh.getByRole('button', { name: /Conversation ·/ }).click();
+    await fresh.getByText('A visit again').waitFor();
+    assert.equal(await fresh.getByText('After review').count(), 0);
+    await click(fresh, 'Delete copy');
+    await click(fresh, 'Cancel');
+    assert.equal(copies.size, 2);
+    await click(fresh, 'Delete copy');
+    await click(fresh, 'Delete permanently');
+    await fresh.getByRole('button', { name: /Our project ·/ }).click();
+    await fresh.getByText('Opening together').waitFor();
+    assert.equal(copies.size, 1);
+    // Reopen in a new visit. No connection, draft or consent carries over.
+    offer = reply = undefined;
+    const next = await open(true);
+    await click(next, 'Open visit');
+    await next.getByText('Waiting for your saved TV').waitFor();
+    await click(fresh, 'Direct visit');
+    await click(fresh, 'Willow · Ringing on');
+    await click(fresh, 'Connect to saved TV');
+    await click(fresh, 'Build together');
+    await click(fresh, 'Saved drafts');
+    const choices = fresh.getByRole('region', { name: 'Choose a saved draft' });
+    await choices.getByRole('button', { name: /Our project ·/ }).click();
+    await click(choices, 'Send invitation');
+    await next.getByText(/Join a shared/).waitFor();
+    assert.equal(await content(next).count(), 0);
+    assert.equal(await next.getByText('Opening together').count(), 0);
+    await click(next, 'Join Builder');
+    await content(next).waitFor();
+    assert.equal(await content(next).inputValue(), 'Opening together');
+    // A local review belongs to the visit. Closing the remote editor must
+    // not silently replace it with the last edit or save anything.
+    const visitTitle = await next.getByLabel('Project title').inputValue();
+    await click(fresh, 'Keep draft');
+    const privateName = 'Private first version';
+    await fresh.getByLabel('Saved copy name').fill(privateName);
+    assert.equal(await next.getByLabel('Saved copy name').count(), 0);
+    assert.equal(await next.getByLabel('Project title').inputValue(), visitTitle);
+    await content(next).fill('Another chapter');
+    await fresh.waitForFunction(
+      () => document.querySelector('textarea[aria-label="Project content"]')?.value === 'Another chapter',
+    );
+    assert.equal(await next.getByLabel('Project title').inputValue(), visitTitle);
+    await click(next, 'Leave visit');
+    await fresh.getByText('Visit ended', { exact: true }).waitFor();
+    assert.equal(await fresh.getByLabel('Saved copy name').count(), 1);
+    assert.equal(await fresh.getByLabel('Saved copy name').inputValue(), privateName);
+    assert.equal(copies.size, 1);
+    await click(fresh, 'Save on this device');
+    await fresh.getByText(/Saved on this device/).waitFor();
+    const reviewed = [...copies.values()][1];
+    assert.equal(reviewed.name, privateName);
+    assert.equal(reviewed.snapshot.creation.body, 'Opening together');
+    await fresh.getByText('Last shared draft').click();
+    await click(fresh, 'Keep draft');
+    await fresh.getByText('Another chapter', { exact: true }).waitFor();
+    await click(fresh, 'Cancel');
+    assert.equal(copies.size, 2);
+    assert.equal([...copies.values()][0].snapshot.creation.body, 'Opening together');
+    await fresh.close();
+    await next.close();
+    const dialer = await open(false);
+    assert.equal(await dialer.getByLabel('Saved copy name').count(), 0);
+    await click(dialer, 'Direct visit');
+    await click(dialer, 'Add another TV');
+    await click(dialer, 'Enter direct code');
+    const paste = dialer.getByLabel('Type or paste code');
+    const dial = dialer.getByRole('button', { name: 'Connect', exact: true });
+    for (const size of [18, 48]) {
+      const prefix = (size === 18 ? '4' : '6') + '1'.repeat(size - 3);
+      const check = String(BigInt(prefix) % 97n).padStart(2, '0');
+      const invitation = prefix + check;
+      await paste.fill(invitation.match(/.{6}/g).join(' '));
+      assert.equal(await dial.isEnabled(), true);
+      await paste.fill(invitation + '8');
+      assert.equal(await dial.isEnabled(), false);
+      await paste.fill(prefix + (check === '99' ? '00' : '99'));
+      assert.equal(await dial.isEnabled(), false);
+    }
     assert.deepEqual(errors, []);
   },
 );
@@ -293,6 +622,7 @@ test(
 // Native signatures and service requests have separate protocol tests. Bridge
 // only the approved offers and answers here. WebRTC still carries the media.
 for (const scenario of [
+  'invalid setup',
   'approval',
   'ring',
   ...(process.env.CG_TV_RELAY_BIN ? ['relay'] : []),
@@ -317,7 +647,7 @@ for (const scenario of [
       async function open(options, seat = 0, signed = true, grant) {
         const page = await browser.newPage({
           viewport: { width: 375, height: 720 },
-          deviceScaleFactor: 0.5,
+          deviceScaleFactor: 0.35,
           reducedMotion: 'reduce',
         });
         page.setDefaultTimeout(9000);
@@ -336,6 +666,7 @@ for (const scenario of [
           actions.push('pass');
           await dialog.accept(JSON.stringify(grant));
         });
+        await useMobileFallback(page);
         await page.addInitScript(() => {
           window.policies = [];
           window.RTCPeerConnection = class extends RTCPeerConnection {
@@ -448,7 +779,7 @@ for (const scenario of [
         );
         return page;
       }
-      if (scenario === 'approval') {
+      if (scenario === 'invalid setup') {
         for (const invalid of [
           { ...pair, answerDirect: true },
           { ...pair, contact: 'host' },
@@ -475,6 +806,7 @@ for (const scenario of [
           await page.getByRole('button', { name: 'Close visit' }).waitFor();
           await page.close();
         }
+      } else if (scenario === 'approval') {
         for (const signed of [false, true]) {
           rooms.clear();
           const a = await open(pair, 0, signed),
@@ -564,11 +896,11 @@ for (const scenario of [
           await trio.close();
         }
       } else {
-        const pages = await Promise.all(
-          [0, 1, 2].map((groupSeat) =>
-            open({ ...group, groupSeat }, groupSeat),
-          ),
-        );
+        // Start each software-rendered scene before loading the next. These
+        // represent separate phones. Consent and the call still run together.
+        const pages = [];
+        for (const groupSeat of [0, 1, 2])
+          pages.push(await open({ ...group, groupSeat }, groupSeat));
         const all = (fn) => Promise.all(pages.map(fn));
         await all((page) => click(page, 'Start together'));
         await all((page) =>

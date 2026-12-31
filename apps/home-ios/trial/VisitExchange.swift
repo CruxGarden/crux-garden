@@ -568,3 +568,109 @@ final class VisitExchange: ObservableObject {
     }
   }
 }
+
+// The bundled page can request a snapshot through the native bridge only.
+// Keep those copies out of iCloud, pairing state and all network handlers.
+actor VisitArchive {
+  static let shared = VisitArchive(folder: URL.applicationSupportDirectory)
+  private let directory: URL
+  init(folder: URL) {
+    directory = folder.appending(path: "saved-visits", directoryHint: .isDirectory)
+  }
+
+  func handle(_ input: Data) -> (Int, Data) {
+    do { return try apply(input) }
+    catch { return (409, Data("{}".utf8)) }
+  }
+
+  private func validSnapshot(_ value: [String: Any]) -> Bool {
+    guard value.count == 1 else { return false }
+    if let lines = value["messages"] as? [[String: Any]] {
+      return (1...200).contains(lines.count) && lines.allSatisfy { line in
+        guard line.count == 2, let mine = line["mine"] as? NSNumber,
+          CFGetTypeID(mine) == CFBooleanGetTypeID(), let text = line["text"] as? String
+        else { return false }
+        return (1...2000).contains(text.utf16.count)
+      }
+    }
+    guard let draft = value["creation"] as? [String: Any],
+      let title = draft["title"] as? String, title.utf16.count <= 120,
+      let body = draft["body"] as? String, body.utf16.count <= 12000,
+      let kind = draft["kind"] as? String
+    else { return false }
+    switch kind {
+    case "music": return draft.count == 4 && ["soft", "pluck", "bell"].contains(draft["voice"] as? String ?? "")
+    case "app", "art", "file", "quiz", "website": return draft.count == 3
+    default: return false
+    }
+  }
+
+  private func apply(_ input: Data) throws -> (Int, Data) {
+    typealias Object = [String: Any]
+    let empty = Data("{}".utf8)
+    guard input.count <= 64000, let request = try JSONSerialization.jsonObject(with: input) as? Object,
+      let op = request["op"] as? String
+    else { throw VisitFailure.denied }
+    let fm = FileManager.default
+    var folder = directory
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    var attributes = URLResourceValues()
+    attributes.isExcludedFromBackup = true
+    try folder.setResourceValues(attributes)
+    func valid(_ id: String) -> Bool { UUID(uuidString: id)?.uuidString.lowercased() == id }
+    func files() throws -> [URL] {
+      try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter {
+        valid($0.lastPathComponent)
+      }
+    }
+    func read(_ url: URL) throws -> Object {
+      let data = try Data(contentsOf: url)
+      guard data.count <= 64000, let item = try JSONSerialization.jsonObject(with: data) as? Object,
+        item["id"] as? String == url.lastPathComponent
+      else { throw VisitFailure.denied }
+      return item
+    }
+    if op == "list" || op == "drafts" {
+      let entries = try files().compactMap { url -> Object? in
+        var item = try read(url)
+        let snapshot = item.removeValue(forKey: "snapshot") as? Object
+        if op == "drafts" && snapshot?["creation"] == nil { return nil }
+        return item
+      }
+      return (200, try JSONSerialization.data(withJSONObject: ["items": entries]))
+    }
+    guard let id = request["id"] as? String, valid(id) else { throw VisitFailure.denied }
+    let url = folder.appending(path: id)
+    switch op {
+    case "open": return (200, try JSONSerialization.data(withJSONObject: read(url)))
+    case "delete": try fm.removeItem(at: url)
+    case "save":
+      guard let name = request["name"] as? String, name.utf16.count <= 80,
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        let snapshot = request["snapshot"] as? Object, validSnapshot(snapshot)
+      else { throw VisitFailure.denied }
+      if fm.fileExists(atPath: url.path) {
+        let saved = try read(url)
+        guard saved["name"] as? String == name, let old = saved["snapshot"] as? NSDictionary,
+          old.isEqual(to: snapshot)
+        else { throw VisitFailure.denied }
+        return (200, empty)
+      }
+      guard try files().count < 50 else { return (507, empty) }
+      let item: Object = [
+        "id": id, "name": name, "saved": Int(Date().timeIntervalSince1970 * 1000),
+        "snapshot": snapshot
+      ]
+      let data = try JSONSerialization.data(withJSONObject: item, options: .withoutEscapingSlashes)
+      guard data.count <= 64000 else { throw VisitFailure.denied }
+      #if os(iOS) && !targetEnvironment(simulator)
+        try data.write(to: url, options: [.atomic, .completeFileProtection])
+      #else
+        // Host-side fixtures lack the iOS Data Protection entitlement.
+        try data.write(to: url, options: .atomic)
+      #endif
+    default: throw VisitFailure.denied
+    }
+    return (200, empty)
+  }
+}

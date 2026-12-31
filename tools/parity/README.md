@@ -6,6 +6,31 @@ from npm at the exact version in package.json and checks the lockfile integrity
 hash. It includes both `parity` and `crux-build`. Keep the CLI implementation
 upstream and the Home requirements, adapters and SDK setup here.
 
+### Builder apps across clients
+
+The **atlas-apps** checks use a disposable Home with a simulated local model. Each phone sends a question, reopens the answer from History, reviews it and saves it as a note. **Open in Atlas** must reach that note and **Back** must return to Gyro. Home checks the transcript and verifies the Library copy contains only the answer. Web also returns from Atlas to run a file command. Paired HTTPS checks distinguish two notes with the same title by ID and verify upload, favorites and Gyro permissions.
+
+Web and both phones search a synthetic local Wikipedia edition, turn a page forward and back, return to the same search and reopen the article. Replace the test edition while the article is open. A page turn must clear the previous article and results, keep the query and wait for another search. Open the new result. Each phone then loses its Wikipedia grant before the next page. The phone must clear the article, results and query, and Home must refuse the request before reading the source. The web trial simulates that refusal. Paired HTTPS checks show that read-only access works with AI off and that granting access again requires a fresh search. Home reconstructs over 100,000 UTF-16 units of text, including emoji, and rejects invalid pages, a different device and withdrawn permission during reading. Home reads at most 4 MiB of source per request and serves up to 12,000 UTF-16 units per page. Selections expire after ten minutes of inactivity or eviction from the 256-entry list. These fixtures leave real inference, speech, codecs and physical device performance unverified.
+
+AC-atlas-apps-17 uses two personal Homes in Chromium for reviewed edits to an original, a guest copy, private play and shared music. The [lost save check](../../apps/home-web/tests/builder.test.cjs) interrupts a copy request, continues the live edit and checks that only an explicit retry sends the frozen text and private name. The [two-peer check](../home-runtime/atlas-builder.test.cjs) holds a save reply, disconnects the peer and confirms that the private name and reviewed version survive. It also checks that the last shared draft remains available separately. AC-atlas-apps-18 exercises the isolated phone visit page with two Chromium peers and a simulated device archive. Hold the greeting back until a chat and a Builder invitation have arrived. The recipient sees both after negotiation and still chooses whether to join. With receipts disabled, only the recipient can save that message. Start a draft review, enter a private name and have the peer change the text and leave. Confirm that the earlier version saves only after approval. Check the later edit under Last shared draft, then cancel without another save. Both are web assignments. Swift and Android archive checks and the native transport tests cover separate layers. Neither web result certifies a phone call on hardware.
+
+Use the SDK and Home runtime setup below. Each check uses temporary Homes. The WebRTC exercise needs Chromium and the paired tests need the corresponding simulator or emulator.
+
+```sh
+npm run --silent parity -- check --feature home-navigation --target desktop --strict
+npm run --silent parity -- check --feature atlas-apps --target web --strict
+npm run --silent parity -- check --feature atlas-apps --target 'ios->desktop' --strict
+npm run --silent parity -- check --feature atlas-apps --target 'android->desktop' --strict
+```
+
+For reader recovery without starting a phone, compile [the Swift check](../../apps/home-ios/tests/OfflineReaderCheck.swift) with `trial/OfflineReader.swift` or [the Kotlin check](../../apps/home-android/tests/OfflineReaderCheck.kt) with `trial/OfflineReader.kt`. Both check that a failed page turn preserves the current article, switching search or edition drops old hits, and an access refusal clears even the query. Paired failures report a test source line when available. Keep raw simulator logs and pairing data local.
+
+For a focused run with screenshots, use `GARDEN_APPS_TRIAL=1` alongside the normal paired runtime and output settings. Both phones tap **#mist** in Meta and check that the graph shows Dewdrop and Observatory without Night sky. After restoring the note, **Show in folder** must select Dewdrop, and Back must return to Meta. The web trial holds a tag request while a 101-item Library is open to check that unrelated neighbors never appear. A separate trial finds file 102 in its folder and returns to a filtered graph.
+
+Both phones find Gyro by name from Settings and return by Back and Forward before testing the address and the app player. Home observes the ID and exact path on both visits. Web checks paging, duplicate names in different folders, a move during selection, and the difference between a note named Calendar and the installed tool. Home must see its Gate and Graft again on Forward. The paired fixture checks that the original is unchanged after play. It grants Builder separately. Each phone previews a new app, saves it to Library, edits a task, opens the shortcut in Apps and removes it. Home checks that exactly one app with that name remains, the task is intact and the shortcut is gone. The paired trial captures the editor in `app-author.png`. The browser checks the grant, cancellation and immediate revocation. Web also checks an invalid address, manual app launch and the exact Growth address across views and history. It explicitly grants note versions after pairing, saves the current text as Morning, restores Early light and inserts a Settings link through the phone picker. The owner verifies the saved text and the link by ID. The paired clients open Gyro from Home with separate grants for Calendar and a single simulated light. They cancel a blank timer request, review a typed request to turn on Study, cancel and return to Gyro. The owner checks for zero light writes. The web checks include the standalone Builder editor and its shortcut, note linking and restore, both Gyro prompts, and four media views across a nested import. Those files exercise category membership and navigation only. Playback uses separate fixtures. The browser also opens Migrate, chooses a folder, rejects a hidden file, cancels a visible selection and chooses the same file again. Only the approved import may reach Home. Back returns to Migrate.
+
+### Environment
+
 From the repository root, use Node from .nvmrc and Python 3.12.
 
 ```sh
@@ -154,8 +179,10 @@ For the separate paired UI trials, choose **Weather** beside Lighting. Check the
 - **Swift iOS** typechecks against the iPhoneOS SDK with Xcode. The model runs
   on macOS. **Kotlin Android** runs the model on the JVM. Install a JDK and
   kotlinc or set KOTLINC to Android Studio's compiler shell script.
-- Mobile clients still need screens and device tests. [Messaging](../../parity/features/messages.json)
-  is planned. Use synthetic accounts for its delivery and privacy tests.
+- Paired UI trials exercise the SwiftUI and Android screens with disposable Homes.
+  [Persistent account messaging](../../parity/features/messages.json) remains a proposal.
+  Connect uses live invitations and explicitly saved local copies. It has no account
+  inbox with automatic thread storage or replay across visits.
 
 ## Garden navigation on phones
 
@@ -333,7 +360,7 @@ and find the same item once by a case-insensitive tag query. The shared
 checks cover these five outcomes. They leave gesture design and rendering
 to each client.
 
-The two web UI checks also exercise original previews and local Undo and Redo. AC-personal-files-7 verifies the note text in both directions, its identity after undoing creation and the disappearance of replay controls after a desktop change. The [owner checks](../home-runtime/home.test.cjs) reject stale, cross-tab and cross-device replay attempts.
+The web UI checks also exercise original previews and local Undo and Redo. AC-personal-files-7 verifies the note text in both directions, its identity after undoing creation and the disappearance of replay controls after a desktop change. The [owner checks](../home-runtime/home.test.cjs) reject stale, cross-tab and cross-device replay attempts.
 
 For AC-personal-files-8, run the commands below separately on a prepared simulator or emulator host. Each test uses a disposable Home and a fresh pairing. A conflicting draft must survive. Save the edit, undo it, redo it and restart the phone app. The phone checks the controls and visible text. The owner independently checks the four responses (409, 200, 200, 200), stable note identity, location and final text. No ticket or note contents belong in the report.
 
@@ -373,7 +400,8 @@ owner suite. Avoid overlapping dependency installs in the same checkout.
 ```sh
 npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
 node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
-npm run parity -- check --feature personal-files --strict
+npm run parity -- check --feature personal-files --level logic --strict
+npm run parity -- check --feature phone-files --target ios --target android --level logic --strict
 npm run parity -- check --feature personal-files --level ui --target web --strict
 npm run --silent parity -- check --target desktop --target web --target ios --target android --json > /tmp/home-parity.json
 ```
@@ -456,7 +484,7 @@ signing. Leave the variable unset to exercise the separate sample.
 
 The bundled Home browser, SwiftUI trial and Kotlin trial use a [compact
 scene](../../apps/home-scene/plasma.frag) derived from the Qt Understory
-and Gyro studies. This is a single pass. The foreground uses three rotating
+and Gyro studies. Orbit adds a blur pass to the forest. The foreground uses three rotating
 tubes and an occluding sphere. The garden layers folded flowers over haze.
 Qt remains the reference for material and motion. Keep these checks separate
 from the Files logic results.
@@ -473,10 +501,51 @@ from the Files logic results.
    in a hidden page. Measure the device's frame times and energy use before
    choosing the effects budget. Emulator captures establish appearance only.
 
+4. Check **Graph → Orbit → Next → Browse → Orbit → Graph** with animations
+   disabled. Look for the darker, softer forest behind sharp icons and
+   captions. Turning should keep the lighting steady. Browse and Graph
+   restore the original light. In Qt, put Orbit beside Graph, narrow
+   the window to tabs and check each background again.
+
+On a Metal Mac, check the iPhone blur and brightness against the shipped
+shader in portrait and landscape without pairing a phone. From the repo root run
+
+```sh
+xcrun swiftc -O -swift-version 5 apps/home-ios/trial/OrbitForest.swift apps/home-ios/tests/OrbitForestCheck.swift -o "$TMPDIR/orbit-check"
+"$TMPDIR/orbit-check"
+```
+
+For a dropped first Calendar read on Android, run
+`python3 -B apps/home-android/tests/CalendarFocusCheck.py` in the same SDK environment.
+The disposable APK has no network permission. It drops one list response, then
+checks a persistent outage, access refusal and certificate failure. A first
+read may retry once after a transport interruption. No save is repeated.
+The separate deadline tests cover reminders becoming due while the panel is open.
+
 The two connected test scripts save the Note, tag graph, Library and Dawn
 screens. The default Android runner uses software rendering. Where supported,
 set `GARDEN_AVD_HOST_GPU=1` to use the host GPU. A separate disposable AVD
-can select another unused even port with `GARDEN_AVD_PORT`.
+can select another unused even port with `GARDEN_AVD_PORT`. On a Mac where
+software rendering stalls, run the affected pair on the host GPU. Keep
+both reports under the tested revision and identify the rerun in the review.
+
+The [Android paired runner](android-trial.py) waits for Home’s own controls
+after startup. It reads the display again only until the requested control
+appears. When a test already checked a frame, it uses that frame for the tap.
+Each pairing must show Library and Dewdrop together within 35 seconds.
+A delayed response never triggers a second tap or a second submission.
+On a busy Mac, let the other simulator finish before repeating a timed-out
+lighting run. Both platforms still check all 20 lighting and weather pairs.
+
+```sh
+GARDEN_AVD_HOST_GPU=1 npm run --silent parity -- check --level pair \
+  --target 'android->desktop' --feature lighting --json > /tmp/home-android-lighting.json
+```
+
+When a paired check stops, the public report can include a source line and
+a fixed error category. Local diagnostic output stays private. A slow save
+may delay the next screen, so wait for its title and content in one fresh
+accessibility tree. Never repeat the tap to make the assertion pass.
 
 ### Keep the Home palette in sync
 
@@ -712,13 +781,26 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ### Files and previews
 
-Run `npm run parity -- check --feature personal-files --target web --level ui --strict` to cover saved Note copies and on-demand Office text and silent media through the local browser. Run `npm run parity -- check --feature files-preview --target 'ios->desktop' --level pair --strict` on a simulator host or substitute `'android->desktop'` for the emulator. Use one mobile trial at a time. The phone must show the refusal, display approved text and image content, and clear the preview after withdrawal. The disposable owner independently records denied, approved and revoked checks without logging contents.
+The CLI runs every check with an expected result for the same feature, level and client, even when only another client requires it. Keep the five shared Files checks in `personal-files`. The `phone-files` runners exercise only the two native models and need no Home service.
+
+AC-personal-files-9 reopens a 17 MiB silent WAV at its last position in the local browser with a fresh stream URL. It verifies paused playback, Start over, completion and stream cleanup. [AC-phone-files-1](../../parity/features/phone-files.json) runs the position model used by each phone reader. Check that the same item resumes at 12 seconds, a new revision starts at zero, completion clears the entry and access withdrawal invalidates a late close. These logic checks do not exercise the device decoder.
+
+AC-phone-files-2 checks the bytes prepared for an authorized Library import. The [iPhone staging check](../../apps/home-ios/tests/ImportBatchCheck.swift) and [Android stream check](../../apps/home-android/tests/ImportBatchCheck.kt) accept empty and multi-buffer inputs. Both reject a file that grows or shrinks, including a changed final empty file. Android also withholds the final byte on bad provider reads or close failures. A device picker and a large real import still need physical testing.
+
+```sh
+npm run --silent parity -- check --feature personal-files --level logic --target web --target ios --target android --strict
+npm run --silent parity -- check --feature phone-files --level logic --target ios --target android --strict
+```
+
+Run `npm run parity -- check --feature personal-files --target web --level ui --strict` to cover saved Note copies and on-demand Office text and silent media through the local browser. Run `npm run parity -- check --feature files-preview --target 'ios->desktop' --level pair --strict` on a simulator host or substitute `'android->desktop'` for the emulator. Use one mobile trial at a time. The phone must show the refusal, display approved text and image content, and clear the preview after withdrawal. From Apps, the phone opens Music, Films, Books and Photos separately. Searching Music for a movie title must return no matches. Back and Forward must restore the filtered list and the tool. The movie and book filenames exercise discovery only. The text and PNG exercise actual preview access.
+
+In Music, preview permission alone must leave the original unavailable. After Home grants access to originals, the phone plays or seeks in a minute of synthetic silence. Reopening must show a paused player with Start over available. Withdrawal must remove the controls. The disposable owner checks the initial refusal, two separate authorized opens, a byte range and a refused recheck without logging contents or credentials.
 
 ### Direct contacts and ringing
 
 The [mobile browser checks](../home-runtime/peer-mobile.test.cjs) exercise explicit approval, invitation review, a private relay and three-person route selection with synthetic media. Set `CG_TV_RELAY_BIN` to the built family relay for the loopback TURN check. A temporary phone listener needs a separate device check for app suspension and notification behavior.
 
-AC-garden-visits-22 observes contact counts before and after per-contact permission changes in Qt, Swift and Kotlin. Set `QT_HOST` to Qt 6 with its OpenSSL backend and `OPENSSL_ROOT_DIR` to the OpenSSL 3 prefix on macOS. Use a JDK with `JAVA_HOME` and Kotlin on PATH or point `KOTLINC` to its script. Install the pinned Home runtime dependencies and Playwright Chromium as in the browser checks.
+AC-garden-visits-22 observes contact counts before and after per-contact permission changes in Qt, Swift and Kotlin. Set `QT_HOST` to Qt 6 with its OpenSSL backend. On macOS the meeting checks pass the OpenSSL 3 prefix through the shell to the Qt child process. Set `OPENSSL_ROOT_DIR` if it differs from `/opt/homebrew/opt/openssl@3`. Use a JDK with `JAVA_HOME` and Kotlin on PATH or point `KOTLINC` to its script. Install the pinned Home runtime dependencies and Playwright Chromium as in the browser checks.
 
 ```sh
 npm run --silent parity -- check --feature garden-visits --level logic --target desktop --target ios --target android --strict
@@ -898,3 +980,25 @@ node --test tools/home-runtime/peer-tv.test.cjs
 ```
 
 Two browser profiles connect two independent temporary owners. One starts from the desktop Visit fragment. Compare both numbers. Hold one receipt, confirm text stays pending, then release it. Check delivery in both directions, a lost receipt at disconnect and a clean start on the next visit. Verify synthetic playback, inbound audio and video codecs, downloaded bytes and local history across a restart. Cancel a file save, then approve and export the copy. Compare the bytes and require zero copies on the sending Home and one on the receiver. On the receiver, search Files. Cancel the offer before any original is read, then choose the saved copy and send it back. Verify 17,825,799 identical bytes directly and 1,048,583 over the relay without another import. Separately, save another completed file after losing the connection. The separate Go fixture uses [Pion TURN](https://github.com/pion/turn) on loopback with a temporary password. Withhold direct routes and require a relay result. The TV bundle has no owner API or history. Start on Audio call, decline incoming video with OK and verify neither side captured anything. Use the D-pad to answer a video request with audio only and check neither camera opened even briefly. Accept video on a new call. Check the remote lands on Mute and both videos decode. Pause, mute one side and switch to audio from the other. Both cameras must stop, sound must continue with the same mute settings and Back must release every track. The browser interaction fixtures reduce software drawing resolution while keeping the CSS viewport and media dimensions unchanged. The [device test](../../parity/features/garden-visits.json) still requires real TVs, separate networks and independent consent. The messaging contract covers durable conversations and remains separate.
+
+## Maintain the Home baseline
+
+[Required checks by client](BASELINE.md) are generated from the published Parity CLI.
+The desktop and web clients can operate Home as its owner. Phones use revocable
+grants. Keep private owner actions such as backup recovery and billing off paired
+phones. Test the same outcomes using each platform's controls.
+
+1. Change the appropriate feature contract and its probes together. Cover both phone platforms for shared behavior. Explain intentional differences in the feature contract.
+2. Run `npm run parity:baseline`. Review the diff for removed coverage, new proposals and changes in scope. After review, use `npm run parity:baseline -- --write` and include the resulting table in the change. This records assignments only.
+3. Run `npm run verify`. The same baseline check runs on pull requests. On the configured Mac host, use a clean commit and keep these reports outside the checkout.
+
+```sh
+npm run --silent parity -- check --target desktop --target web --target ios --target android --json > /tmp/home-clients.json
+npm run parity:baseline -- --clients /tmp/home-clients.json
+npm run --silent parity -- check --level pair --json > /tmp/home-pairs.json
+npm run parity:baseline -- --pairs /tmp/home-pairs.json
+```
+
+CI uses `--automated` with the same complete client report. The hosted Mac cannot operate two physical TVs. The only missing result allowed in that audit is AC-garden-visits-2. Its row must still be present. A failed TV trial or any other missing required check fails CI. The dashboard and `--clients` keep reporting the outstanding trial until there is evidence.
+
+The audits reject missing results, duplicate rows, changed requirements, dirty checkouts and evidence from another revision. Optional rows may remain planned. The independent-network TV check remains required. Never convert a missing device result into a pass. The paired suite requires both mobile toolchains and emulators.

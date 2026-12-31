@@ -1,0 +1,150 @@
+{
+  "title": "Use Atlas apps and linked notes across clients",
+  "goal": "Keep one Library identity when building, playing, linking and restoring from Atlas.",
+  "criteria": [
+    {
+      "id": "AC-atlas-apps-1",
+      "level": "ui",
+      "require": ["web"],
+      "test": "app-graft",
+      "expect": "Open a Library app through Apps or a pasted address. Keep Gate and Graft through Back and Forward, reject invalid paths and wait for Run app.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-2",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "app-player",
+      "expect": "Paste an app address, verify its Gate and Graft through Back and Forward, then run it explicitly through Apps. Page turns retain a counter, reopening resets it and the project stays unchanged.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-3",
+      "level": "ui",
+      "require": ["web"],
+      "test": "atlas-views",
+      "expect": "Find a Crux on the next page by name. Navigate Home and Library in Orbit. Check the forest filter and clear icons at wide and phone sizes. Switch to Browse and Meta, open a Crux and return to it by ID. Show a file in its folder on page two and go back to the filtered graph. Center a tag without showing unrelated items while loading.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-4",
+      "level": "ui",
+      "require": ["web"],
+      "test": "saved-versions",
+      "expect": "Find a named version on the second page of a note, open it by address and preserve Gate and Growth through view changes and history.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-5",
+      "level": "ui",
+      "require": ["web"],
+      "test": "app-author",
+      "expect": "Build, preview, edit and launch one app. Removing its shortcut keeps the original. Reject stale edits and guest copies.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-6",
+      "level": "ui",
+      "require": ["web"],
+      "test": "note-links",
+      "expect": "Create a note link with a name and icon, follow it in Atlas and return.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-7",
+      "level": "ui",
+      "require": ["web"],
+      "test": "note-history",
+      "expect": "Save a personal note version, compare it, cancel a restore, then restore the reviewed text.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-8",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "linked-note-history",
+      "expect": "Center a tag on its matches and return to Meta. After the owner shares note versions, save and restore from the phone, show the selected note in its folder, go back to Meta, insert a Settings link and follow it. Home verifies both contents by ID.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-9",
+      "level": "ui",
+      "require": ["web"],
+      "test": "atlas-tools",
+      "expect": "Find tools and notes by name and location. Recheck a moved result, open tools only by explicit action, review a Gyro request, search media and confirm an import.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-10",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "linked-gyro-review",
+      "expect": "Find Gyro by name, recheck its exact location on Forward, cancel a timer request and review a shared light change without changing the light.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-11",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "linked-app-author",
+      "expect": "With separate Builder permission, preview a draft, create one Library app, edit it, pin and play it through Apps, then remove the shortcut. Home verifies the saved edit and the surviving original.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-12",
+      "level": "ui",
+      "require": ["web"],
+      "test": "gyro-chat",
+      "expect": "Continue a saved Home conversation. Cancel and confirm saving just the last reply as a note. Open that note in Atlas by ID, return to Gyro and run a reviewed Library command. Verify separate copies with the same title open by distinct IDs. Reject stale messages and approval from another client.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-13",
+      "level": "ui",
+      "require": ["web"],
+      "test": "library-access",
+      "expect": "Review and revoke phone imports from Devices. Share a favorite across Atlas and Library. Reject incomplete uploads and stale edits.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-14",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "linked-gyro-chat",
+      "expect": "With explicit permission, ask Home a question from Gyro and reopen the saved answer by title. Review and save the reply as a note. Open it in Atlas and go Back to Gyro. Home checks the conversation and verifies that only the answer appears in the Library.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-15",
+      "level": "ui",
+      "require": ["web"],
+      "test": "offline-reading",
+      "expect": "Turn pages of a long offline Wikipedia article in both directions and return to the search. After a failed page turn, show the error beside the retry button. Read past 90,000 characters without splitting Unicode pairs. Replace the local edition while reading. Keep the query, discard old results and require a fresh search. Reject invalid pages, cross-device access and withdrawn permission.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-16",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "linked-offline-reading",
+      "expect": "Open a shared offline article on the paired phone. Turn forward, go back, return to the search results and reopen. Replace the edition and recover by searching again with the same query. Withdraw access on Home and refuse the next page before reading the source.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-17",
+      "level": "ui",
+      "require": ["web"],
+      "test": "atlas-collaboration",
+      "expect": "Two personal Homes invite from Atlas. Share only after joining, freeze reviewed edits, preserve the original identity, keep a separate guest copy and check private play state and independent music parts. If a peer leaves during a save, retain the reviewed content and private name for explicit retry or cancellation in this visit. Keep the latest shared draft separate.",
+      "expected": true
+    },
+    {
+      "id": "AC-atlas-apps-18",
+      "level": "ui",
+      "require": ["web"],
+      "test": "visit-continuity",
+      "expect": "Run the shared phone visit page between two Chromium peers. Review and reopen a saved draft with fresh consent, block further invitations and keep chatting. When a receipt is lost or unsupported, keep unconfirmed text out of the saved conversation. Preserve the first received message even if it arrives before the greeting. Keep a pending local draft review and its private name through a disconnect, separately from the final shared edit. Save only on confirmation. Check explicit file transfers and both directions of text.",
+      "expected": true
+    }
+  ]
+}

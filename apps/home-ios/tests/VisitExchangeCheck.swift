@@ -18,7 +18,51 @@ struct VisitExchangeCheck {
       }
     }
   }
+  static func checkArchive() async throws {
+    let fm = FileManager.default
+    let folder = fm.temporaryDirectory.appending(path: UUID().uuidString)
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: folder) }
+    let id = UUID().uuidString.lowercased()
+    let copy: Body = ["op": "save", "id": id, "name": "A visit",
+      "snapshot": ["messages": [["mine": true, "text": "hello"]]]]
+    @discardableResult
+    func call(_ request: Body, _ expected: Int = 200) async throws -> Body {
+      let input = try JSONSerialization.data(withJSONObject: request)
+      // Reopen a fresh archive each time to verify persistence after closing.
+      let (status, output) = await VisitArchive(folder: folder).handle(input)
+      precondition(status == expected)
+      return try JSONSerialization.jsonObject(with: output) as! Body
+    }
+    try await call(copy)
+    try await call(copy)
+    var changed = copy
+    changed["name"] = "Another visit"
+    try await call(changed, 409)
+    let list = try await call(["op": "list"])["items"] as! [Body]
+    precondition(list.count == 1 && list[0]["snapshot"] == nil)
+    let item = try await call(["op": "open", "id": id])["snapshot"] as! Body
+    let messages = item["messages"] as! [Body]
+    precondition(messages[0]["text"] as? String == "hello")
+    try await call(["op": "delete", "id": "../" + id], 409)
+    try await call(["op": "delete", "id": id])
+    try await call(["op": "open", "id": id], 409)
+    var huge = copy
+    huge["snapshot"] = ["messages": [String(repeating: "z", count: 65000)]]
+    try await call(huge, 409)
+    var draft = copy
+    draft["snapshot"] = ["creation": ["kind": "script", "title": "", "body": ""]]
+    try await call(draft, 409)
+    draft["snapshot"] = ["creation": ["kind": "file", "title": "Our draft", "body": "Together"]]
+    try await call(draft)
+    var chat = copy
+    chat["id"] = UUID().uuidString.lowercased()
+    try await call(chat)
+    let choices = try await call(["op": "drafts"])["items"] as! [Body]
+    precondition(choices.count == 1 && choices[0]["id"] as? String == id && choices[0]["snapshot"] == nil)
+  }
   static func main() async throws {
+    try await checkArchive()
     let local = VisitAddress("127.0.0.1")!
     let port = UInt16.random(in: 49152...65535)
     let host = try VisitTLS()

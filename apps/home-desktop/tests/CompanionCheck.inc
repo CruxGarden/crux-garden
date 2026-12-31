@@ -82,6 +82,24 @@ const auto key=[&](int code) {
     if (!wait([&]{return !view.property("filesOpen").toBool();})) return 122;
     qInfo()<<"Getting started, remote navigation, dismissal and reopening passed";
 }
+{
+    auto *moodPanel=window->findChild<QObject *>("homeMoodPanel");
+    if (!moodPanel || !wait([&]{return view.property("headerEnabled").toBool();}) ||
+        !call("openMood") || !nav.busy() || moodPanel->property("visible").toBool() ||
+        !wait([&]{return moodPanel->property("opened").toBool();},"open Mood")) return 154;
+    const auto ids=nav.destinations().value("ids").toMap();
+    const auto address=nav.addressFor(ids["mood"].toString(),ids["home"].toString(),{});
+    if (address.isEmpty() || view.property("atlasAddress").toString()!=address) return 154;
+    const auto light=window->property("lightChoice");
+    key(Qt::Key_Right);
+    if (light==window->property("lightChoice")) return 155;
+    key(Qt::Key_Left);
+    if (light!=window->property("lightChoice")) return 155;
+    capture("Mood.png");
+    key(Qt::Key_Escape);
+    if (!wait([&]{return !view.property("menuOpen").toBool();},"leave Mood")) return 156;
+    qInfo()<<"Mood changed and restored Home lighting with remote input";
+}
 auto *household=window->findChild<QObject *>("household");
 const auto houseReady=[&] {
     return household && household->property("opened").toBool() && !household->property("busy").toBool();
@@ -131,7 +149,7 @@ if (!call("showSection",{2}) || !settled(2)) return 71;
     auto expected=files.localUrl();
     if (expected.host()!="127.0.0.1" || expected.hasQuery() || expected.fragment().size()!=64) return 130;
     expected.setFragment("visit:"+expected.fragment());
-    if (browser.count!=1 || browser.url!=expected || view.property("appIndex").toInt()!=count-1 ||
+    if (!wait([&]{return browser.count==1;},"Connect via Apps") || browser.url!=expected || view.property("appIndex").toInt()!=count-1 ||
         view.property("preview").toInt()!=-1) return 130;
     qInfo()<<"Visit family keyboard navigation and local browser handoff passed";
 #ifdef HOME_VISIT_PAIR_CHECK

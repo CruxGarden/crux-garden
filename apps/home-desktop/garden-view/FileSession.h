@@ -568,6 +568,11 @@ public:
         return submitFolder(url,true);
     }
     QObject *visitControls() { return display.controls(); }
+    bool openProjectVisit(const QString &invite) const {
+        const QUuid id(invite);
+        return personalBrowserAvailable() && id.version()==QUuid::Random && id.variant()==QUuid::DCE &&
+            id.toString(QUuid::WithoutBraces)==invite && openOwnerPage("visit:"+invite);
+    }
     Q_INVOKABLE bool openVisit() const {
         return personalBrowserAvailable() && openOwnerPage("visit");
     }

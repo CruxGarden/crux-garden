@@ -5,7 +5,26 @@ const { randomBytes } = require('node:crypto');
 const { channel } = require('node:diagnostics_channel');
 const { join } = require('node:path');
 const assert = require('node:assert/strict');
+const { kiwix, shores } = require('../../../home-runtime/kiwix-fixture.cjs');
 const { startHome } = require(join(process.argv[2], 'home.cjs'));
+
+// One minute of silent, mono 8 kHz PCM. Long enough to reopen mid-track.
+function silentTrack() {
+  const audio = Buffer.alloc(44 + 60 * 8000 * 2);
+  audio.write('RIFF');
+  audio.writeUInt32LE(audio.length - 8, 4);
+  audio.write('WAVEfmt ', 8);
+  audio.writeUInt32LE(16, 16);
+  audio.writeUInt16LE(1, 20);
+  audio.writeUInt16LE(1, 22);
+  audio.writeUInt32LE(8000, 24);
+  audio.writeUInt32LE(16000, 28);
+  audio.writeUInt16LE(2, 32);
+  audio.writeUInt16LE(16, 34);
+  audio.write('data', 36);
+  audio.writeUInt32LE(audio.length - 44, 40);
+  return audio;
+}
 
 async function main() {
   const householdOnly = process.argv[4] === '--household-only';
@@ -14,14 +33,31 @@ async function main() {
   const lightingOnly = process.argv[4] === '--lighting-only';
   const repeatedHour = process.argv[4] === '--repeated-hour';
   const calendarOnly = process.argv[4] === '--calendar-only';
+  const appsOnly = process.argv[4] === '--apps-only';
   const previewOnly = process.argv[4] === '--preview-only';
   const reviewOnly = process.argv[4] === '--review-only';
   // Advance only this disposable owner process, never a phone or the system clock.
   const realNow = Date.now;
   let offset = 0;
   Date.now = () => realNow() + offset;
+  let articleReads = 0;
+  function readArticle() {
+    articleReads++;
+    return shores();
+  }
+  let edition = kiwix(readArticle, 'Mountain lake');
   const launch = () =>
-    startHome(process.argv[2], process.argv[3], { loopbackPairing: true });
+    startHome(process.argv[2], process.argv[3], {
+      loopbackPairing: true,
+      ...(appsOnly && {
+        access: () => 'drafts',
+        readKiwix: (path) => edition(path),
+        localInference: {
+          discoverModels: async () => ['Fixture'],
+          streamChat: async ({onText}) => { onText('Clear skies'); return 'Clear skies'; },
+        },
+      }),
+    });
   let home = await launch();
   const rows = [
     {
@@ -110,6 +146,7 @@ async function main() {
     }
     const initial = await api('shelf');
     const id = initial.items[0].id;
+    const settings = appsOnly ? (await api('note-targets?query=Settings')).items[0] : null;
     const note = await api('shelf', {
       op: 'create',
       id,
@@ -126,6 +163,7 @@ async function main() {
       title: 'Observatory',
       text: '',
     });
+    let trackId;
     let revision = folder.revision;
     if (previewOnly) {
       const fs = require('node:fs');
@@ -133,6 +171,7 @@ async function main() {
       try {
         const samples = [
           ['Cloud.txt', 'Garden field notes'],
+          ['Sky.wav', silentTrack()], ['Lake.mp4', Buffer.of(2)], ['Fern.pdf', Buffer.of(3)],
           ['Leaf.png', Buffer.from(
             'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
             'base64',
@@ -148,14 +187,42 @@ async function main() {
         const saved = await home.request({ op: 'migrate', id, revision: plan.revision });
         assert.ifError(saved.error);
         revision = saved.revision;
+        trackId = saved.rows.find(row => row.title === 'Sky.wav').id;
         for (const [name] of samples)
           assert.ok(saved.rows.some(row => row.title === name && saved.rows[row.parent]?.id === id));
       } finally {
         fs.rmSync(scratch, { recursive: true, force: true });
       }
     }
+    let original, appPath;
+    const builder = async (value) => {
+      const {result} = await home.navigate({ v: 1, op: 'builder', id: 1, value, revision });
+      assert.ifError(result.error);
+      revision = result.revision;
+      return result.project;
+    };
+    if (appsOnly) {
+      for (const item of [note.focus, folder.focus]) {
+        ({ revision } = await api('shelf', {
+          op: 'syncTags', id: item, parent: id, text: 'mist', revision,
+        }));
+      }
+      const { ids } = await home.navigate({ v:1, op:'hello', id:0 });
+      const {result: saved} = await home.navigate({
+        v: 1, id: 2, op: 'mark', cruxId: note.focus, title: 'Early light', revision,
+      });
+      assert.ok(saved.snapshotId);
+      revision = (await api('shelf', {
+        op: 'edit', id: note.focus, text: 'Blue', revision: (await api('shelf')).revision,
+      })).revision;
+      original = await builder({ action:'save', kind:'app', title:'Night sky',
+        body:'# Game\n= Stars\n[ ] Ready\n> Rules\n# Rules\nCount the stars.\n> Game' });
+      original = await builder({ action:'addToApps', id:original.id });
+      assert.equal(original.pinned, true);
+      appPath = '/garden/' + id + '/crux/' + original.id + '?gate=' + id + '&graft=' + ids.apps;
+    }
     // Cross both the 24-connection Atlas page and the 96-hit search page.
-    for (let i = 1; !householdOnly && !lightingOnly && !accessOnly && !replayOnly && !calendarOnly && !repeatedHour && !reviewOnly && !previewOnly && i <= 98; i++) {
+    for (let i = 1; !householdOnly && !lightingOnly && !accessOnly && !replayOnly && !calendarOnly && !repeatedHour && !reviewOnly && !previewOnly && !appsOnly && i <= 98; i++) {
       const entry = await api('shelf', {
         op: 'create',
         id: folder.focus,
@@ -198,7 +265,7 @@ async function main() {
         revision,
       });
     }
-    if (!previewOnly) finished.subscribe(afterRead);
+    if (!previewOnly && !appsOnly) finished.subscribe(afterRead);
     // Count only outcomes on the phone transport. Never inspect request
     // headers, pairing secrets or draft bodies.
     const shelfPosts = [];
@@ -720,20 +787,93 @@ async function main() {
       steps.splice(1, steps.length - 1, ...reviews);
     }
     const previewReads = [];
+    const originalReads = [];
+    const playback = () => [
+      originalReads.includes('describe 403'),
+      originalReads.filter(read => read === 'describe 200').length >= 2,
+      originalReads.includes('GET 206'),
+      originalReads.includes('HEAD 403'),
+    ];
+    const categories = new Set();
+    const successfulReads = () =>
+      previewReads.filter(([method, status]) => method === 'GET' && status === 200).length;
     function observePreview({request, response}) {
+      if (request.socket.encrypted && request.url.startsWith('/api/shelf?') && response.statusCode === 200) {
+        const query = new URL(request.url, 'https://home.invalid').searchParams.get('query');
+        if (query?.startsWith('media:')) categories.add(query);
+      }
+      if (request.socket.encrypted && request.url.startsWith('/api/original?')) {
+        const params = new URL(request.url, 'https://home.invalid').searchParams;
+        if (params.get('id') === trackId) {
+          const operation = params.get('describe') === '1' ? 'describe' : request.method;
+          originalReads.push(operation + ' ' + response.statusCode);
+        }
+      }
       if (request.socket.encrypted && request.url.startsWith('/api/preview?'))
         previewReads.push([request.method, response.statusCode]);
     }
     if (previewOnly) {
       finished.subscribe(observePreview);
-      async function authorize(enabled) {
+      async function authorize(op, enabled) {
         const {devices: [phone]} = await api('devices');
-        assert.equal(!!phone.previews, !enabled);
-        await api('devices', { op: 'previews', id: phone.id, enabled });
+        assert.equal(!!phone[op], !enabled);
+        await api('devices', { op, id: phone.id, enabled });
       }
-      steps.splice(1, steps.length - 1, ['allow-previews', () => authorize(true)],
-        ['stop-previews', () => authorize(false)]);
+      steps.splice(1, steps.length - 1, ['allow-previews', () => authorize('previews', true)],
+        ['allow-originals', () => {
+          assert.deepEqual(playback(), [true, false, false, false]);
+          return authorize('originals', true);
+        }],
+        ['stop-originals', () => {
+          assert.deepEqual(playback(), [true, true, true, false]);
+          return authorize('originals', false);
+        }],
+        ['at-meta', () => {
+          assert.deepEqual([...categories].sort(), [
+            'media:books', 'media:films', 'media:music', 'media:music Lake', 'media:photos',
+          ]);
+          assert.equal(successfulReads(), 2);
+        }],
+        ['stop-previews', () => {
+          assert.equal(successfulReads(), 3);
+          return authorize('previews', false);
+        }]);
     }
+    let addressReads = 0, nameReads = 0, gyro;
+    function observeAddress({ request, response }) {
+      if (!request.socket.encrypted || !request.url.startsWith('/api/atlas?') || response.statusCode !== 200) return;
+      const params = new URL(request.url, 'https://home.invalid').searchParams;
+      if (params.get('address') === gyro.path && params.get('id') === gyro.id) nameReads++;
+      if (params.get('address') === appPath && (!params.get('id') || params.get('id') === original.id))
+        addressReads++;
+    }
+    if (appsOnly) steps.splice(1, steps.length - 1, ['allow-versions', async () => {
+      const [device] = (await api('devices')).devices;
+      assert.ok(device.edit && !device.noteVersions && !device.appliances);
+      await grantStudy(device);
+      assert.ok(!device.gyroChat && !device.offlineBooks);
+      await api('devices', { op: 'offlineBooks', id: device.id, enabled: true });
+      await home.chat({op:'models', provider:'lmstudio'});
+      assert.ok((await home.chat({op:'connect', provider:'lmstudio', model:'Fixture'})).connected);
+      await api('devices', {op:'gyroChat', id:device.id, enabled:true});
+      assert.ok(!device.buildApps);
+      await api('devices', { op: 'buildApps', id: device.id, enabled: true });
+      await api('devices', { op: 'noteVersions', id: device.id, enabled: true });
+      await api('devices', { op: 'calendar', id: device.id, enabled: true });
+      gyro = (await api('note-targets?query=Gyro')).items.find(item => item.title === 'Gyro');
+      assert.equal(gyro.location, 'Home');
+      finished.subscribe(observeAddress);
+      return appPath;
+    }], ['replace-books', () => {
+      assert.equal(articleReads, 4, 'Read the article, turn forward and back, then reopen it');
+      edition = kiwix(readArticle, 'New mountain lake', '12345678-89ab-cdef-0123-456789abcdef');
+      return 'ok';
+    }], ['revoke-books', async () => {
+      const [device] = (await api('devices')).devices;
+      assert.equal(articleReads, 5, 'Open the replacement only after searching again');
+      await api('devices', { op: 'offlineBooks', id: device.id, enabled: false });
+      return 'ok';
+    }]);
     let pending = false;
     control.on('request', async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
@@ -776,14 +916,49 @@ async function main() {
           devices.map((d) => d.name),
           ['Trial'],
         );
+        if (appsOnly) {
+          finished.unsubscribe(observeAddress);
+          assert.equal(devices[0].offlineBooks, false);
+          assert.equal(articleReads, 5, 'Revoked page request never reached the local edition');
+          assert.ok(nameReads >= 2, 'Recheck the selected Gyro identity and path on open and Forward');
+          assert.ok(addressReads >= 2, 'Resolve the same Gate and Graft on initial open and Forward');
+          assert.deepEqual(writes, [], 'Review and Cancel must leave the Study light alone');
+          const versions = await api('atlas?compact=1&id=' + note.focus);
+          const later = versions.items.find(item => item.title === 'Morning');
+          assert.ok(later);
+          const compared = await api('note-version', {
+            op: 'version', cruxId: note.focus, snapshotId: later.id, revision: versions.revision,
+          });
+          assert.equal(compared.text, 'Blue');
+          const saved = (await api('shelf?id=' + note.focus)).items.find(item => item.id === note.focus);
+          assert.equal(saved.text, 'Silver\n[[' + settings.path + ']]');
+          assert.equal(saved.links[0].id, settings.id);
+          const matches = await api('note-targets?query=Lanterns');
+          assert.deepEqual((await home.chat({op:'history'})).topic.turns, ['Forecast','Clear skies']);
+          const replies = (await api('note-targets?query=Gyro%20reply')).items.filter(item => item.title === 'Gyro reply');
+          assert.equal(replies.length, 1, 'Only one note saved from Gyro');
+          const reply = (await api('shelf?id=' + replies[0].id)).items.find(item => item.id === replies[0].id);
+          assert.equal(reply.text, 'Clear skies', 'The note contains only the reviewed answer');
+          const lanterns = matches.items.filter(item => item.title === 'Lanterns');
+          assert.equal(lanterns.length, 1, 'One saved Library app survives removing its shortcut');
+          revision = (await api('shelf')).revision;
+          const authored = await builder({ action: 'read', id: lanterns[0].id });
+          assert.equal(authored.pinned, false);
+          assert.ok(authored.body.includes('[ ] Pack binoculars'));
+          assert.deepEqual(await builder({ action:'launch', id: original.id }),original);
+          return;
+        }
         if (previewOnly) {
           finished.unsubscribe(observePreview);
           assert.equal(!!devices[0].previews, false);
+          assert.equal(!!devices[0].originals, false);
+          assert.deepEqual(playback(), [true, true, true, true]);
+          console.log('FILE_PLAYBACK_OWNER ' + JSON.stringify(playback()));
           const restricted = previewReads.some(([method, status]) => method === 'GET' && status === 403);
-          const seen = previewReads.filter(([method, status]) => method === 'GET' && status === 200).length >= 2;
+          const seen = successfulReads() >= 2;
           const revoked = previewReads.some(([method, status]) => method === 'HEAD' && status === 403);
           assert.ok(restricted && seen && revoked, JSON.stringify(previewReads));
-          console.log('FILE_PREVIEW_OWNER ' + JSON.stringify([restricted, seen, revoked]));
+          console.log('FILE_PREVIEW_OWNER ' + JSON.stringify([restricted, seen, revoked, successfulReads() === 3]));
           return;
         }
         if (accessOnly) {

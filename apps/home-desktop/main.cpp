@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQmlExpression>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QScreen>
@@ -31,6 +32,7 @@
 #endif
 #endif
 #include "garden-view/HomeCheck.h"
+#include "garden-view/LocalMoods.h"
 #include "garden-view/AppHandoff.h"
 #include "garden-view/KiwixSearch.h"
 #if defined(HOME_DEVICE) && defined(Q_OS_LINUX)
@@ -46,6 +48,7 @@
 #ifdef HOME_GARDEN_VIEW
 #include "garden-view/View.h"
 #include "garden-view/PearlField.h"
+#include "garden-view/AtlasSculpture.h"
 #include "garden-view/GraphWarmup.h"
 #endif
 #ifdef HOME_NAVIGATION
@@ -240,8 +243,15 @@ int main(int argc, char **argv) {
 #ifdef HOME_GARDEN_VIEW
     qmlRegisterType<GraphWarmup>("Crux.Map",1,0,"GraphWarmup");
     qmlRegisterType<PearlField>("Crux.Map",1,0,"PearlField");
+    qmlRegisterType<AtlasSculpture>("Crux.Map",1,0,"AtlasSculpture");
 #endif
     setHomeName(app);
+    // Keep the storage identity stable while using a short window label.
+#ifdef HOME_GARDEN_TRIAL
+    app.setApplicationDisplayName("Atlas");
+#else
+    app.setApplicationDisplayName("Home");
+#endif
 #if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(Q_OS_LINUX)
     app.setDesktopFileName(QStringLiteral("garden.crux.Home"));
 #endif
@@ -416,6 +426,14 @@ int main(int argc, char **argv) {
         return runGardenView(app, engine, args, controls);
     const auto location=gardenDataLocation();
     const bool checkingNavigation=args.contains("--check-home-navigation");
+    const auto moodFolder=qEnvironmentVariable("CRUX_MOOD_FOLDER",
+        checkingNavigation || location.isEmpty() ? QString() : location+"/Moods");
+    auto templates=localMoods(moodFolder);
+#ifdef Q_OS_MACOS
+    if (templates.isEmpty() && !checkingNavigation && !qEnvironmentVariableIsSet("CRUX_MOOD_FOLDER"))
+        templates=localMoods(QDir(app.applicationDirPath()).absoluteFilePath("../Resources/Moods"));
+#endif
+    context->setContextProperty("localMoodGallery",templates);
     std::unique_ptr<QTemporaryDir> disposable;
     if (checkingNavigation) {
 #ifdef HOME_DEVICE
@@ -468,7 +486,7 @@ int main(int argc, char **argv) {
     context->setContextProperty("fileMode",true);
     context->setContextProperty("fixedClock",false);
     context->setContextProperty("orbitCapture",false);
-    context->setContextProperty("gardenSample",QVariantList{QVariantMap{{"title","My Garden"},{"parent",-1},{"garden",true}}});
+    context->setContextProperty("gardenSample",QVariantList{QVariantMap{{"title","Home"},{"parent",-1},{"garden",true}}});
 #ifdef HOME_QUIT_ALERTS
     if (personal && args.filter("--check").isEmpty() && !disposable && !location.isEmpty()) {
         session.quitAlerts.connectOwner(session,args.contains("--silent"));
@@ -488,6 +506,22 @@ int main(int argc, char **argv) {
     if (engine.rootObjects().isEmpty()) return 2;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 2;
+#ifdef HOME_SERVICE
+    // The shared components already honor systemStill, including those that
+    // outlive a visit. Keep the platform preference intact across Mood changes.
+    const auto originalFace = context->contextProperty("outfitFamily");
+    const auto still = context->contextProperty("systemStill").toBool();
+    auto *appearance = new QQmlExpression(context, window, QStringLiteral("interfaceFace"), window);
+    appearance->setNotifyOnValueChanged(true);
+    const auto applyMood = [context, appearance, originalFace, still, window] {
+        const auto face = appearance->evaluate().toString();
+        const bool classic = window->property("classic").toBool();
+        context->setContextProperty("systemStill", still || classic);
+        context->setContextProperty("outfitFamily", face.isEmpty() ? originalFace : QVariant(face));
+    };
+    QObject::connect(appearance, &QQmlExpression::valueChanged, window, applyMood);
+    applyMood();
+#endif
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
     std::unique_ptr<HomeStartup> startup;
     if (navigation && (checkingStartup || (!checkingNavigation && qEnvironmentVariable("CRUX_OS_SESSION")=="1"))) {
@@ -500,7 +534,7 @@ int main(int argc, char **argv) {
     }
 #endif
 #ifdef HOME_GARDEN_TRIAL
-    window->setTitle(QStringLiteral("Crux Garden Atlas · Test Garden"));
+    window->setTitle(QStringLiteral("Atlas · Preview"));
 #endif
 #ifdef HOME_SERVICE
     if (checkingNavigation) {

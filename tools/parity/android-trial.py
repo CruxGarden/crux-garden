@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import shlex
 import subprocess
 import tempfile
 import time
@@ -25,10 +26,11 @@ CALENDAR_ONLY = os.environ.get('GARDEN_CALENDAR_TRIAL') == '1'
 REVIEW_ONLY = os.environ.get('GARDEN_REVIEW_TRIAL') == '1'
 REPLAY_ONLY = os.environ.get('GARDEN_FILES_REPLAY_ONLY') == '1'
 ACCESS_ONLY = os.environ.get('GARDEN_FILES_ACCESS_ONLY') == '1'
+APPS_ONLY = os.environ.get('GARDEN_APPS_TRIAL') == '1'
 PREVIEW_ONLY = os.environ.get('GARDEN_FILES_PREVIEW_ONLY') == '1'
 # Stop inside the trial so the owner and AVD finally blocks can still run.
 FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not any(
-    (CALENDAR_ONLY, REPEATED_HOUR, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY, ACCESS_ONLY, HOUSEHOLD_ONLY, PREVIEW_ONLY))
+    (CALENDAR_ONLY, REPEATED_HOUR, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY, ACCESS_ONLY, HOUSEHOLD_ONLY, PREVIEW_ONLY, APPS_ONLY))
 DEADLINE = time.monotonic() + (1500 if FULL_TOUR else 780)
 
 
@@ -50,7 +52,7 @@ def hierarchy():
             xml = call('exec-out', 'uiautomator', 'dump', '/dev/tty')
             if '<?xml' in xml and '</hierarchy>' in xml:
                 return ET.fromstring(xml[xml.index('<?xml'):xml.index('</hierarchy>') + 12])
-        except (subprocess.CalledProcessError, ET.ParseError):
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
             pass
         time.sleep(.4)
     raise RuntimeError('Android accessibility tree unavailable')
@@ -65,7 +67,12 @@ def capture_frame(*, png=False):
     for attempt in range(3):
         if attempt:
             time.sleep(.35)
-        result = subprocess.run(command, stdout=subprocess.PIPE, timeout=20)
+        try:
+            result = subprocess.run(command, stdout=subprocess.PIPE, timeout=20)
+        except subprocess.TimeoutExpired:
+            # A busy emulator can stall partway through a frame. Retry only
+            # the screenshot within the existing three-attempt limit.
+            continue
         raw = result.stdout
         if result.returncode:
             continue
@@ -83,14 +90,33 @@ def capture_frame(*, png=False):
     raise RuntimeError('Could not capture a complete Android display frame')
 
 
-def check(out):
-    def screen(name, heading, context):
+def has_label(nodes, label):
+    # Only icon controls may satisfy these waits through their accessibility
+    # names. Keep exact visible-text checks for content and permissions.
+    return any(n.get('text') == label or (
+        label in {'Search', 'Go to', 'Via Apps', 'Run app', 'Refresh', 'Close', 'History',
+                  'Files', 'Graph', 'Details', 'Orbit', 'Browse', 'Atlas'}
+        and n.get('content-desc') == label and n.get('clickable') == 'true'
+        and n.get('enabled') == 'true') for n in nodes)
+
+
+def wait_for_screen(name, heading, context, *, timeout=15):
+    # The editor can remain visible while Home commits a change. Require both
+    # observations together in the new view. Never tap Save a second time.
+    deadline = time.monotonic() + timeout
+    while True:
         time.sleep(.45)
-        root = hierarchy()
-        nodes = [n.attrib for n in root.iter('node') if n.get('package') == PACKAGE]
-        texts = [n['text'] for n in nodes if n['text']]
-        if heading not in texts or context not in texts:
-            raise ValueError(f'Expected {heading} in {context}, observed {texts}')
+        nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+        if has_label(nodes, heading) and has_label(nodes, context):
+            return nodes
+        if time.monotonic() >= deadline:
+            # Even failed runs must keep drafts and pairing data out of logs.
+            raise ValueError(f'Expected screen did not settle: {name}')
+
+
+def check(out):
+    def screen(name, heading, context, *, timeout=15):
+        nodes = wait_for_screen(name, heading, context, timeout=timeout)
         png = capture_frame(png=True)
         (out / f'{name}.png').write_bytes(png)
         return nodes
@@ -110,14 +136,14 @@ def check(out):
         raise RuntimeError('Could not install fixture')
     call('shell', 'am', 'start', '-W', '-n', PACKAGE + '/garden.crux.home.GardenTrial')
     time.sleep(1)
-    tree = screen('home', 'My Garden', 'Files')
+    tree = screen('home', 'Home', 'Files')
     if runtime := os.environ.get('GARDEN_PAIRED_RUNTIME'):
         connected(runtime, screen)
         return
     tap('Films')
-    tree = screen('films', 'Films', 'My Garden')
+    tree = screen('films', 'Films', 'Home')
     film = 'Across the Stillwater'
-    location = 'My Garden   ›   Films'
+    location = 'Home   ›   Films'
     tap(film)
     tree = screen('film', film, location)
     tap('Open')
@@ -126,8 +152,9 @@ def check(out):
     tree = screen('return', film, location)
     tap('Atlas')
     tree = screen('atlas', film, location)
-    tap('Meta')
+    tap('Details')
     tree = screen('meta', film, location)
+    require_selected('Details')
     if not any(n['text'] == 'Film' for n in tree):
         raise ValueError('Incorrect Atlas metadata')
     tap('Graph')
@@ -151,7 +178,7 @@ def check(out):
     if position(tree) != (x,y):
         raise ValueError('Reset moved the starting pearl')
     tap('Tidal Forms')
-    tree = screen('score', 'Tidal Forms', 'My Garden   ›   Music')
+    tree = screen('score', 'Tidal Forms', 'Home   ›   Music')
     require_selected('Tidal Forms')
     call('shell', 'input', 'keyevent', 'BACK')
     tree = screen('restored', film, location)
@@ -170,27 +197,46 @@ def check(out):
     tap('Browse')
     action('File actions')
     action('Move to')
-    action('My Garden › Music')
-    tree = screen('moved',film,'My Garden   ›   Music')
+    action('Home › Music')
+    tree = screen('moved',film,'Home   ›   Music')
     tap('File actions')
     action('Move to Trash')
     action('Move to Trash')
-    tree = screen('trashed','Music','My Garden')
+    tree = screen('trashed','Music','Home')
     tap('File actions')
     action('Restore')
-    action('My Garden › Music › ' + film)
-    tree = screen('recovered',film,'My Garden   ›   Music')
+    action('Home › Music › ' + film)
+    tree = screen('recovered',film,'Home   ›   Music')
     tap('File actions')
     action('Tags')
     action('Tags, separated by commas')
     call('shell','input','text','dawn')
     action('Save')
     action('Atlas')
-    action('Meta')
-    tree = screen('tagged',film,'My Garden   ›   Music')
+    action('Details')
+    tree = screen('tagged',film,'Home   ›   Music')
     if not any(n['text'] == '#dawn' for n in tree):
         raise ValueError('Tag missing after restore')
     print('Compact Garden navigation passed on Android API', call('shell', 'getprop', 'ro.build.version.sdk'))
+
+
+def action(label, nodes=None):
+    # The launcher or a loading view can still own the first frame. Retry
+    # observation only. A caller-supplied frame binds the tap to that view.
+    deadline = time.monotonic() + 15
+    while True:
+        tree = nodes
+        if tree is None:
+            time.sleep(.5)
+            tree = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+        match = next((n for n in tree if label.lower() in
+                      (n.get('text', '').lower(), n.get('content-desc', '').lower())), None)
+        if match:
+            break
+        if nodes is not None or time.monotonic() >= deadline:
+            raise ValueError(f'Missing {label}')
+    x1,y1,x2,y2 = map(int, re.findall(r'\d+',match['bounds']))
+    call('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
 
 
 def connected(runtime, screen):
@@ -233,34 +279,23 @@ def connected(runtime, screen):
     def check_colors(light, weather='Clear', keys=('panel', 'action', 'field', 'ink', 'rest'), bounds=None):
         check_regions(light, weather, {'surface': (bounds, keys)})
 
-    def action(label, nodes=None):
-        if nodes is None:
-            time.sleep(.5)
-            nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
-        match = next((n for n in nodes if label.lower() in
-                      (n['text'].lower(), n['content-desc'].lower())), None)
-        if not match:
-            raise ValueError(f'Missing {label}')
-        x1,y1,x2,y2 = map(int, re.findall(r'\d+',match['bounds']))
-        call('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
-
     def wait_for_text(label):
         deadline = time.monotonic() + 35
         while time.monotonic() < deadline:
             nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
-            if any(n['text'] == label for n in nodes):
+            if has_label(nodes, label):
                 return nodes
             time.sleep(.4)
         raise ValueError(f'Missing {label}')
 
-    def pair(code):
+    def pair(code, name):
         tunnel='tcp:'+code.split(':')[2]
         call("reverse",tunnel,tunnel)
         action("Pairing code")
         for j in range(0, len(code), 20):
             call('shell', 'input', 'text', code[j:j+20])
         action("Pair device")
-        time.sleep(3)
+        return screen(name, 'Library', 'Dewdrop', timeout=35)
 
     def calendar_colors(agenda, light, weather, *, empty=False):
         # Sample the actual header and tabs. The underlying Library uses
@@ -360,7 +395,7 @@ def connected(runtime, screen):
             nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
             # A missing view or an interrupted Files connection is not evidence
             # of a hidden count. Wait for the requested tab in the linked Library.
-            if (any(n['text'] == mode and n['selected'] == 'true' for n in nodes)
+            if (any(n['content-desc'] == mode and n['selected'] == 'true' for n in nodes)
                     and any(n['text'] == 'Library' for n in nodes)
                     and any(n['content-desc'] == 'Home options' and n['enabled'] == 'true' for n in nodes)):
                 if any(n['text'] in ('Due fern', 'Due moss', 'Later seed') for n in nodes):
@@ -478,14 +513,22 @@ def connected(runtime, screen):
         wait_for_text('Dewdrop')
         return initial, after
 
+    def prefix_note(original, prefix):
+        action('Edit note')
+        # Opening a dialog does not guarantee that its field has input focus.
+        # Deliberately place the cursor and verify input before leaving or saving.
+        nodes = wait_for_screen('note-editor', original, 'SAVE')
+        action(original, [n for n in nodes if n['class'] == 'android.widget.EditText'])
+        call('shell', 'input', 'keyevent', 'MOVE_HOME')
+        call('shell', 'input', 'text', prefix)
+        wait_for_screen('note-input', prefix + original, 'SAVE')
+
     def replay_note():
         action('Dewdrop')
         branch = screen('history-branch','Dewdrop','Edit note')
         if any(n['content-desc']=='Forward' for n in branch):
             raise ValueError('New branch kept obsolete Forward history')
-        action('Edit note')
-        call('shell','input','keyevent','MOVE_END')
-        call('shell','input','text','fog')
+        prefix_note('Silver', 'fog')
         call('shell','input','keyevent','HOME')
         time.sleep(1)
         call('shell','am','start','-W','-n',PACKAGE+'/garden.crux.home.GardenTrial')
@@ -496,9 +539,7 @@ def connected(runtime, screen):
         action('Home options')
         action('Refresh')
         screen('current','Dewdrop','Golden')
-        action('Edit note')
-        call('shell','input','keyevent','MOVE_END')
-        call('shell','input','text','forest')
+        prefix_note('Golden', 'forest')
         action('Save')
         time.sleep(1)
         screen('edit','Dewdrop','forestGolden')
@@ -531,8 +572,7 @@ def connected(runtime, screen):
             return {n[key] for n in nodes for key in ('text', 'content-desc')}
 
         def fresh_pair(step, name):
-            pair(owner.step(step))
-            nodes = screen(name, 'Library', 'Dewdrop')
+            nodes = pair(owner.step(step), name)
             if labels(nodes) & {'Back', 'Forward'}:
                 raise ValueError('Navigation history survived pairing')
             return nodes
@@ -550,9 +590,7 @@ def connected(runtime, screen):
         action('Connect to Home')
         fresh_pair('second', 'second')
         action('Dewdrop')
-        action('Edit note')
-        call('shell', 'input', 'keyevent', 'MOVE_END')
-        call('shell', 'input', 'text', 'mist')
+        prefix_note('forestGolden', 'mist')
         owner.step('revoke')
         action('Save')
         warning = 'Save unconfirmed. Copy your draft and check Home before trying again.'
@@ -579,12 +617,12 @@ def connected(runtime, screen):
 
         # The owner revokes this reader while the Atlas detail query is in flight.
         owner.step('inspect')
-        action('Meta')
+        action('Details')
         inspection_hidden = revoked('inspection-denied')
         action('Pair again')
         fresh_pair('history', 'new-reader')
         action('Dewdrop')
-        action('Meta')
+        action('Details', wait_for_text('forestGolden'))
         screen('before-history', 'Dewdrop', 'Open in Files')
         owner.step('revoke-history')
         action('Back')
@@ -596,11 +634,218 @@ def connected(runtime, screen):
 
     with paired_owner(runtime, repeated_hour=REPEATED_HOUR, calendar_only=CALENDAR_ONLY, review_only=REVIEW_ONLY,
                       lighting_only=LIGHTING_ONLY, replay_only=REPLAY_ONLY, access_only=ACCESS_ONLY,
-                      household_only=HOUSEHOLD_ONLY, preview_only=PREVIEW_ONLY) as owner:
+                      household_only=HOUSEHOLD_ONLY, preview_only=PREVIEW_ONLY, apps_only=APPS_ONLY) as owner:
         action("File actions")
         action("Connect to Home")
-        pair(owner.step('invite'))
-        screen('live','Library','Dewdrop')
+        pair(owner.step('invite'), 'live')
+        if APPS_ONLY:
+            app_path = owner.step('allow-versions')
+            action('Search', wait_for_text('Search'))
+            action('Name, note or #tag', wait_for_text('Search files'))
+            call('shell', 'input', 'text', 'Dew')
+            action('Search', wait_for_text('Dew'))
+            action('Graph', wait_for_text('Clear'))
+            center = [n for n in wait_for_text('2D') if n['content-desc'] == 'Dew' and n['selected'] == 'true']
+            action('Dew', center)
+            action('Clear', wait_for_text('Clear'))
+            action('Orbit', wait_for_text('Orbit'))
+            action('Browse', wait_for_text('Browse'))
+            action('Dewdrop', wait_for_text('Dewdrop'))
+            details = wait_for_text('Save version')
+            if not any(n['text'] == '#mist' for n in details):
+                call('shell', 'input', 'swipe', '520', '1830', '520', '850', '300')
+            action('#mist', wait_for_text('#mist'))
+            graph = wait_for_text('2D')
+            names = {n['content-desc'] for n in graph}
+            if not {'Dewdrop', 'Observatory'} <= names or 'Night sky' in names or not any(
+                    n['content-desc'] == '#mist' and n['selected'] == 'true' for n in graph):
+                raise ValueError('Tag graph did not isolate both matches around #mist')
+            action('Back', graph)
+            action('Save version', wait_for_text('Save version'))
+            action('Version name', wait_for_text('Version name'))
+            call('shell', 'input', 'text', 'Morning')
+            action('Save')
+            action('View current', wait_for_text('View current'))
+            wait_for_text('Morning')
+            action('Early light', wait_for_text('Early light'))
+            saved = screen('atlas-version', 'Early light', 'Saved version')
+            if any(n['text'] in ('Open in Files', 'Show in folder') for n in saved):
+                raise ValueError('Version has a Files action')
+            action('Compare with current', saved)
+            def await_node(check, reason):
+                deadline = time.monotonic() + 25
+                while time.monotonic() < deadline:
+                    nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+                    match = next((n for n in nodes if check(n)), None)
+                    if match:
+                        return match
+                    time.sleep(.4)
+                raise ValueError(reason)
+            await_node(lambda n: 'Silver' in n['text'] and 'Blue' in n['text'], 'Missing version comparison')
+            action('Restore this version')
+            action('Restore')
+            action('Show in folder', wait_for_text('Show in folder'))
+            await_node(lambda n: n['content-desc'] == 'Dewdrop' and n['selected'] == 'true',
+                       'The containing folder lost the selected note')
+            action('Back')
+            for name in ('Open in Files', 'Edit note', 'Add link',
+                         'Find in Atlas or paste an address'):
+                action(name, wait_for_text(name))
+            call('shell', 'input', 'text', 'Settings')
+            action('Find')
+            match = await_node(lambda n: n['text'].startswith('Settings') and n['clickable']=='true'
+                               and not n['class'].endswith('EditText'), 'Missing Settings result')
+            action(match['text'], [match])
+            await_node(lambda n: n['content-desc']=='Remove link to Settings', 'Missing attachment')
+            action('Save')
+            screen('note-history', 'Dewdrop', 'Settings')
+            action('Settings', wait_for_text('Settings'))
+            wait_for_text('Phone settings')
+            for name in ('Go to', 'Find in Atlas', 'Find in Atlas or paste an address'):
+                action(name, wait_for_text(name))
+            call('shell', 'input', 'text', 'Gyro')
+            action('Find')
+            action('Gyro · Home', wait_for_text('Gyro · Home'))
+            action('Back', wait_for_text('Ask about a timer'))
+            action('Forward', wait_for_text('Phone settings'))
+            action('Back', wait_for_text('Ask about a timer'))
+            wait_for_text('Phone settings')
+            for name in ('Graph', 'Go to', 'Home', 'Gyro', 'Details', 'Ask about a timer'):
+                action(name, wait_for_text(name))
+                time.sleep(.5)
+            action('Cancel', wait_for_text('Timer request'))
+            action('Close', wait_for_text('Close'))
+            action('Ask about Smart Home', wait_for_text('Ask about Smart Home'))
+            action('Light request', wait_for_text('Light request'))
+            call('shell','input','text','Turn%son%sthe%sStudy%slight')
+            action('Review')
+            wait_for_text('Turn on Study?')
+            action('Cancel', screen('gyro-review', 'Review light', 'Turn on Study?'))
+            action('Close', wait_for_text('Close'))
+            action('Talk to Gyro', wait_for_text('Talk to Gyro'))
+            action('Message or Library command', wait_for_text('Message or Library command'))
+            call('shell', 'input', 'text', 'Forecast')
+            action('Send', wait_for_text('Send'))
+            action('History', wait_for_text('Clear skies'))
+            action('Forecast', wait_for_text('Forecast'))
+            action('Save reply as note', screen('gyro-chat', 'Clear skies', 'Save reply as note'))
+            action('Confirm change', wait_for_text('Confirm change'))
+            action('Open in Atlas', wait_for_text('Library updated.'))
+            action('Back', screen('gyro-note', 'Gyro reply', 'Save version'))
+            action('Offline Wikipedia', wait_for_text('Talk to Gyro'))
+            action('Search Wikipedia', wait_for_text('Search Wikipedia'))
+            call('shell', 'input', 'text', 'Lake')
+            action('Search', wait_for_text('Lake'))
+            action('Mountain lake', wait_for_text('Mountain lake'))
+
+            def turn_page():
+                # Scroll the full page with normal flings. Don't tap while it
+                # is still moving or assume any fixed number of text lines.
+                for _ in range(16):
+                    call('shell', 'input', 'swipe', '520', '1880', '520', '420', '95')
+                    time.sleep(.55)
+                    visible = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+                    if any(n['text'] == 'Next page' for n in visible):
+                        action('Next page', visible)
+                        return
+                raise ValueError('Could not reach Next page')
+
+            wait_for_text('Page 1 of 2')
+            turn_page()
+            second = screen('offline-reading', 'Page 2 of 2', 'Previous page')
+            if not any(n['text'].startswith('Second shore') for n in second):
+                raise ValueError('Missing second page text')
+            action('Previous page', second)
+            action('Back to results', wait_for_text('Page 1 of 2'))
+            results = wait_for_text('Mountain lake')
+            if not any(n['text'] == 'Lake' and n['class'].endswith('EditText') for n in results):
+                raise ValueError('Wikipedia lost the search')
+            action('Mountain lake', results)
+            wait_for_text('Page 1 of 2')
+            owner.step('replace-books')
+            turn_page()
+            changed = wait_for_text('That edition changed. Search again to use an available edition.')
+            if any(n['text'] in ('Mountain lake', 'Back to results') for n in changed):
+                raise ValueError('Wikipedia kept a stale edition')
+            if not any(n['text'] == 'Lake' and n['class'].endswith('EditText') for n in changed):
+                raise ValueError('Wikipedia lost the search on edition change')
+            action('Search', changed)
+            action('New mountain lake', wait_for_text('New mountain lake'))
+            wait_for_text('Page 1 of 2')
+            owner.step('revoke-books')
+            turn_page()
+            denied = wait_for_text('Ask the owner to share Wikipedia in Devices on Home.')
+            if any(n['text'] in ('Lake', 'Mountain lake', 'New mountain lake', 'Back to results') for n in denied):
+                raise ValueError('Wikipedia retained content after access was withdrawn')
+            action('Close', denied)
+            wait_for_text('Ask about Smart Home')
+            def open_address(path):
+                action('Go to', wait_for_text('Go to'))
+                action('Open address', wait_for_text('Open address'))
+                action('Atlas address', wait_for_text('Open Atlas address'))
+                call('shell', 'input', 'text', shlex.quote(path))
+                action('Open')
+
+            open_address(app_path + '&gate=' + app_path.split('/')[2])
+            wait_for_text('Ask about Smart Home')
+            open_address(app_path)
+            for visit_number in range(2):
+                visit = wait_for_text('Via Apps')
+                if any(n['text'] == 'Stars' for n in visit):
+                    raise ValueError('Pasting an address launched the app')
+                action('Back', visit)
+                gyro = wait_for_text('Ask about Smart Home')
+                if visit_number == 0:
+                    action('Forward', gyro)
+            for name in ('Graph', 'Go to', 'Apps'):
+                action(name, wait_for_text(name))
+            action('Go to', wait_for_screen('apps', 'Apps', 'Go to'))
+            action('Night sky', wait_for_text('Night sky'))
+            action('Details', wait_for_text('Via Apps'))
+            action('Run app', wait_for_text('Run app'))
+            action('Increase Stars',wait_for_text('Stars'))
+            action('Rules  →',wait_for_text('1'))
+            action('Previous page',wait_for_text('Count the stars.'))
+            nodes = screen('app-player', 'Stars', '1')
+            action('Done',nodes)
+            action('Run app',wait_for_text('Via Apps'))
+            action('Done', wait_for_text('0'))
+            for name in ('Via Apps', 'Library', 'New app'):
+                action(name, wait_for_text(name))
+
+            def unchanged_draft(label):
+                rows = wait_for_text(label)
+                if not any(n['text'] == 'SAVE TO LIBRARY' and n['enabled'] == 'false' for n in rows):
+                    raise ValueError('Save must be unavailable for an unnamed or unchanged app')
+                return rows
+
+            action('App name', unchanged_draft('App name'))
+            call('shell','input','text','Lanterns')
+            action('Preview')
+            action('Increase Stars',wait_for_text('Stars'))
+            action('Done',wait_for_text('1'))
+            action('Save to Library')
+            action('Edit app', wait_for_text('Edit app'))
+            action('Add line', unchanged_draft('Add line'))
+            action('Task', wait_for_text('Task'))
+            action('Line text', wait_for_text('Line text'))
+            call('shell','input','text','Pack%sbinoculars')
+            action('Insert')
+            nodes = screen('app-author', 'Add line', 'SAVE TO LIBRARY')
+            if not any('[ ] Pack binoculars' in node['text'] for node in nodes):
+                raise ValueError('Task missing from the app draft')
+            action('Save to Library', nodes)
+            action('Add to Apps', wait_for_text('Add to Apps'))
+            action('Go to', wait_for_text('Remove from Apps'))
+            action('Apps', wait_for_text('Apps'))
+            action('Go to', wait_for_screen('saved-apps', 'Apps', 'Go to'))
+            action('Lanterns', wait_for_text('Lanterns'))
+            action('Run app', wait_for_text('Via Apps'))
+            action('Field guide  →', wait_for_text('Stars'))
+            action('Done', wait_for_text('Pack binoculars'))
+            action('Remove from Apps', wait_for_text('Remove from Apps'))
+            wait_for_screen('kept-in-library', 'Go to', 'Add to Apps')
+            return
         if PREVIEW_ONLY:
             denied = 'On Home, open Devices → Share previews → Allow previews.'
             action('Cloud.txt', wait_for_text('Cloud.txt'))
@@ -610,25 +855,102 @@ def connected(runtime, screen):
             action('Preview', wait_for_text('Preview'))
             action('Close', wait_for_text('Garden field notes'))
             action('Up', wait_for_text('Preview'))
+            for name in ('Orbit', 'Go to', 'Apps', 'Browse'):
+                action(name,wait_for_text(name))
+                time.sleep(.5)
+            categories = [('Music', 'Sky.wav'), ('Films', 'Lake.mp4'), ('Books', 'Fern.pdf'), ('Photos', 'Leaf.png')]
+            for section, filename in categories:
+                action(section, wait_for_text(section))
+                action('Browse in Library', wait_for_text('Browse in Library'))
+                wait_for_text('Clear filter')
+                rows = wait_for_text(filename)
+                if any(n['text'] in {f for _, f in categories if f != filename} for n in rows):
+                    raise ValueError('Mixed media types in ' + section)
+                if section == 'Music':
+                    action('Search', rows)
+                    action('Name or #tag', wait_for_text('Search Music'))
+                    call('shell', 'input', 'text', 'Lake')
+                    action('Search', wait_for_text('Lake'))
+                    empty = wait_for_text('No matches')
+                    if any(n['text'] == 'Lake.mp4' for n in empty):
+                        raise ValueError('Music search left its category')
+                    action('Back', empty)
+                    action(filename, wait_for_text(filename))
+
+                    def media_controls(nodes):
+                        return {n['text'].lower() for n in nodes} & {'play', 'pause', 'resume', 'start over'}
+
+                    def require_closed_player(message):
+                        nodes = wait_for_text(message)
+                        if media_controls(nodes) or any(n['class'] == 'android.widget.SeekBar' for n in nodes):
+                            raise ValueError('Music controls visible without original access')
+                        action('Close', nodes)
+
+                    def ready_player(*expected):
+                        deadline = time.monotonic() + 35
+                        while time.monotonic() < deadline:
+                            nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+                            controls = media_controls(nodes)
+                            if 'pause' in controls:
+                                raise ValueError('Opening or seeking started music without Play')
+                            if controls == set(expected) and any(n['class'] == 'android.widget.SeekBar' and
+                                    n['content-desc'] == 'Seek' and n['enabled'] == 'true' for n in nodes):
+                                return nodes
+                            time.sleep(.4)
+                        raise ValueError('Music player did not show ' + ' and '.join(expected))
+
+                    action('Open original', wait_for_text('Open original'))
+                    require_closed_player('On Home, open Devices → Share originals → Allow originals.')
+                    owner.step('allow-originals')
+                    action('Open original', wait_for_text('Open original'))
+                    # Tap the middle of the native seek bar without starting playback.
+                    action('Seek', ready_player('play'))
+                    action('Close', ready_player('resume', 'start over'))
+                    action('Open original', wait_for_text('Open original'))
+                    ready_player('resume', 'start over')
+                    owner.step('stop-originals')
+                    require_closed_player('Couldn’t confirm access. Open the file again to retry.')
+                    action('Back', wait_for_text('Open original'))
+                    wait_for_text('Clear filter')
+                    rows = wait_for_text(filename)
+                    print('FILE_PLAYBACK_UI [true,true,true,true]')
+                if section != 'Photos':
+                    action('Back', rows)
+                    action('Back', wait_for_text('Browse in Library'))
             action('Leaf.png', wait_for_text('Leaf.png'))
             action('Preview', wait_for_text('Preview'))
 
             def photo_visible(nodes):
                 return any(n['class'] == 'android.widget.ImageView' and n['content-desc'] == 'Leaf.png' for n in nodes)
 
-            until = time.monotonic() + 25
-            while not photo_visible(wait_for_text('Leaf.png')):
-                if time.monotonic() >= until:
-                    raise ValueError('Missing the authorized photo')
-                time.sleep(.3)
+            def check_photo():
+                until = time.monotonic() + 25
+                while not photo_visible(wait_for_text('Leaf.png')):
+                    if time.monotonic() >= until:
+                        raise ValueError('Missing the authorized photo')
+                    time.sleep(.3)
+            check_photo()
+            action('Close', wait_for_text('Leaf.png'))
+            action('Details', wait_for_text('Details'))
+            meta = wait_for_text('Open in Files')
+            if photo_visible(meta):
+                raise ValueError('Photo was carried into Details')
+            owner.step('at-meta')
+            action('Preview', wait_for_text('Preview'))
+            check_photo()
             owner.step('stop-previews')
             cleared = wait_for_text(denied)
             if photo_visible(cleared):
                 raise ValueError('Photo remained after revoking access')
             action('Close', cleared)
-            action('Up', wait_for_text('Preview'))
+            action('Files', wait_for_text('Files'))
+            action('Back', wait_for_text('Preview'))
+            wait_for_text('Clear filter')
+            action('Back', wait_for_text('Leaf.png'))
+            action('Forward', wait_for_text('Browse in Library'))
+            action('Clear filter', wait_for_text('Clear filter'))
             wait_for_text('Dewdrop')
-            print('FILE_PREVIEW_UI [true,true,true]')
+            print('FILE_PREVIEW_UI [true,true,true,true]')
             return
         if REPEATED_HOUR:
             call('shell', 'settings', 'put', 'global', 'auto_time_zone', '0')
@@ -719,12 +1041,12 @@ def connected(runtime, screen):
             conditions = ('Clear', 'Rain', 'Storm', 'Snow')
             weather = 'Clear'
             for key in ('night', 'dawn', 'twilight', 'midnight', 'day'):
-                action('Home options')
+                action('Home options', wait_for_text('Library'))
                 action('Lighting')
                 action(palettes[key]['name'])
                 for choice in conditions:
                     if weather != choice:
-                        action('Home options')
+                        action('Home options', wait_for_text('Library'))
                         action('Weather · ' + weather)
                         action(choice)
                         weather = choice
@@ -733,13 +1055,18 @@ def connected(runtime, screen):
                     check_colors(key, choice)
                     checked.add((key, choice))
                     action('Home options', library)
-                    action('Calendar')
-                    agenda = wait_for_text('No upcoming items.')
+                    # Use the menu's own coordinates once it has replaced the
+                    # weather picker. Never replay a tap on a loading Calendar.
+                    menu = wait_for_screen('calendar-menu', 'Lighting', 'Calendar')
+                    action('Calendar', menu)
+                    agenda = wait_for_screen('empty-calendar', 'Calendar', 'No upcoming items.',
+                                             timeout=35)
                     calendar_colors(agenda, key, choice, empty=True)
                     calendars.add((key, choice))
                     action('Close', agenda)
                     action('Home options', wait_for_text('Library'))
-                    action('Smart Home')
+                    menu = wait_for_screen('smart-menu', 'Lighting', 'Smart Home')
+                    action('Smart Home', menu)
                     panel = wait_for_text('Study')
                     smart_colors(panel, key, choice)
                     smart_panels.add((key, choice))
@@ -802,10 +1129,10 @@ def connected(runtime, screen):
             action(choice)
             action('Close')
             files_count = calendar_badge('Files', True)
-            action('Meta')
-            atlas_count = calendar_badge('Meta', True)
+            action('Details')
+            atlas_count = calendar_badge('Details', True)
             owner.step('count-revoke')
-            hidden_count = calendar_badge('Meta', False)
+            hidden_count = calendar_badge('Details', False)
             owner.step('count-restore')
             action('Files')
             calendar_badge('Files', False)
@@ -841,11 +1168,11 @@ def connected(runtime, screen):
             call('shell', 'input', 'keyevent', 'MOVE_END')
             call('shell', 'input', 'text', '%stoday')
             action('Save')
-            wait_for_text('Water seedlings today')
-            wait_for_text('Task · Snoozed')
+            wait_for_screen('series-edited', 'Water seedlings today', 'Task · Snoozed', timeout=35)
             owner.step('series-edited')
             action('Water seedlings today')
-            action('Complete')
+            task = wait_for_screen('series-actions', 'Water seedlings today', 'Complete')
+            action('Complete', task)
             next_task = wait_for_text('Task · Daily')
             if any(n['text'].startswith(prefix) for n in next_task):
                 raise ValueError('Snooze carried into the next occurrence')
@@ -1075,13 +1402,13 @@ def connected(runtime, screen):
         action('Graph')
         action('Next group')
         action('Trail 7')
-        action('Meta')
+        action('Details')
         details = screen('atlas-detail','Trail 7','Created')
         if not any(n['content-desc']=='Browse Library in Atlas' for n in details):
-            raise ValueError('Meta is missing a folder in the authorized trail')
+            raise ValueError('Details is missing a folder in the authorized trail')
         action('Browse Observatory in Atlas')
         screen('atlas-parent-graph','Observatory','Trail 1')
-        action('Meta')
+        action('Details')
         screen('atlas-parent-detail','Contents','98')
         action('Back')
         screen('connection','Trail 7','Observatory')
@@ -1126,15 +1453,15 @@ def connected(runtime, screen):
             raise ValueError('No Forward history after Back')
         replay_note()
         action('Graph')
-        screen('graph','Dewdrop','Meta')
-        action('Meta')
+        screen('graph','Dewdrop','Details')
+        action('Details')
         screen('meta','Dewdrop','Note')
         action('Open in Files')
         action('File options')
         action('Move')
         action('Observatory')
         action('Move here')
-        action('Meta')
+        action('Details')
         screen('moved','Dewdrop','Observatory')
         action('Open in Files')
         action('File options')
@@ -1171,7 +1498,7 @@ def connected(runtime, screen):
         if pearl(screen('reset','#dawn','Dewdrop')) != initial:
             raise ValueError('Reset did not frame the tag')
         action('Dewdrop')
-        action('Meta')
+        action('Details')
         screen('tag-member','Dewdrop','Library')
         action('Open in Files')
         screen('from-tag','Dewdrop','forestGolden')
@@ -1224,7 +1551,10 @@ tag.ids=google_apis_playstore
             env=dict(os.environ, ANDROID_AVD_HOME=str(work)),
             stdout=log, stderr=subprocess.STDOUT)
         try:
-            for _ in range(120):
+            # A fresh Play Store image can take over two minutes to finish
+            # booting while the other platform trials are compiling. This only
+            # extends startup. Keep the device identity and UI checks intact.
+            for _ in range(240):
                 if emulator.poll() is not None:
                     raise RuntimeError((out / 'emulator.log').read_text()[-850:])
                 if SERIAL + '\tdevice' in devices():
@@ -1264,7 +1594,7 @@ def clock_fixture(work):
     for source in ('apps/home-web', 'packages', 'node_modules'):
         (work / source).symlink_to(ROOT / source, target_is_directory=True)
     for name in ('home-desktop/garden-view/sample.json', 'home-scene/plasma.frag',
-                 'home-scene/lighting.json', 'home-scene/solar.json'):
+                 'home-scene/lighting.json', 'home-scene/solar.json', 'home-scene/plasma-icons.json'):
         (apps / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / 'apps' / name, apps / name)
     panel = apps / 'home-android/trial/CalendarPanel.kt'

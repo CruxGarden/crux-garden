@@ -14,9 +14,15 @@
 		521ECDDE26DE9A3DAE5598F5 /* sample.json in Resources */ = {isa = PBXBuildFile; fileRef = E2193B1ADB46981781C9E4A4 /* sample.json */; };
 		ABA888947979EA1AE8C102B3 /* lighting.json in Resources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D393 /* lighting.json */; };
 		85A888947979EA1AE8C102B3 /* solar.json in Resources */ = {isa = PBXBuildFile; fileRef = 85A349860A7294141878D393 /* solar.json */; };
+		5DFD78EE32FB49A69DEF5FFA /* plasma-icons.json in Resources */ = {isa = PBXBuildFile; fileRef = 865FAD04F867402B8A0BBCBD /* plasma-icons.json */; };
 		ABA888947979EA1AE8C102B1 /* Plasma.msl in Resources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D391 /* Plasma.msl */; };
 		BAD98C047979EA1AE8C102B7 /* GardenTrial.swift in Sources */ = {isa = PBXBuildFile; fileRef = 430349860A7294141878D398 /* GardenTrial.swift */; };
 		107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D398 /* LinkedHome.swift */; };
+		AE7B1242934444ED81AF92DB /* PairedBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1432152C7AA4EC38DC7D105 /* PairedBuilder.swift */; };
+		77940EECD32D44CB856D4516 /* OriginalReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 072F854DCC454A7C9C09326D /* OriginalReader.swift */; };
+		63246E2F2F7F400EA8BC38CB /* PlaybackPositions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E603ADDBC5844029B5A1409B /* PlaybackPositions.swift */; };
+		367ACE8C385549F983518545 /* PlasmaMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = D607B6579D254A2E84656147 /* PlasmaMark.swift */; };
+		4C639922A861441CA4CCE9D7 /* PairedImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DCDA89B2FC340AB9F213857 /* PairedImport.swift */; };
 		232D9104531DA906192308BC /* PairedPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 413BB2205812A8B1E5DC52A2 /* PairedPreview.swift */; };
 		114888947979EA1AE8C102B0 /* VisitRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991849860A7294141878D390 /* VisitRoute.swift */; };
 		114888947979EA1AE8C102B1 /* VisitTLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991849860A7294141878D391 /* VisitTLS.swift */; };
@@ -31,6 +37,8 @@
 		107888947979EA1AE8C102E7 /* GyroSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39B /* GyroSpeech.swift */; };
 		EC7888947979EA1AE8C102E7 /* GyroReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0349860A7294141878D39B /* GyroReview.swift */; };
 		ABA888947979EA1AE8C102B2 /* Understory.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D392 /* Understory.swift */; };
+		85A93A96461A46B4AE6CBBDF /* OrbitForest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 815D284A1E554C03919EEB6B /* OrbitForest.swift */; };
+		837A4C14D9604BDAA6F5B1AD /* OfflineReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B099DADA6D5C433BA3422DB3 /* OfflineReader.swift */; };
 		D74E9FA3BC0ECBDD1AF3CAD3 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F72B274597A8425C3C625A4 /* Foundation.framework */; };
 /* End PBXBuildFile section */
 
@@ -52,6 +60,11 @@
 		859530C3F2EF70EA0FBECF0D /* GardenLighting.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GardenLighting.swift; path = ../GardenLighting.swift; sourceTree = "<group>"; };
 		430349860A7294141878D398 /* GardenTrial.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GardenTrial.swift; sourceTree = "<group>"; };
 		990349860A7294141878D398 /* LinkedHome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LinkedHome.swift; sourceTree = "<group>"; };
+		B1432152C7AA4EC38DC7D105 /* PairedBuilder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairedBuilder.swift; sourceTree = "<group>"; };
+		072F854DCC454A7C9C09326D /* OriginalReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OriginalReader.swift; sourceTree = "<group>"; };
+		E603ADDBC5844029B5A1409B /* PlaybackPositions.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlaybackPositions.swift; sourceTree = "<group>"; };
+		D607B6579D254A2E84656147 /* PlasmaMark.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlasmaMark.swift; sourceTree = "<group>"; };
+		6DCDA89B2FC340AB9F213857 /* PairedImport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairedImport.swift; sourceTree = "<group>"; };
 		413BB2205812A8B1E5DC52A2 /* PairedPreview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairedPreview.swift; sourceTree = "<group>"; };
 		991849860A7294141878D390 /* VisitRoute.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VisitRoute.swift; sourceTree = "<group>"; };
 		991849860A7294141878D391 /* VisitTLS.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VisitTLS.swift; sourceTree = "<group>"; };
@@ -66,10 +79,13 @@
 		990349860A7294141878D39B /* GyroSpeech.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GyroSpeech.swift; sourceTree = "<group>"; };
 		EC0349860A7294141878D39B /* GyroReview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GyroReview.swift; sourceTree = "<group>"; };
 		ACA349860A7294141878D392 /* Understory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Understory.swift; sourceTree = "<group>"; };
+		815D284A1E554C03919EEB6B /* OrbitForest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OrbitForest.swift; sourceTree = "<group>"; };
+		B099DADA6D5C433BA3422DB3 /* OfflineReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OfflineReader.swift; sourceTree = "<group>"; };
 		6F72B274597A8425C3C625A4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		E2193B1ADB46981781C9E4A4 /* sample.json */ = {isa = PBXFileReference; includeInIndex = 1; name = sample.json; path = "../../home-desktop/garden-view/sample.json"; sourceTree = "<group>"; };
 		ACA349860A7294141878D393 /* lighting.json */ = {isa = PBXFileReference; includeInIndex = 1; name = lighting.json; path = "../../home-scene/lighting.json"; sourceTree = "<group>"; };
 		85A349860A7294141878D393 /* solar.json */ = {isa = PBXFileReference; includeInIndex = 1; name = solar.json; path = "../../home-scene/solar.json"; sourceTree = "<group>"; };
+		865FAD04F867402B8A0BBCBD /* plasma-icons.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "plasma-icons.json"; path = "../../home-scene/plasma-icons.json"; sourceTree = "<group>"; };
 		ACA349860A7294141878D391 /* Plasma.msl */ = {isa = PBXFileReference; includeInIndex = 1; name = Plasma.msl; path = "Plasma.msl"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -119,6 +135,11 @@
 				859530C3F2EF70EA0FBECF0D /* GardenLighting.swift */,
 				430349860A7294141878D398 /* GardenTrial.swift */,
 				990349860A7294141878D398 /* LinkedHome.swift */,
+				B1432152C7AA4EC38DC7D105 /* PairedBuilder.swift */,
+				072F854DCC454A7C9C09326D /* OriginalReader.swift */,
+				E603ADDBC5844029B5A1409B /* PlaybackPositions.swift */,
+				D607B6579D254A2E84656147 /* PlasmaMark.swift */,
+				6DCDA89B2FC340AB9F213857 /* PairedImport.swift */,
 				413BB2205812A8B1E5DC52A2 /* PairedPreview.swift */,
 				991849860A7294141878D390 /* VisitRoute.swift */,
 				991849860A7294141878D391 /* VisitTLS.swift */,
@@ -133,9 +154,12 @@
 				990349860A7294141878D39B /* GyroSpeech.swift */,
 				EC0349860A7294141878D39B /* GyroReview.swift */,
 				ACA349860A7294141878D392 /* Understory.swift */,
+				815D284A1E554C03919EEB6B /* OrbitForest.swift */,
+				B099DADA6D5C433BA3422DB3 /* OfflineReader.swift */,
 				E2193B1ADB46981781C9E4A4 /* sample.json */,
 				ACA349860A7294141878D393 /* lighting.json */,
 				85A349860A7294141878D393 /* solar.json */,
+				865FAD04F867402B8A0BBCBD /* plasma-icons.json */,
 				ACA349860A7294141878D391 /* Plasma.msl */,
 				069784A31EDFF02A15BFF1EE /* NavigationTests.swift */,
 			);
@@ -231,6 +255,7 @@
 				521ECDDE26DE9A3DAE5598F5 /* sample.json in Resources */,
 				ABA888947979EA1AE8C102B3 /* lighting.json in Resources */,
 				85A888947979EA1AE8C102B3 /* solar.json in Resources */,
+				5DFD78EE32FB49A69DEF5FFA /* plasma-icons.json in Resources */,
 				ABA888947979EA1AE8C102B1 /* Plasma.msl in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -270,6 +295,11 @@
 				8593AC7473071DCE739D2AF1 /* GardenLighting.swift in Sources */,
 				BAD98C047979EA1AE8C102B7 /* GardenTrial.swift in Sources */,
 				107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */,
+				AE7B1242934444ED81AF92DB /* PairedBuilder.swift in Sources */,
+				77940EECD32D44CB856D4516 /* OriginalReader.swift in Sources */,
+				63246E2F2F7F400EA8BC38CB /* PlaybackPositions.swift in Sources */,
+				367ACE8C385549F983518545 /* PlasmaMark.swift in Sources */,
+				4C639922A861441CA4CCE9D7 /* PairedImport.swift in Sources */,
 				232D9104531DA906192308BC /* PairedPreview.swift in Sources */,
 				114888947979EA1AE8C102B0 /* VisitRoute.swift in Sources */,
 				114888947979EA1AE8C102B1 /* VisitTLS.swift in Sources */,
@@ -284,6 +314,8 @@
 				107888947979EA1AE8C102E7 /* GyroSpeech.swift in Sources */,
 				EC7888947979EA1AE8C102E7 /* GyroReview.swift in Sources */,
 				ABA888947979EA1AE8C102B2 /* Understory.swift in Sources */,
+				85A93A96461A46B4AE6CBBDF /* OrbitForest.swift in Sources */,
+				837A4C14D9604BDAA6F5B1AD /* OfflineReader.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -368,6 +400,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Home;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Reach your paired Home and start or receive private visits on your Wi-Fi network.";
@@ -425,6 +458,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Home;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Reach your paired Home and start or receive private visits on your Wi-Fi network.";

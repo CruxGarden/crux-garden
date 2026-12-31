@@ -19,7 +19,8 @@ internal class SmartHomePanel(
     host: Activity,
     owner: HomeLink,
     style: LightingStyle,
-    close: () -> Unit
+    close: () -> Unit,
+    private var startWithGyro: Boolean = false
 ) : HouseholdPanel(host, owner, style, "Smart Home", close) {
     private val rows = LinearLayout(host).apply { orientation = VERTICAL }
     private var review: AlertDialog? = null
@@ -291,7 +292,10 @@ internal class SmartHomePanel(
             setPadding(dp(16), dp(14), dp(16), dp(14))
             rows.addView(this, LayoutParams(full, wrap).apply { bottomMargin = dp(12) })
         }
+        val askInitially = startWithGyro
+        startWithGyro = false
         if (shown.any { it.editable } || lamps.any { it.reviewable(lamps) }) {
+            if (askInitially && active && !busy) askGyro(lamps, shown, reviewed)
             rows.addView(control("Ask Gyro") { askGyro(lamps, shown, reviewed) },
                 LayoutParams(full, wrap).apply { bottomMargin = dp(10) })
         }

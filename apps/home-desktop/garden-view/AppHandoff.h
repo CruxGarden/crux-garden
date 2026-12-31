@@ -317,11 +317,11 @@ public:
         if (canResume()) focus.resume();
 #endif
     }
+    Q_INVOKABLE void returnToHome() {
 #ifdef HOME_DEVICE
-    void returnToHome() {
-        if (guideAvailable()) focus.home();
-    }
+        if (guideAvailable() && clientActive()) focus.home();
 #endif
+    }
     Q_INVOKABLE void clear() {
         ++generation;
         offered.clear();

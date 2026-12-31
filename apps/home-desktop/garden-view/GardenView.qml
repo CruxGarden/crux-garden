@@ -1,4 +1,5 @@
 import QtQuick
+import "Classic.js" as Classic
 import Crux.Map 1.0
 import QtQuick.Controls as C
 import "Map.js" as Graph
@@ -20,15 +21,21 @@ Rectangle {
     readonly property real routeOffset: (1-routeProgress)*Palette.daylight.lift
     readonly property bool immediate: systemStill || fixedClock
     component PaneMotion: RouteMotion { kind: RouteMotion.Pane; instant: win.immediate }
-    property bool showPreview: false
-    PaneMotion { id: graphMotion; presented: win.layoutMode!==0 && !win.showPreview }
+    // A view is local to this pane. Only navigation changes the address.
+    enum View { Meta, Browse, FlatGraph, SpatialGraph, Orbit }
+    property int presentation: GardenView.SpatialGraph
+    readonly property bool showPreview: navigator && presentation===GardenView.Meta
+    readonly property bool showBrowse: navigator && presentation===GardenView.Browse
+    readonly property bool showOrbit: navigator && presentation===GardenView.Orbit
+    readonly property bool showingContents: showBrowse || showOrbit
+    PaneMotion { id: graphMotion; presented: win.layoutMode!==0 && !win.showPreview && !win.showingContents }
     PaneMotion { id: browserMotion; presented: win.layoutMode!==2 }
     PaneMotion { id: sideMotion; presented: win.reversed }
     readonly property real graphReveal: graphMotion.progress
     readonly property real paneReveal: browserMotion.progress
     readonly property real paneSide: sideMotion.progress
     function goBack() { files.back() }
-    function showInFolder(id,origin) { return files.showInFolder(id,origin) }
+    function showInFolder(id,origin,libraryRoot=false) { return files.showInFolder(id,origin,libraryRoot) }
     function leaveFolder() { files.folderVisit=null; files.pendingReveal="" }
     function shelfOrigin() { return files.atlasReturn || files.shelfPosition() }
     function resumeFiles(entry) {
@@ -59,19 +66,20 @@ Rectangle {
         hover:finishColors.controlNightHover, selected:finishColors.nightSelection,
         focus:finishColors.nightAccent, link:"#fae3ad",
         rule:embedded ? homeScene.rule : Qt.alpha(finishColors.nightSelectedInk,.22),
-        radius:Palette.daylight.sheetRadius,
+        radius:finishColors.classic ? 0 : finishColors.art ? homeScene.sky.sheetRadius : Palette.daylight.sheetRadius,
         graph: {
             selected:1, child:.94, context:.39,
             branch:.84, thread:.32, reference:.44,
             veil:.27, depthFloor:.78, focusScale:1.3, seconds:Palette.daylight.chatSeconds
         },
         colors:[sw[5],"#68dccc","#b5a0fc","#ffab89","#87c5ff","#e5c573"],
-        family:outfitFamily, wordmark:wordmarkFamily, type:Palette.daylight, speed:.145, fade:220
+        family:outfitFamily, type:Palette.daylight, speed:.145, fade:220
     })
     // Use one continuous forest across split panes. The second pane needs
     // only its transparent graph, controls and preview.
     property Item backdropParent:null
     property bool paintsBackdrop:true
+    property vector2d orbitAmount:Qt.vector2d(0,0)
     color:backdropParent ? "transparent" : sw[1]
     property bool displayClock: false
     property bool paused: systemStill
@@ -103,7 +111,8 @@ Rectangle {
     property int cursor: 0
     readonly property bool compactView:fileMode && width<910
     property bool mapOnly:false
-    property int wanted:1
+    // Atlas owns navigation. Embedded file actions only need the organizer.
+    property int wanted: embedded && !navigator ? 0 : 1
     property int layoutMode:navigator?2:compactView?(mapOnly?2:0):wanted
     property real fileWidth:0
     readonly property bool editing:fileMode && files.editing
@@ -145,6 +154,7 @@ Rectangle {
     property real unit: 1
     property bool oriented:false
     property bool movingView: false
+    property var cameraAim:null
     property bool dirty: true
     property var bounds: null
     readonly property string geometry: JSON.stringify([
@@ -178,8 +188,8 @@ Rectangle {
         dirty=true
     }
     function switchView(d) {
-        showPreview=navigator && d===0
-        if (showPreview) { releaseNode(); hot=-1; return }
+        presentation=d
+        if (showPreview || showingContents) { releaseNode(); hot=-1; return }
         if (dimensions===d || (d!==2 && d!==3)) return
         const wasOverview=overview
         stopOrbit()
@@ -193,12 +203,20 @@ Rectangle {
         orbit=false
         turnX=turnY=0
     }
-    function zoomAt(factor,x=centerX,y=centerY) {
+    function zoomAt(factor,x,y) {
         if (!isFinite(factor) || factor<=0) return
         const next=Math.max(.3,Math.min(cluster ? 24 : 8,zoom*factor))
         if (next===zoom) return
         const ratio=next/zoom
-        moveCamera((1-ratio)*x,(1-ratio)*y,ratio)
+        // A pinch has a physical anchor. The remote and keyboard have
+        // none, so bring the selected Crux into the center of the viewport.
+        const focus=navigator && !flat && x===undefined ? screenPoints[current] : null
+        if (focus && grabbed<0) {
+            const anchor=movingView && cameraAim ? cameraAim : focus
+            moveCamera(centerX-ratio*anchor.x,centerY-ratio*anchor.y,ratio)
+            movingView=true
+            cameraAim=Qt.point(centerX,centerY)
+        } else moveCamera((1-ratio)*(x??centerX),(1-ratio)*(y??centerY),ratio)
     }
     function turnCamera(dx,dy) {
         if (flat || grabbed>=0) return
@@ -214,11 +232,13 @@ Rectangle {
         zoom*=ratio
         dirty=true
     }
+    readonly property real defaultZoom:current===0?1:(navigator && !flat ? 1.48 : rows[current]?.garden?1.22:1.15)
     function resetCamera() {
         stopOrbit()
         overview=false
         panX=panY=0
-        zoom=current===0?1:(rows[current]?.garden?1.22:1.15)
+        zoom=defaultZoom
+        cameraAim=null
         bounds=null
         movingView=true
         dirty=true
@@ -390,11 +410,12 @@ Rectangle {
                 const ids=mapIds.filter(i=>directChild(i) || i===current || (includeParent && i===parent))
                 if (links) for (const e of relations) ids.push(e.from===current ? e.to : e.from)
                 const local=Graph.frame(projected,ids)
-                const x=.75*local.x+.25*projected[current].x
-                const y=.75*local.y+.25*projected[current].y
+                const weight=navigator && !flat ? .25 : .75
+                const x=weight*local.x+(1-weight)*projected[current].x
+                const y=weight*local.y+(1-weight)*projected[current].y
                 // Limit the approach on a leaf and leave room for labels.
-                bounds={x,y, w:Math.max(all.w*(cluster ? .075 : .64),zoom*(local.w+2*Math.abs(local.x-x))),
-                             h:Math.max(all.h*(cluster ? .075 : .64),zoom*(local.h+2*Math.abs(local.y-y)))}
+                bounds={x,y, w:Math.max(all.w*(cluster ? .075 : .64),defaultZoom*(local.w+2*Math.abs(local.x-x))),
+                             h:Math.max(all.h*(cluster ? .075 : .64),defaultZoom*(local.h+2*Math.abs(local.y-y)))}
             }
         }
         unit=zoom*Math.min(6*Math.max(.55,fit),roomX/Math.max(1,bounds.w),roomY/Math.max(1,bounds.h))
@@ -406,6 +427,8 @@ Rectangle {
         const blend=movingView && !immediate && delta>0 && grabbed<0 ?
             1-Math.exp(-delta/mood.speed) : 1
         const last=screenPoints, factor=unit, cx=centerX+panX+framingX, cy=centerY+panY+framingY
+        const goal=projected[current]
+        if (goal && movingView) cameraAim=Qt.point(goal.x*factor+cx,goal.y*factor+cy)
         let moving=false
         for (const i of mapIds) {
             const p=projected[i]
@@ -609,7 +632,7 @@ Rectangle {
         // Atlas shares the forest behind transparent panes. Files owns an
         // opaque fallback Rectangle, so paint over it before the controls.
         z:win.backdropParent ? -1 : 0
-        anchors.fill:parent; visible:win.paintsBackdrop
+        anchors.fill:parent; visible:win.paintsBackdrop && !win.finishColors.classic && !win.finishColors.art
         Forest { id:deep; rear:1 }
         ShaderEffectSource {
             id: distant
@@ -626,18 +649,29 @@ Rectangle {
         }
         // Home applies the weather grade in Gyro's final composite. Graph routes
         // have no Gyro. Grade only the forest here, leaving preview textures raw.
-        ShaderEffect {
+        ForestAtmosphere {
             objectName: "gardenAtmosphere"
             anchors.fill: parent
-            property variant panorama: backdrop
-            property vector4d weatherLight: win.finishColors.light
-            fragmentShader: "qrc:/atmosphere.frag.qsb"
+            panorama: backdrop
+            weatherLight: win.finishColors.light
+            orbitAmount: win.orbitAmount
         }
         Rectangle {
             anchors.fill:parent
             color:win.mood.well
             opacity:win.mood.graph.veil*win.graphReveal
         }
+    }
+    Rectangle {
+        anchors.fill:parent; parent:win.backdropParent || win
+        z:win.backdropParent ? -1 : 0
+        visible:win.paintsBackdrop && !!win.finishColors.classic
+        color:Classic.desktop
+    }
+    MoodArt {
+        anchors.fill:parent; parent:win.backdropParent || win
+        z:win.backdropParent ? -1 : 0
+        art:win.paintsBackdrop ? win.finishColors.art || null : null
     }
     component Label: Text {
         color:win.mood.ink; font.family:win.mood.family; font.pixelSize:16
@@ -671,7 +705,7 @@ Rectangle {
         anchors.fill: parent
         visible: opacity>0
         enabled: graphMotion.presented
-        opacity: win.graphReveal
+        opacity: win.showingContents ? win.graphReveal*win.graphReveal : win.graphReveal
         transform: Translate { y: win.routeOffset+graphMotion.offset }
         function overPanel(x,y) {
             const panel=win.sidePanel
@@ -824,8 +858,10 @@ Rectangle {
                 Behavior on light { LightChange {} }
                 readonly property real dist:Math.hypot(p.x-q.x,p.y-q.y)
                 visible:width>0 && light>0
-                x:p.x; y:p.y-height/2
-                width:dist
+                readonly property real inset:mapArea.clearance[edge.from] || 0
+                x:p.x + (dist ? (q.x-p.x)*inset/dist : 0)
+                y:p.y + (dist ? (q.y-p.y)*inset/dist : 0) - height/2
+                width:Math.max(0,dist-inset-(mapArea.clearance[edge.to] || 0))
                 height:span
                 transformOrigin:Item.Left
                 rotation:Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI
@@ -851,15 +887,30 @@ Rectangle {
         // A projection moves every pearl. A binding on all their positions
         // repeats collision testing for each changed x, y and radius. Place
         // labels once after the delegates have received the whole frame.
+        // Keep the large graph on its batched pearl renderer. Only the
+        // selected Crux and a bounded set of its children can own models.
+        readonly property var featured:{
+            if (!win.navigator || win.flat || !visible || win.overview) return []
+            const list=[win.current]
+            for (const i of detail) {
+                if (list.length>=7) break
+                if (i!==win.current && win.directChild(i) && win.illuminated(i)) list.push(i)
+            }
+            return list
+        }
         property var slotsById: ({})
+        // Keep threads out of the glass. Only the featured models need room.
+        property var clearance: ({})
         function placeLabels() {
-            const nodes=[]
+            const nodes=[], radii={}
             for (let j=0;j<pearls.count;j++) {
                 const n=pearls.itemAt(j)
                 if (!n || !win.screenPoints[n.identity]) continue
-                nodes.push({id:n.identity,x:n.x,y:n.y,r:n.size*.68,w:n.caption.width,h:n.caption.height,
+                if (n.featured) radii[n.identity]=n.extent/2
+                nodes.push({id:n.identity,x:n.x,y:n.y,r:n.reach,w:n.caption.width,h:n.caption.height,
                             lit:n.lit,previous:n.caption.previous})
             }
+            if (featured.length || Object.keys(clearance).length) clearance=radii
             slotsById=Graph.labelSlots(nodes,win.current,win.hot,width,height)
         }
         Repeater {
@@ -888,8 +939,45 @@ Rectangle {
                 readonly property real size:(identity===0 ? 29 : group ? 22 : 14)*
                     Math.max(.76,Math.min(1.65,win.fit*p.k*Math.sqrt(win.zoom)))*
                     (1+emphasis*(win.mood.graph.focusScale-1))
+                readonly property string figure: dataRow.role ||
+                    dataRow.builder || (group?"folder":dataRow.note?"file":"")
+                readonly property bool featured:!!figure && mapArea.featured.includes(identity)
+                property real extent:focusNode ?
+                    Math.min(310,win.height*.46,Math.max(80,Math.min(120,size*3.2))*Math.pow(win.zoom/win.defaultZoom,.8)) :
+                    Math.min(96, Math.max(50,size*2.85))
+                Behavior on extent { LightChange {} }
+                readonly property real reach:Math.max(size*.68,featured?extent*.46:0)
+                onReachChanged:Qt.callLater(mapArea.placeLabels)
                 x:p.x; y:p.y
                 z:focusNode?1500:over?1400:600+p.z
+                Loader {
+                    id:sculpture
+                    opacity:node.featured?node.light:0
+                    Behavior on opacity { LightChange {} }
+                    active:opacity>0 && mapArea.visible
+                    anchors.centerIn:parent
+                    // Only transform the texture as the camera dollies. Keep the
+                    // backing surface stable during projection and wheel zoom.
+                    width:112; height:width
+                    scale:node.extent/width
+                    sourceComponent:AtlasSculpture {
+                        contours: Palette.daylight.icons.figures[node.figure] || Palette.daylight.icons.figures.generic
+                        objectName:"atlasShape_"+node.figure
+                        readonly property real phase:(win.embedded ? win.homeScene.fieldTime : win.seconds)*.35+node.identity*1.72
+                        readonly property real angle:Math.sin(win.yaw)*22+11*Math.sin(phase)
+                        function refresh() {
+                            const i=node.identity%5
+                            pose(node.figure,angle,phase,[win.tones[1+i],win.tones[0],win.tones[1+(i+1)%5],win.tones[1+(i+2)%5],win.tones[4]])
+                        }
+                        onAngleChanged:refresh()
+                        Connections {
+                            target:node
+                            function onFigureChanged() { sculpture.item?.refresh() }
+                        }
+                        Component.onCompleted:refresh()
+                    }
+                }
+                // Original pearl stays available for context, 2D and zoomed-out views.
                 readonly property real depthLight: Math.max(win.mood.graph.depthFloor,Math.min(1,.86+p.z*.0017))
                 ShaderEffect {
                     anchors.centerIn: parent
@@ -897,7 +985,7 @@ Rectangle {
                     property color tint:win.tone(node.identity)
                     property real phase:node.identity*1.8+win.seconds*.30
                     property real emphasis:node.emphasis
-                    opacity: node.light*(node.depthLight+(1-node.depthLight)*node.emphasis)
+                    opacity: (1-sculpture.opacity)*node.light*(node.depthLight+(1-node.depthLight)*node.emphasis)
                     fragmentShader:"qrc:/bloom.frag.qsb"
                 }
                 Label {
@@ -925,7 +1013,7 @@ Rectangle {
                 }
                 MouseArea {
                     id:pick
-                    readonly property real reach:Math.max(21,node.size*.55)
+                    readonly property real reach:Math.max(21,node.featured?node.reach:node.size*.55)
                     x:name.slot ? Math.min(-reach,name.x-4) : -reach
                     y:name.slot ? Math.min(-reach,name.y) : -reach
                     width:(name.slot ? Math.max(reach,name.x+name.width+4) : reach)-x
@@ -990,10 +1078,8 @@ Rectangle {
         height:win.height-44-(win.layoutMode===0?(win.previewing?208:80):0)
         visible:!fileMode && win.layoutMode!==2
         MouseArea { anchors.fill:parent; onWheel:event=>event.accepted=true }
-        Image { x:24; y:25; width:37; height:37; source:"qrc:/mark.png"; smooth:true; mipmap:true }
-        Label { x:74; y:17; height:50; text:"Crux Garden"; font.family:win.mood.wordmark; font.pixelSize:34 }
         Rectangle {
-            x:17; y:88; width:parent.width-34; height:45; radius:23; color:win.mood.well
+            x:17; y:17; width:parent.width-34; height:45; radius:23; color:win.mood.well
             border.color:win.mood.focus; border.width:search.activeFocus?1:0
             Rectangle {
                 x:17; y:14; width:14; height:14; radius:7; color:"transparent"
@@ -1003,7 +1089,7 @@ Rectangle {
             C.TextField {
                 id:search
                 x:40; width:parent.width-80; height:parent.height
-                placeholderText:"Search Cruxes"
+                placeholderText:"Search"; Accessible.name:"Search items"
                 font.family:win.mood.family; font.pixelSize:16
                 color:win.mood.ink; placeholderTextColor:win.mood.secondary
                 background:null
@@ -1036,11 +1122,11 @@ Rectangle {
         }
         ListView {
             id:browser
-            x:12; y:153; width:parent.width-24; height:parent.height-y-59
+            x:12; y:82; width:parent.width-24; height:parent.height-y-59
             clip:true; model:fileMode ? null : win.tree.list
             boundsBehavior:Flickable.StopAtBounds
             C.ScrollBar.vertical:C.ScrollBar {}
-            Label { visible:!browser.count; x:15; y:10; text:"No matching Cruxes" }
+            Label { visible:!browser.count; x:15; y:10; text:"No matches" }
             delegate:Rectangle {
                 id:entry
                 required property var modelData
@@ -1106,7 +1192,7 @@ Rectangle {
             x:25; y:side.height-46; height:30
             color:win.mood.secondary; font.pixelSize:14
             text:win.moving>0?"Move "+win.rows[win.moving].title:
-                 search.text.length?win.tree.matches.length+" matches":(win.rows.length-1)+" Cruxes in this preview"
+                 search.text.length?win.tree.matches.length+" matches":(win.rows.length-1)+" items"
         }
         Chip {
             anchors.right:parent.right; anchors.rightMargin:14; y:parent.height-51
@@ -1276,6 +1362,14 @@ Rectangle {
                 titleSize:win.mood.type.titleSize
                 family:win.mood.family; ink:win.mood.ink; textSize:18
                 text:files.previewText??""
+                footer: Component {
+                    NoteLinks {
+                        colors:win.finishColors
+                        family:win.mood.family
+                        links:files.previewLinks
+                        onChosen:(link,slot)=>files.followNoteLink(link)
+                    }
+                }
                 onBackRequested:win.showCrux(false)
             }
             Column {
@@ -1319,6 +1413,7 @@ Rectangle {
             Chip { visible:win.layoutMode!==0; text:"Reset"; hint:"Reset view"; plain:true; onClicked:win.resetCamera() }
         }
     }
+    readonly property string fileAddress: files.locationAddress
     GardenFiles {
         id:files
         visible:fileMode && !win.navigator
@@ -1334,11 +1429,11 @@ Rectangle {
         background:Panel {}
         contentItem:Column {
             spacing:14
-            Label { text:"Exploring the Garden"; font.pixelSize:win.mood.type.eventSize }
-            Label { text:"Select a pearl or a name to follow its path." }
-            Label { text:"Gold threads connect a Crux to the work it uses." }
+            Label { text:"Atlas"; font.pixelSize:win.mood.type.eventSize }
+            Label { text:"Select an item to open it." }
+            Label { text:"Gold lines show related items." }
             Label { text:"Drag a pearl to rearrange. Drag the background to orbit in 3D or pan in 2D." }
-            Label { text:"Drag a tree row onto a Garden to move it." }
+            Label { text:"Drag items into folders to move them." }
             Label { text:"All changes stay in this sample until you close it."; color:win.mood.secondary }
             Chip { text:"Got it"; onClicked:help.close() }
         }

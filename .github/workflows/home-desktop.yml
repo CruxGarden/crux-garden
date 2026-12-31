@@ -94,7 +94,10 @@ jobs:
           node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
           export HOME_RUNTIME="$RUNNER_TEMP/kit/src/runtime"
           node --jitless --test apps/home-desktop/garden-view/visit-transport.test.cjs
-          node --test tools/home-runtime/browser.test.cjs
+          node --test tools/home-runtime/companion.test.cjs tools/home-runtime/paired-library.test.cjs
+          # Both suites draw Plasma on the runner's software GPU.
+          node --test --test-concurrency=1 tools/home-runtime/browser.test.cjs tools/home-runtime/atlas-builder.test.cjs
+          node --test --test-concurrency=1 apps/home-web/tests/*.test.cjs
           node --test tools/home-runtime/household-access.test.cjs
           TV_PILOT_BIN="$RUNNER_TEMP" node --test tools/home-runtime/tv-connect-server.test.cjs tools/home-runtime/tv-gardens.test.cjs tools/home-runtime/tv-installed.test.cjs tools/home-runtime/tv-pilot.test.cjs
           node --test tools/home-runtime/visit-lan.test.cjs
@@ -166,7 +169,7 @@ jobs:
           mkdir "$context"
           git archive HEAD os/poc/visit apps/home-desktop/ControlFrost.qml \
             apps/home-desktop/navigation/{LinuxGamepad.h,RouteMotion.qml,RouteTransition.qml} \
-            apps/home-desktop/garden-view/{QuickStart.qml,VisitLink.qml,VisitLinkSession.h,VisitCamera.h,VisitMicrophone.h,VisitPlayback.h,VisitEcho.h,TvCall.h,TvSession.h} \
+            apps/home-desktop/garden-view/{QuickStart.qml,VisitLink.qml,RouteBar.qml,LocationUrl.qml,VisitLinkSession.h,VisitCamera.h,VisitMicrophone.h,VisitPlayback.h,VisitEcho.h,TvCall.h,TvSession.h} \
             apps/home-desktop/garden-view/{tv-gardens,object-store,atlas-text,atlas-image,home-backup-profile}.cjs \
             tools/home-runtime/{tv-connect-server,visit-meeting}.cjs | tar xf - -C "$context"
           cp -R "$RUNNER_TEMP/visit-tv/tv" "$context/"
@@ -269,8 +272,7 @@ jobs:
           export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
           export PATH="$CMAKE_PREFIX_PATH/bin:$PATH"
           case "$MAC_HOST" in
-            macos-15) test "$HOME_CHANNEL" = preview; arch=arm64; node_arch=arm64 ;;
-            macos-26) test "$HOME_CHANNEL" = internal; arch=arm64; node_arch=arm64 ;;
+            macos-15) [[ "$HOME_CHANNEL" == internal || "$HOME_CHANNEL" == preview ]]; arch=arm64; node_arch=arm64 ;;
             macos-15-intel) test "$HOME_CHANNEL" = internal; arch=x86_64; node_arch=x64 ;;
             *) exit 1 ;;
           esac
@@ -286,7 +288,7 @@ jobs:
       - name: Check shared controls, keyboard focus, PDF pages and Wi-Fi navigation
         if: runner.os == 'macOS'
         run: |
-          cmake --build build --target home-pdf-check home-alerts-check home-quit-alerts-check check-companions
+          cmake --build build --target home-pdf-check home-alerts-check home-quit-alerts-check check-companions check-routes
           build/home-quit-alerts-check
           QT_QPA_PLATFORM=offscreen build/home-pdf-check
           mkdir "$RUNNER_TEMP/frost-test"
@@ -295,7 +297,7 @@ jobs:
           cp apps/home-desktop/garden-view/HomeDocument.qml apps/home-desktop/tests/tst_homedocument.qml "$RUNNER_TEMP/frost-test/"
           cp os/poc/{OsPanel.qml,WifiPanel.qml,BluetoothPanel.qml,tst_wifipanel.qml,tst_bluetoothpanel.qml} "$RUNNER_TEMP/frost-test/"
           cp build/scene/{RouteMotion.qml,RouteTransition.qml} "$RUNNER_TEMP/frost-test/"
-          cp apps/home-desktop/garden-view/{GyroRequests.js,GyroChat.qml,HomeMedia.qml,Household.qml,CompanionPanel.qml,QuickStart.qml,VisitDisplay.qml,VisitLink.qml,MediaLibrary.qml,JellyfinExport.qml,LocalCode.qml,ServiceLabel.qml,ServiceMarks.js} "$RUNNER_TEMP/frost-test/"
+          cp apps/home-desktop/garden-view/{RouteBar.qml,LocationUrl.qml,GyroRequests.js,GyroChat.qml,HomeMedia.qml,Household.qml,CompanionPanel.qml,QuickStart.qml,VisitDisplay.qml,VisitLink.qml,MediaLibrary.qml,JellyfinExport.qml,LocalCode.qml,ServiceLabel.qml,ServiceMarks.js} "$RUNNER_TEMP/frost-test/"
           cp apps/home-desktop/tests/{tst_gyrotemperature.qml,tst_household.qml,tst_heroic.qml,tst_visitdisplay.qml,tst_visitlink.qml,tst_jellyfinexport.qml} "$RUNNER_TEMP/frost-test/"
           QT_QUICK_CONTROLS_STYLE=Basic QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
             build/home-alerts-check "$RUNNER_TEMP/frost-test"

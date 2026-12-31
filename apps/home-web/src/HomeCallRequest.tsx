@@ -245,8 +245,8 @@ export function HomeCallRequest(props: RequestProps) {
                   : tv
                     ? 'Use your TV remote to choose. Sound and video stay here.'
                     : incoming
-                      ? 'Open Apps → Visit family in Home to review the call.'
-                      : 'Open Apps → Visit family in Home to choose audio or video.'}
+                      ? 'Open Apps → Connect in Home to review the call.'
+                      : 'Open Apps → Connect in Home to choose audio or video.'}
           </p>
           {tv && kind && (
             <label>

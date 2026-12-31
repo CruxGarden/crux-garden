@@ -1,6 +1,7 @@
 // A shared TV is neither an owner browser nor a paired personal device.
 // Only local TV aliases and opaque selectors reach the TV menu. Mobile-only
 // chat and file controls are excluded from the shared TV bundle.
+import { ArchiveContext, MobileHistory } from './MobileArchive';
 import { MobileVisit, deliverMobile } from './MobileVisit';
 declare const __MOBILE_VISIT__: boolean;
 const mobile = typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__;
@@ -161,6 +162,7 @@ type Screen =
         | 'forgetDirect'
         | 'family'
         | 'setup'
+        | 'recovering'
         | 'ringing'
         | 'invited'
         | 'connecting'
@@ -238,6 +240,7 @@ function connect(
   target: Place | Meeting | Direct | undefined,
   show: (view: Screen) => void,
   status: (value: string) => void,
+  manualDirect: boolean,
 ) {
   const direct =
     target && ('invitation' in target || 'saved' in target)
@@ -331,18 +334,32 @@ function connect(
       throw Error();
     }
   }
+  let recoverable = manualDirect && !!direct;
+  let released: Promise<boolean> | undefined;
   function stop() {
-    if (signal.aborted) return;
+    if (signal.aborted) return released;
     controller.abort();
     window.clearTimeout(poll);
     window.clearTimeout(fallback);
     window.clearTimeout(contactDeadline);
     peer?.close();
-    void exchange({ action: 'stop' }).catch(() => {});
+    // Wait for the native listener, pending contact and route to be cleared
+    // before offering another attempt in this window.
+    released = exchange({ action: 'stop' }, AbortSignal.timeout(4000)).then(
+      () => true,
+      () => false,
+    );
+    return released;
   }
   function fail(problem?: unknown) {
     if (signal.aborted) return;
     stop();
+    // Consent or secure setup failures require reopening the call window.
+    if (
+      problem instanceof ExchangeFailure &&
+      [401, 403, 503].includes(problem.status)
+    )
+      recoverable = false;
     if (direct && !saved && !joiningDirect && !invited && !connected) {
       const reason = mobile
         ? 'Couldn’t host a direct visit. Check your network or ask the other person to host.'
@@ -533,6 +550,7 @@ function connect(
       !relay,
       meeting?.server.discovery,
       !!relay,
+      mobile,
     );
     if (!target || meeting?.host || (direct && !joiningDirect))
       return peer.start();
@@ -557,6 +575,14 @@ function connect(
   return {
     direct: !!direct && !saved,
     contact: !!meeting?.contact,
+    get wasConnected() {
+      return connected;
+    },
+    get canRecover() {
+      // An incoming answer belongs to one caller. Never convert it, a
+      // comparison or a live call into an invitation to someone else.
+      return recoverable && !compared && !connected && !unexpectedPair;
+    },
     // The initial peer is direct-only. The replacement is relay-only.
     // Permission to fall back alone never identifies the active route.
     get viaRelay() {
@@ -604,6 +630,7 @@ function Keypad({
 }) {
   const [text, set] = useState('');
   const [badPrefix, warnPrefix] = useState(false);
+  const [badPaste, warnPaste] = useState(false);
   // Pick the mistake first. Keep the original code intact until a replacement
   // is chosen, then run the same whole-code check before enabling Connect.
   const [fix, edit] = useState<{ index: number; choosing: boolean }>();
@@ -662,6 +689,7 @@ function Keypad({
     document.querySelector<HTMLButtonElement>('.tv-pad button')?.focus();
   }
   function press(value: string) {
+    warnPaste(false);
     if (fix) {
       if (fix.choosing || !/^[0-9]$/.test(value)) return;
       set(text.slice(0, fix.index) + value + text.slice(fix.index + 1));
@@ -701,7 +729,7 @@ function Keypad({
             edit(fix.choosing ? undefined : { ...fix, choosing: true });
           return;
         }
-        if (event.repeat) return;
+        if (event.repeat || event.target instanceof HTMLInputElement) return;
         if (/^[0-9.]$/.test(event.key)) press(event.key);
         if (event.key === 'Backspace') {
           event.preventDefault();
@@ -725,6 +753,25 @@ function Keypad({
                   ? 'Enter the port'
                   : 'Enter the address'}
         </h2>
+        {mobile && !fix && (direct || code) && (
+          <input
+            aria-label="Type or paste code"
+            placeholder="Type or paste code"
+            inputMode="numeric"
+            autoComplete="off"
+            spellCheck={false}
+            value={text}
+            onChange={(event) => {
+              const digits = event.target.value.replace(/[\s-]/g, '');
+              // Never truncate an oversized code into a different valid one.
+              const maximum = direct ? (digits.startsWith('6') ? 48 : 18) : 7;
+              const invalid = !/^\d*$/.test(digits) || digits.length > maximum;
+              warnPaste(invalid);
+              warnPrefix(!invalid && direct && !!digits && !/^[46]/.test(digits));
+              set(invalid ? '' : digits);
+            }}
+          />
+        )}
         <p>
           {fix
             ? fix.choosing
@@ -757,6 +804,7 @@ function Keypad({
             )}
           </output>
         )}
+        {badPaste && <p role="alert">Enter the digits from one code.</p>}
         {badPrefix && <p role="alert">Check the code. Start with 4 or 6.</p>}
         {!fix &&
           code &&
@@ -1283,6 +1331,8 @@ function TVCall() {
   const dialog = useRef<HTMLDialogElement>(null);
   const session = useRef<ReturnType<typeof connect> | null>(null);
   const peer = session.current?.peer;
+  const [visitor, setVisitor] = useState('Visitor');
+  const mobileHeader = mobile && view.state === 'connected' && peer && !session.current?.contact;
   // Read only the addresses the owner provisioned for this TV. The bearer
   // secret never reaches Chromium. There is no request to either service yet.
   useLayoutEffect(() => {
@@ -1472,11 +1522,51 @@ function TVCall() {
   }
   function start(target?: Place | Meeting | Direct) {
     if (session.current) return;
+    if (mobile) {
+      // Only a saved contact bound to this particular attempt can label it.
+      const contact = view.state === 'incomingDirect' ? view.from : selected;
+      setVisitor(
+        target && 'saved' in target && contact && target.id === contact.id
+          ? contact.label
+          : 'Visitor',
+      );
+    }
     show({
       state:
         target && 'ring' in target && target.ring ? 'ringing' : 'connecting',
     });
-    session.current = connect(target, show, report);
+    session.current = connect(
+      target,
+      show,
+      report,
+      view.state === 'direct' || view.state === 'directEnter',
+    );
+  }
+  // The host may still be waiting when the other screen reports a
+  // blocked route. Either person can stop and choose a fresh role.
+  const waitingDirect = view.state === 'directWait' || view.state === 'directHost';
+  async function recover(next: 'direct' | 'assistance') {
+    const previous = session.current;
+    if (!previous?.canRecover || document.hidden) return;
+    show({ state: 'recovering' });
+    const ready = await previous.stop();
+    if (session.current !== previous || document.hidden) return;
+    session.current = null;
+    if (!ready) {
+      show({
+        state: 'failed',
+        message: mobile
+          ? 'Close this visit before trying again.'
+          : 'Return Home and reopen TV calls before trying again.',
+      });
+      return;
+    }
+    // Fresh role, fresh code and fresh route choice. Never transfer a saved
+    // direct TV's identity or a previous relay decision to another service.
+    choose('direct');
+    report('');
+    if (next === 'direct') await directMenu();
+    else show({ state: options ? 'family' : 'setup' });
   }
   useLayoutEffect(() => {
     const el = dialog.current!;
@@ -1516,6 +1606,7 @@ function TVCall() {
       document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('pagehide', exit);
       session.current?.stop();
+      session.current = null;
       el.close();
     };
   }, []);
@@ -1574,6 +1665,9 @@ function TVCall() {
       >
         {view.state === 'loading' && (
           <p role="status">{mobile ? 'Opening visit…' : 'Opening TV calls…'}</p>
+        )}
+        {view.state === 'recovering' && (
+          <p role="status">Preparing a fresh visit…</p>
         )}
         {view.state === 'ringing' && (
           <>
@@ -1642,6 +1736,11 @@ function TVCall() {
                 </button>
               )}
             </div>
+            {typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__ && (
+              <ArchiveContext.Provider value={exchange}>
+                <MobileHistory />
+              </ArchiveContext.Provider>
+            )}
           </>
         )}
         {view.state === 'group' && groupProfile && (
@@ -1652,9 +1751,8 @@ function TVCall() {
             <h2>Assisted setup</h2>
             <p>
               If Direct visit is blocked, both homes can opt in to an
-              introduction service. Choose <b>Return Home</b>. In Visit family
-              on each TV, choose <b>Connect TVs</b> or <b>Pair a TV</b> with the
-              remote.
+              introduction service. In Home, choose <b>Connect TVs</b> or{' '}
+              <b>Pair a TV</b>. If already paired there, choose the saved TV.
             </p>
             <p>
               Create an invitation on one TV. Share its eight digits privately
@@ -1662,6 +1760,15 @@ function TVCall() {
               saving.
             </p>
             <p>Relaying a call requires separate approval.</p>
+            <button
+              onClick={() => {
+                if (mobile || document.hidden) return;
+                root.unmount();
+                document.title = 'Review assisted setup';
+              }}
+            >
+              Review in Home
+            </button>{' '}
             <button onClick={() => show({ state: 'start' })}>
               Back to calls
             </button>{' '}
@@ -2010,7 +2117,12 @@ function TVCall() {
         )}
         {view.state === 'connected' && peer && !session.current?.contact && (
           <>
-            <h2>{mobile ? 'Visit connected' : 'TV connected'}</h2>
+            {mobile ? (
+              <div className="visit-heading">
+                <h2 className="visit-identity"><bdi>{visitor}</bdi></h2>
+                <button data-default onClick={exit}>Leave visit</button>
+              </div>
+            ) : <h2>TV connected</h2>}
             <p className="tv-tip">
               {notice ||
                 'Start a call or wait for the other person to call you.'}
@@ -2025,9 +2137,6 @@ function TVCall() {
               interruption={notice}
             />
             {session.current?.direct && !full && <SaveDirect peer={peer} />}
-            {typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__ && (
-              <MobileVisit peer={peer} />
-            )}
           </>
         )}
         {view.state === 'failed' && (
@@ -2036,7 +2145,33 @@ function TVCall() {
             <p role="alert">{view.message}</p>
           </>
         )}
+        {/* Keep the same local review open after transport teardown. Only
+            a verified pair can reach it. Closing the visit drops its state. */}
+        {typeof __MOBILE_VISIT__ !== 'undefined' && __MOBILE_VISIT__ &&
+          peer && session.current?.wasConnected && !session.current.contact &&
+          (view.state === 'connected' || view.state === 'failed') && (
+            <ArchiveContext.Provider value={exchange}>
+              <MobileVisit peer={peer} visitor={visitor} ended={view.state === 'failed'} />
+            </ArchiveContext.Provider>
+          )}
+        {(waitingDirect || view.state === 'failed') && session.current?.canRecover && (
+          <div className="visit-choices">
+            <button onClick={() => void recover('direct')}>
+              {waitingDirect ? 'Stop and retry' : 'Try direct again'}
+            </button>
+            {!mobile && !groupProfile && (
+              <button onClick={() => void recover('assistance')}>
+                {waitingDirect
+                  ? 'Stop and review options'
+                  : options
+                    ? 'Review other routes'
+                    : 'Assisted setup'}
+              </button>
+            )}
+          </div>
+        )}
         <button
+          hidden={!!mobileHeader}
           key={view.state}
           data-default={
             view.state !== 'start' &&

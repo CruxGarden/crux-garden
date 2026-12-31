@@ -21,7 +21,8 @@ permissions:
 jobs:
   boot:
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 150
+    # Hosted ARM uses TCG. Allow for installation and both cold disk boots.
+    timeout-minutes: ${{ matrix.arch == 'arm64' && 210 || 150 }}
     strategy:
       fail-fast: false
       matrix:

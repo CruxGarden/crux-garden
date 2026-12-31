@@ -125,6 +125,7 @@ export function GuestFiles({
       )}
       {channel && (
         <PeerFiles
+          recipient={contact?.name}
           destination={destination}
           token={token}
           channel={channel}

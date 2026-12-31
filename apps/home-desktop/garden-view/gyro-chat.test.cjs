@@ -1187,7 +1187,7 @@ test('local Gyro knows the effective Files permission without receiving the libr
   });
   assert.ifError(limited.error);
   const off = await instructions();
-  assert.match(off, /Gyro in Files is Off/);
+  assert.match(off, /Gyro in Library is Off/);
   assert.doesNotMatch(off, /Create a note|Plan a change/);
 });
 

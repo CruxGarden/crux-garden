@@ -93,6 +93,7 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
                 colors.defaultColor == previous.quiet -> view.setTextColor(quiet)
                 colors.defaultColor == previous.activeInk -> view.setTextColor(activeInk)
             }
+            if (view.compoundDrawableTintList != null) view.compoundDrawableTintList = view.textColors
             if (view is CheckBox) view.buttonTintList = ColorStateList.valueOf(ink)
         }
         if (view is ViewGroup) for (i in 0 until view.childCount) replaceView(previous, view.getChildAt(i))
@@ -213,3 +214,16 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
 }
 
 internal fun AlertDialog.Builder.showStyled(style: LightingStyle) = show().also(style::decorate)
+
+/** Icon toolbars on pages and sheets share label, hit target and tint. */
+internal fun TextView.asToolbarIcon(name: String, glyph: String) {
+    val size = (48 * resources.displayMetrics.density).roundToInt()
+    text = glyph
+    textSize = 22f
+    contentDescription = name
+    tooltipText = name
+    gravity = Gravity.CENTER
+    setPadding(0, 0, 0, 0)
+    minWidth = size
+    minHeight = size
+}

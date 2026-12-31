@@ -3,7 +3,7 @@ import QtQuick
 Window {
     id: window
     visible: true
-    title: fileMode?"Crux Garden    ·    Files Preview":"Crux Garden    ·    Garden View Preview"
+    title: fileMode?"Files · Preview":"Atlas · Preview"
     width: fixedClock ? testWidth : Math.min(1440,Screen.desktopAvailableWidth*.91)
     height: fixedClock ? testHeight : Math.min(900,Screen.desktopAvailableHeight*.88)
     minimumWidth: fileMode?340:860

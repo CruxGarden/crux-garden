@@ -1,5 +1,5 @@
 [
-  {"title": "My Garden", "parent": -1, "garden": true},
+  {"title": "Home", "parent": -1, "garden": true},
   {"title": "Films", "parent": 0, "garden": true},
   {"title": "Across the Stillwater", "parent": 1, "uses": [7, 12], "art": 5, "type": "Film", "description": "The lake at first light, seen from the old ferry landing."},
   {"title": "Blue Hour", "parent": 1, "uses": [8], "art": 11, "type": "Film", "description": "Two travelers follow a river to the edge of the forest."},

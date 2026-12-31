@@ -17,7 +17,7 @@ C.Popup {
         {route:"migrate",title:"Import files",detail:device ?
             "Review a USB drive or cloud export in Migrate." :
             "Review a folder or cloud export in Migrate."},
-        {route:"files",title:"Open Files",detail:"Create a note or organize your files."}
+        {route:"files",title:"Open Library",detail:"Create a note or organize your files."}
     ].concat(device && host.visitOnTV ? [{route:"visit",title:"Visit family",
         detail:"Pair TVs or call someone on your network."}] : [])
     .concat(aiEnabled ? [{route:"gyro",title:"Meet Gyro",detail:device ?
@@ -79,7 +79,7 @@ C.Popup {
                 width:parent.width
                 leftPadding:12*guide.unit; rightPadding:12*guide.unit
                 font.pixelSize:guide.host.sky.topicTitle*guide.unit
-                text:"Welcome to Crux Garden"
+                text:"Welcome"
             }
             Line {
                 width:parent.width

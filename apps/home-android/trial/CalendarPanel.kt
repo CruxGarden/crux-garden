@@ -27,7 +27,8 @@ internal class CalendarPanel(
     owner: HomeLink,
     style: LightingStyle,
     close: () -> Unit,
-    private val filesDue: FilesDueCount<HomeLink>
+    private val filesDue: FilesDueCount<HomeLink>,
+    private var startWithGyro: Boolean = false
 ) : HouseholdPanel(host, owner, style, "Calendar", close) {
     private val ask = control("Ask Gyro") { askTimer() }
     private val newItem = control("New") { compose() }
@@ -126,7 +127,20 @@ internal class CalendarPanel(
         show(Timeline.UPCOMING)
     }
 
+    // A failed deadline check can dismiss the timer confirmation before
+    // Android delivers its focus events. Clear private rows immediately on
+    // focus loss, but don't turn the delayed focus gain into a third read.
+    // Keep only the static error message until the user chooses Refresh.
+    private var readFailure: String? = null
+
+    override fun refreshOnFocus() {
+        val error = readFailure ?: return refreshData()
+        controls()
+        notice.text = error
+    }
+
     override fun refreshData() {
+        readFailure = null
         // A manual refresh can supersede an in-flight deadline read.
         // Recomputing from the phone's clock would drop the elapsed timer.
         request(scheduled = scheduledRead)
@@ -246,7 +260,8 @@ internal class CalendarPanel(
         background: Boolean = false,
         scheduled: CalendarPoll? = null,
         afterRejection: Boolean = false,
-        resumeMonth: Boolean = false
+        resumeMonth: Boolean = false,
+        retriedOpen: Boolean = false
     ) {
         if (!active || writing) return
         cancelPoll()
@@ -287,6 +302,7 @@ internal class CalendarPanel(
             "Allow Calendar for this phone in Devices on Home."
         fun deny() {
             clearData()
+            readFailure = denied
             notice.text = denied
         }
         if (needsAccessCheck(upload, background, agenda != null)) {
@@ -368,6 +384,10 @@ internal class CalendarPanel(
                     }
                     if (afterRejection) notice.text = "Home didn’t apply that change. ${notice.text}".trimEnd()
                     schedulePoll(requestStartedAt)
+                    if (startWithGyro) {
+                        startWithGyro = false
+                        if (active && agenda != null && !writing) askTimer()
+                    }
                 }.onFailure { error ->
                     fun failed() {
                         val status = (error as? HomeLink.Failure)?.status
@@ -388,9 +408,20 @@ internal class CalendarPanel(
                             else -> if (mutation) "Save unconfirmed. Refresh Calendar before trying again."
                                     else "Home unavailable. Check your connection and refresh Calendar."
                         }
+                        if (op == "list") readFailure = notice.text.toString()
                     }
                     fun mayRetry() = scheduled?.mayRetry(op, error, System.currentTimeMillis(), pendingDeadlines()) == true
-                    if (scheduled != null && mayRetry()) {
+                    // A lost first read can leave an empty panel with no poll
+                    // scheduled. Only reissue a fresh list for this visible
+                    // panel. Closing, losing access or refreshing cancels it.
+                    if (op == "list" && agenda == null && scheduled == null && !background &&
+                        !afterRejection && !retriedOpen && error.isReadInterruption()) {
+                        poll = Runnable {
+                            if (!current()) return@Runnable
+                            poll = null
+                            request(retriedOpen = true)
+                        }.also { postDelayed(it, 750) }
+                    } else if (scheduled != null && mayRetry()) {
                         // Keep the deadline if Gyro or Refresh interrupts this
                         // retry, without granting the replacement another retry.
                         val retryPoll = scheduled.retry()

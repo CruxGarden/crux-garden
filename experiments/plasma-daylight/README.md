@@ -79,7 +79,13 @@ In Apps, press Down or Return to move from the tabs into the grid, then use the 
 
 ### Plasma icons
 
-Daniel wants icons to belong to each Mood. In the prepared study, `tv/Palettes.js` builds `daylight.icons` as serializable data. The eight apps request roles like `photos` or `smartHome`. An unknown role uses the generic mark. The same Mood supplies sixteen control paths, including Focus, Chat, microphone and Send, plus the app focus treatment. Changing label text or reordering a list must leave its artwork intact. Use this contract in the Mood Builder when integrating. Preserve accessible names, focus and reduced motion across Moods. The study has no external pack importer.
+In Orbit, soften the live forest and reduce its brightness to 74%. Use a blur radius (Gaussian sigma) of 0.75% of the viewport width. Keep the lighting preset and weather. Leave the icons, Gyro, labels and controls in focus. Return to normal light as Orbit closes. In Qt the [shared filter](../../apps/home-desktop/garden-view/ForestAtmosphere.qml) reads the two values from the Daylight palette and applies them independently to each half of a split view. Builder uses the same filter while choosing what to make.
+
+Plasma owns the artwork. [The shared catalog](../../apps/home-scene/plasma-icons.json) contains 26 silhouettes for destinations, tools, folders, notes, projects and the fallback. The Qt scene, web Atlas and paired phones use the same contours. [Small symbols](../../apps/home-scene/plasma-compact.json) simplify the detail for Files controls and note links. System controls keep their platform conventions. Classic retains its own artwork.
+
+Draw on a 100-unit square with room for the rim to rotate. Check the shape first at 40 pixels with no label. Keep the openings clear. Only Gyro has a glowing pearl. Give each mark a distinct outline. Use explicit absolute M, L, Q, C and Z commands with space-separated coordinates. The mobile clients and Qt parse this subset. The Apps shader reads a mask generated from the same paths. Red controls relief, green the inset and blue the rim. Mist, Bloom and Prism retain the chosen pigment strength. In Atlas the model turns in depth, with the back rim visible through the glass. Stop graph lines outside the outline and leave room for Gyro’s glow. Preserve the space as the graph turns or zooms. Keep the original hit targets.
+
+The kit includes both catalogs in `tv/Palettes.js`. Home sends only a known visual role to compact clients. The label, list order and user-authored title cannot choose an action. Preserve accessible names, focus and reduced motion when testing a Mood or changing a mark.
 
 ### Conversations with Gyro
 

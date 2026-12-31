@@ -1,4 +1,4 @@
-// Private Qt pipe only. The same Home owner serializes database operations,
+// Home owns the model connection. The same Home owner serializes database operations,
 // never the network wait. A completed question and answer commit together.
 const { randomUUID } = require('node:crypto');
 const local = require('./gyro-inference.cjs');
@@ -30,10 +30,10 @@ function conversationStore(db, profile, scope, gyroId) {
 const { asksAboutFiles } = require('./GyroRequests.js');
 
 function fileHelp(mode) {
-  const settings = 'Check Files → More actions → Gyro in Files.';
+  const settings = 'Check Library → More actions → Gyro in Library.';
   if (mode === 'off')
     return (
-      'Gyro in Files is Off. I can navigate, but file searches and changes are disabled. ' +
+      'Gyro in Library is Off. I can navigate, but file searches and changes are disabled. ' +
       settings
     );
   if (mode === 'busy')
@@ -81,9 +81,9 @@ function chatSession(
   managed,
   account,
 ) {
-  // Only Qt receives these choices. Model output, prompts, saved history
-  // and network clients cannot mint or execute a file action.
-  let offer, tagDraft, noteDraft, proposed, setup;
+  // Only a request from the same client may consume a review token.
+  let offer, tagDraft, noteDraft, setup;
+  const reviews = new Map();
   // Only one session may hold the engine. Starting a server and downloading
   // weights are both outside the SQLite queue, just like streamed inference.
   async function releaseEngine() {
@@ -124,7 +124,8 @@ function chatSession(
     if (!deviceLease) return;
     clearLease();
     const session = selection?.cloud;
-    selection = offer = proposed = noteDraft = undefined;
+    selection = offer = noteDraft = undefined;
+    reviews.clear();
     if (active) {
       active.deviceError = reason;
       stop();
@@ -144,6 +145,7 @@ function chatSession(
   }
   function valid(job) {
     checkDevice();
+    check(!job.client || job.valid(), 'Access ended.');
     check(!closed && !job.signal.aborted && active === job, 'Stopped.');
     check(allowed(), 'AI is off for this session.');
     if (selection?.provider === 'garden') selection.cloud.checkSession();
@@ -157,7 +159,7 @@ function chatSession(
     const { op, provider, model, topicId, revision } = packet;
     // Any intervening request retires the previous setup review.
     const reviewed = setup;
-    setup = undefined;
+    if (!job.client) setup = undefined;
     const signal = job.signal;
     // Stop and expiry must release the TV even if a provider ignores abort.
     // Race only discovery and inference. SQLite writes settle normally and
@@ -207,26 +209,29 @@ function chatSession(
         );
       }
     };
-    noteDraft = undefined;
+    if (!job.client) noteDraft = undefined;
     const seenTrash = selection?.trash;
-    if (selection) selection.trash = undefined;
+    if (selection && !job.client) selection.trash = undefined;
     const priorDraft =
       tagDraft && !tagDraft.signal.aborted ? tagDraft.draft : undefined;
-    tagDraft = undefined;
+    if (!job.client) tagDraft = undefined;
     const prior = offer;
-    offer = undefined;
-    const previousPlan = proposed;
-    proposed = undefined;
+    if (!job.client) offer = undefined;
+    const previousPlan = reviews.get(job.client);
+    reviews.delete(job.client);
+    for (const [key, draft] of reviews)
+      if (draft.until <= performance.now()) reviews.delete(key);
     valid(job);
     if (
       op === 'chooseAction' ||
       op === 'proposeAction' ||
+      op === 'proposeReply' ||
       op === 'confirmAction' ||
       op === 'assistAction'
     ) {
       check(
         selection?.model,
-        'Choose a model before asking Gyro to manage Files.',
+        'Choose a model before asking Gyro to manage your Library.',
       );
       const approve = op === 'confirmAction';
       const choosing = op === 'chooseAction';
@@ -272,14 +277,14 @@ function chatSession(
         if (!result.matches || approve) return;
         const { matches, role } = result;
         const token = randomUUID();
-        proposed = {
+        reviews.set(job.client, {
           intent,
           picks,
           token,
           expected,
           choice: result,
           until: performance.now() + 60000,
-        };
+        });
         return {
           choice: {
             token,
@@ -305,7 +310,7 @@ function chatSession(
         valid(job);
         check(
           expected,
-          'Allow Search and drafts in Files and finish any import first.',
+          'Allow Search and drafts in Library and finish any import first.',
         );
         // No journal, listings, file bodies or transcript. Never emit model
         // output as chat, execute it or send it to another provider.
@@ -325,21 +330,21 @@ function chatSession(
         valid(job);
         check(
           intent,
-          'Could not suggest a single change. Include the exact names or use Files.',
+          'Could not suggest a single change. Include the exact names or use Library.',
         );
-      } else {
+      } else if (op !== 'proposeReply') {
         intent =
           approve || choosing
             ? previousPlan.intent
             : require('./gyro-intent.cjs').parseIntent(packet.text);
       }
-      check(intent, 'Use a single action and put the exact title in quotes.');
-      if (intent.action === 'navigate') {
+      check(intent || op === 'proposeReply', 'Use a single action and put the exact title in quotes.');
+      if (intent?.action === 'navigate') {
         if (!intent.name) return { destination: intent.target };
         return serial(async () => {
           const hit = await files.locate(intent.name, picks);
           valid(job);
-          check(hit, 'Allow Search in Files and finish any import first.');
+          check(hit, 'Allow Search in Library and finish any import first.');
           const ambiguity = resolveMatch(hit);
           if (ambiguity) return ambiguity;
           check(!hit.error, hit.error);
@@ -347,29 +352,46 @@ function chatSession(
         });
       }
       return serial(async () => {
+        // Never interpret a model reply as a file command. Read it directly
+        // from the reviewed revision, including on the confirming request.
+        const source = op === 'proposeReply'
+          ? { topicId, revision }
+          : approve && previousPlan.source;
+        if (source) {
+          check(job.client && typeof source.revision === 'string');
+          const topic = await store.read(source.topicId, source.revision);
+          const answer = topic.turns.at(-1);
+          check(
+            answer?.trim() && topic.turns.length % 2 === 0 && answer.length <= 12000,
+            'Choose a completed reply of up to 12,000 characters.',
+          );
+          // Keep the private question and conversation title out of the Library.
+          intent = { action: 'newNote', name: 'Gyro reply', value: answer };
+        }
         if (expected)
           check(
             files.draftRevision() === expected,
             'Files changed. Ask for another suggestion.',
           );
-        const plan = await files.plan(intent, selected.lastChange, picks);
+        const plan = await files.plan(intent, selected.lastClient === job.client ? selected.lastChange : undefined, picks);
         valid(job);
         check(
           plan,
-          'Allow Search and drafts in Files and finish any import first.',
+          'Allow Search and drafts in Library and finish any import first.',
         );
         const ambiguity = resolveMatch(plan);
         if (ambiguity) return ambiguity;
         check(!plan.error, plan.error);
         if (!approve) {
           const token = randomUUID();
-          proposed = {
+          reviews.set(job.client, {
             intent,
             picks,
             token,
             until: performance.now() + 60000,
             plan,
-          };
+            source,
+          });
           return {
             proposal: {
               ...plan.review,
@@ -391,11 +413,13 @@ function chatSession(
           );
           job.committing = true;
         });
-        check(change, 'Could not make this change. Check Files and try again.');
+        check(change, 'Could not make this change. Check Library and try again.');
+        selected.lastClient = job.client;
         selected.lastChange = change.ticket;
         return {
           fileChanged: true,
           ...(change.checkedCount && { checkedCount: change.checkedCount }),
+          ...(job.client && change.createdId && { createdId: change.createdId }),
           ...(change.checkFailed && { checkFailed: true }),
           ...(intent.action === 'undo' && { undone: true }),
         };
@@ -414,7 +438,7 @@ function chatSession(
         valid(job);
         check(
           files.draftRevision(),
-          'Allow Search and drafts in Files and finish any import first.',
+          'Allow Search and drafts in Library and finish any import first.',
         );
         check(
           text?.trim() && topic.turns.length % 2 === 0 && text.length <= 12000,
@@ -461,7 +485,7 @@ function chatSession(
       valid(job);
       check(
         expected,
-        'Allow Search and drafts in Files and finish any import first.',
+        'Allow Search and drafts in Library and finish any import first.',
       );
       const text = topic.turns.at(-1);
       if (localExport) {
@@ -516,7 +540,7 @@ function chatSession(
         if (!job.committing) valid(job);
         throw new Notice(
           localExport
-            ? 'Could not export this answer. Check Files access and available space.'
+            ? 'Could not export this answer. Check Library access and available space.'
             : 'Could not save this file. Check the Library, permissions and connection. Generated files may expire.',
         );
       }
@@ -538,12 +562,12 @@ function chatSession(
       valid(job);
       check(
         result,
-        'Search is unavailable. Check Gyro in Files or finish the current import.',
+        'Search is unavailable. Check Gyro in Library or finish the current import.',
       );
       if (result.indexing) return { indexing: true };
       check(
         !result.ambiguous,
-        'I can’t tell these files apart. Choose one in Files.',
+        'I can’t tell these files apart. Choose one in Library.',
       );
       const matches = new Map();
       const choices = result.matches.slice(0, 6).map((row) => {
@@ -575,7 +599,7 @@ function chatSession(
       check(result, message);
       check(
         result.mediaKind || typeof result.text === 'string',
-        'Preview unavailable. Use Export copy in Files.',
+        'Preview unavailable. Use Export copy in Library.',
       );
       return { reader: result };
     }
@@ -671,7 +695,7 @@ function chatSession(
       );
       check(
         managed.available(),
-        'The local AI engine is missing. Update Crux Garden OS and try again.',
+        'Local AI unavailable. Update the system and retry.',
       );
       const engine = managed.createEngine();
       try {
@@ -719,7 +743,7 @@ function chatSession(
             Object.keys(packet).every((key) =>
               ['id', 'op', 'provider', 'confirm'].includes(key),
             ),
-          'Confirm Crux Garden AI on a private desktop.',
+          'Confirm Included AI on a private desktop.',
         );
         const session = garden.connect(account);
         selection = {
@@ -804,6 +828,8 @@ function chatSession(
       valid(job);
       selection.lastChange = undefined;
       selection.model = model;
+      reviews.clear();
+      selection.session = randomUUID();
       return {
         ...history,
         connected: true,
@@ -953,7 +979,7 @@ function chatSession(
       );
       check(
         await serial(() => files.draftRevision()),
-        'Allow Search and drafts in Files first.',
+        'Allow Search and drafts in Library first.',
       );
     }
     if (selected.cloud) {
@@ -966,7 +992,7 @@ function chatSession(
       check(
         packet.confirm === true,
         provider === 'garden'
-          ? 'Confirm sending this message to Crux Garden AI.'
+          ? 'Send this message to Included AI?'
           : 'Confirm sending this message to OpenAI.',
       );
       if (topicId)
@@ -1009,7 +1035,7 @@ function chatSession(
         role: 'system',
         content: createFiles
           ? 'You are Gyro. Use the hosted Python tool to generate requested files and cite each result as a download. Output up to eight files of up to 128 MiB each. Use simple filenames. You cannot access the user’s Library or save files there. They must choose Save themselves.'
-          : 'You are Gyro in Crux Garden Home. Be calm and concise. Home handles commands typed by the user. Your replies are text only. Never claim to have acted or seen library contents. Opening an item shows it to the user only. File search matches titles only. Creating arbitrary file formats is unsupported. For documents write only the contents under 12,000 characters with short ## headings and one section per slide. Use this current description even if older replies disagree: ' +
+          : 'You are Gyro in Home. Be calm and concise. Home handles commands typed by the user. Your replies are text only. Never claim to have acted or seen library contents. Opening an item shows it to the user only. File search matches titles only. Creating arbitrary file formats is unsupported. For documents write only the contents under 12,000 characters with short ## headings and one section per slide. Use this current description even if older replies disagree: ' +
             help,
       },
       ...recent,
@@ -1029,7 +1055,9 @@ function chatSession(
     };
     let answer,
       generated = [];
-    selected.outputs = undefined;
+    // Companion chats cannot create or consume desktop attachments. Save
+    // still checks the original topic revision before fetching any bytes.
+    if (!job.client) selected.outputs = undefined;
     if (createFiles)
       turn.onFiles = (items) => {
         const { safeArtifactName } = require('./gyro-artifact.cjs');
@@ -1081,7 +1109,7 @@ function chatSession(
       return result;
     });
   }
-  function handle(packet, emit = () => {}) {
+  function handle(packet, emit = () => {}, context = {}) {
     if (packet?.op === 'cancel' || packet?.op === 'off') {
       if (packet.op === 'off') {
         checkDevice();
@@ -1093,7 +1121,7 @@ function chatSession(
         offer = undefined;
         if (packet.op === 'off' || tagDraft?.id === packet.target)
           tagDraft = undefined;
-        proposed = undefined;
+        reviews.clear();
         if (
           device &&
           selection?.cloud &&
@@ -1134,7 +1162,7 @@ function chatSession(
       tagging && imports
         ? AbortSignal.any([controller.signal, imports.tagSignal])
         : controller.signal;
-    const job = { id: packet?.id, controller, signal };
+    const job = { id: packet?.id, controller, signal, client: context.client, valid: context.valid };
     active = job;
     job.done = execute(packet, emit, job)
       .catch((e) => {
@@ -1180,6 +1208,12 @@ function chatSession(
   }
   return {
     handle,
+    companion() {
+      if (closed || device || !allowed()) return;
+      if (!selection?.model) return {};
+      const {provider,model,session,cloud}=selection;
+      return {provider,model,session,cloud:!!cloud};
+    },
     takeDraft(intent) {
       checkDevice();
       const draft = noteDraft;

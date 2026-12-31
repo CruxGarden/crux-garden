@@ -46,6 +46,278 @@ final class NavigationTests: XCTestCase {
       }
     }
     try await pair("invite")
+    if "FIXTURE_APPS" == "1" {
+      let appPath = try await step("allow-versions")
+      try tap("Orbit")
+      let list = app.buttons["collection-toggle"]
+      XCTAssertTrue(list.waitForExistence(timeout: 8))
+      try tap("collection-toggle")
+      try tap("Dewdrop")
+      try tap("#mist")
+      XCTAssertTrue(app.buttons["Show matches in Files"].waitForExistence(timeout: 8))
+      XCTAssertTrue(app.buttons["Dewdrop"].exists)
+      XCTAssertTrue(app.buttons["Observatory"].exists)
+      XCTAssertFalse(app.buttons["Night sky"].exists)
+      try tap("linkedBack")
+      try tap("Save version")
+      let versionName = app.textFields["Version name"]
+      XCTAssertTrue(versionName.waitForExistence(timeout: 8))
+      versionName.tap()
+      versionName.typeText("Morning")
+      try tap("Save version")
+      try tap("View current")
+      XCTAssertTrue(app.buttons["Morning"].waitForExistence(timeout: 8))
+      try tap("Early light")
+      XCTAssertTrue(app.staticTexts["Saved version"].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.buttons["Open in Files"].exists)
+      XCTAssertFalse(app.buttons["Show in folder"].exists)
+      try tap("Compare with current")
+      XCTAssertTrue(app.staticTexts["Silver"].waitForExistence(timeout: 8))
+      XCTAssertTrue(app.staticTexts["Blue"].exists)
+      try tap("Restore this version")
+      try tap("Restore")
+      XCTAssertTrue(app.buttons["Early light"].waitForExistence(timeout: 8))
+      try tap("Show in folder")
+      let selected = app.buttons["Dewdrop"]
+      XCTAssertTrue(selected.waitForExistence(timeout: 8))
+      XCTAssertTrue(selected.isSelected)
+      try tap("linkedBack")
+      try tap("Open in Files")
+      try tap("Edit note")
+      try tap("Add link")
+      let query = app.textFields["Find in Atlas or paste an address"]
+      XCTAssertTrue(query.waitForExistence(timeout: 8))
+      query.tap()
+      query.typeText("Settings")
+      try tap("Find")
+      let match = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
+      XCTAssertTrue(match.waitForExistence(timeout: 8))
+      match.tap()
+      XCTAssertTrue(app.buttons["Remove link to Settings"].waitForExistence(timeout: 8))
+      try tap("Save")
+      XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 8))
+      let linked = XCTAttachment(screenshot: app.screenshot())
+      linked.name = "note-history"
+      linked.lifetime = .keepAlways
+      add(linked)
+      try tap("Settings")
+      XCTAssertTrue(app.staticTexts["Settings"].firstMatch.waitForExistence(timeout: 8))
+      XCTAssertTrue(app.buttons["Phone settings"].waitForExistence(timeout: 8))
+      try tap("Go to")
+      try tap("Find in Atlas")
+      XCTAssertTrue(query.waitForExistence(timeout: 8))
+      query.tap()
+      query.typeText("Gyro")
+      try tap("Find")
+      try tap("Gyro · Home")
+      XCTAssertTrue(app.buttons["Ask about a timer"].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.textFields["Timer request"].exists)
+      try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Phone settings"].waitForExistence(timeout: 8))
+      try tap("linkedForward")
+      XCTAssertTrue(app.buttons["Ask about a timer"].waitForExistence(timeout: 8))
+      try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Phone settings"].waitForExistence(timeout: 8))
+      try tap("Graph")
+      try tap("Go to")
+      try tap("atlas-home")
+      try tap("Gyro")
+      try tap("Details")
+      try tap("Ask about a timer")
+      XCTAssertTrue(app.textFields["Timer request"].waitForExistence(timeout: 8))
+      try tap("Cancel")
+      try tap("Done")
+      try tap("Ask about Smart Home")
+      let light = app.textFields["Smart Home request"]
+      XCTAssertTrue(light.waitForExistence(timeout: 8))
+      light.tap()
+      light.typeText("Turn on the Study light\n")
+      try tap("Review")
+      XCTAssertTrue(app.staticTexts["Turn Study on?"].waitForExistence(timeout: 8))
+      let review = XCTAttachment(screenshot: app.screenshot())
+      review.name = "gyro-review"
+      review.lifetime = .keepAlways
+      add(review)
+      try tap("Cancel")
+      XCTAssertTrue(app.buttons["Turn on Study"].waitForExistence(timeout: 8))
+      try tap("Done")
+      XCTAssertTrue(app.buttons["Ask about Smart Home"].waitForExistence(timeout: 8))
+      try tap("Talk to Gyro")
+      let prompt = app.descendants(matching: .any).matching(identifier: "gyro-message").firstMatch
+      XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+      prompt.tap()
+      prompt.typeText("Forecast")
+      try tap("Send")
+      XCTAssertTrue(app.staticTexts["Clear skies"].waitForExistence(timeout: 10))
+      try tap("History")
+      try tap("Forecast")
+      XCTAssertTrue(app.staticTexts["Clear skies"].waitForExistence(timeout: 8))
+      let chat = XCTAttachment(screenshot: app.screenshot())
+      chat.name = "gyro-chat"
+      chat.lifetime = .keepAlways
+      add(chat)
+      try tap("Save reply as note")
+      try tap("Confirm change")
+      XCTAssertTrue(app.staticTexts["Library updated."].waitForExistence(timeout: 8))
+      try tap("Open in Atlas")
+      XCTAssertTrue(app.buttons["readerDone"].waitForNonExistence(timeout: 8))
+      XCTAssertTrue(app.staticTexts["Gyro reply"].firstMatch.waitForExistence(timeout: 8))
+      XCTAssertTrue(app.buttons["Show in folder"].waitForExistence(timeout: 8))
+      let savedReply = XCTAttachment(screenshot: app.screenshot())
+      savedReply.name = "gyro-note"
+      savedReply.lifetime = .keepAlways
+      add(savedReply)
+      try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Talk to Gyro"].waitForExistence(timeout: 8))
+      try tap("Offline Wikipedia")
+      let search = app.textFields["Search Wikipedia"]
+      XCTAssertTrue(search.waitForExistence(timeout: 8))
+      search.tap()
+      search.typeText("Lake")
+      try tap("Search")
+      try tap("Mountain lake")
+      XCTAssertTrue(app.staticTexts["Page 1 of 2"].waitForExistence(timeout: 8))
+      func turnPage() throws {
+        let next = app.buttons["Next page"]
+        for _ in 0..<16 {
+          if next.exists && next.isHittable { break }
+          app.swipeUp(velocity: .fast)
+        }
+        try tap("Next page")
+      }
+      try turnPage()
+      XCTAssertTrue(app.staticTexts["Page 2 of 2"].waitForExistence(timeout: 8))
+      let secondShore = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Second shore")).firstMatch
+      XCTAssertTrue(secondShore.waitForExistence(timeout: 8))
+      let article = XCTAttachment(screenshot: app.screenshot())
+      article.name = "offline-reading"
+      article.lifetime = .keepAlways
+      add(article)
+      try tap("Previous page")
+      XCTAssertTrue(app.staticTexts["Page 1 of 2"].waitForExistence(timeout: 8))
+      try tap("Back to results")
+      XCTAssertTrue(search.waitForExistence(timeout: 8))
+      XCTAssertEqual(search.value as? String, "Lake")
+      try tap("Mountain lake")
+      XCTAssertTrue(app.staticTexts["Page 1 of 2"].waitForExistence(timeout: 8))
+      _ = try await step("replace-books")
+      try turnPage()
+      let changed = app.staticTexts["That edition changed. Search again to use an available edition."]
+      XCTAssertTrue(changed.waitForExistence(timeout: 8))
+      XCTAssertFalse(app.buttons["Back to results"].exists)
+      XCTAssertFalse(app.buttons["Mountain lake"].exists)
+      XCTAssertEqual(search.value as? String, "Lake")
+      try tap("Search")
+      try tap("New mountain lake")
+      XCTAssertTrue(app.staticTexts["Page 1 of 2"].waitForExistence(timeout: 8))
+      _ = try await step("revoke-books")
+      try turnPage()
+      XCTAssertTrue(app.staticTexts["Ask the owner to share Wikipedia in Devices on Home."].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.buttons["Back to results"].exists)
+      XCTAssertFalse(app.buttons["Mountain lake"].exists)
+      XCTAssertFalse(app.buttons["New mountain lake"].exists)
+      XCTAssertTrue(search.waitForExistence(timeout: 8))
+      XCTAssertNotEqual(search.value as? String, "Lake")
+      try tap("readerDone")
+      XCTAssertTrue(app.buttons["readerDone"].waitForNonExistence(timeout: 8))
+      try tap("Go to")
+      try tap("Open address")
+      let path = app.alerts.textFields.firstMatch
+      XCTAssertTrue(path.waitForExistence(timeout: 8))
+      path.tap()
+      path.typeText(appPath)
+      app.alerts.buttons["Open"].tap()
+      XCTAssertTrue(app.buttons["Via Apps"].waitForExistence(timeout: 8))
+      XCTAssertTrue(app.buttons["Run app"].exists)
+      XCTAssertFalse(app.buttons["Increase Stars"].exists)
+      try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Ask about Smart Home"].waitForExistence(timeout: 8))
+      try tap("linkedForward")
+      XCTAssertTrue(app.buttons["Via Apps"].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.buttons["Increase Stars"].exists)
+      try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Ask about Smart Home"].waitForExistence(timeout: 8))
+      try tap("Graph")
+      try tap("Go to")
+      try tap("Apps")
+      XCTAssertTrue(app.staticTexts["Apps"].waitForExistence(timeout: 8))
+      try tap("Go to")
+      try tap("Night sky")
+      XCTAssertTrue(app.buttons["Via Apps"].waitForExistence(timeout: 8))
+      try tap("Details")
+      try tap("Via Apps")
+      try tap("atlas-library")
+      XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 8))
+      try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Via Apps"].waitForExistence(timeout: 8))
+      try tap("Run app")
+      let counter = app.staticTexts["app-counter-0"]
+      try tap("Increase Stars")
+      try tap("Rules")
+      try tap("Previous page")
+      XCTAssertTrue(counter.waitForExistence(timeout: 5))
+      XCTAssertEqual(counter.label, "1")
+      let shot = XCTAttachment(screenshot: app.screenshot())
+      shot.name = "app-player"
+      shot.lifetime = .keepAlways
+      add(shot)
+      try tap("Done")
+      try tap("Run app")
+      XCTAssertTrue(counter.waitForExistence(timeout: 5))
+      XCTAssertEqual(counter.label, "0")
+      try tap("Done")
+
+      // Author a separate project, then follow its shortcut and remove only
+      // that shortcut. Home checks the retained source independently.
+      try tap("Via Apps")
+      try tap("atlas-library")
+      XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 8))
+      try tap("New app")
+      let name = app.textFields["App name"]
+      XCTAssertTrue(name.waitForExistence(timeout: 8))
+      let saveApp = app.buttons["Save to Library"].firstMatch
+      XCTAssertTrue(saveApp.waitForExistence(timeout: 8))
+      XCTAssertFalse(saveApp.isEnabled)
+      name.tap()
+      name.typeText("Lanterns")
+      try tap("Preview")
+      try tap("Increase Stars")
+      XCTAssertEqual(counter.label, "1")
+      try tap("Done")
+      try tap("Save to Library")
+      try tap("Edit app")
+      XCTAssertTrue(saveApp.waitForExistence(timeout: 8))
+      XCTAssertFalse(saveApp.isEnabled)
+      try tap("Add line")
+      try tap("Task")
+      let task = app.alerts.textFields.firstMatch
+      XCTAssertTrue(task.waitForExistence(timeout: 8))
+      task.tap()
+      task.typeText("Pack binoculars")
+      app.alerts.buttons["Insert"].tap()
+      let author = XCTAttachment(screenshot: app.screenshot())
+      author.name = "app-author"
+      author.lifetime = .keepAlways
+      add(author)
+      try tap("Save to Library")
+      try tap("Add to Apps")
+      XCTAssertTrue(app.buttons["Remove from Apps"].waitForExistence(timeout: 8))
+      try tap("Go to")
+      try tap("Apps")
+      XCTAssertTrue(app.staticTexts["Apps"].waitForExistence(timeout: 8))
+      try tap("Go to")
+      try tap("Lanterns")
+      XCTAssertTrue(app.buttons["Via Apps"].waitForExistence(timeout: 8))
+      try tap("Run app")
+      try tap("Field guide")
+      XCTAssertTrue(app.switches["Pack binoculars"].firstMatch.waitForExistence(timeout: 8))
+      try tap("Done")
+      try tap("Remove from Apps")
+      XCTAssertTrue(app.buttons["Add to Apps"].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.buttons["Via Apps"].exists)
+      XCTAssertTrue(app.buttons["Run app"].exists)
+      return
+    }
     if "FIXTURE_PREVIEW" == "1" {
       try tap("Cloud.txt")
       try tap("Preview")
@@ -57,17 +329,127 @@ final class NavigationTests: XCTestCase {
       let text = excerpt.waitForExistence(timeout: 8)
       XCTAssertTrue(text)
       try tap("linkedBack")
+      try tap("Orbit")
+      try tap("Go to")
+      try tap("Apps")
+      try tap("collection-toggle")
+      let categories = [("Music", "Sky.wav"), ("Films", "Lake.mp4"), ("Books", "Fern.pdf"), ("Photos", "Leaf.png")]
+      for (section, file) in categories {
+        try tap(section)
+        try tap("Browse in Library")
+        XCTAssertTrue(app.buttons["Clear filter"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons[file].waitForExistence(timeout: 8))
+        for (_, other) in categories where other != file {
+          XCTAssertFalse(app.buttons[other].exists)
+        }
+        if section == "Music" {
+          try tap("Find")
+          let field = app.textFields["Search Music"]
+          XCTAssertTrue(field.waitForExistence(timeout: 8))
+          field.tap()
+          field.typeText("Lake")
+          try tap("Search")
+          XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 8))
+          XCTAssertFalse(app.buttons["Lake.mp4"].exists)
+          try tap("linkedBack")
+          XCTAssertTrue(app.buttons[file].waitForExistence(timeout: 8))
+
+          // Preview permission alone must not unlock playback. Each open
+          // below goes through the paired reader and a fresh Home check.
+          try tap(file)
+          let denied = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Allow originals")).firstMatch
+          let done = app.navigationBars.buttons["Done"].firstMatch
+          func closeOriginal() throws {
+            guard done.waitForExistence(timeout: 8) else { throw NSError(domain: "Original reader", code: 1) }
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 8))
+          }
+          try tap("Open original")
+          guard denied.waitForExistence(timeout: 8) else { throw NSError(domain: "Original access prompt", code: 1) }
+          let refused = denied.exists
+          try closeOriginal()
+          _ = try await step("allow-originals")
+          try tap("Open original")
+          let audio = app.otherElements["Audio"].firstMatch
+          let play = app.buttons["Play"].firstMatch
+          let pause = app.buttons["Pause"].firstMatch
+          let restart = app.buttons["Start over"].firstMatch
+          func capturePlayer(_ name: String) {
+            let frame = XCTAttachment(screenshot: app.screenshot())
+            frame.name = name
+            frame.lifetime = .keepAlways
+            add(frame)
+          }
+          guard audio.waitForExistence(timeout: 15) else { throw NSError(domain: "AVKit audio", code: 1) }
+          XCTAssertFalse(restart.exists || pause.exists)
+          // When AVKit hides the transport, activating Audio starts playback.
+          // Tapping it a second time can immediately pause it again.
+          if play.exists { play.tap() } else { audio.tap() }
+          try await Task.sleep(for: .seconds(1))
+          capturePlayer("media-playing")
+          try closeOriginal()
+          try tap("Open original")
+          // Start over appears only after a new, successful nonzero seek.
+          let playing = restart.waitForExistence(timeout: 15)
+          guard playing, audio.waitForExistence(timeout: 8) else {
+            throw NSError(domain: "Playback position missing", code: 1)
+          }
+          if !play.exists && !pause.exists {
+            // Reveal the transport on the artwork, away from the center
+            // Play button. Never activate Audio on the resumed player.
+            audio.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+          }
+          // AVKit can expose only a volume slider. Require Play at both
+          // observations after the seek and retain the elapsed-time frames.
+          let canPlay = play.waitForExistence(timeout: 2)
+          capturePlayer("media-resume")
+          try await Task.sleep(for: .seconds(1.5))
+          capturePlayer("media-held")
+          let paused = restart.exists && canPlay && play.exists && !pause.exists
+          XCTAssertTrue(paused, "The resumed player must remain paused")
+          _ = try await step("stop-originals")
+          XCTAssertTrue(denied.waitForExistence(timeout: 18))
+          XCTAssertFalse(restart.exists || play.exists || pause.exists || audio.exists)
+          let cleared = denied.exists && !restart.exists && !play.exists && !pause.exists && !audio.exists
+          let playback = XCTAttachment(string: "[\(refused),\(playing),\(paused),\(cleared)]")
+          playback.name = "file-playback"
+          playback.lifetime = .keepAlways
+          add(playback)
+          try closeOriginal()
+          try tap("linkedBack")
+          XCTAssertTrue(app.buttons[file].waitForExistence(timeout: 8))
+        }
+        if section != "Photos" {
+          try tap("linkedBack")
+          XCTAssertTrue(app.buttons["Browse in Library"].waitForExistence(timeout: 8))
+          try tap("linkedBack")
+        }
+      }
       try tap("Leaf.png")
       try tap("Preview")
       let photo = app.images["Photo preview"]
       let image = photo.waitForExistence(timeout: 8)
       XCTAssertTrue(image)
+      try tap("Details")
+      XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 8))
+      XCTAssertFalse(photo.exists)
+      _ = try await step("at-meta")
+      try tap("Preview")
+      let metaImage = photo.waitForExistence(timeout: 8)
+      XCTAssertTrue(metaImage)
       _ = try await step("stop-previews")
       let withdrawn = denial.waitForExistence(timeout: 16) && !photo.exists
       XCTAssertTrue(withdrawn)
+      try tap("Files")
       try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Clear filter"].waitForExistence(timeout: 8))
+      XCTAssertTrue(app.buttons["Leaf.png"].exists)
+      try tap("linkedBack")
+      XCTAssertTrue(app.buttons["Browse in Library"].waitForExistence(timeout: 8))
+      try tap("linkedForward")
+      try tap("Clear filter")
       XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
-      let evidence = XCTAttachment(string: "[\(text),\(image),\(withdrawn)]")
+      let evidence = XCTAttachment(string: "[\(text),\(image),\(withdrawn),\(metaImage)]")
       evidence.name = "file-preview"
       evidence.lifetime = .keepAlways
       add(evidence)
@@ -106,10 +488,27 @@ final class NavigationTests: XCTestCase {
       try tap("Edit note")
       let edit = app.descendants(matching: .any)["liveDraft"].firstMatch
       XCTAssertTrue(edit.waitForExistence(timeout: 5))
-      edit.tap()
-      edit.typeText("Fog")
+      // Require the typed value before backgrounding, then resolve the
+      // field again after activation. Never retype a missing draft.
+      func requireDraft(_ value: String, stage: String) throws {
+        let field = app.descendants(matching: .any).matching(
+          NSPredicate(format: "identifier == %@ AND value == %@", "liveDraft", value)).firstMatch
+        guard field.waitForExistence(timeout: 5) else {
+          throw NSError(domain: stage, code: 1)
+        }
+      }
+      func prepend(_ prefix: String, to original: String) throws {
+        try requireDraft(original, stage: "Loaded note")
+        // The centre of the three-line editor can put the caret after
+        // the text. Choose the start of the first line, then type once.
+        edit.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.15)).tap()
+        edit.typeText(prefix)
+      }
+      try prepend("Fog", to: "Silver")
+      try requireDraft("FogSilver", stage: "Entered draft")
       XCUIDevice.shared.press(.home)
       app.activate()
+      try requireDraft("FogSilver", stage: "Resumed draft")
       XCTAssertEqual(edit.value as? String, "FogSilver")
       try tap("Save")
       let warning = app.staticTexts.matching(
@@ -122,8 +521,8 @@ final class NavigationTests: XCTestCase {
       XCTAssertTrue(app.staticTexts["Golden"].waitForExistence(timeout: 10))
       try tap("Edit note")
       XCTAssertTrue(edit.waitForExistence(timeout: 5))
-      edit.tap()
-      edit.typeText("Forest")
+      try prepend("Forest", to: "Golden")
+      try requireDraft("ForestGolden", stage: "Updated draft")
       try tap("Save")
       XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))
       let undoEdit = app.buttons["Undo note edit"]
@@ -196,13 +595,14 @@ final class NavigationTests: XCTestCase {
         return hidden
       }
       _ = try await step("inspect")
-      try tap("Meta")
+      try tap("Details")
       let inspection = checkRevoked()
       try tap("Pair again")
       try await pair("history")
       XCTAssertFalse(app.buttons["linkedBack"].exists)
       try tap("Dewdrop")
-      try tap("Meta")
+      XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 10))
+      try tap("Details")
       XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 10))
       _ = try await step("revoke-history")
       try tap("linkedBack")
@@ -833,12 +1233,12 @@ final class NavigationTests: XCTestCase {
     XCTAssertFalse(app.buttons["Turn off Study"].exists)
     try tap("Done")
     XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
-    // Following a connection, even through Meta, preserves the group.
+    // Following a connection, even through Details, preserves the group.
     try tap("Observatory")
     try tap("Graph")
     try tap("Next group")
     try tap("Trail 7")
-    try tap("Meta")
+    try tap("Details")
     let parent = app.buttons["Browse Observatory in Atlas"]
     XCTAssertTrue(parent.waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["Browse Library in Atlas"].exists)
@@ -849,7 +1249,7 @@ final class NavigationTests: XCTestCase {
     add(noteMeta)
     parent.tap()
     XCTAssertTrue(app.buttons["Trail 1"].waitForExistence(timeout: 10))
-    try tap("Meta")
+    try tap("Details")
     let contents = app.descendants(matching: .any)["atlas-Contents"]
     XCTAssertTrue(contents.waitForExistence(timeout: 10))
     XCTAssertEqual(contents.value as? String, "98")
@@ -912,13 +1312,13 @@ final class NavigationTests: XCTestCase {
     image.lifetime = .keepAlways
     add(image)
     try tap("Graph")
-    try tap("Meta")
+    try tap("Details")
     try tap("Open in Files")
     try tap("File options")
     try tap("Move")
     try tap("Observatory")
     try tap("Move here")
-    try tap("Meta")
+    try tap("Details")
     XCTAssertTrue(app.buttons["Browse Observatory in Atlas"].waitForExistence(timeout: 8))
     try tap("Open in Files")
     try tap("File options")
@@ -971,7 +1371,7 @@ final class NavigationTests: XCTestCase {
     graph.lifetime = .keepAlways
     add(graph)
     match.tap()
-    try tap("Meta")
+    try tap("Details")
     XCTAssertTrue(app.buttons["Browse Library in Atlas"].waitForExistence(timeout: 10))
     try tap("Open in Files")
     XCTAssertTrue(app.buttons["Edit note"].waitForExistence(timeout: 10))

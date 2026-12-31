@@ -21,7 +21,8 @@ def observe(work, feature, target="web"):
     else:
         run("node", "tools/home-runtime/build.mjs", kit / "src")
     pattern = {
-        "personal-files": "^Files (preview|history|saves a verified note)",
+        "home-account": "^Home vault browser",
+        "personal-files": "^Files (preview|history|saves a verified note|and Atlas follow the right parent)",
         "calendar": "^(Month view|Home uses Qt surfaces)",
         "calendar-alerts": "^Calendar sound",
         "calendar-owner": "^Calendar and Smart Home|^Calendar timer sound",
@@ -31,6 +32,7 @@ def observe(work, feature, target="web"):
         "weather": "^Weather follows",
     }[feature]
     prefix = {
+        "home-account": "# ACCOUNT_UI ",
         "weather": "# WEATHER_UI ",
         "personal-files": "# FILES_UI ",
     }.get(feature, "# HOUSEHOLD_UI ")
@@ -41,7 +43,12 @@ def observe(work, feature, target="web"):
                      HOME_RUNTIME=str(kit / "src/runtime"), GARDEN_QT_OWNER_PROBE=bridge)
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         # Browser errors can echo a launch fragment or invitation.
-        match = re.search(r'browser[.]test[.]cjs:(\d+):', str(error))
+        # TAP gives the test declaration first. Prefer the failing action
+        # in its stack, and keep the same location-only privacy boundary.
+        location = r'browser[.]test[.]cjs:([0-9]{1,6}):'
+        detail = str(error)
+        stack = detail.partition('  stack: |')[2]
+        match = re.search(location, stack) or re.search(location, detail)
         where = f" at browser.test.cjs line {match[1]}" if match else ""
         raise RuntimeError(f"{target} browser trial failed{where}") from None
     if bridge and output.splitlines().count("# QT_HANDOFF") != 3:

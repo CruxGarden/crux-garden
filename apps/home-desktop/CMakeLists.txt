@@ -44,8 +44,9 @@ if(HOME_DEVICE)
 endif()
 set(scene "${CMAKE_CURRENT_BINARY_DIR}/scene")
 file(MAKE_DIRECTORY "${scene}")
-configure_file("${KIT}/apps/home-desktop/ControlFrost.qml" "${scene}/ControlFrost.qml" COPYONLY)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/ControlFrost.qml" "${scene}/ControlFrost.qml" COPYONLY)
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/navigation/RouteMotion.qml" "${scene}/RouteMotion.qml" COPYONLY)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/navigation/RouteLoader.qml" "${scene}/RouteLoader.qml" COPYONLY)
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/navigation/RouteTransition.qml" "${scene}/RouteTransition.qml" COPYONLY)
 foreach(asset IN ITEMS Home.qml Orb.qml Presence.qml Gestures.qml Gimbal.js Palettes.js
                        persona.json mark.png gyro.frag silver.frag)
@@ -150,7 +151,7 @@ if(HOME_GARDEN_VIEW)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${filesPatch}")
   execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --whitespace=error "${filesPatch}"
     WORKING_DIRECTORY "${scene}" COMMAND_ERROR_IS_FATAL ANY)
-  target_sources(crux-home PRIVATE garden-view/FileSession.h garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h garden-view/VisitPlayback.h garden-view/VisitMicrophone.h garden-view/VisitCamera.h garden-view/PearlField.h garden-view/GraphWarmup.h)
+  target_sources(crux-home PRIVATE garden-view/FileSession.h garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h garden-view/VisitPlayback.h garden-view/VisitMicrophone.h garden-view/VisitCamera.h garden-view/PearlField.h garden-view/AtlasSculpture.h garden-view/GraphWarmup.h)
   set(HOME_FILES_API "" CACHE PATH "Development Files local runtime")
   if(HOME_FILES_API)
     find_program(FILES_NODE node REQUIRED)
@@ -158,10 +159,19 @@ if(HOME_GARDEN_VIEW)
       FILES_NODE="${FILES_NODE}" FILES_HOST="${view}/file-owner.cjs")
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
-    FILES "${view}/MediaLibrary.qml" "${view}/JellyfinExport.qml" "${view}/LocalCode.qml" "${view}/ServiceLabel.qml" "${view}/ServiceMarks.js"
-          "${view}/GyroChat.qml" "${view}/HomeText.qml" "${view}/HomeMedia.qml" "${view}/HomeDocument.qml" "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GyroRequests.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
+    FILES "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
+          "${view}/WorkHome.qml" "${view}/MoodArt.qml" "${view}/ArtHome.qml" "${view}/MoodGallery.qml" "${view}/Classic.js" "${view}/ClassicDesktop.qml" "${view}/ClassicWindow.qml"
+          "${view}/ClassicBevel.qml" "${view}/ClassicTile.qml" "${view}/ClassicButton.qml"
+          "${view}/classic/monitor.png" "${view}/classic/weave.png"
+          "${view}/classic/apps.png" "${view}/classic/atlas.png" "${view}/classic/builder.png"
+          "${view}/classic/gyro.png" "${view}/classic/home.png" "${view}/classic/library.png"
+          "${view}/classic/mood.png" "${view}/classic/settings.png" "${view}/classic/art.png"
+          "${view}/classic/file.png" "${view}/classic/music.png" "${view}/classic/quiz.png" "${view}/classic/website.png"
+          "${view}/MediaLibrary.qml" "${view}/JellyfinExport.qml" "${view}/LocalCode.qml" "${view}/ServiceLabel.qml" "${view}/ServiceMarks.js"
+          "${view}/ForestAtmosphere.qml" "${view}/AtlasOrbit.qml" "${view}/Builder.qml" "${view}/BuilderPreview.qml" "${view}/BuilderFormat.js" "${view}/BuilderCanvas.qml"
+          "${view}/GyroChat.qml" "${view}/HomeText.qml" "${view}/NoteLinks.qml" "${view}/HomeMedia.qml" "${view}/HomeDocument.qml" "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasBrowse.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/MoodPanel.qml" "${view}/LocationUrl.qml" "${view}/RouteBar.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GyroRequests.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
   qt_add_shaders(crux-home garden_light PREFIX "/" BASE "${view}"
-    FILES "${view}/bloom.frag" "${view}/thread.frag" "${view}/atmosphere.frag")
+    FILES "${view}/bloom.frag" "${view}/thread.frag" "${view}/atmosphere.frag" "${view}/orbit-forest.frag")
 endif()
 if(HOME_DEVICE)
   find_package(Git REQUIRED)
@@ -437,6 +447,22 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
   add_executable(home-tray-policy-check EXCLUDE_FROM_ALL
     tests/TrayPolicyCheck.cpp garden-view/QuitAlerts.h garden-view/WindowsAlerts.cpp)
   target_link_libraries(home-tray-policy-check PRIVATE Qt6::Core)
+  # Exercise the packaged motion and palette without launching Home or
+  # accessing a profile. Keep the test directory outside the application QRC.
+  if(TARGET Qt6::qmltestrunner)
+    set(routes "${CMAKE_CURRENT_BINARY_DIR}/route-tests")
+    add_custom_target(check-routes
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${routes}"
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${scene}/ControlFrost.qml" "${scene}/Palettes.js"
+        "${scene}/RouteMotion.qml" "${scene}/RouteLoader.qml"
+        "${view}/Map.js" "${view}/GraphMode.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_atlaslocations.qml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_routes.qml" "${routes}"
+      COMMAND "${CMAKE_COMMAND}" -E env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+        QT_QUICK_CONTROLS_STYLE=Basic "$<TARGET_FILE:Qt6::qmltestrunner>" -input "${routes}"
+      VERBATIM)
+  endif()
   add_custom_target(check-companions
     COMMAND home-tray-check
     COMMAND home-tray-policy-check

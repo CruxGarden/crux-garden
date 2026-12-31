@@ -1,4 +1,5 @@
 import QtQuick
+import "Palettes.js" as Palette
 import QtQuick.Controls as C
 import QtQuick.Dialogs as Native
 import "Library.js" as Lib
@@ -133,10 +134,25 @@ Item {
         captureShelf(entry,slot)
         return entry
     }
+    readonly property string locationAddress: {
+        if (!host.embedded || host.navigator || !host.homeScene.linked || gardenNav.privateAtlas) return ""
+        if (review.visible || (sheet.visible && dialog==="Migrate") || waitingForMigration)
+            return host.homeScene.placeFor("migrate")?.address || ""
+        if (collection && !host.expanded) return host.homeScene.placeFor(collection.role)?.address || ""
+        const ids=gardenNav.destinations.ids
+        if (!ids || !rows[chosen]) return ""
+        // A filter or a multi-selection is a view, never a synthetic Crux.
+        if (trash || favorites || searching) return host.homeScene.placeFor("library")?.address || ""
+        const index=selecting ? folder : chosen
+        const row=rows[index]
+        if (!row || Lib.hidden(rows,index)) return ""
+        if (index===0) return host.homeScene.placeFor("library")?.address || ""
+        return host.homeScene.addressOf(row.id,row.parent===0 ? ids.library : rows[row.parent]?.id || "")
+    }
     function showInAtlas(i) {
         if (!canShowAtlas || !rows[i] || Lib.hidden(rows,i)) return
         const entry=shelfPosition(items.indexOf(i))
-        host.homeScene.openMap(false,rows[i].id)
+        host.homeScene.openMap(false,i===0 ? gardenNav.destinations.ids.library : rows[i].id)
         if (host.homeScene.mapOpen) atlasReturn=entry
         else toast("Atlas is busy. Try again.")
     }
@@ -268,7 +284,7 @@ Item {
         if (job) { review.open(); return }
         if (host.expanded) host.showCrux(false)
         selected()
-        setMode(small?0:1)
+        setMode(host.embedded || small ? 0 : 1)
         chooseExport("gog")
     }
     function openMigration() {
@@ -277,13 +293,13 @@ Item {
         if (job) { review.open(); return }
         if (host.expanded) host.showCrux(false)
         selected()
-        setMode(small?0:1)
+        setMode(host.embedded || small ? 0 : 1)
         menu("Migrate",0)
     }
     function openCollection(app) {
         if (offline || editing || (job && !importing)) return
         if (host.expanded) host.showCrux(false)
-        setMode(small?0:1)
+        setMode(host.embedded || small ? 0 : 1)
         visit(0)
         collection=app
     }
@@ -296,13 +312,13 @@ Item {
     // and identities, never the rows or the preview from a prior revision.
     property var folderVisit:null
     property string pendingReveal:""
-    function showInFolder(id,origin) {
+    function showInFolder(id,origin,libraryRoot=false) {
         if (!id || offline || importing || job || editing || selecting || dialogVisible ||
                 folderVisit || (busy && revision) || externalChange || scan) return false
         const entry=atlasReturn || shelfPosition()
         const place=scope(entry.id,entry.start)
         place.collection=collection
-        folderVisit={origin,entry,place,visits,location,columns,wanted:host.wanted,mapOnly:host.mapOnly,
+        folderVisit={origin,entry,place,visits,location,columns,libraryRoot,wanted:host.wanted,mapOnly:host.mapOnly,
                      journal:host.journal.map(i=>rows[i]?.id),cursor:host.cursor}
         atlasReturn=null
         pendingReveal=id
@@ -316,9 +332,19 @@ Item {
         selected()
         sortByName=false
         refreshPage.stop()
-        if (!paneShown) setMode(small?0:1)
+        if (!paneShown) setMode(host.embedded || small ? 0 : 1)
         visits=[]; location=-1
-        if (page) loadPage(pendingReveal,0,true)
+        if (folderVisit.libraryRoot) {
+            const id=pendingReveal===gardenNav.destinations.ids.library ? rows[0].id : pendingReveal
+            pendingReveal=""
+            if (page) loadPage(id,0)
+            else {
+                const index=rows.findIndex(row=>row.id===id && row.garden)
+                if (index<0) { toast("Folder unavailable"); return }
+                host.journal=[index]; host.cursor=0
+                host.choose(index,false)
+            }
+        } else if (page) loadPage(pendingReveal,0,true)
         else finishReveal()
     }
     function finishReveal() {
@@ -387,7 +413,7 @@ Item {
         }
         if (index<0 || Lib.hidden(rows,index)) { toast("Item unavailable"); return }
         if (host.expanded) host.showCrux(false)
-        setMode(small?0:1)
+        setMode(host.embedded || small ? 0 : 1)
         visit(index)
         if (!rows[index].garden) host.showCrux(true)
     }
@@ -403,7 +429,7 @@ Item {
     property string draftToken:""
     function showShortcut(reply) {
         if (reply.error) { toast(reply.error); return }
-        setMode(small?0:1)
+        setMode(host.embedded || small ? 0 : 1)
         // A paged visit starts a new read. Keep a draft in the current
         // revision until the owner has consumed its confirmation token.
         if (!page) visit(0)
@@ -416,7 +442,7 @@ Item {
             draftToken=reply.token
             titleInput.text=reply.title
             if (!reply.garden && reply.description) {
-                noteInput.text=reply.description
+                loadNote(reply.description)
                 noteInput.cursorPosition=0
             }
         }
@@ -432,20 +458,20 @@ Item {
     function keepInterruptedNote() {
         if (!host.embedded || !draftTarget || (!submittingNote && (!sheet.visible || sheet.exit.running))) return false
         const edit=dialog==="Edit note"
-        if (edit ? noteInput.text===draftTarget.original :
-            dialog!=="New note" || (!titleInput.text && !noteInput.text)) return false
+        if (edit ? noteValue()===draftTarget.original :
+            dialog!=="New note" || (!titleInput.text && !noteValue())) return false
         return fileSession.keepDraft(recoverySlot,draftTarget.id,edit,
-                                     edit?draftTarget.title:titleInput.text,noteInput.text)
+                                     edit?draftTarget.title:titleInput.text,noteValue())
     }
     // A recovery preview borrows the editor until the library changes.
     // Preserve edits under the original identity and clear even hidden fields.
     function closeRecovery(keep) {
         if (recoverySlot<0) return
-        if (keep) fileSession.keepDraft(recoverySlot,draftTarget.id,false,titleInput.text,noteInput.text)
+        if (keep) fileSession.keepDraft(recoverySlot,draftTarget.id,false,titleInput.text,noteValue())
         recoverySlot=-1
         draftTarget=null
         titleInput.text=""
-        noteInput.text=""
+        loadNote("")
         confirmDiscard=false
     }
     function sourceField(name,row) {
@@ -750,6 +776,7 @@ Item {
     property var previewText:null
     property var previewMedia:null
     function clearReader() {
+        previewLinks=[]
         previewMedia=null
         previewText=null
         if (!fixedClock && fileMode) fileSession.releaseMedia()
@@ -794,11 +821,11 @@ Item {
         review.close()
         if (retained || dialog==="Migrate") sheet.close()
         canUndo=false; canRedo=false
-        const retry=host.embedded ? "Go back and choose Retry." : "Quit and reopen Files."
-        notice=retained ? "Draft kept until you quit. Go back, choose Retry, then open Files and choose Add → Recover note."
-              : interrupted ? "Files stopped before confirming. "+retry+" Check what was saved in Files."
-              : revision ? "Files disconnected. "+retry
-              : "Couldn’t open Files. Close any other preview and check the local service."
+        const retry=host.embedded ? "Go back and choose Retry." : "Quit and reopen Library."
+        notice=retained ? "Draft kept until you quit. Go back, choose Retry, then open Library and choose Add → Recover note."
+              : interrupted ? "Library stopped before confirming. "+retry+" Check what was saved in Library."
+              : revision ? "Library disconnected. "+retry
+              : "Couldn’t open Library. Close any other preview and check the local service."
     }
     function toast(text) { notice=text; dismiss.restart() }
     Timer { id:dismiss; interval:4500; onTriggered:if (!ui.offline) ui.notice="" }
@@ -846,7 +873,7 @@ Item {
         if (collection && !find.text && host.embedded) {selected();host.dismissed();return}
         if (collection && find.text) {find.clear();return}
         if (searching || trash || favorites) {selected(); return}
-        if (!paneShown) {setMode(small?0:1); return}
+        if (!paneShown) {setMode(host.embedded || small ? 0 : 1); return}
         if (chosen>0) visit(rows[chosen].parent)
         else if (host.embedded) host.dismissed()
     }
@@ -1023,7 +1050,7 @@ Item {
                 ui.menu("New note",ui.folder)
                 ui.recoverySlot=reply.recovery.slot
                 titleInput.text=reply.recovery.title
-                noteInput.text=reply.recovery.text
+                ui.loadNote(reply.recovery.text)
                 ui.notice="Check for an earlier save first. A copy will go in “"+ui.rows[ui.folder].title+"”."
                 return
             }
@@ -1052,6 +1079,24 @@ Item {
             }
             ui.busy=false
             if (!ui.importing) ui.pausing=false
+            if (ui.command==="noteTargets" || ui.command==="loadLinks") {
+                if (!sheet.visible || !noteArea.visible) return
+                if (reply.revision!==ui.revision || reply.error || ui.externalChange) {
+                    ui.notice="Library changed. Reopen the note to add links."
+                    return
+                }
+                if (ui.command==="loadLinks") {
+                    if (reply.attachments && noteInput.text===reply.original) {
+                        ui.attachments=reply.attachments
+                        noteInput.text=reply.body
+                    }
+                } else if (ui.linking) {
+                    ui.targets=reply.targets?.items || []
+                    ui.moreLinks=!!reply.targets?.more
+                    if (!ui.targets.length) ui.notice=reply.targets?.indexing ? "Atlas is indexing. Try again shortly." : "No matching items."
+                }
+                return
+            }
             if (ui.command==="mediaLibrary") { liveLibrary.received(reply); return }
             if (ui.command==="jellyfinExport") { mediaCopy.received(reply); return }
             if (ui.command==="layout") {
@@ -1167,7 +1212,8 @@ Item {
                     return
                 }
                 if (reply.focus===host.currentId) {
-                    ui.previewText=reply.text ?? null
+                    ui.previewText=reply.displayText ?? reply.text ?? null
+                    ui.previewLinks=reply.links || []
                     ui.previewMedia=reply.media ?? null
                 } else ui.clearReader()
                 return
@@ -1235,15 +1281,17 @@ Item {
                 if (reply.error) ui.toast(reply.error)
                 else if ((reply.commandFocus ?? reply.focus)===ui.rows[ui.subject].id) {
                     ui.menu("Edit note",ui.subject)
-                    noteInput.text=reply.text
+                    ui.loadNote(reply.text)
                     ui.notice="Review changes to “"+ui.rows[ui.subject].title+"” before saving."
                 }
                 return
             }
             if (ui.command==="preview") {
                 if (reply.error) ui.toast(reply.error)
-                else if (reply.focus===ui.rows[ui.chosen].id && host.expanded)
-                    ui.previewText=reply.text ?? null
+                else if (reply.focus===ui.rows[ui.chosen].id && host.expanded) {
+                    ui.previewText=reply.displayText ?? reply.text ?? null
+                    ui.previewLinks=reply.links || []
+                }
                 return
             }
             // A concurrent removal must not leave a hidden note in the reader.
@@ -1385,6 +1433,60 @@ Item {
             ui.visit(Math.max(0,at))
         }
     }
+    // Link rows travel in the note bytes so ordinary save, version, recovery
+    // and Undo preserve them. Keep their addresses out of the writing area.
+    property var attachments:[]
+    property var targets:[]
+    property bool linking:false
+    property int linkPage:0
+    property bool moreLinks:false
+    property var previewLinks:[]
+    function noteValue() {
+        return noteInput.text+attachments.map(link=>"\n"+link.raw).join("")
+    }
+    function loadNote(text) {
+        linking=false
+        targets=[]
+        linkQuery.text=""
+        attachments=[]
+        noteInput.text=text
+        if (!host.embedded || !text || !text.includes("[[/garden/") || importing || busy || offline) return
+        command="loadLinks"
+        busy=fileSession.send({op:"noteTargets",revision,body:text})
+    }
+    function findLinks(start) {
+        if (!linking || busy || importing || offline || !linkQuery.text.trim()) return
+        targets=[]
+        linkPage=start
+        moreLinks=false
+        notice=""
+        command="noteTargets"
+        busy=fileSession.send({op:command,revision,query:linkQuery.text.trim(),start})
+        if (!busy) notice="Atlas is busy. Try again."
+    }
+    function addLink(link) {
+        const raw="[["+link.path+"]]"
+        if (attachments.some(row=>row.id===link.id && row.raw===raw)) {
+            notice="Already linked."
+            return
+        }
+        if (noteValue().length+1+raw.length>12000 || attachments.length>=64) {
+            notice="This note has no room for another link."
+            return
+        }
+        attachments=attachments.concat([Object.assign({},link,{raw})])
+        linking=false
+        linkQuery.text=""
+        targets=[]
+        notice=""
+        noteInput.forceActiveFocus()
+    }
+    function followNoteLink(link) {
+        if (!host.embedded || !link?.id || !host.homeScene.linked || externalChange || busy || offline) return
+        const entry=shelfPosition(items.indexOf(chosen))
+        host.homeScene.revealPlace(link.id,()=>host.showCrux(false),GardenView.Meta,link.context || null)
+        if (host.homeScene.mapOpen) atlasReturn=entry
+    }
     function menu(name,i) {
         if (busy || offline) return
         if (importing) {
@@ -1403,7 +1505,7 @@ Item {
         directory=null
         if (name==="Move" && livePicker) loadFolders(rows[selecting?folder:0].id)
         titleInput.text=name==="Tags"?(rows[i].tags||[]).join(", "):name==="Rename"?rows[i].title:""
-        noteInput.text=name==="Edit note"?rows[i].description:""
+        loadNote(name==="Edit note"?rows[i].description:"")
         sheet.open()
         if (name==="Edit note") Qt.callLater(()=>noteInput.forceActiveFocus())
         else if(form.visible) Qt.callLater(()=>titleInput.forceActiveFocus())
@@ -1425,11 +1527,11 @@ Item {
             return
         }
         if (dialog==="Edit note" || dialog==="New note") {
-            if (noteInput.text.length>12000 || (dialog==="New note" && !title)) return
+            if (ui.noteValue().length>12000 || (dialog==="New note" && !title)) return
             submittingNote=!fixedClock
             if (dialog==="Edit note") {
                 sheet.close()
-                apply("edit",target,noteInput.text,target)
+                apply("edit",target,noteValue(),target)
                 return
             }
         }
@@ -1438,12 +1540,12 @@ Item {
         draftToken=""
         sheet.close()
         if (token) {
-            apply("confirmGyro",0,{token:token,title:title,garden:dialog==="New folder",description:noteInput.text},-1)
+            apply("confirmGyro",0,{token:token,title:title,garden:dialog==="New folder",description:noteValue()},-1)
             return
         }
         if (dialog==="Rename") apply("rename",target,{title:title},chosen)
         else apply("create",target,{title:title,garden:dialog==="New folder",
-                          type:dialog==="New folder"?"":"Note",description:noteInput.text,art:12},-1)
+                          type:dialog==="New folder"?"":"Note",description:noteValue(),art:12},-1)
     }
     function paste() {
         if (!clipboard || busy || offline || importing) return
@@ -1483,16 +1585,16 @@ Item {
             Qt.callLater(()=>sheet.focusChoice(browseStorage))
             return
         }
-        if(label==="Gyro in Files") {menu(label,0);return}
+        if(label==="Gyro in Library") {menu(label,0);return}
         if (["New note","New folder","Rename","Tags","Move","Edit note"].includes(label)) {menu(label,i);return}
         sheet.close()
-        if(label==="Show in Library") revealInGarden()
-        if(label==="Show in Atlas" || label==="Growth") showInAtlas(i)
+        if(label==="Show in Home") revealInGarden()
+        if(label==="Show in Atlas" || label==="Versions") showInAtlas(i)
         if(label==="Account and backups" && !fileSession.openAccount()) toast("Couldn’t open the browser.")
         if(label==="Manage devices" && !fileSession.openDevices()) toast("Couldn’t open the browser.")
         if(label==="Open in browser" && !fileSession.openBrowser()) toast("Couldn’t open the browser.")
         if(label==="Open") {visit(i); if(rows[i].type)host.showCrux(true)}
-        if(label==="Convert to Garden") apply("grow",i,true,i)
+        if(label==="Allow contents") apply("grow",i,true,i)
         if(label==="Move to Trash" || label==="Restore") apply("trash",i,null,-1)
         if(label==="Duplicate") apply("duplicate",i,rows[i].parent,-1)
         if(label==="Favorite" || label==="Unfavorite") apply("star",i,null,chosen)
@@ -1563,8 +1665,8 @@ Item {
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard?["Paste"]:[])
               .concat(host.layoutMode===1?["Swap sides"]:[])
               .concat(mediaCopy.available && !trash && !favorites && !collection && !searching ? ["Library access"] : [])
-              .concat(fixedClock?[]:["Gyro in Files"])
-              .concat(host.embedded && host.homeScene.linked && !trash?["Show in Library"]:[])
+              .concat(fixedClock?[]:["Gyro in Library"])
+              .concat(host.embedded && host.homeScene.linked && !trash?["Show in Home"]:[])
               .concat(fileSession.browserAvailable?["Open in browser","Manage devices"]:[])
               .concat(fileSession.backupAvailable?["Account and backups","Choose backup folder","Choose restore folder"]:[])
         if(trash) return ["Restore"]
@@ -1573,9 +1675,9 @@ Item {
         let choices=["Open","Rename","Move",r.star?"Unfavorite":"Favorite","Cut"]
         if(!fixedClock) choices.splice(1,0,"Tags")
         choices.splice(1,0,"Duplicate","Copy")
-        if(!r.garden) choices.splice(1,0,"Convert to Garden")
+        if(!r.garden) choices.splice(1,0,"Allow contents")
         if(r.file==="note.txt") choices.splice(1,0,"Edit note","Load edited copy")
-        if(r.file==="note.txt" && host.embedded && host.homeScene.linked) choices.splice(2,0,"Growth")
+        if(r.file==="note.txt" && host.embedded && host.homeScene.linked) choices.splice(2,0,"Versions")
         if(canShowAtlas) choices.splice(1,0,"Show in Atlas")
         if(r.gogBackup) choices.splice(1,0,"Restore GOG backup")
         if(r.file) choices.push("Export copy")
@@ -1767,7 +1869,7 @@ Item {
                 }
                 Btn {
                     id:locationsBack; objectName:"exportLocationsBack"
-                    width:parent.width; text:exportSource.restoring?"Back to Files":"Back to Migrate"; quiet:true
+                    width:parent.width; text:exportSource.restoring?"Back to Library":"Back to Migrate"; quiet:true
                     onClicked:exportLocations.back()
                 }
             }
@@ -2328,26 +2430,55 @@ Item {
             Btn {
                 visible:!ui.selecting && (host.embedded || ui.chosen>0 || ui.trash || ui.favorites || ui.searching)
                 objectName:"filesBack"
-                vector:"M15 5 L8 12 L15 19"; hint:"Back"; onClicked:ui.back()
+                vector:Palette.daylight.icons.controls.back; hint:"Back"; onClicked:ui.back()
             }
             Btn {
-                id:more; visible:!ui.selecting && !ui.importing; vector:"M4 12h.5 M12 12h.5 M20 12h.5"; hint:"More actions"
+                id:more; visible:!ui.selecting && !ui.importing; vector:Palette.daylight.icons.compact.more; hint:"More actions"
                 onClicked:ui.menu("Options",ui.folder)
             }
-            Btn { visible:!ui.selecting && !ui.importing; vector:"M12 4v16 M4 12h16"; hint:"Add"; active:true; onClicked:ui.menu("New",ui.folder) }
+            Btn { visible:!ui.selecting && !ui.importing; vector:Palette.daylight.icons.controls.add; hint:"Add"; active:true; onClicked:ui.menu("New",ui.folder) }
         }
         Row {
             anchors.right:parent.right; anchors.rightMargin:pane.margin; y:bar.y; spacing:5
             visible:!ui.selecting
-            Btn { visible:!ui.importing && ui.canUndo && pane.width>440; vector:"M4 12a8 8 0 1 1 2 6 M4 5v7h7"; hint:"Undo"; onClicked:ui.undo() }
-            Btn { text:ui.small?"Map":ui.mapShown?"Expand":"Split"; onClicked:ui.setMode(ui.small?2:ui.mapShown?0:1) }
+            Btn { visible:!ui.importing && ui.canUndo && pane.width>440; vector:Palette.daylight.icons.compact.undo; hint:"Undo"; onClicked:ui.undo() }
+            Btn {
+                objectName:"libraryAtlas"
+                visible:host.embedded && !host.navigator
+                enabled:ui.canShowAtlas
+                text:pane.width<355?"":"Atlas"
+                vector:pane.width<355?Palette.daylight.icons.compact.atlas:""
+                hint:"Open in Atlas"; onClicked:ui.showInAtlas(ui.chosen)
+            }
+            Btn {
+                objectName:"libraryLayout"; visible:!host.embedded
+                text:ui.small?"Graph":ui.mapShown?"Expand":"Split"
+                hint:ui.small?"Show folder graph":ui.mapShown?"Expand Library":"Show Library and graph"
+                onClicked:ui.setMode(ui.small?2:ui.mapShown?0:1)
+            }
+        }
+        LocationUrl {
+            id:organizerAddress; objectName:"organizerUrl"
+            visible:host.embedded && !!host.homeScene?.nerdMode && !ui.selecting && !ui.trash &&
+                    !ui.favorites && !ui.searching && !!ui.locationAddress && !collectionRoute.visible
+            finish:host.finishColors
+            x:heading.x; y:heading.y+5; height:44; width:heading.width
+            text:visible ? ui.locationAddress : ""
+        }
+        RouteBar {
+            id:collectionRoute; host:ui.host.homeScene || ui.host; role:ui.collection?.role || ""
+            visible:!!place && !ui.selecting && !ui.host.expanded && !ui.dialogVisible
+            enabled:ui.canShowAtlas
+            x:heading.x; y:heading.y+5; height:44; width:heading.width
+            onNavigate:id=>host.revealPlace(id,()=>{})
         }
         Ink {
+            visible:!organizerAddress.visible && !collectionRoute.visible
             id:heading; x:pane.margin+4; y:bar.y+51
             width:pane.width-x*2-(playerLink.visible ? playerLink.width+8 : 0); height:54
             readonly property real titleExpansion: ui.small ? (pane.width<400?0:1) : host.paneWidth<400 ? pane.expansion : 1
             font.pixelSize:ui.theme.type.eventSize + (ui.theme.type.featureSize-ui.theme.type.eventSize)*titleExpansion
-            text:ui.selecting?ui.selection.length+" selected":ui.trash?"Trash":ui.favorites?"Favorites":ui.collection?ui.collection.title:ui.searching?"Search":ui.rows[ui.folder].title
+            text:ui.selecting?ui.selection.length+" selected":ui.trash?"Trash":ui.favorites?"Favorites":ui.collection?ui.collection.title:ui.searching?"Search":host.embedded && ui.folder===0?"Library":ui.rows[ui.folder].title
         }
         Btn {
             id:playerLink; objectName:"collectionPlayer"
@@ -2406,10 +2537,7 @@ Item {
                     objectName:"filesView"+modelData
                     hint:modelData; active:modelData===ui.mode; quiet:true
                     Accessible.checkable:true; Accessible.checked:active
-                    vector:["M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
-                            "M4 6h1 M9 6h11 M4 12h1 M9 12h11 M4 18h1 M9 18h11",
-                            "M3 5h18v14H3z M4 16l5-5 4 4 3-3 5 5 M15 9h1",
-                            "M3 5h18v14H3z M9 5v14 M15 5v14"][index]
+                    vector:Palette.daylight.icons.compact.views[index]
                     enabled:!ui.trash && !ui.busy && !shelf.reflow; onClicked:ui.layout(modelData)
                 }
             }
@@ -2449,7 +2577,7 @@ Item {
             Row {
                 x:12; y:parent.height-55; spacing:6
                 Btn { text:"Open";active:true;onClicked:host.showCrux(true) }
-                Btn { text:"Convert to Garden"; visible:!ui.rows[ui.chosen].garden; onClicked:ui.apply("grow",ui.chosen,true,ui.chosen) }
+                Btn { text:"Allow contents"; visible:!ui.rows[ui.chosen].garden; onClicked:ui.apply("grow",ui.chosen,true,ui.chosen) }
             }
         }
         Row {
@@ -2458,12 +2586,12 @@ Item {
             anchors.bottom:parent.bottom; anchors.bottomMargin:10
             anchors.horizontalCenter:parent.horizontalCenter
             spacing:8
-            Btn { vector:"M15 5 L8 12 L15 19"; hint:"Previous page"
+            Btn { vector:Palette.daylight.icons.controls.back; hint:"Previous page"
                 enabled:!ui.busy && !!ui.page && ui.page.start>0
                 onClicked:ui.loadPage(host.currentId,ui.page.start-ui.page.limit) }
             Ink { anchors.verticalCenter:parent.verticalCenter
                 text:!ui.page?"":(ui.page.start+1)+"–"+(ui.page.start+ui.page.ids.length)+(ui.counting?"  ·  Counting…":" of "+ui.pageTotal) }
-            Btn { vector:"M9 5 L16 12 L9 19"; hint:"Next page"
+            Btn { vector:Palette.daylight.icons.settings.next; hint:"Next page"
                 enabled:!ui.busy && !!ui.page && (ui.counting || ui.page.start+ui.page.limit<ui.pageTotal)
                 onClicked:ui.loadPage(host.currentId,ui.page.start+ui.page.limit) }
         }
@@ -2857,7 +2985,7 @@ Item {
             }
         }
         Ink {
-            anchors.centerIn:shelf; text:ui.scan?"Searching  "+ui.scan.done+" of "+ui.scan.total:ui.trash?"Trash is empty":ui.collection && !find.text?"Add files with + to see them here":ui.searching?"No results":ui.favorites?"No favorites":"This folder is empty"
+            anchors.centerIn:shelf; text:ui.scan?"Searching  "+ui.scan.done+" of "+ui.scan.total:ui.trash?"Trash is empty":ui.collection && !find.text?"Add files with + to see them here":ui.searching?"No results":ui.favorites?"No favorites":host.embedded && ui.folder===0?"Use + to create a note or import files":"This folder is empty"
             visible:!ui.items.length; color:ui.theme.secondary
         }
         MouseArea {
@@ -2900,7 +3028,7 @@ Item {
             Btn { text:"−"; hint:"Zoom out";quiet:true;onClicked:host.zoomAt(1/1.2) }
             Btn { text:"+"; hint:"Zoom in";quiet:true;onClicked:host.zoomAt(1.2) }
             Btn { text:"Links"; active:host.links;quiet:true;onClicked:host.links=!host.links }
-            Btn { text:ui.paneShown?"Map only":"Split"; quiet:true;visible:!ui.small;onClicked:ui.setMode(ui.paneShown?2:1) }
+            Btn { text:ui.paneShown?"Graph only":"Split"; quiet:true;visible:!ui.small;onClicked:ui.setMode(ui.paneShown?2:1) }
         }
     }
     Rectangle {
@@ -3017,7 +3145,14 @@ Item {
                 id:body; width:parent.width; spacing:5
                 opacity:checksMotion.progress
                 transform:Translate { y:checksMotion.offset }
+                RouteBar {
+                    id:migrationRoute; host:ui.host.homeScene || ui.host; role:"migrate"; width:parent.width
+                    visible:!!place && ui.dialog==="Migrate" && sheet.showingOptions
+                    enabled:ui.canShowAtlas
+                    onNavigate:id=>host.revealPlace(id,()=>sheet.back())
+                }
                 SourceLabel {
+                    visible:!migrationRoute.visible
                     service:sheet.showingDropbox?"dropbox":sheet.showingOneDrive?"onedrive":""
                     width:parent.width; font.pixelSize:ui.theme.type.topicTitle; height:42
                     text:sheet.copyOffer?"Automatic copies":sheet.showingUsb?"USB drives":sheet.showingDropbox?"Connect Dropbox":sheet.showingOneDrive?"Personal OneDrive":sheet.showingChecks?"Source checks":ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
@@ -3046,7 +3181,7 @@ Item {
                     }
                     Ink {
                         width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                        text:"Review changed, removed or held originals manually. Home leaves the source untouched, never syncs deletions and adds no tags automatically. Starting a copy clears Files Undo and Redo."
+                        text:"Review changed, removed or held originals manually. Home leaves the source untouched, never syncs deletions and adds no tags automatically. Starting a copy clears Library Undo and Redo."
                     }
                     Ink {
                         visible:!sheet.offerCurrent
@@ -3164,11 +3299,11 @@ Item {
                     }
                 }
                 Column {
-                    visible:ui.dialog==="Gyro in Files"
+                    visible:ui.dialog==="Gyro in Library"
                     width:parent.width; spacing:8
                     Ink {
                         width:parent.width; wrapMode:Text.Wrap
-                        text:ui.gyroLimit==="off"?"AI is off for this session. You can still use Files directly.":
+                        text:ui.gyroLimit==="off"?"AI is off for this session. You can still use Library directly.":
                              "Local shortcuts only. Review each draft before creating it. Your files stay on this device."
                     }
                     Repeater {
@@ -3197,7 +3332,7 @@ Item {
                         onAccepted:ui.save()
                     }
                     C.ScrollView {
-                        visible:ui.dialog==="New note" || ui.dialog==="Edit note";width:parent.width;height:125
+                        id:noteArea; visible:ui.dialog==="New note" || ui.dialog==="Edit note";width:parent.width;height:125
                         C.TextArea {
                             id:noteInput; objectName:"cruxNote"; textFormat:TextEdit.PlainText; wrapMode:TextEdit.Wrap; padding:12
                             font.family:ui.theme.family;font.pixelSize:16
@@ -3205,9 +3340,69 @@ Item {
                             background:Rectangle {radius:15;color:ui.theme.well}
                         }
                     }
+                    NoteLinks {
+                        width:parent.width
+                        colors:ui.host.finishColors
+                        family:ui.theme.family
+                        removing:true
+                        links:noteArea.visible ? ui.attachments : []
+                        onChosen:(link,slot)=>ui.attachments=ui.attachments.filter((_,i)=>i!==slot)
+                    }
+                    Btn {
+                        objectName:"addNoteLink"
+                        visible:noteArea.visible && ui.host.embedded && !ui.importing
+                        enabled:!ui.busy && !ui.offline
+                        width:parent.width
+                        text:ui.linking ? "Cancel link" : "Add link"
+                        onClicked:{
+                            ui.linking=!ui.linking
+                            ui.notice=""
+                            ui.targets=[]
+                            ui.moreLinks=false
+                            ui.linkPage=0
+                            linkQuery.text=""
+                            if (ui.linking) linkQuery.forceActiveFocus()
+                            else noteInput.forceActiveFocus()
+                        }
+                    }
+                    Row {
+                        visible:noteArea.visible && ui.linking
+                        width:parent.width; spacing:8
+                        C.TextField {
+                            id:linkQuery; objectName:"noteLinkSearch"
+                            width:parent.width-findLink.width-parent.spacing; height:44
+                            enabled:!ui.busy; maximumLength:320
+                            placeholderText:"Find in Atlas or paste an address"
+                            Accessible.name:placeholderText
+                            color:ui.theme.ink; placeholderTextColor:ui.theme.secondary
+                            font.family:ui.theme.family; font.pixelSize:16
+                            leftPadding:14; background:Rectangle {radius:17;color:ui.theme.well}
+                            onAccepted:ui.findLinks(0)
+                            onTextChanged:{ui.targets=[];ui.linkPage=0;ui.moreLinks=false}
+                        }
+                        Btn {
+                            id:findLink; text:"Find"; objectName:"findNoteLink"
+                            enabled:!ui.busy && !!linkQuery.text.trim()
+                            onClicked:ui.findLinks(0)
+                        }
+                    }
+                    NoteLinks {
+                        width:parent.width
+                        colors:ui.host.finishColors
+                        family:ui.theme.family
+                        links:noteArea.visible && ui.linking ? ui.targets : []
+                        locations:true
+                        onChosen:(link,slot)=>ui.addLink(link)
+                    }
+                    Row {
+                        visible:noteArea.visible && ui.linking && (ui.moreLinks || ui.linkPage>0)
+                        spacing:8
+                        Btn { text:"Previous"; enabled:!ui.busy && ui.linkPage>0; onClicked:ui.findLinks(ui.linkPage-6) }
+                        Btn { text:"Next"; enabled:!ui.busy && ui.moreLinks; onClicked:ui.findLinks(ui.linkPage+6) }
+                    }
                     Ink {
                         visible:ui.dialog==="Tags"; width:parent.width; wrapMode:Text.Wrap
-                        text:"Separate tags with commas. Use #tag in Files or browse Tags in Atlas."
+                        text:"Separate tags with commas. Use #tag in Library or browse Tags in Atlas."
                     }
                     Btn {
                         visible:ui.dialog==="Tags" && ui.gyroAccess==="drafts" && !!fileSession?.localModel &&
@@ -3223,7 +3418,7 @@ Item {
                         }
                     }
                     Ink { visible:!!ui.notice; text:ui.notice; width:parent.width; wrapMode:Text.Wrap }
-                    Ink { visible:noteInput.text.length>12000; text:"Limit notes to 12,000 characters" }
+                    Ink { visible:ui.noteValue().length>12000; text:"Limit notes to 12,000 characters" }
                     Btn {
                         objectName:"saveFileForm"
                         text:ui.recoverySlot>=0?"Save a copy":["Rename","Tags","Edit note"].includes(ui.dialog)?"Save":"Create"
@@ -3341,7 +3536,7 @@ Item {
                             }
                         }
                         Repeater {
-                            model:sheet.visible && !form.visible && ui.dialog!=="Move" && ui.dialog!=="Gyro in Files"?ui.actions():[]
+                            model:sheet.visible && !form.visible && ui.dialog!=="Move" && ui.dialog!=="Gyro in Library"?ui.actions():[]
                             delegate:Btn {
                                 required property string modelData
                                 text:modelData; width:parent.width
@@ -3629,7 +3824,7 @@ Item {
             Ink {
                 width:parent.width; wrapMode:Text.Wrap
                 text:(ui.job?.verified ?? 0)+" of "+(ui.job?.count ?? 0)+" files verified so far. "+
-                     "Completed copies stay in Files. To copy the rest later, you’ll need to review the source again."
+                     "Completed copies stay in Library. To copy the rest later, you’ll need to review the source again."
             }
             Btn {
                 id:returnToResume; objectName:"returnToResume"
@@ -4206,7 +4401,7 @@ Item {
                             " This checks local files only. Keep your originals until you’ve tested a backup."
                         const r=activityBody.entry
                         if(!r) return ""
-                        if(r.unconfirmed) return "Stopped early. The last copy could not be confirmed. Keep the original and check Files before retrying."
+                        if(r.unconfirmed) return "Stopped early. The last copy could not be confirmed. Keep the original and check Library before retrying."
                         if(r.stopped) return "Stopped early. Check the copies in Library before trying again."
                         if(r.more) return "More pages were available at the time of this transfer."
                         if(r.deferred) return "Review Pending exports for documents that still need attention."
@@ -4358,7 +4553,7 @@ Item {
             }
             Ink {
                 visible:!!ui.job?.previous; width:review.availableWidth; wrapMode:Text.Wrap
-                text:"This export matches a previous import. We kept your local changes and left Trash untouched. To copy it again, use Import folder in Files."
+                text:"This export matches a previous import. We kept your local changes and left Trash untouched. To copy it again, use Import folder in Library."
             }
             Ink {
                 width:review.availableWidth; wrapMode:Text.Wrap

@@ -33,7 +33,8 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    fun layoutScene(visible: Boolean, top: Int) {
+    fun layoutScene(visible: Boolean, top: Int, orbit: Boolean) {
+        scene.orbit = orbit
         hero = visible
         inset = top
         update()
@@ -91,6 +92,8 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
         @Volatile var center=.23f
         @Volatile var radius=0f
         @Volatile var still=false
+        @Volatile var orbit = false
+        private var forest: OrbitForest? = null
         private var width=0
         private var height=0
         private var last=0L
@@ -106,9 +109,8 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
         @Volatile var target = floatArrayOf(0f,0f,.08f,.28f,.22f,0f)
         private val current = target.clone()
 
-        override fun onSurfaceCreated(unused:GL10?, config:EGLConfig?) {
-            GL.glClearColor(.02f,.09f,.08f,1f)
-            program=GL.glCreateProgram()
+        private fun link(fragment: String): Int {
+            val program=GL.glCreateProgram()
             fun attach(type:Int,text:String) {
                 val shader=GL.glCreateShader(type)
                 GL.glShaderSource(shader,text)
@@ -117,19 +119,29 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
                 GL.glDeleteShader(shader)
             }
             attach(GL.GL_VERTEX_SHADER,"""#version 300 es
-                void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}
+                out vec2 uv;
+                void main(){
+                    uv=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);
+                    gl_Position=vec4(uv*2.-1.,0.,1.);
+                }
             """)
-            attach(GL.GL_FRAGMENT_SHADER,context.assets.open("plasma.frag").bufferedReader().use{it.readText()})
+            attach(GL.GL_FRAGMENT_SHADER,fragment)
             GL.glLinkProgram(program)
             val status=IntArray(1)
             GL.glGetProgramiv(program,GL.GL_LINK_STATUS,status,0)
             if(status[0]==0) {
                 android.util.Log.w("Understory",GL.glGetProgramInfoLog(program))
                 GL.glDeleteProgram(program)
-                program=0
-                return
+                return 0
             }
-            GL.glUseProgram(program)
+            return program
+        }
+
+        override fun onSurfaceCreated(unused:GL10?, config:EGLConfig?) {
+            GL.glClearColor(.02f,.09f,.08f,1f)
+            forest = null
+            program = link(context.assets.open("plasma.frag").bufferedReader().use{it.readText()})
+            if (program == 0) return
             frame=GL.glGetUniformLocation(program,"frame")
             anchor=GL.glGetUniformLocation(program,"anchor")
             sky=GL.glGetUniformLocation(program,"sky")
@@ -149,8 +161,13 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
             val dt=if(last==0L||still)0f else min(.08f,(now-last)*1e-9f)
             last=now
             elapsed+=dt
-            size=if(dt==0f)radius else size+(radius-size)*(1f-exp(-14f*dt))
-            GL.glUniform4f(frame,width.toFloat(),height.toFloat(),elapsed,if(size*width>3)size*width else 0f)
+            val inOrbit = orbit
+            if (inOrbit && forest == null) forest = OrbitForest(link(OrbitForest.fragment))
+            val blur = if (inOrbit) forest?.takeIf { it.begin(width, height) } else null
+            size=if(inOrbit) 0f else if(dt==0f)radius else size+(radius-size)*(1f-exp(-14f*dt))
+            GL.glUseProgram(program)
+            GL.glUniform4f(frame,(blur?.width ?: width).toFloat(),(blur?.height ?: height).toFloat(),
+                elapsed,if(size*width>3)size*width else 0f)
             val light=target
             for(i in current.indices)current[i]=if(dt==0f)light[i] else
                 current[i]+(light[i]-current[i])*(1f-exp(-7f*dt))
@@ -159,6 +176,7 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
             weather.advance(precipitation, dt, dt == 0f)
             GL.glUniform4fv(climate,1,precipitation,0)
             GL.glDrawArrays(GL.GL_TRIANGLES,0,3)
+            blur?.present(width, height)
         }
     }
 }

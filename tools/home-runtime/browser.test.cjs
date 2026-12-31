@@ -10,6 +10,17 @@ const fs = require('node:fs'),
 // Software WebGL on headless runners can spend an action timeout drawing
 // full-resolution Plasma. The separate scene test retains native resolution.
 const interactive = { deviceScaleFactor: 0.35 };
+
+async function openFiles(page, home) {
+  await page.goto(home.url);
+  await waitForFiles(page);
+}
+
+async function waitForFiles(page) {
+  // A full reload starts a new scene too. Keep the normal action timeout.
+  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 30000 });
+}
+
 test('browser keeps the local edit across conflicts and refreshes desktop updates', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-browser-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -24,13 +35,13 @@ test('browser keeps the local edit across conflicts and refreshes desktop update
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.setDefaultTimeout(6500);
-    await page.goto(home.url);
+    await openFiles(page, home);
     const button = (name) =>
       page.getByRole('button', { name, exact: true }).click();
-    await button('New Garden');
+    await button('New folder');
     await page.getByLabel('Name').fill('Understory');
     await button('Save');
-    await button('New Crux');
+    await button('New note');
     await page.getByLabel('Name').fill('First light');
     await page
       .getByLabel('Note')
@@ -112,7 +123,7 @@ test('Devices explains a profile mismatch without displaying old names', async (
   home = await open();
   const page = await browser.newPage(interactive);
   page.setDefaultTimeout(8000);
-  await page.goto(home.url);
+  await openFiles(page, home);
   await page.getByRole('button', { name: 'Devices' }).click();
   await page.getByText(/Pair each phone again/).waitFor();
   assert.equal(await page.getByText('Other owner phone').count(), 0);
@@ -143,8 +154,7 @@ test('mixed drops stop before conflicts and verify a retry even if Home loses th
     reducedMotion: 'reduce',
   });
   page.setDefaultTimeout(8000);
-  await page.goto(home.url);
-  await page.getByText('New Garden').waitFor();
+  await openFiles(page, home);
   const session = await page.context().newCDPSession(page);
   let posts = 0;
   const prompts = [];
@@ -201,7 +211,7 @@ test('mixed drops stop before conflicts and verify a retry even if Home loses th
     });
   });
   await drop();
-  await page.getByText(/Check Files before dropping/).waitFor();
+  await page.getByText(/Check Files before importing/).waitFor();
   await dismiss.click();
   await page.getByRole('button', { name: 'Photos', exact: true }).waitFor();
   assert.deepEqual(statuses, [201]);
@@ -232,8 +242,7 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   });
   const page = await browser.newPage(interactive);
   page.setDefaultTimeout(8000);
-  await page.goto(home.url);
-  await page.getByText('New Garden').waitFor();
+  await openFiles(page, home);
   page.on('dialog', (dialog) => dialog.accept());
   const dataTransfer = await page.evaluateHandle(() => {
     const data = new DataTransfer();
@@ -297,6 +306,19 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   await pearl.scrollIntoViewIfNeeded();
   const first = await pearl.boundingBox();
   const center = await sky.locator('.core').boundingBox();
+  // Each translucent icon has clear space around it, in screen coordinates.
+  const clear = sky.locator('mask circle');
+  assert.equal(await clear.count(), await sky.locator('.pearl').count());
+  for (const [index, icon] of [[0, sky.locator('.core')], [1, pearl]]) {
+    const gap = await clear.nth(index).evaluate((circle) => {
+      const { x, y } = circle.ownerSVGElement.getBoundingClientRect();
+      return { x: x + circle.cx.baseVal.value, y: y + circle.cy.baseVal.value, r: circle.r.baseVal.value };
+    });
+    const mark = await icon.locator('.atlas-bloom').boundingBox();
+    assert.ok(2 * gap.r > mark.width && 2 * gap.r > mark.height);
+    assert.ok(Math.abs(gap.x - mark.x - mark.width / 2) < 1);
+    assert.ok(Math.abs(gap.y - mark.y - mark.height / 2) < 1);
+  }
   const x = first.x + first.width / 2,
     y = first.y + first.height / 2;
   await page.mouse.move(x, y);
@@ -305,7 +327,10 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   await page.mouse.up();
   // A drag that starts on a pearl must never follow a link on release.
   assert.ok(Math.abs((await pearl.boundingBox()).x - first.x) > 15);
+  // Drag as soon as the mode is selected, including during interpolation.
+  // The graph must retain hit testing throughout the camera change.
   await press('2D');
+  await page.getByRole('button', { name: '2D', pressed: true }).waitFor();
   await page.mouse.move(center.x + 20, center.y + 20);
   await page.mouse.down();
   await page.mouse.move(center.x + 55, center.y + 40, { steps: 4 });
@@ -314,6 +339,7 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
     Math.abs((await sky.locator('.core').boundingBox()).x - center.x - 35) < 2,
   );
   await press('3D');
+  await page.getByRole('button', { name: '3D', pressed: true }).waitFor();
   await press('Reset');
   assert.ok(Math.abs((await pearl.boundingBox()).x - first.x) < 1);
   await press('Zoom in');
@@ -351,6 +377,7 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   await press('Confirm trash');
   await page.getByText('Moved Sunlight.txt', { exact: false }).waitFor();
   await page.reload();
+  await waitForFiles(page);
   await press('Trash');
   await press('Restore');
   await press('Confirm restore');
@@ -499,7 +526,7 @@ test('Home uses Qt surfaces for every light and weather, dialogs and control sta
           style('header .devices').backgroundColor,
           style('nav button:last-child').backgroundColor,
           style('.center h1').color,
-          style('.center p').color,
+          style('.empty-folder').color,
         ];
       });
       assert.deepEqual(
@@ -585,7 +612,7 @@ test('Home uses Qt surfaces for every light and weather, dialogs and control sta
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
   }
-  await button('New Crux').click();
+  await button('New note').click();
   assert.deepEqual(await colors(page.locator('article')), [
     rgb(snow.panel),
     rgb(snow.ink),
@@ -660,6 +687,74 @@ test('Home keeps one scene across Atlas, lighting changes and reduced motion', a
   );
 });
 
+test('Route controls label the active view and change both frames without replacing Plasma', async (t) => {
+  const root = fs.mkdtempSync(join(tmpdir(), 'home-motion-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, root);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive, reducedMotion: 'reduce', viewport: { width: 390, height: 844 },
+  });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.name));
+  await openFiles(page, home);
+  const scene = await page.locator('canvas.understory').elementHandle();
+  const button = name => page.getByRole('button', { name, exact: true });
+  await button('New note').waitFor();
+  assert.equal(await page.locator('input[type=file]:visible').count(), 0);
+  assert.doesNotMatch(await page.locator('main').innerText(), /\b(Crux(?:es)?|Gardens?)\b/i);
+  await page.evaluate(() => {
+    window.framesSeen = [];
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = update => {
+      const transition = start(update);
+      transition.ready.then(() => {
+        window.framesSeen.push(['old', 'new'].map(phase => getComputedStyle(
+          document.documentElement, '::view-transition-' + phase + '(workspace)',
+        ).animationName));
+      });
+      return transition;
+    };
+  });
+  await button('Atlas').click();
+  await button('Orbit').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.framesSeen), []);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await button('Orbit').click();
+  await page.waitForFunction(() => window.framesSeen.length);
+  assert.deepEqual(await page.evaluate(() => window.framesSeen[0]), ['depart', 'arrive']);
+  await page.mouse.move(1, 1);
+  const clipped = control => button(control).locator('.tool-label').evaluate(
+    node => getComputedStyle(node).clipPath !== 'none',
+  );
+  assert.equal(await clipped('Orbit'), false);
+  assert.equal(await clipped('Graph'), true);
+  await button('Orbit').focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await clipped('Graph'), false);
+  assert.ok(await scene.evaluate(node => node === document.querySelector('canvas.understory')));
+  for (const width of [320, 390, 768, 1024]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), String(width));
+    const hit = await button('Orbit').boundingBox();
+    assert.ok(hit.width >= 44 && hit.height >= 44);
+  }
+  await page.evaluate(() => {
+    document.startViewTransition = undefined;
+    const node = document.querySelector('[data-route-surface]');
+    window.phases = [];
+    new MutationObserver(() => window.phases.push(node.dataset.routeFrame ?? 'done'))
+      .observe(node, { attributeFilter: ['data-route-frame'] });
+  });
+  await button('Graph').click();
+  await page.waitForFunction(() => window.phases.includes('done'));
+  assert.deepEqual(await page.evaluate(() => window.phases), ['out', 'in', 'done']);
+  assert.equal(await button('Graph').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(errors, []);
+});
+
 test('Atlas Meta shows only owner media types, local dates and a bounded folder preview', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-atlas-meta-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -725,7 +820,7 @@ test('Atlas Meta shows only owner media types, local dates and a bounded folder 
     const { detail } = await (await response).json();
     assert.equal(detail.title, title);
     await atlas.getByRole('heading', { name: title, exact: true }).waitFor();
-    await atlas.getByRole('button', { name: 'Meta', exact: true }).click();
+    await atlas.getByRole('button', { name: 'Details', exact: true }).click();
     await facts.waitFor();
     return detail;
   };
@@ -770,7 +865,7 @@ test('Atlas Meta shows only owner media types, local dates and a bounded folder 
   await page.route('**/api/atlas*', (route) => route.fulfill({ status: 401 }));
   await row('Breeze.wav').click();
   await page
-    .getByText('Open this page again from Files in Crux Garden Home.')
+    .getByText('Reopen from Files on Home.')
     .waitFor();
   assert.equal(await page.locator('.facts').count(), 0);
 });
@@ -819,7 +914,7 @@ test('Atlas restores filtered groups, current metadata and Files history without
   await button('2D').click();
   await target.click();
   await atlas.getByRole('heading', { name: 'Trail 7' }).waitFor();
-  await button('Meta').click();
+  await button('Details').click();
   await button('Open in Files').click();
   await page.getByText('Moorland bloom 7', { exact: true }).waitFor();
   assert.equal(await search.inputValue(), '');
@@ -892,7 +987,7 @@ test('Files and Atlas follow the right parent of same-name matches and restore t
     viewport: { width: 375, height: 735 },
   });
   page.setDefaultTimeout(7000);
-  await page.goto(home.url);
+  await openFiles(page, home);
   const files = page.getByRole('region', { name: 'Files' });
   const search = page.getByRole('searchbox');
   await search.fill('Estuary');
@@ -903,22 +998,37 @@ test('Files and Atlas follow the right parent of same-name matches and restore t
   await page.getByRole('heading', { name: 'Field recordings' }).waitFor();
   assert.equal(await page.evaluate(() => history.state.item), parents[1]);
   assert.equal(await search.inputValue(), '');
+  const travel = (region, name) => region.getByRole('button', { name, exact: true }).click();
+  await travel(files, 'Back');
+  await match('West').waitFor();
+  await travel(files, 'Forward');
+  await page.getByRole('heading', { name: 'Field recordings' }).waitFor();
+  const returned = await page.evaluate(() => history.state.item);
+  assert.equal(returned, parents[1]);
   await page.goBack();
   await match('East')
     .getByRole('button', { name: /Estuary/ })
     .click();
   await page.getByText('East bank', { exact: true }).waitFor();
   const button = (name) => page.getByRole('button', { name, exact: true });
+  const branches = await files.getByRole('button', { name: 'Forward', exact: true }).count();
+  assert.equal(branches, 0);
   await button('Atlas').click();
-  await button('Meta').click();
+  await button('Details').click();
   const atlas = page.getByRole('region', { name: 'Atlas' });
   await atlas.getByRole('button', { name: 'East', exact: true }).click();
   await atlas.getByRole('heading', { name: 'East', exact: true }).waitFor();
   await atlas.getByRole('button', { name: 'Back' }).click();
   await atlas.getByRole('heading', { name: 'Estuary' }).waitFor();
-  assert.equal(await button('Meta').getAttribute('aria-pressed'), 'true');
+  assert.equal(await button('Details').getAttribute('aria-pressed'), 'true');
+  await travel(atlas, 'Forward');
+  await atlas.getByRole('heading', { name: 'East', exact: true }).waitFor();
+  await travel(atlas, 'Back');
+  await atlas.getByRole('heading', { name: 'Estuary' }).waitFor();
+  const meta = await button('Details').getAttribute('aria-pressed');
   await page.goBack();
   await match('West').waitFor();
+  t.diagnostic('FILES_UI ' + JSON.stringify({ 'local-trail': [returned === parents[1], branches, meta, await search.inputValue()] }));
   assert.equal(await search.inputValue(), 'Estuary');
   assert.ok(
     !JSON.stringify(await page.evaluate(() => history.state)).includes(
@@ -980,7 +1090,7 @@ test('interrupted Home reads retry in place without replaying writes or showing 
   const press = (name) =>
     page.getByRole('button', { name, exact: true }).click();
   await page.goto(home.url);
-  await press('New Crux');
+  await press('New note');
   await page.getByLabel('Name').fill('Evening');
   await page.getByLabel('Note').fill('Still water');
   await press('Save');
@@ -1083,7 +1193,7 @@ test('interrupted Home reads retry in place without replaying writes or showing 
   assert.deepEqual(writes, ['/api/shelf']);
   await page.route('**/api/shelf*', (r) => r.fulfill({ status: 401 }));
   await page
-    .getByText('Open this page again from Files in Crux Garden Home.')
+    .getByText('Reopen from Files on Home.')
     .waitFor();
   assert.equal(await page.getByText('Still water', { exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Devices' }).count(), 0);
@@ -1118,8 +1228,7 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(home.url);
-  await page.getByText('New Garden').waitFor();
+  await openFiles(page, home);
   await page.getByLabel('Lighting').selectOption('Night');
   await page.locator('main[data-light=night]').waitFor();
   const scene = await page
@@ -1241,8 +1350,7 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(home.url);
-  await page.getByText('New Garden').waitFor();
+  await openFiles(page, home);
   await page.getByLabel('Lighting').selectOption('Midnight');
   await page.locator('main[data-light=midnight]').waitFor();
   const scene = await page.locator('canvas.understory').elementHandle();
@@ -2191,6 +2299,37 @@ function householdOwner(t, dir) {
     : startHome(process.env.HOME_RUNTIME, dir, { loopbackPairing: true });
 }
 
+test('Share Builder requires review and removing access immediately blocks the phone', async t => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-builder-pair-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir, { loopbackPairing: true });
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ ...interactive, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(10000);
+  const press = name => page.getByRole('button', { name, exact: true }).click();
+  await page.goto(home.url);
+  await press('Devices');
+  await page.getByLabel('Allow new notes and folders, edits and tags').check();
+  const { phone, token } = await pairPhone(page);
+  const { revision } = JSON.parse((await phone('/api/shelf', token)).body);
+  const preview = async () => (await phone('/api/atlas-app', token, {
+    action: 'preview', body: '# Watch\n= Stars', revision,
+  })).status;
+  await press('Share Builder');
+  await press('Cancel');
+  assert.equal(await preview(), 403);
+  await press('Share Builder');
+  await press('Allow Builder');
+  await page.getByText(/Builder · Allowed/).waitFor();
+  assert.equal(await preview(), 200);
+  await press('Turn off Builder');
+  await page.getByText(/Builder · Off/).waitFor();
+  assert.equal(await preview(), 403);
+  assert.equal((await phone('/api/shelf', token)).status, 200);
+});
+
 test('Calendar permission is separate from Files, revocable and confirmed by Home', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-calendar-pair-'));
   let home, browser;
@@ -2215,6 +2354,15 @@ test('Calendar permission is separate from Files, revocable and confirmed by Hom
   const calendar = (data = { op: 'list' }) => phone('/api/agenda', token, data);
   const denied = { status: 403, body: '' };
   const device = page.getByRole('region', { name: 'My phone' });
+  await press('Share note versions');
+  await press('Cancel');
+  await device.getByText(/Note versions · Private/).waitFor();
+  await press('Share note versions');
+  await press('Allow note versions');
+  await device.getByText(/Note versions · Shared/).waitFor();
+  assert.deepEqual(await calendar(), denied);
+  await press('Stop sharing note versions');
+  await device.getByText(/Note versions · Private/).waitFor();
   await press('Share previews');
   await press('Cancel');
   await device.getByText(/Previews · Private/).waitFor();
@@ -2222,6 +2370,16 @@ test('Calendar permission is separate from Files, revocable and confirmed by Hom
   await press('Allow previews');
   await device.getByText(/Previews · Shared/).waitFor();
   assert.deepEqual(await calendar(),denied);
+  await device.getByText(/Originals · Private/).waitFor();
+  await press('Share originals');
+  await press('Cancel');
+  await device.getByText(/Originals · Private/).waitFor();
+  await press('Share originals');
+  await press('Allow originals');
+  await device.getByText(/Originals · Shared/).waitFor();
+  await press('Stop sharing originals');
+  await device.getByText(/Originals · Private/).waitFor();
+  await device.getByText(/Previews · Shared/).waitFor();
   await press('Stop sharing previews');
   await device.getByText(/Previews · Private/).waitFor();
   await device.getByText(/Calendar · Private/).waitFor();
@@ -2808,7 +2966,7 @@ async function audibleCalendar(t) {
   async function calendar() {
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
-    await page.goto(home.url);
+    await openFiles(page, home);
     await page.getByRole('button', { name: /^Calendar/ }).click();
     await page.getByText('No upcoming items.').waitFor();
     return page;
@@ -3135,8 +3293,7 @@ test('Files preview plays verified local audio and video only on request', async
     if (req.url().endsWith('/api/visit-file'))
       reads.push(req.postDataJSON().name);
   });
-  await page.goto(home.url);
-  await page.getByText('New Garden').waitFor();
+  await openFiles(page, home);
   const doc = fs.readFileSync(
     join(
       process.env.HOME_RUNTIME,
@@ -3168,6 +3325,10 @@ test('Files preview plays verified local audio and video only on request', async
       ),
     );
     files.items.add(new File([wav], 'Silence.wav'));
+    const total = 17 * 1024 ** 2;
+    header.setUint32(4, total + 36, true);
+    header.setUint32(40, total, true);
+    files.items.add(new File([wav.slice(0, 44), new Uint8Array(total).fill(128)], 'Stream.wav'));
     files.items.add(
       new File(['<script>throw Error()</script>'], 'Invalid.mp4'),
     );
@@ -3228,9 +3389,53 @@ test('Files preview plays verified local audio and video only on request', async
     return node.duration;
   });
   assert.equal(seconds, 1);
+  await press('Stream.wav');
+  await press('Load audio');
+  await page.waitForFunction(
+    () => document.querySelector('article audio')?.readyState >= 2,
+  );
+  const streamPath = await audio.evaluate((node) => {
+    node.currentTime = node.duration - 1;
+    return new URL(node.src).pathname;
+  });
+  assert.match(streamPath, /^\/api\/playing\/[a-f0-9]{48}$/);
+  await page.waitForFunction(() => {
+    const player = document.querySelector('article audio');
+    return !player.seeking && player.currentTime > 2000;
+  });
+  const closing = page.waitForResponse(
+    response => new URL(response.url()).pathname === streamPath &&
+      response.request().method() === 'DELETE',
+  );
+  await press('Close player');
+  assert.equal((await closing).status(), 204);
+  await press('Invalid.mp4');
+  await page.getByText('Open this file in the desktop app.').waitFor();
+  await press('Stream.wav');
+  await press('Load audio');
+  const reset = page.getByRole('button', { name: 'Start over', exact: true });
+  await reset.waitFor();
+  const resumed = await audio.evaluate((node, previous) =>
+    node.paused && Math.abs(node.duration - 1 - node.currentTime) < 0.1 &&
+      new URL(node.src).pathname !== previous, streamPath);
+  assert.equal(resumed, true);
+  await press('Start over');
+  await page.waitForFunction(() => document.querySelector('article audio')?.currentTime === 0);
+  await press('Close player');
+  await press('Load audio');
+  await page.waitForFunction(() => document.querySelector('article audio')?.readyState >= 2);
+  assert.equal(await audio.evaluate(node => node.currentTime), 0);
+  assert.equal(await reset.count(), 0);
+  await audio.evaluate(node => { node.currentTime = node.duration - 0.2; return node.play(); });
+  await page.waitForFunction(() => document.querySelector('article audio')?.ended);
+  await press('Close player');
+  await press('Load audio');
+  await page.waitForFunction(() => document.querySelector('article audio')?.readyState >= 2);
+  assert.equal(await audio.evaluate(node => node.currentTime), 0);
+  await press('Close player');
   await press('Frame.webm');
   await press('Atlas');
-  await press('Meta');
+  await press('Details');
   await press('Load video');
   await page.waitForFunction(
     () => document.querySelector('.atlas video')?.readyState >= 2,
@@ -3254,7 +3459,7 @@ test('Files preview plays verified local audio and video only on request', async
   t.diagnostic(
     'FILES_UI ' +
       JSON.stringify({
-        'local-playback': [seconds, width, revoked, reads.length],
+        'local-playback': [seconds, width, revoked, reads.length, resumed],
       }),
   );
 });
@@ -3274,8 +3479,7 @@ test('Files preview shows inert code and small images in Files and Atlas Meta', 
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('dialog', (d) => d.accept());
-  await page.goto(home.url);
-  await page.getByText('New Garden').waitFor();
+  await openFiles(page, home);
   const code = '<img src="/should-never-load"><script>throw Error()</script>';
   const dataTransfer = await page.evaluateHandle((html) => {
     const data = new DataTransfer();
@@ -3289,6 +3493,7 @@ test('Files preview shows inert code and small images in Files and Atlas Meta', 
     data.items.add(new File([image], 'Leaf.png'));
     data.items.add(new File(['a'.repeat(8192)], 'Path.md'));
     data.items.add(new File(['<svg/>'], 'Plant.svg'));
+    data.items.add(new File(['%PDF-1.7\nexample'], 'Book.pdf'));
     return data;
   }, code);
   await page.dispatchEvent('main', 'drop', { dataTransfer });
@@ -3299,7 +3504,7 @@ test('Files preview shows inert code and small images in Files and Atlas Meta', 
   assert.equal(await preview.textContent(), code);
   assert.equal(await preview.locator('*').count(), 0);
   await press('Atlas');
-  await press('Meta');
+  await press('Details');
   const inert = (await page.locator('.atlas pre').textContent()) === code;
   assert.equal(inert, true);
   await press('Open in Files');
@@ -3313,6 +3518,15 @@ test('Files preview shows inert code and small images in Files and Atlas Meta', 
   const width = await photo.evaluate((node) => node.naturalWidth);
   assert.equal(width, 1);
   assert.equal(await preview.count(), 0);
+  await press('View full photo');
+  await page.getByText('Zoom in a new tab').waitFor();
+  await photo.evaluate((node) => node.decode());
+  await press('Close original');
+  await press('Book.pdf');
+  await press('Load PDF');
+  const pdf = await page.getByRole('link', { name: 'Open PDF' }).getAttribute('href');
+  assert.match(pdf, /^blob:/);
+  await press('Close original');
   await press('Plant.svg');
   await page.getByText('Open this file in the desktop app.').waitFor();
   assert.equal(await photo.count(), 0);
@@ -3348,8 +3562,8 @@ test('Files history reverses saved changes, preserves typing undo and stops at a
     }
   });
   const button = (name) => page.getByRole('button', { name, exact: true });
-  await page.goto(home.url);
-  await button('New Crux').click();
+  await openFiles(page, home);
+  await button('New note').click();
   await page.getByLabel('Name').fill('Leaf');
   await page.getByLabel('Note').fill('First verse');
   await button('Save').click();
@@ -3423,7 +3637,7 @@ async function activityCalendar(t) {
 
 test('Calendar retries an uncertain Gyro timer only after review, preserving the original countdown', async (t) => {
   const { home, agenda, page } = await activityCalendar(t);
-  await page.goto(home.url);
+  await openFiles(page, home);
   const button = (name) => page.getByRole('button', { name, exact: true });
   await button('Calendar').click();
   const writes = [];
@@ -3484,7 +3698,7 @@ test('Month view follows active and finished deliveries from Activity', async (t
     { title: 'Afternoon tea' },
   );
   const before = await agenda({ op: 'list' });
-  await page.goto(home.url);
+  await openFiles(page, home);
   await page.getByRole('button', { name: /^Calendar/ }).click();
   const dialog = page.getByRole('dialog');
   const button = (name) => dialog.getByRole('button', { name, exact: true });
@@ -3544,7 +3758,7 @@ test('Month view opens the next date from skipped activity without changing the 
     title: 'Weekend walk',
     at: Date.now() + 2 * 86400000,
   });
-  await page.goto(home.url);
+  await openFiles(page, home);
   const button = (name) => page.getByRole('button', { name, exact: true });
   await button('Calendar').click();
   await button('Activity').click();
@@ -3672,7 +3886,7 @@ test('Month view and Agenda filter by Home’s due state without changing delive
   ])
     await agenda({ op: 'add', kind, title, at: base + minutes * 60000 });
   const before = await agenda({ op: 'list' });
-  await page.goto(home.url);
+  await openFiles(page, home);
   await page.getByRole('button', { name: /^Calendar/ }).click();
   const dialog = page.getByRole('dialog');
   const button = (name) => dialog.getByRole('button', { name, exact: true });
@@ -3907,7 +4121,10 @@ test('Home vault browser backs up and restores to a separate drive, then shows u
       return path;
     },
   );
+  let full = false, unavailable = false, switched = false;
   const account = homeAccount(async ({ path }) => {
+    if (unavailable && path === '/home-backups/usage')
+      return Object.assign(Readable.from([]), { statusCode: 503 });
     const data = {
       '/auth/code': {},
       '/auth/login': {
@@ -3923,7 +4140,8 @@ test('Home vault browser backs up and restores to a separate drive, then shows u
           {
             durationHours: 5,
             limitMicrodollars: 100,
-            remainingMicrodollars: 82,
+            remainingMicrodollars: full ? 0 : 82,
+            nextReleaseAt: '2026-12-29T15:00:00Z',
           },
           {
             durationHours: 720,
@@ -3932,11 +4150,24 @@ test('Home vault browser backs up and restores to a separate drive, then shows u
           },
         ],
       },
-      '/home-backups/snapshots': {
-        snapshots: [],
+      '/billing/me': {
+        plan: { id: switched ? 'free' : 'gardener' },
+        status: 'active',
+        cancelAtPeriodEnd: full,
+        endsAt: full ? '2027-02-10T12:00:00Z' : null,
+        renewsAt: '2027-02-10T12:00:00Z',
+      },
+      '/home-backups/usage': {
+        planId: 'gardener',
+        planName: 'Gardener',
         storageBytes: 2048,
         limitBytes: 8192,
-        usedBytes: 4096,
+        usedBytes: full ? 16385 : 4096,
+        hardLimitBytes: 16384,
+        publishedBytes: 1024,
+        publishedTransferBytes: 512,
+        transferBytes: 8192,
+        transferLimitBytes: 65536,
       },
     }[path];
     assert.ok(data);
@@ -4035,6 +4266,37 @@ test('Home vault browser backs up and restores to a separate drive, then shows u
   await dialog.getByText(/2 KiB in Home/).waitFor();
   await dialog.getByText(/82% left/).waitFor();
   await dialog.getByText(/30% left/).waitFor();
+  await dialog.getByText('Gardener storage').waitFor();
+  await dialog.getByText(/^Renews /).waitFor();
+  await dialog.getByText('1 KiB in published sites').waitFor();
+  await dialog.getByText('8 KiB of 64 KiB used').waitFor();
+  await dialog.getByText(/More available/).waitFor();
+  const homeCount = await dialog.getByText(/2 KiB in Home/).count();
+  const windows = await dialog.getByText(/% left/).count();
+  const published = await dialog.getByText('1 KiB in published sites').count();
+  full = true;
+  await click('Refresh usage');
+  await dialog.getByText(/still restore a saved copy/).waitFor();
+  await dialog.getByText(/too low for another reply/).waitFor();
+  await dialog.getByText(/^Plan ends /).waitFor();
+  assert.equal(await dialog.getByText(/^Renews /).count(), 0);
+  const recovery = await dialog.getByText(/still restore a saved copy/).isVisible();
+  const depleted = await dialog.getByText(/too low for another reply/).isVisible();
+  full = false;
+  unavailable = true;
+  await click('Refresh usage');
+  await dialog.getByText('Storage usage unavailable.').waitFor();
+  const independent = await dialog.getByText(/82% left/).isVisible();
+  assert.equal(await dialog.getByText(/2 KiB in Home/).count(), 0);
+  switched = true;
+  unavailable = false;
+  await click('Refresh usage');
+  await dialog.getByText(/Your plan changed/).waitFor();
+  assert.equal(await dialog.getByText(/82% left/).count(), 0);
+  assert.equal(await dialog.getByText(/2 KiB in Home/).count(), 0);
+  t.diagnostic('ACCOUNT_UI ' + JSON.stringify({
+    allowances: [homeCount, windows, published, recovery, depleted, independent],
+  }));
   assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1));
   assert.doesNotMatch(
     await page.evaluate(() =>
@@ -4045,6 +4307,174 @@ test('Home vault browser backs up and restores to a separate drive, then shows u
   await click('Sign out');
   await click('Close');
   assert.deepEqual(errors, []);
+});
+
+test('Home vault browser reviews a plan and manages billing only after an explicit owner action', async (t) => {
+  const { Readable } = require('node:stream');
+  const { homeAccount } = require(join(process.env.HOME_RUNTIME, 'home.cjs'));
+  const directory = fs.mkdtempSync(join(tmpdir(), 'home-plan-ui-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const posts = [];
+  let subscribed = false,
+    pending = false;
+  const account = homeAccount(async ({ path, method, body }) => {
+    if (method === 'POST' && path.startsWith('/billing/')) posts.push(path);
+    if (path === '/billing/checkout') {
+      assert.deepEqual(JSON.parse(body), {
+        planId: 'gardener',
+        interval: 'year',
+      });
+      pending = true;
+    }
+    if (path === '/billing/sync') {
+      subscribed = true;
+      pending = false;
+    }
+    if (path === '/home-backups/usage')
+      return Object.assign(Readable.from([]), { statusCode: 404 });
+    const data = {
+      '/inference/usage': {
+        planId: subscribed ? 'gardener' : 'free',
+        available: true,
+        eligible: subscribed,
+        windows: [],
+      },
+
+      '/auth/code': {},
+      '/auth/login': {
+        accessToken: 'private-access',
+        refreshToken: 'private-refresh',
+        expiresIn: 3600,
+      },
+      '/billing/me': {
+        provider: 'stripe',
+        status: subscribed ? 'active' : 'none',
+        plan: { id: subscribed ? 'gardener' : 'free' },
+        trialEligible: !subscribed,
+        canManage: subscribed,
+        pendingCheckout: pending,
+      },
+      '/billing/plans': {
+        provider: 'stripe',
+        instant: false,
+        trialDays: 7,
+        taxBehavior: 'exclusive',
+        plans: [
+          {
+            plan: { id: 'gardener', storageBytes: 10 * 1024 ** 3 },
+            includedCollaboration: {
+              effort: 'medium',
+              fiveHourMicrodollars: 750000,
+              thirtyDayMicrodollars: 4000000,
+            },
+            prices: [
+              {
+                amount: 7000,
+                currency: 'usd',
+                interval: 'year',
+                priceId: 'private-price',
+              },
+            ],
+          },
+        ],
+      },
+      '/billing/checkout': { url: 'https://checkout.stripe.com/c/pay/fixture' },
+      '/billing/portal': {
+        url: 'https://billing.stripe.com/p/session/fixture',
+      },
+      '/billing/sync': {},
+    }[path];
+    assert.ok(data);
+    return Object.assign(Readable.from([Buffer.from(JSON.stringify(data))]), {
+      statusCode: 200,
+    });
+  });
+  const home = await startHome(process.env.HOME_RUNTIME, directory, {
+    account,
+    personalOpenAI: true,
+  });
+  t.after(() => home.close());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const context = await browser.newContext({
+    ...interactive,
+    viewport: { width: 390, height: 750 },
+  });
+  // Never contact the payment provider. Both new tabs are served locally.
+  await context.route('**/*', (route) =>
+    new URL(route.request().url()).origin === new URL(home.url).origin
+      ? route.continue()
+      : route.fulfill({
+          contentType: 'text/plain',
+          body: 'Simulated hosted page',
+        }),
+  );
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  await page.goto(home.url.replace('#', '#account:'));
+  const dialog = page.getByRole('dialog', { name: 'Account and backups' });
+  const click = (name) =>
+    dialog.getByRole('button', { name, exact: true }).click();
+  await click('Sign in');
+  await dialog.getByLabel('Email', { exact: true }).fill('owner@example.test');
+  await click('Send code');
+  await dialog.getByLabel(/Code sent to/).fill('mock-email-code');
+  await click('Verify code');
+  await click('Plans');
+  await dialog.getByText(/7-day trial/).waitFor();
+  await dialog.getByText(/Cloud backups are unavailable/).waitFor();
+  assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1));
+  const price = /70\.00 per year/;
+  await page.evaluate(() => {
+    window.originalOpen = window.open;
+    window.open = () => null;
+  });
+  await click(price);
+  await dialog.getByText(/Allow a new tab/).waitFor();
+  assert.equal(posts.length, 0);
+  await page.evaluate(() => {
+    window.open = window.originalOpen;
+  });
+  async function openBilling(button, host) {
+    const next = context.waitForEvent('page', { timeout: 15000 });
+    await click(button);
+    const popup = await next;
+    await popup.waitForURL('https://' + host + '/**', { timeout: 15000 });
+    assert.equal(await popup.evaluate(() => window.opener), null);
+    assert.equal(await popup.evaluate(() => document.referrer), '');
+    await popup.close();
+    return new URL(popup.url()).hostname;
+  }
+  const checkout = await openBilling(price, 'checkout.stripe.com');
+  await click('Plans');
+  await dialog.getByRole('button', { name: 'Resume checkout' }).waitFor();
+  assert.equal(await dialog.getByRole('button', { name: price }).count(), 0);
+  await click('Check for changes');
+  await dialog.getByText('Current plan · Gardener').waitFor();
+  const manage = await openBilling('Manage billing', 'billing.stripe.com');
+  assert.deepEqual(posts, [
+    '/billing/checkout',
+    '/billing/sync',
+    '/billing/portal',
+  ]);
+  await click('Sign out');
+  await dialog.getByRole('button', { name: 'Sign in' }).waitFor();
+  assert.equal(await dialog.getByRole('button', { name: 'Plans' }).count(), 0);
+  assert.doesNotMatch(
+    await page.evaluate(() =>
+      JSON.stringify([
+        sessionStorage,
+        localStorage,
+        location.href,
+        document.body.innerHTML,
+      ]),
+    ),
+    /private-access|private-refresh|private-price|stripe\.com/,
+  );
+  t.diagnostic(
+    'ACCOUNT_UI ' +
+      JSON.stringify({ 'plan-actions': [checkout, manage, posts.length] }),
+  );
 });
 
 test('Files saves a verified note copy from search and cancels stale downloads', async (t) => {
@@ -4071,14 +4501,14 @@ test('Files saves a verified note copy from search and cancels stale downloads',
   const copy = button('Save a copy');
   const text =
     'First line\n🌱 A garden in 雨\n<script>throw Error()</script>\n';
-  await page.goto(home.url);
-  await button('New Crux').click();
+  await openFiles(page, home);
+  await button('New note').click();
   await page.getByLabel('Name').fill('Garden sketch.html');
   await page.getByLabel('Note').fill(text);
   await button('Save').click();
   await button('Edit note').waitFor();
 
-  await button('New Crux').click();
+  await button('New note').click();
   await page.getByLabel('Name').fill('Empty.txt');
   await button('Save').click();
   await page.getByText('Empty note').waitFor();
@@ -4160,11 +4590,56 @@ test('Files saves a verified note copy from search and cancels stale downloads',
   await page.route(explicit, (route) => route.fulfill({ status: 401 }));
   await copy.click();
   await page
-    .getByText('Open this page again from Files in Crux Garden Home.')
+    .getByText('Reopen from Files on Home.')
     .waitFor();
   assert.equal(await copy.count(), 0);
   assert.equal(await page.locator('article .note').count(), 0);
   t.diagnostic('FILES_UI ' + JSON.stringify({ 'local-copy': [downloads.length, errors.length] }));
   assert.equal(downloads.length, 2);
   assert.deepEqual(errors, []);
+});
+
+test('Atlas saves, compares and restores a note through the local Home browser', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'atlas-note-history-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const state = await home.request({ op: 'read' });
+  const note = await home.request({ op: 'create', id: state.rows[0].id, windowed: true,
+    revision: state.revision, value: { title: 'Evening', description: 'Earlier' } });
+  assert.ifError(note.error);
+  assert.ok(note.focus);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ ...interactive, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(6000);
+  await page.goto(home.url);
+  const click = name => page.getByRole('button', { name, exact: true }).first().click();
+  // Separate cold startup of the Home scene from the interaction budget,
+  // just as in the other Atlas journeys. The note must still appear in 6s.
+  await page.getByRole('button', { name: 'Atlas', exact: true }).waitFor({ timeout: 30000 });
+  await click('Evening');
+  await click('Atlas');
+  await click('Details');
+  await click('Save version');
+  await page.getByLabel('Version name').fill('Before dinner');
+  await click('Save version');
+  await page.getByRole('heading', { name: 'Before dinner', exact: true }).waitFor();
+  const latest = await home.request({ op: 'read' });
+  const refreshed = page.waitForResponse(async response => response.url().includes('/api/atlas?') &&
+    (await response.json()).revision !== latest.revision);
+  const edited = await home.request({ op: 'edit', id: note.focus,
+    revision: latest.revision, value: 'Later' });
+  assert.ifError(edited.error);
+  await refreshed;
+  await click('Compare with current');
+  await page.getByText('Earlier', { exact: true }).waitFor();
+  await page.getByText('Later', { exact: true }).waitFor();
+  page.once('dialog', dialog => dialog.dismiss());
+  await click('Restore this version');
+  page.once('dialog', dialog => dialog.accept());
+  await click('Restore this version');
+  await page.getByRole('heading', { name: 'Evening', exact: true }).waitFor();
+  const after = await home.request({ op: 'read' });
+  assert.equal(after.rows.find(row => row.id === note.focus).description, 'Earlier');
 });

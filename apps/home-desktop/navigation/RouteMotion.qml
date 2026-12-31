@@ -14,7 +14,8 @@ QtObject {
     readonly property real exitSeconds: kind===RouteMotion.Pane ? sky.chatSeconds : sky.tabFade
     readonly property int enterCurve: Easing.OutCubic
     readonly property int exitCurve: kind===RouteMotion.Pane ? enterCurve : Easing.InOutQuad
-    readonly property real progress: visibility*arrival
+    // Toggling reduced motion mid-flight must take effect immediately.
+    readonly property real progress: instant ? (presented ? 1 : 0) : visibility*arrival
     property real visibility: presented ? 1 : 0
     property real arrival: 1
     readonly property real offset: (1-progress)*sky.lift

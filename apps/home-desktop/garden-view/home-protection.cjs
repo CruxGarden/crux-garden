@@ -61,7 +61,7 @@ function protection({
     };
   }
   async function checkedDrive(selected, recovery = false) {
-    rejectUnless(selected, 'Choose a backup folder in Files first.');
+    rejectUnless(selected, 'Choose a backup folder in Library first.');
     const current = await pick(directory, selected.target).catch(
       () => undefined,
     );
@@ -289,15 +289,48 @@ function protection({
           result = undefined;
           if (schedule?.destination === 'cloud') stopDaily();
         }
+      } else if (
+        [
+          'plans',
+          'syncPlan',
+          'checkout',
+          'portal',
+          'resumeCheckout',
+          'cancelCheckout',
+        ].includes(op)
+      ) {
+        const identity = account.identity();
+        rejectUnless(
+          !running && identity,
+          'Sign in and finish any transfer first.',
+        );
+        const data = await account.billing(input);
+        rejectUnless(
+          !closed &&
+            identity === account.identity() &&
+            input.revision === revision,
+          'Account changed. Reopen Account to see plans.',
+        );
+        return { ...status(), ...data };
       } else if (op === 'usage') {
-        const [storage, aiUsage] = await Promise.allSettled([
-          account.remoteStore().list(),
+        const identity = account.identity();
+        rejectUnless(identity, 'Sign in to see usage.');
+        const [storage, aiUsage, subscription] = await Promise.allSettled([
+          account.allowance(),
           account.usage(),
+          account.subscription(),
         ]);
-        rejectUnless(input.revision === revision);
+        rejectUnless(
+          identity === account.identity() && input.revision === revision,
+          'Account changed. Reopen Account to see usage.',
+        );
         return {
           ...status(),
-          usage: { cloud: storage.value, ai: aiUsage.value },
+          usage: {
+            cloud: storage.value,
+            ai: aiUsage.value,
+            subscription: subscription.value,
+          },
         };
       } else if (op === 'list') {
         rejectUnless(!running);

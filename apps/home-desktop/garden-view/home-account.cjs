@@ -169,8 +169,227 @@ function homeAccount(send = transport, now = Date.now) {
     if (renewal) await renewal;
     return post(path, body, { ...options, session: checked(identity) });
   }
+  // Keep snapshot IDs, private site names and payment details out of Usage.
+  async function subscription(identity) {
+    const data = await call(identity, '/billing/me');
+    checked(identity);
+    requireValue(
+      typeof data?.plan?.id === 'string' && /^[a-z_]{1,48}$/.test(data.plan.id),
+    );
+    const plan = data.plan.id;
+    // Give cancellation and payment issues precedence over a period boundary.
+    // Never send customer, checkout or payment details to the browser.
+    function event(kind, at) {
+      return {
+        plan,
+        kind,
+        ...(typeof at === 'string' &&
+          Number.isFinite(Date.parse(at)) && {
+            at: new Date(at).toISOString(),
+          }),
+      };
+    }
+    if (
+      data.attention ||
+      ['past_due', 'unpaid', 'incomplete'].includes(data.status)
+    )
+      return event('attention', data.graceEndsAt);
+    if (data.pendingCheckout === true) return event('pending');
+    if (data.cancelAtPeriodEnd === true) return event('ending', data.endsAt);
+    if (data.status === 'trialing') return event('trial', data.trialEndsAt);
+    if (data.status === 'active') return event('active', data.renewsAt);
+    return event(plan === 'free' ? 'free' : 'unknown');
+  }
+  // Paid actions stay in the signed-in owner. Only return reviewed choices,
+  // never caller-specified endpoints, provider IDs or customer records.
+  async function plans(identity, sync = false) {
+    if (sync) await call(identity, '/billing/sync', {});
+    const data = await call(identity, '/billing/me');
+    checked(identity);
+    const plan = data?.plan?.id;
+    requireValue(['free', 'gardener', 'gardener_plus'].includes(plan));
+    const stripe = data.provider === 'stripe';
+    const result = {
+      plan,
+      pending: stripe && data.pendingCheckout === true,
+      manage: stripe && data.canManage === true,
+      attention: data.attention?.action === 'portal',
+      choices: [],
+    };
+    if (
+      !stripe ||
+      plan !== 'free' ||
+      data.pendingCheckout !== false ||
+      result.attention ||
+      !['none', 'incomplete_expired', 'canceled'].includes(data.status)
+    )
+      return result;
+
+    const [catalog, storage, inference] = await Promise.all([
+      call(identity, '/billing/plans'),
+      allowance(identity).catch(() => null),
+      usage(identity).catch(() => null),
+    ]);
+    checked(identity);
+    requireValue(
+      (!storage || storage.plan === plan) &&
+        (!inference || inference.plan === plan),
+      'Your plan changed. Refresh plans to see the new allowances.',
+    );
+    result.backupsAvailable = !!storage;
+    result.aiAvailable = inference?.available === true;
+    if (!result.backupsAvailable && !result.aiAvailable) return result;
+    requireValue(
+      catalog?.provider === 'stripe' &&
+        catalog.instant === false &&
+        Array.isArray(catalog.plans),
+    );
+    result.trialDays =
+      data.trialEligible === true ? count(catalog.trialDays) : 0;
+    result.tax = ['inclusive', 'exclusive'].includes(catalog.taxBehavior)
+      ? catalog.taxBehavior
+      : undefined;
+    for (const { plan, prices, includedCollaboration: ai } of catalog.plans) {
+      if (!['gardener', 'gardener_plus'].includes(plan?.id)) continue;
+      requireValue(
+        Array.isArray(prices) &&
+          ai &&
+          ['medium', 'high', 'low'].includes(ai.effort),
+      );
+      for (const { interval, amount, currency } of prices) {
+        if (
+          !['month', 'year'].includes(interval) ||
+          !Number.isSafeInteger(amount) ||
+          amount <= 0 ||
+          typeof currency !== 'string' ||
+          !/^[a-z]{3}$/i.test(currency)
+        )
+          continue;
+        const code = currency.toUpperCase();
+        // Limit the picker to prices with conventional two-decimal minor units.
+        if (
+          new Intl.NumberFormat('en', {
+            style: 'currency',
+            currency: code,
+          }).resolvedOptions().maximumFractionDigits !== 2
+        )
+          continue;
+        requireValue(
+          !result.choices.some(
+            (c) => c.planId === plan.id && c.interval === interval,
+          ),
+        );
+        result.choices.push({
+          planId: plan.id,
+          interval,
+          amount,
+          currency: code,
+          storageBytes: count(plan.storageBytes),
+          fiveHour: count(ai.fiveHourMicrodollars),
+          thirtyDay: count(ai.thirtyDayMicrodollars),
+          effort: ai.effort,
+        });
+      }
+    }
+    return result;
+  }
+
+  async function billing(input) {
+    const identity = current?.identity;
+    const session = checked(identity);
+    requireValue(!session.billingBusy, 'A plan request is in progress.');
+    session.billingBusy = true;
+    try {
+      const { op } = input;
+      if (op === 'plans' || op === 'syncPlan')
+        return { plans: await plans(identity, op === 'syncPlan') };
+      requireValue(input.confirm === true);
+      const offer = await plans(identity);
+      let path,
+        body = {};
+      if (op === 'checkout') {
+        const { planId, interval, amount, currency } = input;
+        requireValue(
+          offer.choices.some(
+            (c) =>
+              c.planId === planId &&
+              c.interval === interval &&
+              c.amount === amount &&
+              c.currency === currency &&
+              c.storageBytes === input.storageBytes &&
+              c.effort === input.effort &&
+              c.fiveHour === input.fiveHour &&
+              c.thirtyDay === input.thirtyDay &&
+              offer.backupsAvailable === input.backupsAvailable &&
+              offer.aiAvailable === input.aiAvailable,
+          ) &&
+            input.trialDays === offer.trialDays &&
+            input.tax === offer.tax,
+          'The plan changed. Refresh plans before continuing.',
+        );
+        path = '/billing/checkout';
+        body = { planId, interval };
+      } else if (op === 'resumeCheckout' && offer.pending) {
+        path = '/billing/checkout/resume';
+      } else if (op === 'cancelCheckout' && offer.pending) {
+        await call(identity, '/billing/checkout/cancel', {});
+        return { plans: await plans(identity) };
+      } else if (op === 'portal' && offer.manage) {
+        path = '/billing/portal';
+      } else throw new AccountError('Refresh plans to see available actions.');
+
+      const result = await call(identity, path, body);
+      checked(identity);
+      const origin =
+        op === 'portal'
+          ? 'https://billing.stripe.com'
+          : 'https://checkout.stripe.com';
+      const url = result?.url;
+      requireValue(
+        typeof url === 'string' &&
+          url.startsWith(origin + '/') &&
+          url.length <= 16384 &&
+          !/[\s\\]/.test(url) &&
+          new URL(url).origin === origin,
+      );
+      return { billingUrl: url };
+    } finally {
+      session.billingBusy = false;
+    }
+  }
+
+  async function allowance(identity) {
+    const data = await call(identity, '/home-backups/usage');
+    checked(identity);
+    requireValue(
+      typeof data?.planName === 'string' &&
+        data.planName.length > 0 &&
+        data.planName.length <= 64 &&
+        typeof data.planId === 'string' &&
+        /^[a-z_]{1,48}$/.test(data.planId),
+    );
+    const result = { plan: data.planId, name: data.planName };
+    for (const field of [
+      'storageBytes',
+      'usedBytes',
+      'limitBytes',
+      'hardLimitBytes',
+      'publishedBytes',
+      'transferBytes',
+      'transferLimitBytes',
+      'publishedTransferBytes',
+    ])
+      result[field] = count(data[field]);
+    requireValue(
+      result.limitBytes <= result.hardLimitBytes &&
+        result.storageBytes + result.publishedBytes <= result.usedBytes &&
+        result.publishedTransferBytes <= result.transferBytes,
+    );
+    return result;
+  }
   async function usage(identity) {
     const data = await call(identity, '/inference/usage');
+    checked(identity);
     requireValue(
       Array.isArray(data?.windows) &&
         data.windows.every((w) => w && typeof w === 'object'),
@@ -179,13 +398,18 @@ function homeAccount(send = transport, now = Date.now) {
       available: data.available === true,
       eligible: data.eligible === true,
       plan: typeof data.planId === 'string' ? data.planId.slice(0, 48) : '',
-      windows: data.windows
-        .slice(0, 2)
-        .map((w) => ({
-          hours: count(w.durationHours),
-          limit: count(w.limitMicrodollars),
-          remaining: count(w.remainingMicrodollars),
-        })),
+      ...(typeof data.nextRequest?.fits === 'boolean' && {
+        fits: data.nextRequest.fits,
+      }),
+      windows: data.windows.slice(0, 2).map((w) => ({
+        hours: count(w.durationHours),
+        limit: count(w.limitMicrodollars),
+        remaining: count(w.remainingMicrodollars),
+        ...(typeof w.nextReleaseAt === 'string' &&
+          Number.isFinite(Date.parse(w.nextReleaseAt)) && {
+            nextRelease: new Date(w.nextReleaseAt).toISOString(),
+          }),
+      })),
     };
   }
   function remoteStore(signal) {
@@ -266,6 +490,9 @@ function homeAccount(send = transport, now = Date.now) {
     email: () => current?.email,
     signOut,
     remoteStore,
+    billing,
+    subscription: () => subscription(current?.identity),
+    allowance: () => allowance(current?.identity),
     usage: () => usage(current?.identity),
     async authenticate({ op, email, code }) {
       requireValue(!current && !signingIn, 'Another sign-in is active.');

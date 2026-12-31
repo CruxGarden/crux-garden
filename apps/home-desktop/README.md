@@ -16,20 +16,71 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 | `--weather-tour` | Preview a day and a passing storm in 24 seconds. Add `--home` to keep Home visible. |
 | `--eco` or `--hd` | Cap the forest texture at 800 or 1920 pixels wide. The default is 1280. The UI stays at window resolution. |
 
+## Change the interface
+
+Open **Mood → Interface** to switch between Plasma and Classic. Classic has a still teal desktop. Start opens destinations, the taskbar hides and restores the current window, and **Start → Mood** gets you back. Plasma keeps its own light, weather and icon choices. Changing the interface leaves your projects where they are.
+
+In Plasma, the same [shapes](../../experiments/plasma-daylight/README.md#plasma-icons) identify tools in Apps and Atlas. Only Gyro has a glowing pearl. A wave inside a speech bubble marks Connect. A stack of three layers marks Library. The same shapes appear in the browser and on paired phones. Naming a folder Music keeps the folder symbol.
+
+With a [local template collection](../../tools/home-moods/README.md), choose **Mood → Templates** and open a thumbnail. Arrow keys move between destinations. Enter opens one. Choose **Mood → Interface** to go back to Plasma. The template sets up the Home launcher, artwork, type and surfaces. Deeper workspaces keep their own controls. The choice is local to this installation.
+
+The collection includes six professional designs. Office uses a sidebar. Ledger has number keys 1 through 7. Edition and Boardroom use a numbered index. Blueprint and Research use a grid. All six open the same destinations and can run without external artwork.
+
+## Find your way around Home
+
+Use the globe for **Atlas** or open the Home menu (Alt+Down) to choose a destination. The menu also follows the folders above your current item.
+
+| I want to… | Where to go |
+| --- | --- |
+| Find something anywhere in Home | Open **Atlas**. Choose **Browse privately** from the menu for a temporary, read-only visit. |
+| Create a note, organize folders, import, or recover a deleted item | Open **Library → Organize**. Use **+** to add items and **More actions → Trash** to recover them. |
+| Link to something in Home | In **New note** or **Edit note**, choose **Add link**. Enter a name or paste an Atlas address, choose **Find**, select the result and save the note. |
+| See the current folder or item in context | Choose **Graph** in Library. **Browse** returns to the same folder. **Meta** shows details. |
+| Use a tool | Open **Apps**. **Migrate** imports into Library. **Connect** opens family visits on supported devices. Media tools show matching items from Library. |
+| Ask for help or review a proposed change | Choose **Gyro**. Control file access in **Library → More actions → Gyro in Library**. |
+| Change the lighting, weather, icon finish or garden sound | Choose **Mood**, or press Shift+M. |
+| Customize Home or manage the device | Choose **Settings**. Device tools vary by platform. |
+
+**Library** opens in Atlas. Browse shows the contents of a folder. Choose Graph to explore the connections around it or Meta for details. Open a file from Browse to inspect it, then choose **Open** to use it. In a writable folder, choose **Organize** to add, move or recover items. Back returns to Atlas. The same Library holds your existing files. The browser and paired phones may still call this area Files.
+
+A note shows each link with an icon and the current name of the destination. If two items have the same name, check the folder beside each result. Select the link to visit it and use **Back** to return. To remove a link, edit the note, choose the **×** beside the name and save. The destination stays in place.
+
+Links work within this Home and grant no extra access. A link added through **Add link** follows a renamed or moved item. A link to a saved version stays on that version. A destination in Trash shows as **Unavailable link** until restored.
+
+Choose **Settings → Navigation → Nerd Mode** for URLs in place of names. Choose **Easy Mode** to return to names. The default is Easy Mode.
+
+### Use a saved note on another screen
+
+In the local browser, open the note in **Atlas → Meta**. Choose **Save version**, give it a name and save. Open any saved version and choose **Compare with current**. **View current** returns without changing anything. **Restore this version** asks before replacing the note. If someone else edited it while you were reading, reopen it and compare again.
+
+To do this on a paired phone, first open **Devices** in the local browser. Choose the phone, then **Share note versions → Allow note versions**. This shares earlier text for every visible note, including text you removed. A read-only phone can compare. A phone with edit access can also save and restore. **Stop sharing note versions** blocks further requests. It cannot take back anything already seen or copied.
+
+From a linked Calendar, Smart Home or Connect location, choose the action in Atlas to open the tool. The usual permissions still apply. Closing the tool leaves the location selected.
+
+### Make a small app in the local browser
+
+On a personal Home, choose **Atlas → Apps → New app**. Name it and try the sample counter in the preview. Each line beginning with `#` starts a page. Use `=` for a counter, `[ ]` for a task, and `>` followed by another page’s name for a button that opens it. Other lines are plain text.
+
+Choose **Save in Library**, then **Add to Apps**. You can **Run app** from either location. **Edit app** updates the same Library item. **Remove from Apps** removes the shortcut and keeps the project in Library. A copy received from another person through Connect cannot be added to Apps this way.
+
 ## Get started
 
 A fresh Home offers a short guide after its first local page loads. Press **F1** or use **Settings → Get started** to return. Use the arrow keys and Enter, or a remote and Select. Back dismisses the guide.
 
 - **Explore Home** leaves you in the workspace. The globe opens Atlas.
 - **Import files** opens Migrate for review. Keep the originals backed up. For Google Takeout, extract all parts and choose the Drive or Google Photos folder that matches the source. Home warns about archives that would be imported as files and rejects an obvious whole package for a single service.
-- **Open Files** lets you create a note or folder offline. Anyone using this profile can see its files and saved chats.
+- **Open Library** lets you create a note or folder offline. Anyone using this profile can see its files and saved chats.
 - **Visit family** on Crux Garden OS opens the TV call menu. Opening the menu leaves connections off on a new TV. Choose **Call directly** for [a visit or return call](#direct-visit-between-homes). [Connect TVs](#pair-with-the-remote) is a separate, optional service for saved contacts on approved networks.
 - **Meet Gyro** opens the conversation when AI is available. Choose a provider in Connect AI. Ask “Can you only navigate?” to check the local Files permissions. Try “Gyro, open my note Iris” with a note of your own. Review proposed changes before accepting.
 - On the device, **Wi-Fi** opens network setup. **Bluetooth** opens [gamepad pairing](../../os/poc/README.md#pair-a-controller). **Play demo** uses sample content and is hidden when motion is paused or reduced.
 
 ## Visit family
 
-In the personal desktop preview choose **Apps → Visit family**. This opens the local browser unless you’ve [sent one request to the Home app](#use-the-home-app-for-a-visit-request). In an already open Home browser choose **Visit**. Start with two Homes on the same network.
+For help with impersonation or suspicious requests, see [Who runs a Garden?](../../docs/projects/home/trust.md). In a personal Connect visit, **Visit safety** can turn off Builder while keeping chat and calls available. During expanded editing, **Leave visit** stays beside the contact or guest label. The saved label identifies a device. Check who is using it separately.
+
+When you pick a file on your device, review the name, size and recipient. **Offer 1 file** shares the details with that person. They still decide whether to accept. Cancel or remove the file to keep those details private.
+
+In the personal desktop preview choose **Apps → Connect**. This opens the local browser unless you’ve [sent one request to the Home app](#use-the-home-app-for-a-visit-request). In an already open Home browser choose **Visit**. Start with two Homes on the same network.
 
 1. Choose **Create invitation**. Share only that code privately with the other person. Never send the address from the browser bar. Codes can include network addresses.
 2. The other person pastes the invitation and chooses **Join visit**. They send back **Your reply**. Paste it and choose **Connect**. Both screens count down from the original invitation. Line breaks added by a messaging app are fine.
@@ -41,7 +92,7 @@ In the personal desktop preview choose **Apps → Visit family**. This opens the
 
 To share something already in your Library, use **Choose from Files** during the visit. Open folders or search by name or tag. Choose one imported file, check its folder, name and size, then choose **Offer file**. You can also [select several originals](#send-several-files). The other person sees the name and size and can accept a copy. Your folder stays private. If Files changed, choose the file again. For a file elsewhere on your computer, use the regular file chooser.
 
-To keep an incoming file on your Home, open a writable folder in **Files** before starting **Visit**. Choose **Accept file**, then **Save to Files**. Home checks that the folder is still available. Check the name and folder and choose **Save file**. If you’re unsure whether it saved, check Files before importing another copy. Anyone with access to that folder may see the copy. For a browser download instead, choose **Download file**. If the other person disconnects, a completed file stays available until you dismiss it, start over or close the visit. A partial transfer needs a new offer.
+To keep an incoming file on your Home, open a writable folder in **Library** before starting **Visit**. Choose **Accept file**, then **Save to Files**. Home checks that the folder is still available. Check the name and folder and choose **Save file**. If you’re unsure whether it saved, check Files before importing another copy. Anyone with access to that folder may see the copy. For a browser download instead, choose **Download file**. If the other person disconnects, a completed file stays available until you dismiss it, start over or close the visit. A partial transfer needs a new offer.
 
 If another file arrives while you’re saving the first, you can see its name and size. Save or download the first, choose **Dismiss**, then choose **Accept file** for the next one. You can decline the next offer at any time. Each file needs its own approval.
 
@@ -59,7 +110,7 @@ Check the file name and size each time you accept a file. If someone cancels an 
 
 If a saved TV calls during your visit, finish the current call first. When you return, Home shows a missed call without naming the caller. If the other TV is still ringing, choose **Answer** or **Decline**. Home never calls back automatically.
 
-On both TVs, choose **Apps → Visit family → Call directly → Open TV calls**. This works even with saved TV connections turned off. You can also choose **Call directly** after checking the connection. You don't need an introduction service, setup files or a phone.
+On both TVs, choose **Apps → Connect → Call directly → Open TV calls**. This works even with saved TV connections turned off. You can also choose **Call directly** after checking the connection. You don't need an introduction service, setup files or a phone.
 
 1. Choose **Host a visit** on one TV. On the other choose **Join a visit** and enter the seven digits within five minutes.
 2. Compare the next eight digits on both TVs. If they match, confirm on each screen. If they differ, cancel.
@@ -79,7 +130,7 @@ If the short code doesn't work across your network, try **Network details** and 
 
 #### Return call without a service
 
-1. Open **Apps → Visit family → Call directly → Open TV calls → Direct visit**. Choose a TV if several are saved. Use **Rename TV** to give it a name with the remote.
+1. Open **Apps → Connect → Call directly → Open TV calls → Direct visit**. Choose a TV if several are saved. Use **Rename TV** to give it a name with the remote.
 2. On the receiving TV, choose **Allow ringing** and confirm. Return Home. On the calling TV, choose **Connect to saved TV**. The receiver can **Decline** or **Open visit**. Opening a visit leaves both devices off.
 3. Choose **Video call** or **Audio call**. The other person answers or declines. Each person chooses microphone and camera permissions again.
 
@@ -87,9 +138,13 @@ If the short code doesn't work across your network, try **Network details** and 
 
 **Manage contacts.** Each Home profile remembers up to 16 direct TVs. Repeat the invitation and number check for each one. Use **Host directly** or **Enter direct code**, or choose **Add another TV** from the list. With all 16 slots full, choose **Visit once** to connect without replacing a saved TV. Press Back to cancel a name change, forget request or ringing approval. New contacts start silent. **Silence ringing** keeps the contact. **Forget saved TV → Forget TV** removes it here. If an address changes, forget the contact on both TVs and use a new invitation.
 
-**When it rings.** Home must be running, in front, and available for a prompt. The idle scene can wake. Other calls, games, private prompts and some open panels can block a ring. Only the first verified request can appear. If it goes unanswered, try again. Direct visits need reachable network addresses. They never turn on a relay automatically.
+**When it rings.** Leave Home running. A saved TV with ringing enabled can wake the idle scene. If you’re in another panel, a notice says a call is coming in without naming the caller. Use **Back** to finish what you’re doing and return Home to review the call. Private screens can delay the notice. The caller may hang up or the invitation may expire in the meantime.
 
-This path uses neither a directory nor a relay. Both TVs need compatible public addresses and a working route between them. Many home networks block this. Try hosting from the other TV. No automatic switch to a service occurs. To try the optional assisted route, return Home and review **Connect TVs** together. That service must already be available.
+On Crux Garden OS, a game or player launched by Home with **Guide** support can stay open while Home comes forward for the call. Review the invitation with your remote. After declining or ending the call, return to Home and press **Guide** to resume the app. If Guide is unavailable, quit the app to return. Calls never answer themselves or enable your microphone or camera. Only one visit can open at a time. Direct visits need reachable network addresses. They never turn on a relay automatically.
+
+**If the direct connection fails.** Choose **Try direct again** on the TV that couldn’t connect. If the other TV is still waiting, choose **Stop and retry** there. Swap who hosts and use a fresh code. The old invitation closes. No service or relay is contacted.
+
+**If neither TV can host.** Choose **Assisted setup** (or **Stop and review options** while waiting), then **Review in Home** on each TV. A first visit shows **Connect TVs** for approval. If already enabled, choose your saved TV or **Pair a TV**. Direct contacts stay separate. With a family service already configured, **Review other routes** shows its name and available choices. Both people must agree to relay use. The optional service must be available.
 
 The first code is 18 digits for IPv4 or 48 for IPv6. Without mutual saving, returning after leaving requires another invitation.
 
@@ -113,7 +168,7 @@ For a group call, follow [Meet on three TVs](#meet-on-three-tvs).
 
 This two-TV preview needs the [operator service](../../os/poc/visit/README.md#tv-introductions) running. The operator sets it up once. Nobody at home needs a server address, a USB file or a keyboard. You still need a private way to share a short code and check that you are talking to the right person.
 
-1. On each TV, open **Apps → Visit family → Connect TVs**. Review the service and choose **Enable and continue**. If already enabled, choose **Pair a TV**.
+1. On each TV, open **Apps → Connect → Connect TVs**. Review the service and choose **Enable and continue**. If already enabled, choose **Pair a TV**.
 2. Choose **Create invitation** on one TV. Share the eight digits privately. On the other TV choose **Enter code**, use the arrows and OK and choose **Continue** within five minutes.
 3. Compare the second set of eight digits on both screens. Cancel if they differ or if you cannot verify the other household. If they match, each side chooses **Digits match**, a local name and picture, then **Save TV**.
 4. Choose the saved TV and **Call**. The other person selects **Answer** or **Decline**. Both start with the microphone and camera off. Each person can turn on either one, mute, stop video and hang up using the remote.
@@ -139,13 +194,13 @@ Incoming calls work while Home runs and can show the invitation. **Stop incoming
 
 Choose **Advanced** in Visit family for local codes, computer links, existing family profiles and three-TV groups. The following paths start from that menu.
 
-Use **Apps → Visit family → Advanced → Call setup** to check the private pair, group number and any relay passes with your remote. Choose **Setup guide** for [USB instructions](../../os/poc/visit/README.md#set-up-a-tv-from-usb) or **Check again** after a change. This reads local settings without contacting another home. If you are waiting for an invitation, choose **Stop waiting** first. Back returns to the menu without starting a call.
+Use **Apps → Connect → Advanced → Call setup** to check the private pair, group number and any relay passes with your remote. Choose **Setup guide** for [USB instructions](../../os/poc/visit/README.md#set-up-a-tv-from-usb) or **Check again** after a change. This reads local settings without contacting another home. If you are waiting for an invitation, choose **Stop waiting** first. Back returns to the menu without starting a call.
 
 On a Crux Garden OS build with **Call from TV**, use the arrows and OK on each TV. Leave **Link to computer** for visits that use your saved personal contacts or groups.
 
 If your TV also has a [three-TV setup](#meet-on-three-tvs), Home starts on **Private call**. Stay here for a visit with one other TV. **Switch to three TVs** changes who you can call or wait for. You can switch back before you start. If you are already waiting, choose **Stop waiting** first. Anyone near either screen can still see and hear a private call.
 
-1. On both TVs open **Apps → Visit family → Advanced → Call from TV**. On the same network choose **Host a visit** on one TV and **Join a visit** on the other. Enter the seven digits within five minutes. If the short code cannot reach the other TV on a larger subnet, use **Network details** and **Use address instead**.
+1. On both TVs open **Apps → Connect → Advanced → Call from TV**. On the same network choose **Host a visit** on one TV and **Join a visit** on the other. Enter the seven digits within five minutes. If the short code cannot reach the other TV on a larger subnet, use **Network details** and **Use address instead**.
 2. For different homes, try [Direct visit](#direct-visit-between-homes) first. If it’s blocked, **Assisted setup** explains how both homes can opt in to introductions. If you already configured a family service, choose **Another home** to use it. Choose the same route on both TVs. Choose **Invite the other TV** on one and **Wait for invitation** on the other within 45 seconds.
 3. Check both screens before you continue.
    - **Paired TV verified** means the other TV has the matching [owner-installed setup file](../../os/poc/visit/README.md#pair-two-tvs). Anyone there can answer. If you expect this visit, choose **Continue visit** on both TVs. No phone call is needed.
@@ -171,7 +226,7 @@ During a brief interruption, the TVs turn off their microphones and cameras as t
 
 **To save a group for repeat calls**
 
-1. On each TV open **Apps → Visit family**. If connections are off, choose **Connect TVs → Enable and continue**. Select **Meet on three TVs**.
+1. On each TV open **Apps → Connect**. If connections are off, choose **Connect TVs → Enable and continue**. Select **Meet on three TVs**.
 2. One person chooses **Set up repeat calls → Create setup code**. Share the eight digits privately with the other two households. They choose **Enter group code** within five minutes.
 3. Compare the second set of digits with both households over a trusted channel. If all three screens agree, each person chooses **All match · save group**. Cancel if anything differs. This step saves the group without starting a call.
 4. Look for **Family group (3 TVs)** in Visit family. Each household can give the group its own name under **Edit name or portrait**. Open it to see your TV number. Any member can choose **Ring both TVs**.
@@ -182,7 +237,7 @@ All three TVs must be present to start. If someone declines after another person
 
 **For one call without saving contacts**
 
-1. Open **Apps → Visit family**. If connections are off, choose **Connect TVs → Enable and continue**. Choose **Meet on three TVs**.
+1. Open **Apps → Connect**. If connections are off, choose **Connect TVs → Enable and continue**. Choose **Meet on three TVs**.
 2. One household chooses **Create group code** and shares the eight digits privately with the other two. Both choose **Enter group code** within five minutes.
 3. Compare the **second** eight digits with both households using a trusted channel. Choose **All three match** only if every screen agrees. Otherwise cancel.
 4. On each TV choose the same connection and select **Start together**. Try **Direct** first. If needed, create a new code and all choose **Address lookup** to help the TVs find each other. Calls still travel directly. Anyone leaving ends the visit. Make a fresh code for another visit.
@@ -193,7 +248,7 @@ The operator must provide a relay. It forwards encrypted traffic and sees addres
 
 **For an independently operated family server**, use the advanced setup below. This path requires [one setup file per TV](../../os/poc/visit/README.md#prepare-three-tvs). All three households take part. Agree on a connection first. Direct is selected each time.
 
-On each TV, open **Apps → Visit family → Switch to three TVs**. Check the TV number. This only chooses who to call. It leaves the microphone and camera off.
+On each TV, open **Apps → Connect → Switch to three TVs**. Check the TV number. This only chooses who to call. It leaves the microphone and camera off.
 
 **To ring the other two TVs**
 
@@ -234,7 +289,7 @@ For saved direct contacts, use [Allow ringing](#return-call-without-a-service). 
 
 After [family setup](../../os/poc/visit/README.md#another-home), agree on a route. Try **Direct** first. If the TVs cannot connect, **Address lookup** can help them find each other across two routers. The lookup server learns your public address. Audio and video still travel directly between TVs. If your networks block that connection, both viewers can choose **Family relay** with their own relay passes.
 
-| Route | Receiving TV under **Apps → Visit family** | Calling TV under **Apps → Visit family → Call from TV → Another home** |
+| Route | Receiving TV under **Apps → Connect** | Calling TV under **Apps → Connect → Call from TV → Another home** |
 | --- | --- | --- |
 | Direct | Wait for a call | Direct → Ring at Home |
 | Address lookup | Wait with lookup | Address lookup → Ring at Home |
@@ -302,7 +357,7 @@ Choose **Visit** beside one person to prepare a private visit. You still decide 
 Use a Crux Garden OS TV on the same private network as your computer. Each household still needs a computer. The TV shows a request, without the group name, contact list, aliases or chat.
 
 1. On your computer, open **Visit → Groups** and choose **Visit from TV** under the group you want. Select **Use a Crux Garden TV**.
-2. Choose your computer’s local address. On the TV, open **Apps → Visit family**, choose **Link to computer** if offered, enter the address, then type the TV’s eight digits on the computer. Choose **Allow this TV once**. You can also [use a recent TV](#use-a-recent-tv-once).
+2. Choose your computer’s local address. On the TV, open **Apps → Connect**, choose **Link to computer** if offered, enter the address, then type the TV’s eight digits on the computer. Choose **Allow this TV once**. You can also [use a recent TV](#use-a-recent-tv-once).
 3. On the TV choose **Ask to visit** within a minute. This asks the person at the computer. Nobody outside your household has been contacted.
 4. On the computer check the group name. To use this TV again in direct chat, select **Keep this TV linked through group review**. Choose **Review requested group**, then [review the names](#review-a-group-together) and [enter chat](#chat-as-a-group) together.
 5. If you kept the link, you have two minutes from opening review to choose **Allow linked TV group request** in direct chat. On the TV, [request audio or video](#request-a-direct-group-call-from-the-tv). Approve the call on the computer.
@@ -352,7 +407,7 @@ Use the personal browser on each Home. Start with three people on the same netwo
 
 In a personal Home browser, open a visit. In a group chat, [choose the person first](#share-privately-during-group-chat).
 
-- **From your Library** — Open **Choose from Files → Select several**. Pick files across folders or searches. Select a file again to remove it. Choose **Review** with the file count.
+- **From your Library** — Open **Choose from Library → Select several**. Pick files across folders or searches. Select a file again to remove it. Choose **Review** with the file count.
 - **From your computer** — Choose **Send file** and select several photos, videos or documents in the file picker.
 
 1. Review the list. Choose **Remove** beside anything you want to leave out. Only you see the list.
@@ -573,7 +628,7 @@ If the service goes away before the group agrees, Home stops the call. If chat s
 Use this when the TV runs Crux Garden OS on the same private network. Sound and video start on your computer. For group pictures on an extended display, use the [connected TV window](#group-calls-on-a-connected-tv).
 
 1. In group chat on your computer, choose **Set up TV before call**. If you’re already connected to a call, choose **Use a Crux Garden TV**. Select your local address and keep the page visible.
-2. On the TV, open **Apps → Visit family**, choose **Link to computer** if offered and enter that address. Type the TV’s eight digits on your computer. If both screens remember each other, use **Use recent TV** and **Use recent computer** instead. You have two minutes to finish setup.
+2. On the TV, open **Apps → Connect**, choose **Link to computer** if offered and enter that address. Type the TV’s eight digits on your computer. If both screens remember each other, use **Use recent TV** and **Use recent computer** instead. You have two minutes to finish setup.
 3. Start or join the call on your computer, or [ask from the TV](#request-a-direct-group-call-from-the-tv). Once everyone connects, choose **Allow this TV once** for a new setup or **Allow linked TV controls** if you kept the link. Declining or ending the call clears setup.
 4. On the TV, choose **Mute my mic** or **Turn my camera off**. Wait for confirmation. Only your household changes. You can unmute on your computer. A stopped camera stays off for this call.
 5. Press **Back** or choose **Disconnect TV** to keep talking on your computer. Each new call needs approval again.
@@ -694,7 +749,7 @@ On a personal computer with Home running, you can use the remote to ring someone
 
 1. To call, choose **Use another screen → Use Home app**. To receive, choose **Allow one request → Visit on a TV → Use Home app** before the other person rings.
 2. Leave the browser open. You don’t need a TV link. If you already made one, choosing **Use Home app** replaces the unused link.
-3. In the desktop app open **Apps → Visit family**. Use the arrows to choose an action and press OK.
+3. In the desktop app open **Apps → Connect**. Use the arrows to choose an action and press OK.
    - To call, choose **Ring now** within a minute. Back cancels while you wait for a reply.
    - To receive, choose **Decline visit** or **Ask owner**. Back hides the panel and leaves the decision with the owner.
 4. Return to the private browser to accept, compare numbers and choose whether to share your microphone or camera. **Stop using Home app** revokes the remote while you wait.
@@ -706,7 +761,7 @@ Home shows the request without names or messages. The remote loses access when t
 Once you and a saved person have verified your visit, you can use a remote or the arrow keys to choose a call on your personal computer. Sound and video stay in the browser.
 
 1. In your private browser, choose **Call from Home → Allow one call request**.
-2. In **Apps → Visit family**, choose **Request audio** or **Request video**. Press **Back** to withdraw.
+2. In **Apps → Connect**, choose **Request audio** or **Request video**. Press **Back** to withdraw.
 3. Check the choice in your browser and select **Start audio call** or **Start video call** within one minute. Only then will the other person receive an invitation.
 
 When someone calls you, choose **Review in Home → Allow Home to review** in the browser. The app can then decline this invitation or ask you to answer. To keep both cameras off when someone requests video, choose **Request audio** if offered and **Approve audio answer** in your browser. **Back** closes the controls and leaves you free to answer in the browser.
@@ -716,7 +771,7 @@ When someone calls you, choose **Review in Home → Allow Home to review** in th
 For a one-to-one call with a saved person on a personal computer, keep the call open in the browser. Sound and video stay there. Use a [connected TV window](#show-a-call-on-a-connected-tv) to see the picture on an extended display.
 
 1. After the call connects, choose **Home app controls → Allow Home controls** in your browser. If you’re in Focus call, choose **Show visit** first.
-2. In the desktop app, open **Apps → Visit family**. Use the arrows and OK to **Mute**, **Switch to audio** if available, or **End call**. Switching to audio stops both cameras for this call. Only the private browser can unmute you.
+2. In the desktop app, open **Apps → Connect**. Use the arrows and OK to **Mute**, **Switch to audio** if available, or **End call**. Switching to audio stops both cameras for this call. Only the private browser can unmute you.
 3. **Back** and **Close controls** leave the call running. You can also choose **Disconnect Home controls** in your browser. If the remote loses contact, check the browser to see whether the call is still active.
 
 If the request changes while you’re pressing a button, release it and choose again. This keeps a click intended for an earlier visit from affecting the next one. You can press **Back** as soon as the panel starts opening.
@@ -732,7 +787,7 @@ Give permission again for each call.
    - After verifying the visit privately, open **Call from Home** or **Review in Home**.
    - During a call, open **Home app controls**.
 2. To [keep the TV linked after ringing](#keep-the-tv-linked-after-ringing), first check **Keep TV linked for this visit**. Select **Use a Crux Garden TV**. Choose the computer’s address on your home network. Keep the page visible. The countdown on the computer includes the time you spend entering the address.
-3. On the TV open **Apps → Visit family**. If **Start with** matches the start of the address on the computer, choose it and enter the rest. Otherwise type the whole address, including the colon and port. Check that the numbers match and choose **Connect**.
+3. On the TV open **Apps → Connect**. If **Start with** matches the start of the address on the computer, choose it and enter the rest. Otherwise type the whole address, including the colon and port. Check that the numbers match and choose **Connect**.
 4. Enter the eight digits shown **on your own TV** into the computer and choose **Allow this TV once**. Cancel if your TV shows no digits. A wrong number or the end of the countdown stops setup. Seeing the digits does not reset the clock.
 5. Use the TV remote. You can ring or decline, ask the owner to answer, request audio or video, or control a live call. By default the link ends after this step. The private owner still accepts visits, checks the other person’s numbers, approves each call and controls unmuting.
 
@@ -747,7 +802,7 @@ If you expect another call soon, you can skip entering the address and pairing d
 1. During the [first link](#link-a-crux-garden-tv-on-your-network), enter the address on the TV and choose **Connect and remember for 30 minutes**. If a computer is already saved, first choose **Enter an address**, then **Connect and replace recent computer**.
 2. On the computer, enter the eight digits from your TV and choose **Remember TV for one return**. This approves the current link too. Keep Home running on both devices.
 3. Next time, start on the computer. Choose **Use a Crux Garden TV → Use recent TV** and keep that page visible. You have up to two minutes to approve. Near the end of the 30 minutes the timer shows only the time left.
-4. Within two minutes, on the TV choose **Apps → Visit family → Use recent computer**. On the computer, choose **Allow this TV once** only if you just requested the link. Approve playback and check fresh numbers for any microphone or camera you choose to use.
+4. Within two minutes, on the TV choose **Apps → Connect → Use recent computer**. On the computer, choose **Allow this TV once** only if you just requested the link. Approve playback and check fresh numbers for any microphone or camera you choose to use.
 
 An attempt uses the shortcut even if setup fails. To connect a guest without replacing the shortcut, choose **Enter an address** and then **Connect**. If the network changes, either service restarts or time runs out, use the ordinary address and digits again. **Forget TV** on the computer or **Forget on this TV** clears that device’s shortcut. The other screen may still show its option, but it cannot reconnect with it.
 
@@ -824,7 +879,7 @@ For a TV running a **different browser profile on this same computer**, you can 
 
 ### Check a connection
 
-Open **Apps → Visit family → Connection health** on a personal Home. In the local browser choose **Visit → Connection health**.
+Open **Apps → Connect → Connection health** on a personal Home. In the local browser choose **Visit → Connection health**.
 
 - **Check this device** sends test data between two connections in this browser. It uses no outside server, files, microphone or camera. It cannot check another household.
 - **Direct only for this visit** skips even a remembered relay. Choose it on both Homes. On the same local network, leave the address helper blank and exchange codes privately. An internet connection is unnecessary if the devices can communicate locally and you can exchange the codes offline. Guest Wi-Fi may isolate devices.
@@ -894,6 +949,8 @@ On iPhone, use **+** or **−** for one step. For a larger change, choose **Ente
 
 ## Gyro timers and voice
 
+From **Atlas → Home → Gyro → Meta** in the Home browser or a paired phone, choose **Ask about a timer** or **Ask about Smart Home**. The request opens in Calendar or Smart Home. Type or choose **Speak**, review the action and confirm. Opening a link leaves the microphone off. Each panel still needs its own access. Personal Gyro conversations stay on the host.
+
 In **Message Gyro**, send “Gyro, set a one-hour timer” and confirm **Start timer · 1 hour**. In the local browser, open **Calendar → Ask Gyro to set a timer**, enter the request, choose **Review** and confirm. Use a single whole number of seconds, minutes or hours, from one second to 24 hours. This works with AI off.
 
 Home saves the deadline when you confirm. Retrying the same confirmation after a delay keeps the original timer. To set a different duration, start a new timer. Check the countdown or stop it in [Calendar](#calendar). By default, keep Home running and the computer awake for alerts. Reopening it restores the countdown or shows the missed reminder.
@@ -946,15 +1003,15 @@ Use **Apps → Calendar → New** or **Calendar → New reminder, task or event*
 
 ## One Home installation
 
-The upper left shows where you are. **Library › Observatory** becomes **Observatory › First light** when you open that note. Select the left name to go up one level. Select the frosted name or press **Alt+Down** to jump to Home, Library, Apps or a Garden higher in the path. Back and Forward retrace visits independently of the current path. If your mouse has Back and Forward buttons, use them to follow the same history as the keyboard. Back closes an open Files filter first. During the idle animation the first press only wakes Home. Modified clicks and presses while dragging keep their usual behavior.
+The upper left shows where you are. **Library › Observatory** becomes **Observatory › First light** when you open that note. Select the left name to go up one level. Select the frosted name or press **Alt+Down** to jump to Home, Library, Apps or a folder higher in the path. Back and Forward retrace visits independently of the current path. If your mouse has Back and Forward buttons, use them to follow the same history as the keyboard. Back closes an open Files filter first. During the idle animation the first press only wakes Home. Modified clicks and presses while dragging keep their usual behavior.
 
-Select the **globe** beside the current path or press **B** to open **Atlas** from Home, Library or Apps. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations.
+You start at Home. Atlas is how you navigate. Select the **globe** beside the path or press **B** to see your current location in the graph. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations.
 
 Inside Atlas, use **‹** and **›** to retrace a branch or search. Back and Forward remember the focused result, its position in the sidebar and your graph view while Atlas stays open. If the result has moved to a different page, Atlas looks for its ID in the current results. If the result is gone, Atlas tries the next and then the previous neighbor recorded on that page. Closing Atlas ends this trail. The [desktop navigation plan](../../ROADMAP.md#atlas-navigation-mvp) tracks returns across Files and other screens.
 
 ### Private Atlas
 
-Open the current location menu at the top left and choose **Private Atlas**. Start from Home, search, follow connections and compare two panes. **Inspect** shows Meta. **Show on graph** locates the item without leaving the private view.
+Open the current location menu at the top left and choose **Browse privately**. Start from Home, search, follow connections and compare two panes. **Inspect** shows Meta. **Show on graph** locates the item without leaving the private view.
 
 Choose **End private** in either pane to close both. Your previous Home screen and its Back and Forward entries remain in place. Private visits, typed searches and previews stay out of those entries. Use ordinary Atlas to save, edit, copy an address, open a destination or show it in Files.
 
@@ -978,14 +1035,142 @@ A collection or folder shows its item count and the first five entries. Apps hav
 
 Meta shows a thumbnail and the source pixel dimensions for supported small PNG and JPEG files. The [owner](garden-view/atlas-image.cjs) checks the file structure before sending an image to Qt. A thumbnail requires an original within 128 KiB, 4,096 pixels per side and 4,194,304 pixels total. For larger PNG and JPEG files, **Pixels** shows the dimensions declared in a verified header within the first 16 KiB. Long JPEG metadata can put the frame outside that range. Other file details remain available. The original stays unchanged. A single step starts on the next tick. Scrolling rapidly lets the last selection settle before another image is requested.
 
+### Tools on a paired phone
+
+#### Talk to Gyro
+
+On a personal Home, connect a model in Gyro. In the Home browser, go to **Devices → Share Gyro** for the intended phone. Read the warning before allowing access. Someone using that phone can read and continue **all personal Gyro conversations** and use your connected model, including paid cloud requests. The phone never needs your provider key. Only share with someone you trust. **Turn off Gyro** ends the grant.
+
+In the Home browser or on the approved phone, open **Atlas → Home → Gyro → Talk to Gyro**. **History** lists saved conversations even when the model has disconnected, as long as AI access is enabled. Choose a conversation or **New chat**. **Send** asks the active model. For a cloud model, review sharing the message and recent history before each send. If Home switched models, reopen Gyro. If a response was interrupted, check History before sending again.
+
+With the message box empty, choose **Save reply as note** to review the latest answer. **Confirm change** creates a note called **Gyro reply** in Library. Anyone who can read that Library can read the note. The question and chat title stay in Gyro. Choose **Open in Atlas** after saving to go straight to that note, even if an earlier reply has the same name. You can rename it in Library. Replies must fit the 12,000 character note limit. This uses the same permissions as other changes in **Files & navigation**.
+
+Choose **Files & navigation** for direct instructions. Try “Open Library”, “Create a note called Picnic: Bring apples.” or “Show Picnic in Atlas”. Review and confirm changes on the same device within a minute. Library changes need the owner's file permissions and a phone paired with **Organize**. File commands are interpreted on Home. Replies from a model cannot authorize a change. If the connection drops during confirmation, check Library before trying again.
+
+#### Search Wikipedia
+
+With an indexed Wikipedia edition running in Kiwix Serve on Home, use **Offline Wikipedia** under Gyro or Books. Choose **Share Wikipedia** in Devices to enable this separately for a phone. Enter a search, choose an edition if needed, and select an article for a text view. Use **Next page** and **Previous page** to read a long article. **Back to results** keeps the search. If a page fails to load, try again from the same page. If Home replaces the edition, the old article and results disappear. Check the search text and choose **Search** again. A sharing refusal clears the search too. Home checks sharing on every page.
+
+#### Import and find favorites
+
+For an editing phone, choose **Devices → Enable imports → Allow imports** on Home. Choose a writable Library folder on the phone, select **Import files** and pick files with known sizes. Imports copy to Home. Keep the app open until the transfer finishes. One batch accepts up to 500 files and 4 GiB. Use smaller batches for long filenames. If a file changes size, select the files again. Review the destination before retrying an interrupted import.
+
+Choose **Favorite** on an editable Library item to mark it across clients. Open **Favorites** to browse the same items in Library or Atlas. **Unfavorite** removes the mark and keeps the item.
+
+#### Visit and build together
+
+Two compatible phones can paste a direct or local invitation, connect and agree to work together in Builder. Blocking Builder leaves the call and messages open. On a phone, choose **Keep messages** or **Keep draft**, review the copy, name it, then choose **Save on this device**. Open **Saved visits** on that device to read or delete it. Copies stay on this device. Anyone using the app there can see them. Each device can keep 50 copies. The review shows up to 200 recent messages within the 48,000-byte limit. Your sent messages appear in saved copies only after delivery is confirmed. If the other device cannot send receipts, you can still keep received messages. Use a separate copy for a draft.
+
+In the personal Home browser, review a Library copy before saving it. If the other person leaves while you are naming the copy or waiting for a save, the chosen version stays in this visit. For **Save unconfirmed**, check your Library before retrying. **Keep the last Builder draft** lets you review later changes separately. Closing the visit discards any unsaved review.
+
+To continue in another visit, choose **Build together → Saved drafts**. Select a copy, check the draft and the recipient, then choose **Send invitation**. The other person sees the project type first. The draft is shared when they join. Your saved copy stays unchanged. To keep the next revision, save a new copy.
+
+If the other person leaves or the connection drops while you’re reviewing a draft, your chosen version and private copy name stay on screen. Save or cancel that review first. Then open **Last shared draft** to check any later edits before closing. Copy any **Unsent draft** you want to keep. **Delivery unknown** means the other person might have received the message. Neither kind of message goes into a saved conversation. Closing the visit clears unsaved work.
+
+Keep Home open on the phone to receive a saved direct call. Android also offers a short notification-backed wait. Do not rely on ringing with the app closed or the phone locked.
+
+#### Use Builder
+
+From **Apps**, open **Migrate** and choose **Browse Library** to find files already imported by Home. In **Builder**, choose **Browse Apps** to run a saved app added to Apps. Installed games run on the Home computer.
+
+To make an app on an iPhone or Android phone, pair it with a personal Home with editing enabled. In the Home browser, go to **Devices**, find the phone and choose **Share Builder → Allow Builder**. This lets anyone using that phone create and edit personal app projects and manage their Apps shortcuts. Each phone needs its own permission. **Turn off Builder** withdraws it while leaving file access intact.
+
+Open **Library** in Atlas on the phone, choose **New app**, name it and change the starter pages. Use **Add line** for a page, counter, task or page link. **Preview** tries the draft without saving. **Save to Library** opens the saved app. Use **Edit app** to change it or **Add to Apps** to create a shortcut. **Remove from Apps** leaves your original in Library. Opening a link only shows details until you choose **Run app**. The desktop editor also supports other kinds of projects.
+
+### Browse media in Library
+
+In the Home browser or a paired phone, go to **Atlas → Apps**, select **Photos**, **Music**, **Films** or **Books** and choose **Meta → Browse in Library**. This finds original files across folders using their filename extensions. In the browser, use the search field above the results. On a phone choose **Find** or **Search**. Enter a name or tag to narrow just that category. For example, searching for “Lake” in Music leaves out the movie Lake.mp4.
+
+Select a result for its usual preview options. **Back** returns to your filtered results. **Clear filter** shows the whole Library. A matching extension does not guarantee playback support. Phones need separate approval to preview small PNG or JPEG images and plain text. For playback, PDF reading, full photos and supported Office text on a phone, first [share originals](#pair-a-personal-phone) and then choose **Open original**.
+
+### Find in Atlas
+
+In the Home browser, open **Atlas → Find in Atlas**. On a paired phone, choose **Home options → Find in Atlas** or **Go to → Find in Atlas**. Type a name and choose **Find**. Use **Next** and **Previous** for longer lists. An icon shows the type and the names beside the result show where it lives. For example, **Calendar · Apps** is the installed tool. **Calendar · Library** might be your own note.
+
+Choose a result to see it in Atlas. Opening the tool takes a separate step. If someone moved an item after your search, go back and search again. **Search Files** and searches within Photos, Music, Films and Books keep their own scope.
+
+### Browse by tag
+
+In the Home browser or on a paired phone, open **Meta** for a tagged note, folder or file. Select a tag such as **#mist**. The graph puts the tag in the middle and shows up to six matching items at once. Page through the matches, or choose one to explore its connections. **Back** returns to where you came from. Selecting a tag in Files keeps the list view.
+
+### Show in folder
+
+In Atlas, select a current file or note and choose **Show in folder**. In the Home browser and on paired phones, Home opens the containing folder on the right page and highlights the item. Select **Back** to return to the same Atlas view. If you started from filtered results, go back once more to see those results.
+
+**Open in Files** opens the item itself. **Up** takes you to its parent. For a saved version, choose **View current** first. If someone moved or removed the item, search again before opening its folder.
+
 ### Local Atlas addresses
 
-Choose a parent above the preview to browse that location. Meta shows up to three levels of the item's current location. **Copy address** puts a local route on the clipboard. In Atlas, focus the search field with **⌘L** on Mac or **Ctrl+L** elsewhere. Paste the route and choose **Go** or press **Enter**. This selects the destination inside Atlas. **Open** remains separate. **Back** returns to the previous visit, including a submitted search and its scope.
+In the local browser, choose **Address → Copy address**. If the browser blocks copying, select the displayed address and copy it manually. On a paired phone, use **Go to → Copy address**.
 
-- `/home` selects the current Home and `/home?garden=<uuid>` selects a container.
-- `/c/<uuid>` follows a Crux by identity, including after a rename. With `?garden=<uuid>` the container must still be its parent.
+To open a copied address, choose **Address** in the browser or **Go to → Open address** in Graph or Meta on a paired phone. Paste the path and choose **Open**. Check the destination before choosing **Run app** or taking another action. Back and Forward remember the version or shortcut. If the address is unavailable, find the item again in Atlas and copy its current address.
 
-These addresses work within this Home. They contain no file paths, names, history or credentials and grant no access. An invalid, removed or inaccessible destination shows **Address unavailable**. Pasted addresses stay out of the search history. Cross-Home links remain future work.
+To include the same destination in a note, choose **Add link** and paste the address. This local path identifies the current item, including a selected version or Apps shortcut. It gives the recipient no additional access.
+
+In Easy Mode the location shows names. For example, select **Trip** in **Trip › Birch.jpg** to open the folder, then **Library** to go up again. **Back** retraces the places you visited, even when you arrived directly from a link.
+
+Open **Calendar** from the Apps graph. The breadcrumb reads **Apps › Calendar**. Use **Back** to uncover the same view with the same zoom. Select **Apps** to move up to the Apps graph, or the **globe** to see Calendar in 3D. **Alt+Up** (Option+Up on Mac) follows the parent even if you arrived from a different place. Try the same thing with a saved Builder project. Its parent is the Library folder where it lives. Save unfinished work before leaving the editor.
+
+In Nerd Mode the location shows the URL instead. Select or scroll the field to read a long link. From Home or the Atlas pane, **⌘L** on Mac or **Ctrl+L** elsewhere focuses search. In Nerd Mode it fills an empty search field with the current location. Paste a local link and press **Enter** or choose **Go**. Atlas selects the item. Opening it is a separate action. **Copy link** in Meta copies the selected item's address. That local address helps you find it again. Use **Invite to build** to bring someone into a Builder project.
+
+- Home uses `/garden/<homeId>`.
+- Every other address uses `/garden/<gardenId>/crux/<cruxId>`. Renaming an item keeps its address. A move changes its containing folder and invalidates the old location.
+- Append only the relevant context in the order `?gate=<originId>&graft=<relatedId>&growth=<versionId>`. A version retains its original item in the path. All IDs identify Cruxes, including those in the query.
+
+The [address rules](../../docs/adr/0115-atlas-locations.md) apply inside this Home. A link grants no access. Invalid links, removed items and unavailable relationships produce **Link unavailable**. Pasted addresses stay out of search history. Private browsing hides the address field and disables copying.
+
+### Atlas views
+
+Start at Home. Open Library and try **Graph → 3D**. The nearby shapes are the same items you see in Contents. Zoom closer with the zoom control or pinch around a point. Select **Browse** to gather them into a grid, then **List** for rows. Choose **Grid** to go back. In Home and folders, **Orbit** sits beside Graph, Meta and Browse. Drag, scroll or use the arrow keys to turn through up to five items at a time. Names use the space between nearby icons and the edge of the pane. Turn a long name to the front to give it the full row. Click the front item or press Enter to go inside. A folder continues in Orbit. An individual item opens in **Meta**. Back brings the same item to the front if it is still available. Classic keeps a static grid or list instead.
+
+Switching views keeps your place and Back history. The 3D graph gives nearby Cruxes distinct shapes and leaves more distant items as small points. A shape is a visual cue. Select an item to see its name and use Open to enter it. Reduced motion skips the layout animation.
+
+### Builder
+
+When saving shared text, a quiz or a website from a personal Connect visit, **Check the copy** shows the snapshot you are saving. Later edits by the other person do not change that snapshot. The desktop editor labels a shared copy **From Connect** when you reopen it.
+
+1. In **Apps → Builder**, choose **Write**, **Website**, **Quiz**, **Pixel art**, **Music** or **App**. You can also choose **Open answer in Builder** on a Gyro reply to start a draft.
+2. Make something and try **Preview** or **Play**. Choose **Save to Library** when ready. A saved project has a normal Library address. **Show in Atlas** takes you to it. Open it again in Builder and use **Save changes** to keep that address.
+3. Text and website projects can also be exported on desktop. Website preview uses built-in formatting. Export creates a local HTML file. Publishing is a separate step outside this tool.
+
+#### Make an app and add it to Apps
+
+1. Choose **Apps → Builder → App**. Name the starter scoreboard, then choose **Run** to try it. Use **Edit** to change the layout. Wide screens show the result alongside the source.
+2. **Save to Library** gives the project a permanent address. **Add to Apps** puts a shortcut on the Apps shelf. If you started in the shelf, choose **Show in Apps** to jump to the new icon. When there are more than three, use **All apps** to browse the full set in Atlas.
+3. Open the shortcut. **Back** returns to where you launched it. **Edit in Builder** changes the original, so the shortcut always opens the latest saved design. **Remove from Apps** leaves your Library project and its history alone.
+
+Each line defines one part of the app. Start a page with `# Name`. Use `= Label` for a counter, `[ ] Label` for a task and `> Name` to go to another page. Other lines appear as plain text. For example, try a packing list with two pages.
+
+```text
+# Day trip
+[ ] Fill water bottles
+[ ] Pack lunch
+> Camera bag
+
+# Camera bag
+[ ] Charge battery
+[ ] Insert memory card
+> Day trip
+```
+
+Counters and check marks last for the current run. Relaunching or editing the design resets them. This first app type uses built-in controls only. It cannot run scripts, access other projects or connect to the network. In a personal Connect session, two people can edit the design together. Each person can try it independently. Only the design travels between Homes. Each guest copy stays in Library and cannot be pinned to Apps.
+
+In the browser, open **Atlas → Apps** and choose a shortcut. On a paired phone, open **Graph** or **Meta**, choose **Go to → Apps**, then choose the app in **Go to**. **Run app** plays the saved design. **Via Apps** tells you where you entered. Use **Up** on a phone to return to the containing Library folder, or use **Back** to retrace your steps. Desktop Home owns shortcut changes.
+
+#### Build together from Atlas
+
+Use two personal desktop Homes running this version. Keep Home open while you work in the browser.
+
+1. From Home in Atlas, choose **New Crux** to create in Library. You can also start in a writable Library folder. Choose a project type, name it, make a first edit and save. Atlas selects the saved Crux.
+2. With the project selected, choose **Invite to build**. Personal Connect opens in your browser. Keep the browser address private. Use Connect’s visit invitation or a saved contact to reach the other person. Check that your numbers match.
+3. Choose **Review Crux from Atlas** within 15 minutes. Check the recipient and the contents. Choose **Send invitation**. Your guest chooses **Join Builder** or **Join music**. They can decline. If the selection expires, return to Atlas to invite again.
+4. Type at the same time in Write, Website, App or Quiz, or draw together in Pixel art. If you paint the same square simultaneously, the inviter’s color wins. In Music each person plays their own part. Both people can keep what they receive. Keep private information out of the draft.
+5. Wait for edits to finish sending. Before leaving, the inviter can choose **Review changes → Save changes**. Check the snapshot. This updates the contents of the original Crux under its existing name. Edits made after review stay in the live draft. For music you keep only your own part.
+6. Either person can instead save a separate copy to their own Library. Use this if the original changed elsewhere or the visit’s save permission expired. If a save is unconfirmed, check Library first. The review keeps the copy and its private name while the live draft changes. Retry only if you still need to save it. To work together again, start a new invitation.
+
+Only the chosen project is shared. The guest cannot browse your folders or write to the original. **Visit safety** lets either person stop Builder and continue talking. Save important changes before closing the tab. A live draft is temporary and a dropped connection may leave the two people with different last edits.
+
+You can also start a blank project from **Build together** during a two-person Connect visit. To bring in a desktop music project directly from Builder, start sharing in Builder, open personal Connect, choose **Build together → Music → Use desktop project** and approve the invitation.
 
 ### Two Atlas panes
 
@@ -1008,17 +1193,19 @@ The selected pearl has the strongest glow. Its direct children and their connect
 Try **Expand**, **Split**, **Map only** and **Swap sides** in Files. Switch direction during a move to reverse it. On a narrow window, **Map** and **Browse** switch between full-width views. See [route motion](../../docs/projects/home/design/motion.md#route-motion) for the shared timing and verification steps.
 
 - **Up** leads to the containing location. **Contents** lists what is inside. The API keeps the Gate and Garden relationship types.
-- **Growth** shows marked versions of a personal note. To try it locally on desktop or Crux Garden OS, follow the steps below.
-- **Grafts** connect related Cruxes across branches. Files links to Library.
+- **Versions** shows marked versions of a personal note. To try it locally on desktop or Crux Garden OS, follow the steps below.
+- **Related** shows connections to Cruxes in other branches.
 
 Home is the installation's root Garden. The API supplies identities for Library, Apps, Gyro, Settings and the app tiles. Built-ins are protected. Library accepts new work. A personal Crux named Files never acquires the built-in Files action. The map and Library follow the same placements as Files. Press **Cmd+F** or **Ctrl+F** on a shelf to find a destination by title. In Files the same shortcut searches visible titles and note text. Use **More actions → Show in Garden** to return to the selected Crux by ID. Photos, Music, Films and Books open Files collections filtered by filename extension. [Calendar](#calendar) opens the shared schedule. Use **Open** on a supported original for the [local reader](#opening-media). Open [Games](#games-and-local-libraries) for GOG and installed launchers. Use [Smart Home](#smart-home) to connect to Home Assistant. Gyro starts with examples until you [connect a local model](#local-gyro-chat). The local browser includes personal Files, Calendar and Smart Home.
 
 Try a note without an account or another device.
 
-1. Open **Apps → Files → + → New note**. Give it a name, write a note and choose **Create**. To organize several Cruxes, use **+ → New folder**.
-2. Open the note’s **… → Growth → Mark version**. Give the version a name and save it. Close the map, then use the note’s **… → Edit note** to make a change.
-3. Return to **Growth**, select the named version and choose **Read version**. Switch between **View current** and **View saved**. Choose **Restore → Restore note** to replace the text in the same Crux. If someone edits the note in the meantime, reopen the version and review the changes first.
+1. Open **Library → + → New note**. Give it a name, write a note and choose **Create**. To organize several Cruxes, use **+ → New folder**.
+2. Open the note’s **… → Versions → Mark version**. Give the version a name and save it. Close the map, then use the note’s **… → Edit note** to make a change.
+3. Return to **Versions**, select the named version and choose **Read version**. Switch between **View current** and **View saved**. Choose **Restore → Restore note** to replace the text in the same Crux. If someone edits the note in the meantime, reopen the version and review the changes first.
 4. In Files, **More actions → Undo** reverses the restore during this session. The note and its marked versions survive restarts. Keep a separate backup of important work.
+
+In web Atlas, select a note and open **Meta → Versions**. Choose a saved version to see its name, location and save time. **Back** returns to the same page of versions. **View current** takes you to the current note. Use desktop or Crux Garden OS to read, compare or restore the saved text.
 
 Use **More actions (…) → Open in browser** to work in the same Garden from this computer. The desktop shortcut is **Cmd+Shift+B** on Mac or **Ctrl+Shift+B** elsewhere. Keep Home running. Reopen the browser from Home after a restart.
 
@@ -1028,7 +1215,7 @@ In the local browser choose **Atlas**. Select a pearl to explore connections, sw
 
 In the browser, search titles and note text, create Gardens, write notes, rename personal items or move them to another Garden. Back and Forward follow your visits. Open **Trash** to restore a deleted item, even after a reload. Restore a deleted parent before restoring items inside it.
 
-Drop files into a writable folder in the local browser and confirm the import. You can organize imported files in the browser. Open the desktop app to read the originals, export a verified copy or run Migrate. For large or interrupted transfers, use the [desktop workflow](#migrate-on-desktop).
+In the local browser, open **Atlas → Apps → Migrate → Open Library to import**. Choose a writable folder, then **Import files** or drop files into it. Check the count and folder name before confirming. You can organize imported files in the browser. Open the desktop app to export a verified copy or connect cloud accounts. For large or interrupted transfers, use the [desktop workflow](#migrate-on-desktop).
 
 The rest of the Home tour still uses examples. The personal profile lives in the app's local data directory under `Home-v1`. A new Library starts empty. Existing top-level work stays in place and remains accessible through the map and Files. The [installation decision](../../docs/adr/0104-home-installation.md) explains the local API and client permissions.
 
@@ -1038,13 +1225,19 @@ Personal desktop preview only. Keep an independent copy during testing. Use a dr
 
 If Home can’t read some backup dates, it shows how many it skipped. Try an available date and keep the original drive intact. If no dates are readable, keep the drive for recovery and use a different drive for new backups.
 
-1. Plug in a drive and wait for it to mount. In **Files → More actions → Choose backup folder**, pick the drive or use **Browse folders…**. Use **Refresh drives** if you just plugged it in. Home creates a **Crux Garden Backups** folder inside the location you select.
+1. Plug in a drive and wait for it to mount. In **Library → More actions → Choose backup folder**, pick the drive or use **Browse folders…**. Use **Refresh drives** if you just plugged it in. Home creates a **Crux Garden Backups** folder inside the location you select.
 2. The local Account panel opens. Choose **Drive**, enter and repeat a long, unique phrase and select **Back up to drive**. Optional **Repeat daily** runs while Home stays open. **Sync now** adds another snapshot. Deleted files stay in earlier copies. Closing the panel lets the transfer continue. Quitting Home ends the schedule and forgets the phrase.
-3. For cloud storage, open **Files → More actions → Account and backups**. Choose **Sign in**, enter the emailed code, then choose **Cloud** and **Back up to crux.garden**. This needs the updated server. **Usage** shows encrypted Home bytes, total account storage and any included AI allowance. Interrupted transfers may use storage. Retry with the same phrase to reuse accepted pieces.
-4. To recover, select the original backup folder again or sign in to the same cloud account. For another destination first use **Files → More actions → Choose restore folder**. In Account select the source, **Restore**, the saved copy and its recovery phrase. Confirm where to put the new folder and choose **Restore a copy**. Allow space for the whole library. The recovered files are readable on that drive.
+3. For cloud storage, open **Library → More actions → Account and backups**. Choose **Sign in**, enter the emailed code, then choose **Cloud** and **Back up to crux.garden**. This needs the updated server. **Usage** shows the effective plan, renewal or cancellation details when available, storage shared by backups and published sites, transfer this billing period and both AI allowance windows. If uploads are paused, you can still recover saved copies. Use **Refresh usage** after a plan change. Interrupted transfers may use storage. Retry with the same phrase to reuse accepted pieces.
+4. To recover, select the original backup folder again or sign in to the same cloud account. For another destination first use **Library → More actions → Choose restore folder**. In Account select the source, **Restore**, the saved copy and its recovery phrase. Confirm where to put the new folder and choose **Restore a copy**. Allow space for the whole library. The recovered files are readable on that drive.
 5. Home creates a separate `Recovered-…/Home-v1`. Your working Garden stays open. To activate the copy, quit Home and its service first. Preserve the existing `Home-v1` separately and copy the whole recovered `Home-v1` into the app's local data directory. On Mac that directory is `~/Library/Application Support/Crux Garden Home/`. Never combine profiles. Reopen a conversation and export a known file before relying on the recovery. Review Gyro access, pair devices and reconnect services again.
 
 **Crux Garden AI** is optional. Sign in, check **Account → Usage** and select it in Gyro on a cloud-enabled personal desktop. Review what will be shared. This uses the account's included chat allowance. Drive backups need no subscription. Local models and AI-off remain available.
+
+### Review a subscription
+
+On your personal Home desktop, sign in under **Library → More actions → Account and backups** and select **Plans**. Home checks the account, current prices and whether the backup and AI services respond. Check any availability warning before picking a monthly or yearly price. The provider opens in a new tab for review and payment. If you close that tab, you can resume or cancel the unfinished checkout.
+
+Return to **Plans → Check for changes** to confirm activation. **Usage** shows the current limits. For an existing subscription, open **Manage billing** to review billing with the provider. A plan change doesn’t enable AI or start a backup. Keep your recovery phrase somewhere safe. Billing and recovery stay on the owner’s computer.
 
 For the [backup decision](../../docs/adr/0113-home-backups.md) and tests, build the Home service kit first. Run `tools/home-runtime/check-removable` with `HOME_RUNTIME` set to its absolute runtime directory on macOS. It mounts a disposable exFAT image, removes synthetic originals and reopens the recovered profile. The CMake `check-companions` target tests the chooser with simulated mounts.
 
@@ -1062,9 +1255,9 @@ You can step through consecutive changes from this phone. Closing the app, losin
 
 ## Pair a personal phone
 
-In desktop Files choose **More actions → Open in browser**. Home serves this React app and the real local API from the installed bundle. There is no web development server to launch. Keep Home running.
+In the desktop Library choose **More actions → Open in browser**. Home serves this React app and the real local API from the installed bundle. There is no web development server to launch. Keep Home running.
 
-1. On a trusted private network, open **Files → More actions → Manage devices** on your personal computer. This opens **Devices** in the local browser. The TV has no such shortcut. Name your own device, select the computer's Wi-Fi address and choose access. Read-only is the default. Allow edits to create folders, write Notes and assign tags. Separately check **Allow rename, move, Trash and restore** to organize the library. Previously paired devices need a new invitation for this permission. Select **Create pairing code**.
+1. On a trusted private network, open **Library → More actions → Manage devices** on your personal computer. This opens **Devices** in the local browser. The TV has no such shortcut. Name your own device, select the computer's Wi-Fi address and choose access. Read-only is the default. Allow edits to create folders, write Notes and assign tags. Separately check **Allow rename, move, Trash and restore** to organize the library. Previously paired devices need a new invitation for this permission. Select **Create pairing code**.
 2. In the native phone preview, choose **… → Connect to Home**. Privately transfer and paste the whole code within two minutes. It works once. Anyone who receives it before you do could redeem it. Allow local network access when prompted.
 3. Browse Files, Graph or Meta. With edit permission, create a Note or open one and choose **Edit note**. Save and look for the same text on desktop. Return to the phone, refresh and check the result. Changes require a live connection. If a save conflicts, copy your draft before cancelling, refresh and review the newer text.
 4. For optional Calendar access, open **Devices** in the local browser after pairing. Choose **Share Calendar** next to that phone and confirm **Allow Calendar**. This allows reading and changing every schedule and timer and reading the history, even with read-only Files. It gives no control over lights or thermostats. On iOS use the calendar button. On Android choose **Home options → Calendar**. Refresh if the Calendar was already open.
@@ -1073,7 +1266,7 @@ In desktop Files choose **More actions → Open in browser**. Home serves this R
 7. Choose **Stop sharing appliances** to withdraw just those controls. To change the selection, stop sharing and approve a new list. Disconnecting or replacing the browser’s Home Assistant connection or restarting Home ends access early. Closing the browser tab alone keeps it active. Home checks permission before sending a change. A command already sent may still take effect.
 8. Close and reopen the phone app to reconnect. **Forget on this phone** removes the local credential. In desktop **Devices**, use **Revoke device** to invalidate a lost device or **Disconnect all** to stop sharing. Re-pair after changing address. Keep the pairing file out of restored profiles.
 
-These are owner-only previews for iPhone Simulator and Android test devices. Each device can see personal filenames, Note contents and tags across the owner's library. A phone displays up to six results at a time in Graph. A parent pearl provides context without taking up a result. Use the arrows to browse or tap the range to jump to another group. Select a pearl and switch to Meta to see its location and details. Open in Files to work there. Search across folders by name, Note content, `#tag`, `type:pdf` or `text:words`. Tap a tag and choose Graph to view matches together. Pages keep large libraries off the phone. Choose **Move**, browse from the root, then **Move here**. **Trash → Restore** returns items to the original folder, including after restarting Home. Restore a deleted parent first. The browser also has a persistent Trash view. Access to arbitrary originals, full desktop graph controls, version management and offline edits remain outside the linked UI. The bundled exploration sample is still separate. See [the pairing decision](../../docs/adr/0106-home-pairing.md).
+These are owner-only previews for iPhone Simulator and Android test devices. Each device can see personal filenames, Note contents and tags across the owner's library. A phone displays up to six results at a time in Graph. A parent pearl provides context without taking up a result. Use the arrows to browse or tap the range to jump to another group. Select a pearl and switch to Meta to see its location and details. Open in Files to work there. Search across folders by name, Note content, `#tag`, `type:pdf` or `text:words`. Tap a tag and choose Graph to view matches together. Pages keep large libraries off the phone. Choose **Move**, browse from the root, then **Move here**. **Trash → Restore** returns items to the original folder, including after restarting Home. Restore a deleted parent first. The browser also has a persistent Trash view. For saved Note text, the owner can choose **Devices → Share note versions → Allow note versions**. Editing still needs its own grant. Access to arbitrary originals, full desktop graph controls and offline edits remain outside the linked UI. The bundled exploration sample is still separate. See [the pairing decision](../../docs/adr/0106-home-pairing.md).
 
 **After an upgrade or restore.** If Devices asks you to pair again, Home could not match the saved pairings to both this Home and its owner. This includes pairings made before the profile check was introduced. Sharing stays off until you create a new invitation. On each phone, forget the old connection or choose **Pair again**, then use a fresh code. The first successful pairing replaces the old list.
 
@@ -1081,8 +1274,12 @@ Revoking a phone also blocks an Atlas preview that Home is still preparing for i
 
 ### Read files and save copies
 
-- **Paired phones.** In the local browser open **Devices**, find the phone, then choose **Share previews → Allow previews**. This grants that phone access to small previews across your Files. Other phones keep their own settings. Open a file on the phone and request its preview. Home shares plain text excerpts and small PNG or JPEG images. **Stop sharing previews** ends this permission without removing Files access. An open preview clears on the next failed check or when its short permission expires. Previously delivered information cannot be recalled.
-- **Local browser.** In Files or Atlas use **Read document text** for DOCX, XLSX, PPTX, ODT, ODS or ODP up to 8 MiB. The reader extracts up to 60,000 characters without formatting. Choose **Load audio** or **Load video** for supported media up to 128 MiB. Press Play when ready. Use desktop for larger files or codecs the browser cannot play.
+- **Web navigation.** In Files or Atlas, use **Back** and **Forward** to return to a search, a location or the selected Meta view. Choosing a different destination after going back starts a new branch. The browser tab keeps up to 50 locations. Reloading clears this trail.
+- **Paired phones.** In the local browser open **Devices**, find the phone, then choose **Share previews → Allow previews**. This grants that phone access to small previews across your Files. Other phones keep their own settings. Select the file on the phone in **Files** or **Atlas → Meta** and choose **Preview**. Switching views closes the old preview. Home shares plain text excerpts and small PNG or JPEG images. **Stop sharing previews** ends this permission without removing Files access. An open preview clears on the next failed check or when its short permission expires. Previously delivered information cannot be recalled.
+- **Full photos, PDFs and playback on a phone.** In **Devices**, choose **Share originals → Allow originals** for that phone. Then choose **Open original** on the selected item. This separate permission covers supported photos, PDFs, audio, video and extracted document text throughout your Library. A person with this access can keep copies, including location information stored in photos. **Stop sharing originals** ends new reads. The phone checks permission every eight seconds while viewing and clears the reader when the check fails, you close it or the app goes into the background.
+- **Local browser.** In Files or Atlas use **View full photo**, **Load PDF → Open PDF**, **Read document text**, **Load audio** or **Load video**. Press Play when ready. Large media streams as you listen or watch. Closing the player ends its temporary access. Refresh the Library and reopen the item if it changes during playback.
+- **Resume in this session.** When you close a song or video partway through, the browser tab or paired app remembers up to 32 positions in memory. Reopen the same item with permission and press Play to continue, or choose **Start over**. Finishing clears its position. A change to the Library revision can reset positions. They stay on that client and disappear when the tab or app session ends. Desktop keeps its own playback history.
+- **Supported readers.** Browser and phone readers accept JPEG, PNG and still WebP up to 32 MiB, 20 megapixels and 8,192 pixels per side, PDFs up to 64 MiB and DOCX, XLSX, PPTX, ODT, ODS or ODP up to 8 MiB. Office documents show up to 60,000 characters without formatting. Audio and video playback depends on the device’s codecs. The desktop preview size limit does not apply to streaming.
 - **Notes.** Use **Save a copy** on a saved Note in the browser or on iPhone. On Android choose **Save text copy…**. Home checks the saved content before export. Save pending edits first. A copy you keep outside Home is independent of future edits and permission changes.
 
 ### If Home disconnects
@@ -1094,8 +1291,8 @@ Revoking a phone also blocks an Atlas preview that Home is still preparing for i
 
 ## Drop files into Home
 
-- **Desktop** — Open Files and drop either files from one directory or one folder onto the current folder view. Check the destination and review the import before copying. Normal migration limits and recovery apply.
-- **Local browser** — Open the destination in Files, drop files or a folder and confirm the count and name. Keep the tab open. Empty folders are skipped. The browser checks for duplicate paths, files that collide with a folder and unreadable or hidden items before upload. Rename conflicting items or drop them separately. If Home cannot confirm an import, check Files before retrying. The browser never resends the selection on its own.
+- **Desktop** — Open Library and drop either files from one directory or one folder onto the current folder view. Check the destination and review the import before copying. Normal migration limits and recovery apply.
+- **Local browser** — Open the destination in Files. Choose **Import files** to select individual files, or drop files or a folder. Confirm the count and destination name. Keep the tab open. Empty folders are skipped. The browser checks for duplicate paths, files that collide with a folder and unreadable or hidden items before upload. Rename conflicting items or drop them separately. If Home cannot confirm an import, check Files before retrying. The browser never resends the selection on its own.
 - **Larger jobs** — Use desktop review and resume. Web drops stage bytes locally and need additional free space. Per drop the browser accepts up to 500 files, 4 GiB total, a 64 KiB manifest and a five-minute HTTP request. No cloud account is involved.
 
 ## Shared device build
@@ -1146,7 +1343,7 @@ On both Mac architectures the [mounted check](check-mac) starts the bundled API 
 
 | Actions artifact | Package and automated checks |
 | --- | --- |
-| Home-preview-macos-26 (internal), Home-preview-macos-15 (signed preview) | Apple Silicon DMG. Mount read-only and verify the ad hoc signature, architecture, macOS 12 deployment target and Plasma plugin. |
+| Home-preview-macos-15 (check CHANNEL for internal or signed preview) | Apple Silicon DMG. Mount read-only and verify the ad hoc signature, architecture, macOS 12 deployment target and Plasma plugin. |
 | Home-test-macOS-x86_64 | Intel Mac test DMG. Check the macOS 12 minimum across the bundle, then run the mounted app on a separate Intel Mac runner. Excluded from release assembly and updates. |
 | Home-preview-windows-2025 | Windows x64 setup. Build 0.1.0 and the candidate from the same revision with different executable versions. Install, upgrade, roll back and uninstall. Each install must match its setup version, registry entry and compiled executable hash. The [Windows check](check-windows.ps1) verifies the Start menu shortcut, its target and the running app all identify Home correctly. On each install it checks the scene and tests the [Calendar export](tests/QuitPlanCheck.cpp) with a temporary profile. It checks shortcut removal on uninstall. A separate job installs the candidate again and runs Home → Gyro → Home with [Mesa software OpenGL](check-graphics.ps1). The test driver stays on that runner. The app needs a working OpenGL 3.3 driver. The test samples the bright nucleus at both positions and checks the darker backdrop. Physical graphics drivers need separate testing. |
 | Home-preview-ubuntu-24.04 | Fedora 44 x86-64 RPM built inside a Fedora container. Check architecture, install version 0.1.0, upgrade, then downgrade. Exercise the installed application under Xvfb at each step. |
@@ -1227,7 +1424,7 @@ home="$out/build/Crux Garden Home.app/Contents/MacOS/Crux Garden Home"
 Keep the kit, Node installation and API build in place. Use a fresh absolute directory. Reopening that directory resumes the example. Home takes an exclusive lock, and the Node child refuses an unmarked nonempty directory. Do not point it at a desktop profile. This build uses private pipes and runs offline. Release builds omit the adapter by default.
 
 1. From Home, press Right, Down and Return to open Library → Films. Return opens *Across the Stillwater*. Escape returns to Films.
-2. Choose New Garden or F6, enter **Family films**, then open it. F7 moves the sample film into the current Garden. On a Mac, hold Fn if needed.
+2. Choose New folder or F6, enter **Family films**, then open it. F7 moves the sample film into the current Garden. On a Mac, hold Fn if needed.
 3. Select Home, then F5 to open the original film link. Check the new breadcrumb. Escape goes back to Home. Alt+Right goes forward. Alt+Up follows the current placement. Back and Up can lead to different places.
 4. Use Browse or B on Home and Apps to see their contents. Use Next for more than four entries. Space opens Gyro from Home. F9 runs the independent sample tour.
 
@@ -1245,7 +1442,7 @@ launches. Keep a separate backup of every original.
 
 ### Try it
 
-Launch the local preview and choose **Apps → Files**. The shortcut is
+Launch the local preview and choose **Library**. The shortcut is
 Command-Shift-F on macOS, Ctrl-Shift-F on other desktop platforms.
 Back at the root returns to Home. Use `--files` to open Files directly.
 Try typing `open files`, `find Estuary`, `create note Studio` or
@@ -1255,7 +1452,7 @@ opens a draft at the root and waits for confirmation. No model runs.
 1. Open Films and select Across the Stillwater. Follow a gold line to the score.
    Use Back to return. Try finding Estuary through search and through Music.
 2. From **+**, create a Crux with a short note. Open it, edit it via **•••**
-   and choose **Convert to Garden**. Move another Crux inside. Open the first note
+   and choose **Allow contents**. Move another Crux inside. Open the first note
    again. Its contents and identity stay intact. Quit and reopen to verify.
 3. Pick Grid, List or Gallery for each folder, or use [Columns](#columns-in-files).
    Drag to order siblings, or use
@@ -1305,7 +1502,7 @@ On a fresh Crux Garden OS installation, [set up local AI in Gyro](#prepare-local
 2. Open Gyro, choose **Connect AI**, choose a server and select a model. Chat and Focus use that model until you disconnect or leave Home. The example conversations stay separate. Use **Stop response** to interrupt a generation.
 3. Use **History** to reopen a conversation. Edit the title with the pencil. Choose the connected model’s name for **Move to Trash…** or **Conversation Trash**. Choose **Restore** beside a title to return it to History. This works locally without sending a message. You can also [read saved chats offline](#recover-a-conversation).
 4. Choose **Find in Files**, or type “Could you open my note called Orchid?” and check the title Gyro picked out. Choose **Search**. Use Up and Down to check each title and folder, then press OK to open the right copy. If the labels still look identical, Gyro asks you to choose in Files. **Back** returns to this conversation. For private searches, use the button. Only recognized phrases open the search dialog. Other questions go to the selected model.
-5. To classify one imported original, enable **Search and drafts** in [Gyro in Files](#gyro-in-files). Choose **Tags → Suggest tags with Gyro** on the file. The model receives its filename and saved tags only. Edit up to five suggestions and choose **Save** before searching Atlas with `#tag`. Cancel to leave the file unchanged.
+5. To classify one imported original, enable **Search and drafts** in [Gyro in Library](#gyro-in-files). Choose **Tags → Suggest tags with Gyro** on the file. The model receives its filename and saved tags only. Edit up to five suggestions and choose **Save** before searching Atlas with `#tag`. Cancel to leave the file unchanged.
 
 **Find in Files** requires **Search only** or **Search and drafts**. Search for 3–120 characters of a title. Home shows up to six matching notes and imported files. Refine the title for more specific results. If a minute passes or Files changes, search again. This dialog keeps the search, results and contents out of model requests and chat history. It leaves the current Atlas views in place. The [media limits](#opening-media) also apply here.
 
@@ -1336,7 +1533,7 @@ To check recovery offline, configure a separate disposable Release build with th
 
 ### Manage Files through Gyro
 
-Connect a model. In **Files → More actions → Gyro in Files**, choose **Search and drafts** to allow changes. With a local model, ask “What can you do with my files?” Home answers from the current permission and saves the answer with the conversation. Local chat gets the current capabilities, with no file list, titles or file contents added to the prompt. Search matches titles. Opening a match shows you the item without sending it to the model.
+Connect a model. In **Library → More actions → Gyro in Library**, choose **Search and drafts** to allow changes. With a local model, ask “What can you do with my files?” Home answers from the current permission and saves the answer with the conversation. Local chat gets the current capabilities, with no file list, titles or file contents added to the prompt. Search matches titles. Opening a match shows you the item without sending it to the model.
 
 Try these requests one at a time.
 
@@ -1390,7 +1587,7 @@ This preview remembers registration IDs, verified identity and a label including
 
 ### Save an answer in Library
 
-1. In **Files → Options → Gyro in Files**, allow **Search and drafts**. Finish any active import.
+1. In **Library → Options → Gyro in Library**, allow **Search and drafts**. Finish any active import.
 2. In Gyro, open a conversation with a completed answer and select the active model. Under **Save answer as**, choose **Note**, **PDF** or **PowerPoint**. Review and create the Note in Files, or enter a short name and choose **Save to Library** for a document.
 3. Find the result in Library. Export the original from Files to use it elsewhere. Each save creates a separate item. Later conversation changes leave that copy alone.
 
@@ -1510,7 +1707,7 @@ Switching windows does not save or pause your game. Some launchers may also reac
 
 #### Game libraries and backups
 
-**Keep a GOG game.** Choose **My GOG games → Back up installers** or **Migrate → GOG installers**. Select a folder containing one Windows installer with any matching numbered parts (for example `setup.exe`, `setup-1.bin`, `setup-2.bin`), or a single `.sh`, `.pkg` or `.dmg`. Keep extras in separate folders. The limit is 128 files per set. Compare the count against GOG before confirming. Home can detect a gap in numbered parts but cannot know if the last part is missing. To recover the files, open the backup folder's menu in **Files → Restore GOG backup** and choose a destination. Home creates a new folder and verifies each copy against the stored hashes. This checks preservation. It cannot establish publisher authenticity or compatibility.
+**Keep a GOG game.** Choose **My GOG games → Back up installers** or **Migrate → GOG installers**. Select a folder containing one Windows installer with any matching numbered parts (for example `setup.exe`, `setup-1.bin`, `setup-2.bin`), or a single `.sh`, `.pkg` or `.dmg`. Keep extras in separate folders. The limit is 128 files per set. Compare the count against GOG before confirming. Home can detect a gap in numbered parts but cannot know if the last part is missing. To recover the files, open the backup folder's menu in **Library → Restore GOG backup** and choose a destination. Home creates a new folder and verifies each copy against the stored hashes. This checks preservation. It cannot establish publisher authenticity or compatibility.
 
 **Use your Heroic library on desktop.** Refresh your GOG library in Heroic, then open **Games → Heroic → Show my GOG games**. Find a title and choose **Install in Heroic** or **Play in Heroic**. Heroic handles the request. The list comes from Heroic's local cache and can be out of date. Installed games and installer backups are independent.
 
@@ -1534,7 +1731,7 @@ When Kiwix lists several indexed Wikipedia archives, choose **Editions** after a
 
 **Preview matches** checks the selected types before you grant access. Cancel the check at any time. A preview neither shares the files nor starts a player. Use **Check shared files** to see current counts after granting access. Jellyfin needs its own scheduled or manual library scan to refresh the catalog.
 
-1. Open the folder you want to share in **Files → More actions → Library access**. Choose a destination and the types you want it to see, then confirm. Jellyfin and Other player accept Music and Videos. For Jellyfin you can also select **Subtitles** after selecting Videos. Home includes UTF-8 SRT and WebVTT tracks up to 1 MiB that match just one video in the same folder. This includes subfolders and future imports. Each destination gets one independent folder. For a more selective library, start with an empty folder.
+1. Open the folder you want to share in **Library → More actions → Library access**. Choose a destination and the types you want it to see, then confirm. Jellyfin and Other player accept Music and Videos. For Jellyfin you can also select **Subtitles** after selecting Videos. Home includes UTF-8 SRT and WebVTT tracks up to 1 MiB that match just one video in the same folder. This includes subfolders and future imports. Each destination gets one independent folder. For a more selective library, start with an empty folder.
 2. For Jellyfin, Kiwix or RetroArch on macOS, choose **Mount folder** and copy the folder path. Home remembers the mount for the next launch. On other desktop systems use a read-only WebDAV mount with the private address on the same computer. A compatible player can also read its own WebDAV address directly.
 3. Give the Jellyfin server access to the mounted Music and Videos subfolders. Choose **Music** and **Home Videos and Photos** respectively. Check viewer access, disable third-party lookups for personal footage and enable scheduled scans. Keep Home open while scanning or playing. [Jellyfin storage guidance](https://jellyfin.org/docs/general/administration/storage/) explains why scanning an unavailable mount can remove entries.
 4. Choose **Import files here**, drop files into that folder, or move existing originals there. The virtual library updates automatically. Run a Jellyfin scan to see changes immediately. Moving items out or using Trash removes access. Restore brings them back. **Stop sharing** disconnects that destination without deleting originals.
@@ -1558,9 +1755,9 @@ To exercise the [live archive check](tests/kiwix-live.cjs) on macOS, set `HOME_R
 
 For a local service build, run `cmake --build build --target check-companions` to exercise desktop discovery and local protocol fixtures. Run the Home executable with `--check-home-navigation --check-companions --ai-off --silent` to check the installed scene in a temporary profile. The check suppresses external launches and discovery. On Linux device builds, the [scene check](tests/CompanionCheck.inc) sends synthetic controller events through the active window, including the GOG review confirmation. The [OS build](../../os/poc/compile) runs it with a temporary profile. Physical controller discovery and input permissions still need a hardware check. Add `--screenshots` to capture the current version in a scratch directory.
 
-### Gyro in Files
+### Gyro in Library
 
-Choose **••• → Gyro in Files** in the Files toolbar. **Off** disables
+Choose **••• → Gyro in Library** in the Files toolbar. **Off** disables
 Gyro shortcuts, closes Gyro’s file preview and cancels pending opens.
 The conversation stays open. After restoring access, search again to open
 a file. **Search only** permits searches and read-only previews.
@@ -2118,7 +2315,7 @@ cmake --build "$out/atlas" --target crux-home --parallel 4
 cmake --install "$out/atlas" --prefix "$out/atlas/installed"
 ```
 
-Run the installed executable with the Qt libraries available. The test build pins the local directory at compile time. Keep it out of release packages. Press **B**, choose **Library → Field recordings → Aurora**, then **Fit**. Switch between 2D and 3D, pan, pinch and drag individual dots. Search for **First light** to find the same filename in 90 different folders. Try **Apps → Files** to preview a text file. Changes in this profile persist between launches.
+Run the installed executable with the Qt libraries available. The test build pins the local directory at compile time. Keep it out of release packages. Press **B**, choose **Library → Field recordings → Aurora**, then **Fit**. Switch between 2D and 3D, pan, pinch and drag individual dots. Search for **First light** to find the same filename in 90 different folders. Try **Library** to preview a text file. Changes in this profile persist between launches.
 
 The script imports ten folders through the desktop migration service, closes the owner, reopens it and verifies 900 files, 100 Gardens, map identities and one file preview. Each file has a Crux, with its bytes stored as content. Directories on imported paths become Garden Cruxes. Empty directories are skipped. Home adds 13 protected destinations. A filter can refer to existing identities.
 
@@ -2134,7 +2331,7 @@ Choose **Collections** from the same bookmark sheet. Select **New collection**, 
 
 ### Return to a photo from Atlas
 
-In Files, open a tile’s menu and choose **Show in Atlas**, or focus the tile and press **B**. Follow links in Graph or inspect an item in Meta. **Back** retraces each Atlas visit and then returns to the Files grid. **Close** leaves Atlas in one step. If the item disappears, Files tries its next neighbor and then its previous one.
+In Library’s organizer, open a tile’s menu and choose **Show in Atlas**, or focus the tile and press **B**. Follow links in Graph or inspect an item in Meta. **Back** retraces each Atlas visit and then returns to the Library grid. **Close** leaves Atlas in one step. If the item disappears, Files tries its next neighbor and then its previous one.
 
 To reproduce the [desktop check](tests/AtlasPhotos.h), substitute the following [seed](tests/atlas-photos.cjs) for the one above. Use the last printed path as `trial` with a fresh build directory. Run the installed executable from a writable directory with `--check-atlas-photos --atlas-grabs --midnight --calm --silent`. Leave the window visible. Omit `--atlas-grabs` to skip screenshots.
 

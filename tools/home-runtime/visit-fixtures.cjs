@@ -135,7 +135,7 @@ async function bundleVisit(mobile) {
   if (!mobile)
     assert.doesNotMatch(
       scripts.js,
-      /createObjectURL|saveVisitFile|mobile-share-v1|Messages and files/,
+      /createObjectURL|saveVisitFile|mobile-share-v1|Messages and files|visit-archive|Saved visits|Build together|Join Builder/,
     );
   else assert.match(scripts.js, /mobile-share-v1:hello/);
   return scripts;

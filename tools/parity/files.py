@@ -7,6 +7,25 @@ import tempfile
 from probes import PROBES, run
 
 
+def phone_check(work, target, name, marker):
+    if target == 'ios':
+        base = Path('apps/home-ios')
+        source = 'PairedImport' if name == 'ImportBatch' else name
+        run('swiftc', base / 'trial' / f'{source}.swift', base / 'tests' / f'{name}Check.swift',
+            '-o', work / name)
+        output = run(work / name)
+    elif target == 'android':
+        base = Path('apps/home-android')
+        compiler = ['bash', os.environ['KOTLINC']] if 'KOTLINC' in os.environ else ['kotlinc']
+        run(*compiler, base / 'trial' / f'{name}.kt', base / 'tests' / f'{name}Check.kt',
+            '-include-runtime', '-d', work / f'{name}.jar')
+        output = run('java', '-jar', work / f'{name}.jar')
+    else:
+        raise ValueError('Unknown phone client')
+    result, = [json.loads(line[len(marker):]) for line in output.splitlines() if line.startswith(marker)]
+    return result
+
+
 def observe(work, target):
     args = []
     if target == 'ios':
@@ -34,5 +53,14 @@ def observe(work, target):
 if __name__ == '__main__':
     request = json.load(sys.stdin)
     with tempfile.TemporaryDirectory() as scratch:
-        data = observe(Path(scratch), request['target'])
+        work = Path(scratch)
+        if request['feature'] == 'phone-files':
+            checks = {
+                'playback-positions': ('PlaybackPositions', 'PLAYBACK_POSITIONS '),
+                'import-batch': ('ImportBatch', 'IMPORT_BATCH '),
+            }
+            data = {name: phone_check(work, request['target'], *checks[name])
+                    for name in request['tests']}
+        else:
+            data = observe(work, request['target'])
         print(json.dumps({name: data[name] for name in request['tests']}))

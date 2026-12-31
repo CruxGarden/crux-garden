@@ -69,7 +69,10 @@ async function devices(
   localOnly = false,
   devicesChanged = () => {},
   appliances,
+  allowPersonalTools = false,
 ) {
+  // A new grant for the same device must not revive an old action review.
+  const grants = new WeakMap();
   const file = join(directory, 'paired-devices.json');
   const hosts = () => (localOnly ? ['127.0.0.1'] : addresses());
   // A damaged pairing file must never keep the local library from opening.
@@ -99,6 +102,12 @@ async function devices(
             typeof d.name === 'string' &&
             typeof d.edit === 'boolean' &&
             (d.manage === undefined || typeof d.manage === 'boolean') &&
+            (d.fileImports === undefined || typeof d.fileImports === 'boolean') &&
+            (d.gyroChat === undefined || typeof d.gyroChat === 'boolean') &&
+            (d.offlineBooks === undefined || typeof d.offlineBooks === 'boolean') &&
+            (d.buildApps === undefined || typeof d.buildApps === 'boolean') &&
+            (d.noteVersions === undefined || typeof d.noteVersions === 'boolean') &&
+            (d.originals === undefined || typeof d.originals === 'boolean') &&
             (d.previews === undefined || typeof d.previews === 'boolean') &&
             (d.calendar === undefined || typeof d.calendar === 'boolean') &&
             /^[a-f0-9]{64}$/.test(d.hash),
@@ -148,10 +157,15 @@ async function devices(
         key: config.key,
         cert: config.cert,
         minVersion: 'TLSv1.2',
-        requestTimeout: 15000,
+        // A reviewed, pinned file stream may outlive an ordinary API request.
+        requestTimeout: 15 * 60_000,
         headersTimeout: 10000,
       },
       (req, res) => {
+        const timer = setTimeout(() => {
+          if (!req.complete) req.destroy();
+        }, 15000).unref();
+        req.once('close', () => clearTimeout(timer));
         const deny = () => {
           res.writeHead(403);
           res.end();
@@ -196,17 +210,39 @@ async function devices(
         const hash = digest(credential);
         const device = state?.devices.find((d) => d.hash === hash);
         if (!device) return deny();
+        if (req.url === '/api/drop' && req.method === 'POST' &&
+            device.edit === true && device.fileImports === true) clearTimeout(timer);
         const allowed = () =>
           live === server && state?.devices.some((d) => d.hash === hash);
+        if (!grants.has(device)) grants.set(device, Symbol());
         handle(req, res, {
+          grant: grants.get(device),
           edit: device.edit,
           manage: device.edit && device.manage === true,
           // Server-issued pairing identity, never supplied by the client.
           filesDevice: device.id,
           allowed,
           appliances: appliances?.lookup(device.id),
-          // Replacing the grant invalidates pending preview and Calendar reads even
+          // Replacing the grant invalidates pending reads even
           // if the same phone is granted access again immediately.
+          importsAllowed: () =>
+            live === server && device.edit === true && device.fileImports === true &&
+            state?.devices.includes(device),
+          gyroAllowed: () => live === server && allowPersonalTools &&
+            device.gyroChat === true && state?.devices.includes(device),
+          booksAllowed: () => live === server && allowPersonalTools &&
+            device.offlineBooks === true && state?.devices.includes(device),
+          builderAllowed: () =>
+            live === server &&
+            device.edit === true &&
+            allowPersonalTools && device.buildApps === true &&
+            state?.devices.includes(device),
+          versionsAllowed: () =>
+            live === server &&
+            device.noteVersions === true &&
+            state?.devices.includes(device),
+          originalsAllowed: () =>
+            live === server && device.originals === true && state?.devices.includes(device),
           previewsAllowed: () =>
             live === server &&
             device.previews === true &&
@@ -284,9 +320,12 @@ async function devices(
       )
         throw Error();
       appliances.share(input);
-    } else if (input?.op === 'calendar' || input?.op === 'previews') {
+    } else if (['calendar', 'originals', 'previews', 'noteVersions', 'fileImports', 'buildApps', 'gyroChat', 'offlineBooks'].includes(input?.op)) {
       const device = state?.devices.find((d) => d.id === input.id);
       if (!device || typeof input.enabled !== 'boolean') throw Error();
+      if (input.op === 'fileImports' && input.enabled && !device.edit) throw Error();
+      if (['gyroChat', 'offlineBooks'].includes(input.op) && !allowPersonalTools && input.enabled) throw Error();
+      if (input.op === 'buildApps' && input.enabled && (!allowPersonalTools || !device.edit)) throw Error();
       if ((device[input.op] === true) !== input.enabled) {
         persist({
           ...state,
@@ -322,11 +361,16 @@ async function devices(
       ...(pairAgain ? { pairAgain: true } : {}),
       code,
       devices:
-        state?.devices.map(({ id, name, edit, manage, calendar, previews }) => ({
+        state?.devices.map(({ id, name, edit, manage, calendar, originals, previews, noteVersions, fileImports, buildApps, gyroChat, offlineBooks }) => ({
           id,
           name,
           edit,
           manage,
+          ...(edit && fileImports === true ? { fileImports: true } : {}),
+          ...(allowPersonalTools ? { gyroChat: gyroChat === true, offlineBooks: offlineBooks === true } : {}),
+          ...(allowPersonalTools && edit ? { buildApps: buildApps === true } : {}),
+          ...(noteVersions === true ? { noteVersions: true } : {}),
+          ...(originals === true ? { originals: true } : {}),
           ...(previews === true ? { previews: true } : {}),
           ...(calendar === true ? { calendar: true } : {}),
           ...appliances?.summary(id),

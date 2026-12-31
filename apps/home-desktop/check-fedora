@@ -45,6 +45,7 @@ check() {
 
 package 0 /tmp/baseline
 package "$GITHUB_RUN_NUMBER" /tmp/candidate
+cmake --build build --target check-routes
 mkdir -p "$HOME/.config/home-test"
 echo retained > "$HOME/.config/home-test/marker"
 dnf_build install -y /tmp/baseline/*.rpm

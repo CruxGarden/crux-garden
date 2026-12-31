@@ -68,7 +68,7 @@ export function Playback({
     <>
       <Media
         ref={player}
-        aria-label={preview ? 'Your camera' : 'Other Garden'}
+        aria-label={preview ? 'Your camera' : 'Remote participant'}
         muted={preview || silent}
         playsInline
       />
@@ -199,7 +199,7 @@ export function PeerCall({
     waitingTV?.stop();
     const id = incomingId ?? crypto.randomUUID();
     if (!incomingId && !send(kind, id)) {
-      setNotice('Couldn’t reach the other Garden.');
+      setNotice('Couldn’t connect.');
       return;
     }
     show({
@@ -459,7 +459,7 @@ export function PeerCall({
   return (
     <section
       className="peer-call"
-      aria-label="Garden call"
+      aria-label="Call"
       data-focused={focused || undefined}
     >
       <div className="call-state" role="status">

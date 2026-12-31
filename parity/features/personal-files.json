@@ -3,6 +3,14 @@
   "goal": "Keep the same Crux and its contents while changing its placement. Use each platform’s own controls.",
   "criteria": [
     {
+      "id": "AC-personal-files-11",
+      "level": "ui",
+      "require": ["web"],
+      "test": "local-trail",
+      "expect": "Use Back and Forward in Files and Atlas, revisit the right same-name match, clear Forward on a new branch and recover Meta and the original search.",
+      "expected": [true, 0, "true", "Estuary"]
+    },
+    {
       "id": "AC-personal-files-10",
       "level": "ui",
       "require": ["web"],
@@ -15,8 +23,8 @@
       "level": "ui",
       "require": ["web"],
       "test": "local-playback",
-      "expect": "Read document text without interpreting markup, decline a mislabeled MP4, load a silent WAV on demand from Files and decode a WebM in Atlas Meta. Revoke the previous source and never read the original on selection.",
-      "expected": [1, 64, true, 2]
+      "expect": "Read document text without interpreting markup, decline a mislabeled MP4, load a silent WAV on demand from Files and decode a WebM in Atlas Meta. Revoke the previous source, reopen a stream paused at the retained position with a fresh URL, start over, clear the position at completion and never read the original on selection.",
+      "expected": [1, 64, true, 2, true]
     },
     {
       "id": "AC-personal-files-8",

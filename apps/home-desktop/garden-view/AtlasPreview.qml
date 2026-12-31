@@ -17,12 +17,23 @@ Rectangle {
     color: host.mood.panel; radius: host.mood.radius; border.color: host.mood.rule
     visible: opacity>0; enabled: host.showPreview
     opacity: motion.progress
-    transform: Translate { y: motion.offset+pane.host.routeOffset }
+    transform: [
+        Scale {
+            origin.x:pane.width*pane.host.entryPoint.x; origin.y:pane.height*pane.host.entryPoint.y
+            xScale:1-(1-motion.progress)*(1-pane.host.mood.type.focusScale)
+            yScale:xScale
+        },
+        Translate { y:pane.host.routeOffset }
+    ]
     RouteMotion { id: motion; kind: RouteMotion.Pane; presented: pane.host.showPreview; instant: pane.host.immediate }
     RouteMotion { id: contentMotion; kind: RouteMotion.Page; instant: pane.host.immediate }
     onItemChanged: {
         copied.stop()
-        if (item.id) { view.contentY=0; contentMotion.replay() }
+        if (item.id) {
+            view.contentY=0
+            // Only animate the content separately when already inspecting.
+            if (motion.progress===1) contentMotion.replay()
+        }
     }
     // Explicit disclosure only. No grant names in snapshots, the graph or a
     // normal Settings preview. Switching views requires another deliberate read.
@@ -68,7 +79,7 @@ Rectangle {
     }
 
     readonly property string category: item.version ? "Saved version" : item.note ? "Note" :
-        item.garden ? (item.role ? "Collection" : "Folder") : item.role ? "App" : item.type || "Crux"
+        item.garden ? (item.role ? "Collection" : "Folder") : item.role ? "App" : item.type || "Item"
     function dateText(value) {
         if (value == null || value === "") return ""
         const dt=new Date(value)
@@ -114,9 +125,9 @@ Rectangle {
         color:pane.host.mood.ink; textFormat:Text.PlainText; wrapMode:Text.Wrap
     }
     Ink {
-        visible: !pane.item.id
+        visible: pane.host.showPreview && !pane.item.id
         anchors.centerIn:parent; width:parent.width-2*pane.pad; horizontalAlignment:Text.AlignHCenter
-        text: pane.host.previewFailed ? "Details unavailable" : !pane.host.previewId ? "Select a Crux" : ""
+        text: pane.host.previewFailed ? "Details unavailable" : !pane.host.previewId ? "Select an item" : ""
         color:pane.host.mood.secondary
     }
     Flickable {
@@ -142,10 +153,12 @@ Rectangle {
                     Loader {
                         id:appIcon
                         anchors.fill:parent
-                        active:!!pane.item.role && !!Palette.daylight.icons.apps[pane.item.role]
+                        readonly property string symbol: pane.item.role || pane.item.builder || (pane.item.garden?"folder":"file")
+                        active:!pane.item.version && !!host.homeScene?.atlasArtwork &&
+                               !!Palette.daylight.icons.apps[symbol] && !host.finishColors.classic
                         sourceComponent:host.homeScene?.atlasArtwork ?? null
                         Binding {
-                            target:appIcon.item; property:"role"; value:pane.item.role || ""
+                            target:appIcon.item; property:"role"; value:appIcon.symbol
                             when:!!appIcon.item
                         }
                     }
@@ -180,6 +193,7 @@ Rectangle {
                 width:parent.width; spacing:8
                 Flow {
                     id:crumbs
+                    visible:!pane.host.urls
                     width:pane.small || !copyButton.visible || showFolder.visible ? parent.width : parent.width-copyButton.width-parent.spacing
                     spacing:6
                     Repeater {
@@ -207,8 +221,8 @@ Rectangle {
                 }
                 PathButton {
                     id:copyButton; objectName:"copyAtlasAddress"; visible:!host.privateView
-                    text:copied.running ? "Copied" : "Copy address"
-                    onClicked:if (pane.item.id && pane.host.navigation.copyAddress(pane.item.id,!!pane.item.garden))
+                    text:copied.running ? "Copied" : "Copy link"
+                    onClicked:if (pane.item.id && pane.host.copyLink(pane.item))
                         copied.restart()
                 }
             }
@@ -265,7 +279,7 @@ Rectangle {
             }
             Rectangle {
                 width:parent.width; height:previewBody.height+32
-                visible:!!excerpt.text
+                visible:!!excerpt.text || !!pane.item.links?.length
                 radius:host.mood.radius; color:host.mood.well
                 Column {
                     id:previewBody
@@ -279,8 +293,16 @@ Rectangle {
                         id:excerpt; objectName:"atlasExcerpt"
                         width:parent.width; lineHeight:1.3
                         text:pane.item.unreadable ? "Content unavailable" :
+                            pane.item.displayText!==undefined ? pane.item.displayText :
                             pane.item.text!==undefined ? (pane.item.text || "Empty") :
                             pane.appSummary[pane.item.role] || pane.item.description || ""
+                    }
+                    NoteLinks {
+                        width:parent.width
+                        colors:pane.host.finishColors
+                        family:pane.host.mood.family
+                        links:pane.item.links || []
+                        onChosen:(link,slot)=>pane.host.jump(link.id,null,link.context || null,true)
                     }
                 }
             }
@@ -301,7 +323,7 @@ Rectangle {
                         Ink {width:parent.width-94; text:modelData.title; maximumLineCount:1; elide:Text.ElideRight}
                         Ink {width:94; horizontalAlignment:Text.AlignRight; color:host.mood.secondary
                             text:modelData.garden ? (pane.item.role==="home"?"Collection":"Folder") :
-                                modelData.note?"Note":modelData.version?"Version":pane.item.role==="apps"?"App":"Crux" }
+                                modelData.note?"Note":modelData.version?"Version":pane.item.role==="apps"?"App":"Item" }
                     }
                 }
             }

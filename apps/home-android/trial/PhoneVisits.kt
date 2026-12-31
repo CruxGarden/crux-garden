@@ -430,7 +430,11 @@ private class VisitPage(private val owner: Activity, contacts: VisitContacts, in
                                     .put("status", status).put("data", data).toString()))
                             }
                         }
-                        if (action.startsWith("save-")) {
+                        if (action == "visit-archive") {
+                            if (!approval.foreground || pending != null || documents.choosing || !dialog.isShowing)
+                                answer(409, JSONObject())
+                            else VisitArchive.post(owner.noBackupFilesDir, body, ::answer)
+                        } else if (action.startsWith("save-")) {
                             if (action == "save-open" && (!approval.foreground || pending != null))
                                 answer(409, JSONObject())
                             else documents.post(body) { answer(if (it) 200 else 409, JSONObject()) }

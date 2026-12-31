@@ -2,6 +2,7 @@
 // own tests run in CruxGarden/parity across macOS, Windows and Linux.
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 function run(status, ...args) {
@@ -64,6 +65,26 @@ test('Household requires both owner entry points for grants and tab handoff', ()
   }
 });
 
+// The pinned CLI sends every test with an expected value to each runner
+// for that feature and level, including checks outside the required set.
+test('Files runners receive only the checks their client implements', () => {
+  const { rows } = run(0, 'plan', '--level', 'logic');
+  const { runners } = JSON.parse(readFileSync('parity.json', 'utf8'));
+  const suites = [
+    ['personal-files', ['android', 'desktop', 'ios', 'web'], ['atlas', 'find', 'placement', 'recovery', 'tags']],
+    ['phone-files', ['android', 'ios'], ['import-batch', 'playback-positions']],
+  ];
+  for (const [feature, targets, tests] of suites) {
+    const active = runners.filter(r => r.feature === feature && r.level === 'logic');
+    assert.deepEqual(active.map(r => r.target).sort(), targets);
+    for (const target of targets) {
+      const assigned = rows.filter(row => row.feature === feature && row.target === target);
+      assert.deepEqual(assigned.map(row => row.test).sort(), tests);
+      assert.ok(assigned.every(row => row.required), target + ' received extra tests');
+    }
+  }
+});
+
 test('personal Files assigns shared outcomes with separate client and test paths', () => {
   const jobs = run(0, 'dispatch', '--feature', 'personal-files');
   const owners = {
@@ -77,7 +98,7 @@ test('personal Files assigns shared outcomes with separate client and test paths
     const shared = job.criteria.filter(c => c.level === 'logic');
     assert.deepEqual(shared.map(c => c.test), ['find','placement','recovery','atlas','tags']);
     const actions = job.criteria.filter(c => c.level === 'ui');
-    assert.deepEqual(actions.map(c => [c.test, c.require]), [['local-copy', ['web']], ['local-playback', ['web']], ['local-preview', ['web']], ['local-history', ['web']]]);
+    assert.deepEqual(actions.map(c => [c.test, c.require]), [['local-trail', ['web']], ['local-copy', ['web']], ['local-playback', ['web']], ['local-preview', ['web']], ['local-history', ['web']]]);
     for (const path of paths) {
       assert.deepEqual(jobs.filter(j => j.writeOnly.includes(path)).map(j => j.role), [role]);
     }
@@ -88,7 +109,6 @@ test('personal Files assigns shared outcomes with separate client and test paths
 });
 
 test('Home scene source and lighting stay in step across client builds', async () => {
-  const {readFileSync} = await import('node:fs');
   const {createHash} = await import('node:crypto');
   const source = readFileSync('apps/home-scene/plasma.frag');
   const digest = createHash('sha256').update(source).digest('hex');

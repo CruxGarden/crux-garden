@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useRouteProgress } from './routeMotion';
+import { PlasmaIcon, type PlasmaItem } from './PlasmaIcon';
 
 type Point = { x: number; y: number };
-type Node = { id: string; title: string };
+type Node = PlasmaItem & { id: string; title: string };
 const rest = { x: 0, y: 0, zoom: 1, turn: 0, tilt: 0.42 };
 const clamp = (v: number, limit: number) =>
   Math.max(-limit, Math.min(limit, v));
@@ -23,6 +25,7 @@ export function Neighborhood({
   setSpatial: (value: boolean) => void;
 }) {
   const [camera, setCamera] = useState(rest);
+  const clearance = useId();
   const sky = useRef<HTMLDivElement>(null);
   const touches = useRef(new Map<number, Point>());
   const origin = useRef<Point>({ x: 0, y: 0 });
@@ -81,10 +84,13 @@ export function Neighborhood({
   const { turn, tilt, x, y, zoom } = camera;
   const cx = 50 + x * 100,
     cy = 46 + y * 100;
+  const projection = useRouteProgress(spatial);
+  // Retain the 3D camera while taking the shortest turn to the flat view.
+  const rotation = Math.atan2(Math.sin(turn), Math.cos(turn)) * projection;
   const points = near.map((node, i) => {
     const angle =
-      (2 * Math.PI * i) / near.length - Math.PI / 2 + (spatial ? turn : 0);
-    const t = spatial ? tilt : 0;
+      (2 * Math.PI * i) / near.length - Math.PI / 2 + rotation;
+    const t = tilt * projection;
     const depth = 1 / (1 - 0.3 * Math.sin(angle) * Math.sin(t));
     return {
       ...node,
@@ -216,21 +222,31 @@ export function Neighborhood({
           e.preventDefault();
         }}
       >
-        <svg
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          {points.map((p) => (
-            <line key={p.id} x1={cx} y1={cy} x2={p.x} y2={p.y} />
-          ))}
+        <svg aria-hidden="true">
+          {/* Keep clearances round in screen space on wide and narrow graphs. */}
+          <defs>
+            <mask id={clearance} maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+              <rect width="100%" height="100%" fill="white" />
+              <circle cx={cx + '%'} cy={cy + '%'} r="1.6rem" fill="black" />
+              {points.map((p) => (
+                <circle key={p.id} cx={p.x + '%'} cy={p.y + '%'} r={1.15 * p.depth + 'rem'} fill="black" />
+              ))}
+            </mask>
+          </defs>
+          <g mask={`url(#${clearance})`}>
+            {points.map((p) => (
+              <line key={p.id} x1={cx + '%'} y1={cy + '%'} x2={p.x + '%'} y2={p.y + '%'} />
+            ))}
+          </g>
         </svg>
         <button
           className="pearl core"
           style={{ left: cx + '%', top: cy + '%' }}
           aria-label={'Inspect ' + item.title}
           onClick={inspect}
-        />
+        >
+          <PlasmaIcon item={item} />
+        </button>
         {points.map((p) => (
           <button
             key={p.id}
@@ -246,6 +262,7 @@ export function Neighborhood({
             aria-label={p.title}
             onClick={() => go(p.id)}
           >
+            <PlasmaIcon item={p} />
             <span>
               {p.title.length > 12 ? (
                 <>

@@ -89,8 +89,34 @@ private fun checkRejectedChange(now: Long) {
         check(!poll.refreshAfterRejectedChange(op, 400, at + 100))
 }
 
-// Compile with trial/AgendaMonth.kt. No emulator or paired owner needed.
+private fun checkDirectoryRecovery() {
+    for (path in listOf("/api/shelf?view=files", "/api/atlas?compact=1")) {
+        var attempts = 0
+        val response = readDirectoryPage(path) {
+            check(it == path)
+            if (++attempts == 1) throw java.io.EOFException()
+            "Library"
+        }
+        check(attempts == 2 && response == "Library")
+        for ((failure, limit) in listOf(
+            java.net.SocketException() to 2, java.net.SocketTimeoutException() to 2,
+            java.io.IOException() to 1, javax.net.ssl.SSLHandshakeException("refused") to 1,
+            SecurityException() to 1, IllegalArgumentException() to 1
+        )) {
+            attempts = 0
+            val result = runCatching {
+                readDirectoryPage<String>(path) { attempts++; throw failure }
+            }
+            check(result.exceptionOrNull() === failure && attempts == limit)
+        }
+    }
+    check(runCatching { readDirectoryPage("/api/agenda") { error("unexpected") } }
+        .exceptionOrNull() is IllegalArgumentException)
+}
+
+// Compile with trial/AgendaMonth.kt and trial/ReadRecovery.kt. No emulator or paired owner needed.
 fun main() {
+    checkDirectoryRecovery()
     checkRetry()
     checkOverlappingChange()
     val zone = ZoneId.of("America/Los_Angeles")

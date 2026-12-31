@@ -31,7 +31,7 @@ for (int i=0; i<2; ++i) {
 }
 // The extra Shared/Work pair has identical labels even with two levels.
 if (!search("Minutes") || local.property("matches").property("length").toInt()!=0 ||
-    !chat->property("searchNotice").toString().contains("Choose one in Files") ||
+    !chat->property("searchNotice").toString().contains("Choose one in Library") ||
     control("gyroFileOpen0")) return 240;
 remoteKey(Qt::Key_Back);
 if (!backToChat()) return 240;

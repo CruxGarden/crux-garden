@@ -1,7 +1,23 @@
 {
-  "title": "Read a preview with permission from Home",
-  "goal": "Give a paired phone access to small previews separately from Files and clear an open preview when permission ends.",
+  "title": "Read previews and play originals with permission from Home",
+  "goal": "Keep Files, previews and originals under separate grants. Clear the open reader or player when its grant ends.",
   "criteria": [
+    {
+      "id": "AC-files-preview-3",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "playback-grant",
+      "expect": "With previews allowed, Home still refuses the original. Allow originals, play or seek in Music, reopen paused with Start over available, then withdraw access. Home independently sees the refusal, two authorized opens, range streaming and a refused recheck.",
+      "expected": [true, true, true, true, true, true, true, true]
+    },
+    {
+      "id": "AC-files-preview-2",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "meta-preview",
+      "expect": "Find originals through the four media categories. Search stays within Music. Entering Meta leaves the photo closed. Preview requests it once. Withdrawal clears Meta and Home refuses the recheck. Back and Forward restore the filtered view.",
+      "expected": [true, true, true, true]
+    },
     {
       "id": "AC-files-preview-1",
       "level": "pair",

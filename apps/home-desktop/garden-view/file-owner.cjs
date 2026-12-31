@@ -9,6 +9,7 @@ const { createInterface } = require('node:readline');
 const { installHome, mapHome, collectionFor } = require('./home-graph.cjs');
 const { advanced, contentSearch } = require('./library-search.cjs');
 const { editContext } = require('./edit-context.cjs');
+const { appShelf, builderProjects, projectKind, fromConnect } = require('./builder-projects.cjs');
 const { filesPage, shelfSize } = require('./files-page.cjs');
 const { atlasCollections } = require('./atlas-collections.cjs');
 const { textName, excerpt } = require('./atlas-text.cjs');
@@ -91,7 +92,7 @@ async function saveCopy(dir, value, bytes) {
   );
   requireOk(
     !migration.inside(fs.realpathSync(dir), dest),
-    'Choose a location outside the Garden database.',
+    'Choose a location outside Home storage.',
   );
   const tmp = path.join(path.dirname(dest), '.crux-' + randomUUID());
   try {
@@ -345,7 +346,7 @@ async function openFiles(
       const mode = access();
       if (mode === 'off')
         return {
-          error: 'Gyro is off in Files. You can still use Files directly.',
+          error: 'Gyro is off in Library. You can still use Library directly.',
         };
       if (expected !== revision || pending || staged)
         return { error: 'Finish the current Files action first.' };
@@ -365,7 +366,7 @@ async function openFiles(
       if (kind === 'find') return { action: 'find', title };
       if (mode !== 'drafts')
         return {
-          error: 'Gyro can only search. Review Gyro in Files under Options.',
+          error: 'Gyro can only search. Review Gyro in Library under Options.',
         };
       const garden = kind === 'create garden',
         token = randomUUID();
@@ -613,6 +614,8 @@ async function openFiles(
           type: info.type,
           art: info.art,
           file: info.file,
+          ...(info.builder ? { builder: info.builder } : {}),
+          ...(info.fromConnect && { fromConnect: true }),
           ...(info.mimeType ? { mimeType: info.mimeType } : {}),
           collection:
             info.file === 'original' ? collectionFor(r.title) : undefined,
@@ -901,6 +904,8 @@ async function openFiles(
             type: r.type,
             art: r.art,
             file: r.file,
+            ...(r.builder ? { builder: r.builder } : {}),
+            ...(r.fromConnect && { fromConnect: true }),
             ...(r.mimeType ? { mimeType: r.mimeType } : {}),
             size: r.size,
             initialLayout: r.layout,
@@ -991,7 +996,7 @@ async function openFiles(
         requireOk(
           (op === 'create' && r.canCreate) ||
             ['layout', 'prefs', 'star'].includes(op),
-          'This Crux is managed by Home.',
+          'Managed by Home.',
         );
       let focus = id,
         inverse;
@@ -1010,6 +1015,8 @@ async function openFiles(
         const info = garden
           ? {}
           : { art: 12, type: 'Note', file: 'note.txt', size: bytes.length };
+        if (!garden && value[projectKind]) info.builder = value[projectKind];
+        if (info.builder && value[fromConnect]) info.fromConnect = true;
         await db.createCrux(
           {
             ...scope,
@@ -1135,7 +1142,7 @@ async function openFiles(
             !hidden(dst),
         );
         for (let k = dst; k >= 0; k = rows[k].parent)
-          requireOk(k !== i, 'A Garden cannot contain itself.');
+          requireOk(k !== i, 'A folder cannot contain itself.');
         return {
           move: {
             ...scope,
@@ -1357,6 +1364,20 @@ async function openFiles(
     }
 
     async function request(msg, signal, rechecking) {
+      if (msg.op === 'noteTargets') {
+        if (typeof msg.body === 'string' && msg.body.length <= 12000 && shell &&
+            msg.revision === revision && visibleUntil === undefined && !msg.browser) {
+          const atlas = await projection();
+          return { revision, ...(await atlas.noteAttachments(msg.body)) };
+        }
+        const { query, start = 0 } = msg;
+        if (!shell || msg.revision !== revision || visibleUntil !== undefined ||
+            typeof query !== 'string' || !query.trim() || query.length > 320 ||
+            !Number.isSafeInteger(start) || start < 0 || start > 10000000)
+          return { revision, error: 'Reopen the note to link an item.' };
+        const atlas = await projection();
+        return { revision, targets: await atlas.noteTargets(query.trim(), start) };
+      }
       if (msg.op === 'mediaLibrary') {
         try {
           const library = libraries.get(msg.value?.app);
@@ -1378,7 +1399,7 @@ async function openFiles(
           return {
             revision,
             error:
-              'Could not update library access. Reopen Files and check the folder.',
+              'Could not update library access. Reopen Library and check the folder.',
           };
         }
       }
@@ -1567,7 +1588,7 @@ async function openFiles(
             if (save)
               return {
                 revision,
-                error: 'Choose a new file outside Garden storage.',
+                error: 'Choose a new file outside Home storage.',
               };
           }
         }
@@ -1675,7 +1696,7 @@ async function openFiles(
         }
         return {
           revision,
-          error: 'The folder changed. Reopen Files to try again.',
+          error: 'The folder changed. Reopen Library to try again.',
         };
       }
       if (
@@ -1761,11 +1782,13 @@ async function openFiles(
               (await visible(msg.id)) &&
               msg.revision === revision,
           );
+          const text = previewText(Buffer.from(saved.bytes));
           return {
             revision,
             focus: msg.id,
             contentOnly: true,
-            text: previewText(Buffer.from(saved.bytes)),
+            text,
+            ...(info.file === 'note.txt' && !msg.browser && await atlas.noteLinks(text)),
           };
         } catch {
           return {
@@ -1817,6 +1840,15 @@ async function openFiles(
       const atlas = await projection();
       listFiles ??= filesPage(db, scope, shell, prefs, store, atlas);
       const spec = { ...msg.shelf };
+      // Resolve and locate within the same owner turn. A moved item, version
+      // or revoked placement must never silently open the first page.
+      let target;
+      if (spec.reveal) {
+        target = await atlas.resolveLink(spec.reveal);
+        if (!target || target.parent !== spec.id || shell.builtins.has(target.id) ||
+            !['file', 'note', 'app'].includes(target.kind)) return { unavailable: true };
+        spec.anchors = [target.id];
+      }
       if (!result.error && msg.op !== 'read' && !spec.id)
         spec.id = result.focus;
       if (spec.start && msg.revision !== revision) spec.start = 0;
@@ -1828,6 +1860,14 @@ async function openFiles(
         spec,
         msg.op === 'read' && !msg.browser && msg.firstRows === true,
       );
+      if (target) {
+        const row = page.rows?.find(r => r.id === target.id);
+        if (page.focus !== spec.id || !page.shelf?.ids.includes(target.id) ||
+            !row || row.garden || row.trashed || page.rows[row.parent]?.id !== spec.id)
+          return { unavailable: true };
+        page.shelf.reveal = spec.reveal;
+        page.shelf.revealed = target.id;
+      }
       if (resume && !page.shelf?.unavailable) page.resumeSearch = true;
       if (page.progress && msg.op === 'read')
         return { revision, progress: page.progress };
@@ -2028,9 +2068,11 @@ async function openFiles(
           requireOk(r?.file && !hidden(i));
           const text =
             r.size <= maxPreviewBytes ? previewText(await content(r.id)) : null;
+          const references = shell && !msg.browser && r.file === 'note.txt'
+            ? await (await projection()).noteLinks(text) : {};
           if (msg.contentOnly)
-            return { revision, focus: r.id, contentOnly: true, text };
-          return { ...answer(r.id), text };
+            return { revision, focus: r.id, contentOnly: true, text, ...references };
+          return { ...answer(r.id), text, ...references };
         }
         if (msg.op === 'unwatch') {
           requireOk(!msg.browser && msg.id === root && !pending && !staged);
@@ -2328,7 +2370,7 @@ async function openFiles(
           ) {
             from.pop();
             throw Error(
-              'This Garden still has items, including Trash. Kept it as a Garden.',
+              'Folder still contains items. Check Trash.',
             );
           }
           const result =
@@ -2460,7 +2502,7 @@ async function openFiles(
         `WITH builtin(id,parent) AS (
            SELECT value->>'id',value->>'parentId' FROM json_each(?)
          ), members(id) AS (
-           SELECT id FROM builtin WHERE parent=? ${range?.clause('id') ?? ''}
+           SELECT id FROM builtin WHERE parent=? AND id<>? ${range?.clause('id') ?? ''}
            UNION ALL
            SELECT d.target_id FROM dimensions d INDEXED BY ${range ? 'idx_dimensions_target' : 'idx_dimensions_source_type'}
            WHERE d.source_id=? AND d.type='garden' AND d.kind='membership'
@@ -2478,6 +2520,7 @@ async function openFiles(
         [
           [...shell.builtins.values()],
           parent,
+          shell.ids.files,
           ...(range?.args ?? []),
           parent,
           homeId,
@@ -2556,12 +2599,55 @@ async function openFiles(
           v: 1,
           event: 'ready',
           ids,
+          places: Object.fromEntries(
+            [...builtins.values()]
+              .filter((item) => item.id !== ids.files)
+              .map(({ role, id, title, parentId, garden }) => [
+                role,
+                { id, title, parentId, garden },
+              ]),
+          ),
           shortcuts: [ids.home, ids.library, ids.apps],
           tabs: [ids.home, ids.library, ids.apps].map(
             (id) => builtins.get(id).title,
           ),
-          apps: [...builtins.values()].filter((x) => x.parentId === ids.apps),
+          apps: [...builtins.values()].filter(
+            (x) => x.parentId === ids.apps && x.id !== ids.files,
+          ),
         };
+      if (op === 'builder') {
+        if (browserPreview || packet.browser || !profile) return unavailable();
+        if (pending || staged || visibleUntil !== undefined)
+          return reply({ revision, error: 'Finish importing before using Builder.' });
+        try {
+          const data = await builderProjects(packet, {
+            db, scope, root, library: ids.library, apps: ids.apps, projection, request, revision, nameOf,
+          });
+          if (data.linksChanged) {
+            revision = randomUUID();
+            memoryMap = undefined;
+            try {
+              await indexed.refreshAppLink(data.project.id);
+            } catch {
+              indexed = undefined;
+            }
+          }
+          if (data.project?.kind === 'app')
+            data.builderApps = await appShelf(db, scope, ids.apps, projection);
+          // Only look up a label after Builder authorized the project.
+          // Keep the parent local to the owner, outside the shared body.
+          if (data.project?.parentId) {
+            const parent = await db.get(
+              'SELECT title FROM cruxes WHERE id=? AND author_id=? AND home_id=? AND deleted IS NULL',
+              [data.project.parentId, scope.authorId, scope.homeId],
+            );
+            if (parent) data.parentTitle = parent.title;
+          }
+          return reply({ revision, ...data });
+        } catch {
+          return reply({ revision, error: 'Could not open or save this project. Check Library.' });
+        }
+      }
       if (op === 'map' && packet.countOnly === true) {
         if (
           packet.revision !== revision ||
@@ -2714,6 +2800,7 @@ async function openFiles(
               Object.assign(detail, image);
             } else {
               Object.assign(detail, excerpt(bytes));
+              if (note) Object.assign(detail, await atlas.noteLinks(detail.text));
             }
           } catch {
             detail.unreadable = true;
@@ -2904,7 +2991,9 @@ async function openFiles(
         return unavailable();
       // Keep authorization, route and ancestry in the local API. Its general
       // child query can scan the entire author index to return four rows.
-      const windowed = paged || visibleUntil !== undefined;
+      // Exclude the internal organizer before counting or choosing a cursor,
+      // just as atlasPages does. Even a small Home has multiple pages of Apps.
+      const windowed = paged || visibleUntil !== undefined || gardenId === ids.apps;
       const page = await db.navigateGarden(
         { gardenId, cruxId, after, limit: windowed ? 0 : 4 },
         scope,
@@ -2923,6 +3012,8 @@ async function openFiles(
         page.items = children.slice(0, 4);
         page.next = children.length > 4 ? page.items[3].id : null;
       }
+      if (target === ids.apps && profile && !browserPreview && !packet.browser)
+        page.builderApps = await appShelf(db, scope, ids.apps, projection);
       const destination = builtins.get(page.item.id);
       if (destination) page.item.title = destination.title;
       let item = rowIds ? rows[byId(page.item.id)] : null;
@@ -2955,6 +3046,7 @@ async function openFiles(
       return reply({
         ...page,
         revision,
+        ...(item.file === 'note.txt' && !destination ? { builder: true } : {}),
         teaser: (item.description || '').slice(0, 240),
         type: item.type,
       });
@@ -3090,7 +3182,7 @@ async function openFiles(
             if (!change)
               return {
                 error:
-                  'No recent Gyro change to undo. Check Files for other changes.',
+                  'No recent Gyro change to undo. Check Library for other changes.',
               };
             return {
               review: change.review,
@@ -3156,6 +3248,9 @@ async function openFiles(
             const expected = reversing ? receipt.reversed : receipt.after;
             if (!(await verifyChange(expected))) return { checkFailed: true };
             change.checkedCount = expected.ids.length;
+            // Only return a new public Library identity after verifying the write.
+            if (plan.command.op === 'create' && expected.ids.length === 1)
+              change.createdId = expected.ids[0];
           } catch {
             return { checkFailed: true };
           }
@@ -3251,7 +3346,7 @@ async function openFiles(
           if (!allowed()) return;
           return current
             ? { focusId: row.id, revision }
-            : { error: 'Check the full title in Files.' };
+            : { error: 'Check the full title in Library.' };
         },
         async find(query) {
           if (!canFind()) return;
@@ -3365,14 +3460,76 @@ async function openFiles(
       pairingScope: Object.freeze({ ...scope }),
       openDuringBuild,
       currentRevision: () => revision,
+      async noteLinks(text, inline = false) {
+        if (!shell || !text?.includes('/garden/')) return {};
+        return (await projection()).noteLinks(text, inline);
+      },
       indexSlice: async () => !!indexed && indexed.indexSlice(),
       // The loopback client may inspect one reachable branch. Never accept
       // an arbitrary navigation packet, destination role or a filesystem path.
-      async atlasPage(id, start) {
+      async atlasPage(id, start, context) {
         const atlas = await projection();
+        // Resolve a pasted path and read its projection under one owner turn.
+        // Never fall back to the default Library for a stale address.
+        const exact = context?.address != null;
+        const target = exact ? await atlas.resolveLink(context.address) : undefined;
+        if (exact) {
+          if (!target || (id && target.id !== id)) return { unavailable: true };
+          id = target.id;
+        }
         const branch = await atlas.branch(id || root, start);
-        const detail = await atlas.detail(branch.window.focus);
-        return { ...branch, detail, revision };
+        const focus = branch.window.focus;
+        // An unscoped branch may default to Home. An explicit Atlas
+        // destination must resolve to the requested identity in this turn.
+        if (context && (!shell || (id && focus !== id) ||
+            (context.graft != null && context.graft !== shell.ids.apps)))
+          return { unavailable: true };
+        const detail = await atlas.detail(focus);
+        const result = { ...branch, detail, revision };
+        if (!context || !shell || !detail) return result;
+        const { home, library, apps } = shell.ids;
+        const node = branch.nodes.find((item) => item.id === focus);
+        const subject = node.version ? node.parentId : focus;
+        const parent = node.version ? detail.ancestors.at(-2)?.id : node.parentId;
+        const address = focus === home ? { gardenId: home } : {
+          gardenId: parent, cruxId: subject, ...(node.version && { growthId: focus }),
+        };
+        // Use the same membership and version checks as the desktop address bar.
+        // A stale shortcut can never turn into permission to launch another item.
+        if (!address.gardenId || await atlas.resolveAddress(address) !== focus) return result;
+        const path = focus === home ? '/garden/' + home : '/garden/' + parent + '/crux/' + subject;
+        const place = {
+          home, library, apps,
+          address: target?.path ?? path + (node.version ? '?growth=' + focus : ''),
+          ...(exact && { exact: true }),
+          shortcuts: focus === apps ? branch.nodes.filter(n => n.pinned).map(n => n.id) : [],
+        };
+        if (node.builder === 'app' && !node.version && focus === id &&
+            !pending && !staged && visibleUntil === undefined) {
+          const via = (exact ? target.context?.graftId : context.graft) === apps;
+          const { project } = await builderProjects({
+            value: { action: via ? 'launch' : 'read', id: focus },
+          }, { db, scope, root, library, apps, projection, request, revision, nameOf });
+          if (project?.kind === 'app' && !project.fromConnect &&
+              await atlas.visibleWithin(focus, library) &&
+              (!via || await atlas.resolveAddress({ ...address, graftId: apps }) === focus)) {
+            // A note edit can invalidate the design without removing its Graft.
+            // Keep repair separate from runnable pages. Only Edit reads source.
+            if (project.repair) {
+              if (context.allowRepair) place.repair = { pinned: project.pinned };
+            } else {
+              const { pages } = require('./BuilderFormat.js').appPages(project.body);
+              if (pages) place.app = { pages, pinned: project.pinned };
+            }
+            if (via && (place.app || place.repair)) {
+              place.graft = apps;
+              if (!exact) place.address += '?graft=' + apps;
+            }
+          }
+        }
+        if (context.graft != null && place.graft !== context.graft)
+          return { unavailable: true };
+        return { ...result, place };
       },
       // One reviewed original, never a note, an old version or a folder.
       async visitOriginal(cruxId, reviewed, name, size, stream = false) {
@@ -3405,7 +3562,7 @@ async function openFiles(
           return {
             fingerprint: entry.fingerprint,
             verify: (check) => store.verify(entry, check),
-            read: () => store.mediaRange(entry, 0, size - 1),
+            read: (start = 0, end = size - 1) => store.mediaRange(entry, start, end),
           };
         }
         const { bytes } = await db.readFileContent(selection, store.visit);
@@ -3422,6 +3579,36 @@ async function openFiles(
           head?.revision === expected.revision
         )
           return bytes;
+      },
+      async readableOriginal(id, expected, describe) {
+        if (!(await this.previewVisible(id, expected))) return;
+        const atlas = await projection();
+        const detail = await atlas.detail(id);
+        if (!detail || detail.garden || detail.version || detail.note || detail.file !== 'original') return;
+        const { title, size } = detail;
+        if (!Number.isSafeInteger(size) || size < 1) return;
+        if (officeKind(title) && size <= 8 * 1024 ** 2) {
+          // Office documents expose only isolated text extraction. No macro,
+          // attachment or embedded resource reaches the device.
+          if (!describe) return;
+          const text = await documentText(atlas, id, title, size, expected);
+          if (typeof text === 'string' && await this.previewVisible(id, expected))
+            return { kind: 'document', text };
+          return;
+        }
+        const kind = mediaKind(title);
+        const ext = path.extname(title).toLowerCase();
+        const image = new Map([['.jpg', 'jpeg'], ['.jpeg', 'jpeg'], ['.png', 'png'], ['.webp', 'webp']]);
+        if (!kind || (kind === 'pdf' && size > 64 * 1024 ** 2) ||
+            (kind === 'image' && (!image.has(ext) || size > 32 * 1024 ** 2))) return;
+        const source = await this.visitOriginal(id, expected, title, size, true);
+        if (!source) return;
+        const prefix = await store.mediaPrefix({ size, fingerprint: source.fingerprint });
+        if (!prefix || !require('./media-original.cjs').accepts(title, prefix, size)) return;
+        const mime = kind === 'pdf' ? 'application/pdf' : kind === 'image'
+          ? 'image/' + image.get(ext) : require('./media-types.cjs').candidate(title);
+        if (mime && await this.previewVisible(id, expected))
+          return { kind, mime, size, read: source.read };
       },
       async previewVisible(cruxId, expected) {
         if (visibleUntil !== undefined || expected !== revision) return false;
@@ -3462,7 +3649,7 @@ async function openFiles(
         // reader, send a path or load the entire movie on selection.
         const kind = mediaKind(detail.title);
         if ((kind === 'audio' || kind === 'video') && detail.size > 0 &&
-            detail.size <= 128 * 1024 ** 2 && visibleUntil === undefined) {
+            Number.isSafeInteger(detail.size) && visibleUntil === undefined) {
           const atlas = await projection();
           if (!(await atlas.visibleOriginal(cruxId))) return null;
           const head = await db.fileContentHead(cruxId);

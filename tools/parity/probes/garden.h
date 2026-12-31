@@ -18,7 +18,7 @@ static int observeGarden(QQuickWindow *window) {
                                 window->property("expanded").toBool()});
     };
     if (QCoreApplication::arguments().contains("--files")) {
-        // Two actual tiles, then the Convert to Garden button in the film cover.
+        // Two actual tiles, then the Allow contents button in the film cover.
         click({146,282});
         click({146,282});
         // The cover's Row is laid out on polish, after selection. Wait for
@@ -30,7 +30,7 @@ static int observeGarden(QQuickWindow *window) {
                 if (!item->isVisible() || !item->isEnabled() || item->x() <= 0 ||
                     item->width() <= 0 || item->height() <= 0 ||
                     item->metaObject()->indexOfSignal("clicked()") < 0 ||
-                    item->property("text").toString() != "Convert to Garden") continue;
+                    item->property("text").toString() != "Allow contents") continue;
                 makeGarden = item->mapToScene(item->boundingRect().center()).toPoint();
                 return window->contentItem()->contains(makeGarden);
             }
@@ -47,8 +47,21 @@ static int observeGarden(QQuickWindow *window) {
         puts(QJsonDocument(QJsonObject{{"files",trail}}).toJson(QJsonDocument::Compact));
         return 0;
     }
-    // Fixed 1440 x 900 test viewport. Select the film, Open, Back.
-    click({160,285});
+    // Tree delegates move when toolbar spacing or the row height changes.
+    // Find the visible film, then hit-test its center with a real mouse event.
+    QPoint film;
+    const auto locateFilm = [&](auto &&visit, QQuickItem *item) -> bool {
+        if (!item->isVisible() || !item->isEnabled()) return false;
+        if (item->property("row").value<QJSValue>().property("title").toString()=="Across the Stillwater") {
+            film = item->mapToScene(item->boundingRect().center()).toPoint();
+            return window->contentItem()->contains(film);
+        }
+        for (auto *child : item->childItems())
+            if (visit(visit,child)) return true;
+        return false;
+    };
+    if (!QTest::qWaitFor([&]{return locateFilm(locateFilm,window->contentItem());},2500)) return 39;
+    click(film);
     click({1156,720});
     click({68,47});
     const auto projected = window->property("screenPoints").value<QJSValue>();

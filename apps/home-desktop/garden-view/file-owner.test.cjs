@@ -2140,6 +2140,22 @@ test('Atlas type pages agree with Files without replacing either pane’s result
   assert.ok(await atlas.update([{ op: 'trash', id: csv[0] }], shell.filesRoot));
   assert.equal((await page('type:wav')).total, 0);
   assert.equal((await page('type:file', 0, [], undefined, true)).total, 111);
+
+  // Interleave multiple suffixes across two folders and the 96-row boundary.
+  const pictures = [];
+  for (let i = 0; i < 101; i++) {
+    const name = 'Frame ' + i + (i % 2 ? '.JPEG' : '.webp');
+    pictures.push(await add(name, 'original', i % 2 ? album : shell.filesRoot));
+  }
+  const fresh = await atlasPages(db, scope, shell);
+  const library = filesPage(db, scope, shell, {}, null, fresh);
+  const media = { query: 'media:photos' };
+  const firstPhotos = (await library(media)).shelf;
+  assert.equal(firstPhotos.total, 101);
+  assert.deepEqual(firstPhotos.ids, pictures.slice(0, 96));
+  assert.deepEqual((await library({ ...media, start: 96 })).shelf.ids, pictures.slice(96));
+  assert.deepEqual((await library({ ...media, anchors: [pictures[99]] })).shelf.ids, pictures.slice(96));
+  assert.equal((await fresh.searchWindow('media:music', 0)).total, 0);
 });
 
 test('calendar pages and Files anchors agree with an ordered scan across gaps, growth and removals', async (t) => {
@@ -2285,6 +2301,10 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
   const special = await add('岩.℗.A_B', boundary);
   await add('Other.axb', boundary, String(boundary));
   await add('Not an original.a_b');
+  await add('A note named photo.jpg');
+  await add('Compound.jpeg.txt', boundary);
+  const clip = await add('Sample.mKv', boundary);
+  const sound = await add('Sample.FLAC', boundary);
   await add('Compound.a_b.txt', boundary);
   await add('Missing dotA_B', boundary);
   const note = await add('Journal');
@@ -2299,6 +2319,17 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
   const ids = (page) => page.items.map((row) => row.id);
   assert.deepEqual(await atlas.shelfCount(' YEAR:1986 '), { total: 2 });
   assert.deepEqual(await find('captured:1987'), [photo]);
+  assert.deepEqual(await find('media:photos'), [photo, first]);
+  assert.deepEqual(await find('last media:photos'), [photo]);
+  assert.equal((await atlas.shelfFilter('media:photos')).total, 2);
+  assert.deepEqual(ids(await calendar('media:photos')), [photo, first]);
+  assert.deepEqual(ids(await calendar('media:books')), []);
+  assert.deepEqual(ids(await calendar('media:music')), [sound]);
+  assert.deepEqual(ids(await calendar('media:films')), [clip]);
+  assert.deepEqual(await find('media:films year:1987'), [clip]);
+  assert.deepEqual(await find('media:music type:mkv'), []);
+  assert.deepEqual(ids(await calendar('media:photos', true, randomUUID())), []);
+  assert.match((await calendar('media:constructor')).hint, /media:photos/);
   assert.deepEqual(await find('captured:1986 captured:1987'), []);
   assert.deepEqual(await find('captured:1986 after:1987-01-01'), [first]);
   assert.deepEqual(await find('captured:1987 before:1987-01-01'), [photo]);
@@ -3088,6 +3119,15 @@ test('the ordinary owner pages edits, folder destinations and content filters be
         .result;
     const home = await open(ids.home);
     const apps = await open(ids.apps);
+    const expected = (await owner.navigate({ op: 'hello', v: 1, id: 3 }))
+      .apps.map((app) => app.id).sort();
+    let page = apps;
+    for (let offset = 0; offset < expected.length; offset += 4) {
+      const slice = expected.slice(offset, offset + 4);
+      assert.deepEqual(page.items.map((item) => item.id), slice);
+      assert.equal(page.next, expected.length > offset + 4 ? slice.at(-1) : null);
+      if (page.next) page = await open(ids.apps, page.next);
+    }
     const library = await open(ids.library);
     assert.equal(home.items.length, 4);
     assert.equal(library.items.length, 4);
@@ -7075,4 +7115,85 @@ test('Atlas verifies bounded excerpts of older copies only after a full check', 
   // Preview proves only the bytes shown. Check copies still verifies the tail.
   assert.deepEqual(await store.previewPrefix(entry), bytes.subarray(0, 16384));
   await assert.rejects(store.verify(entry), /integrity/);
+});
+
+test('Note links resolve by identity, follow moves and hide unavailable names', async (t) => {
+  const owner = await openFiles(api, temp(t), undefined, undefined, false);
+  t.after(() => owner.close());
+  let state = await owner.request({ op: 'read', windowed: true });
+  const root = state.rows[0].id;
+  const call = async (op, args = {}) => {
+    const result = await owner.request({ op, windowed: true, revision: state.revision, ...args });
+    assert.ifError(result.error);
+    state = result;
+    return result;
+  };
+  const create = async (title, description = '', garden = false) =>
+    (await call('create', { id: root, value: { title, garden, description } })).focus;
+  const folder = await create('Research', '', true);
+  const id = await create('Stargazing', 'July');
+  const find = async (query) => (await call('noteTargets', { query })).targets.items;
+  const [star] = await find('Stargazing');
+  assert.equal(star.id, id);
+  assert.equal(star.kind, 'note');
+  assert.equal((await find(star.path))[0].id, id);
+  assert.equal((await find('Settings'))[0].kind, 'settings');
+  assert.equal((await find(star.path + '?gate=' + root))[0].context.gateId, root);
+  assert.deepEqual(await find(star.path + '?gate=' + folder), []);
+  assert.deepEqual(await find(star.path + '?gate=' + root + '&gate=' + root), []);
+  assert.deepEqual(await find(star.path + '?graft=' + folder), []);
+  await owner.navigate({ v: 1, op: 'hello', id: 0 });
+  const { snapshotId } = (await owner.navigate({
+    v: 1, op: 'mark', id: 2, revision: state.revision, cruxId: id, title: 'Night',
+  })).result;
+  assert.ok(snapshotId);
+  state = await owner.request({ op: 'read', windowed: true });
+  const saved = star.path + '?growth=' + snapshotId;
+  const [version] = await find(saved);
+  assert.equal(version.kind, 'version');
+  assert.equal(version.id, snapshotId);
+  assert.equal(version.title, 'Night');
+  assert.deepEqual(await find(star.path + '?growth=' + folder), []);
+  assert.equal((await owner.noteLinks('Text\n[[' + saved + ']]\n[[' + star.path + ']]')).displayText, 'Text');
+  const body = 'See [[' + star.path + ']] or ' + star.path;
+  const note = await create('Index', body);
+  const read = () => call('preview', { id: note, contentOnly: true });
+  const before = await read();
+  const original = 'A note\n[[' + star.path + ']]';
+  const editor = await call('noteTargets', { body: original });
+  assert.equal(editor.body, 'A note');
+  assert.equal(editor.attachments[0].title, 'Stargazing');
+  assert.equal(editor.body + '\n' + editor.attachments[0].raw, original);
+  assert.equal(before.text, body);
+  assert.equal(before.displayText, 'See Stargazing or Stargazing');
+  const inspect = (await owner.navigate({ v: 1, id: 1, op: 'atlasPreview', cruxId: note, revision: state.revision })).result.detail;
+  assert.equal(inspect.links[0].id, id);
+  await call('rename', { id, value: { title: 'First light' }, expectedParent: root });
+  assert.equal((await read()).links[0].title, 'First light');
+  await call('move', { id, value: folder, expectedParent: root });
+  const moved = await read();
+  assert.equal(moved.links[0].id, id);
+  assert.equal(moved.links[0].path, '/garden/' + folder + '/crux/' + id);
+  assert.equal(moved.links[1].unavailable, true);
+  await call('trash', { id: folder, expectedParent: root });
+  const hidden = await read();
+  assert.ok(hidden.links.every((link) => !link.title && !link.id && link.unavailable));
+  assert.deepEqual(await find(star.path), []);
+  await call('trash', { id: folder, expectedParent: root });
+  assert.equal((await read()).links[0].id, id);
+  await call('edit', { id: note, expectedParent: root, value: 'https://example.org' + star.path + ' ' + star.path + '?gate=bogus' });
+  assert.equal((await read()).links, undefined);
+  const other = await create('First light', 'Different note');
+  const matches = await find('First light');
+  assert.deepEqual(new Set(matches.map(item => item.id)), new Set([id, other]));
+  assert.equal(matches.find(item => item.id === id).location, 'Library › Research');
+  assert.equal(matches.find(item => item.id === other).location, 'Library');
+  for (let index = 1; index <= 8; index++) await create('Workshop ' + index, 'Draft');
+  const first = (await call('noteTargets', { query: 'Workshop' })).targets;
+  const next = (await call('noteTargets', { query: 'Workshop', start: 6 })).targets;
+  assert.equal(first.items.length, 6);
+  assert.equal(first.more, true);
+  assert.equal(next.items.length, 2);
+  assert.equal(next.more, false);
+  assert.equal(new Set([...first.items, ...next.items].map(item => item.id)).size, 8);
 });

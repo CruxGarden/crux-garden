@@ -21,7 +21,7 @@ async function openRequest(home, stage) {
     stage === 'waiting' ? 'Visit on a TV' : 'Use another screen',
   ).click();
   await button(page, 'Use Home app').click();
-  await text(page, 'Open Apps → Visit family in Home.').waitFor();
+  await text(page, 'Open Apps → Connect in Home.').waitFor();
   assert.equal(await page.getByLabel('One-time TV link').count(), 0);
   await home.remote('open', stage);
 }
@@ -74,7 +74,7 @@ async function suggestCall(home, other, video) {
   await allow.click();
   await text(
     page,
-    'Open Apps → Visit family in Home to choose audio or video.',
+    'Open Apps → Connect in Home to choose audio or video.',
   ).waitFor();
   await home.remote('open', 'chooseCall');
   await home.remote(video ? 'requestVideo' : 'requestAudio', 'chooseCall');
@@ -94,7 +94,7 @@ async function incoming(home, stage) {
   await allow.click();
   await text(
     page,
-    'Open Apps → Visit family in Home to review the call.',
+    'Open Apps → Connect in Home to review the call.',
   ).waitFor();
   await home.remote('open', stage);
 }
@@ -150,7 +150,7 @@ async function grant(home, stage) {
   await allow.click();
   await text(
     page,
-    'Open Apps → Visit family in Home. Your call stays here.',
+    'Open Apps → Connect in Home. Your call stays here.',
   ).waitFor();
   await home.remote('open', stage);
 }
@@ -175,12 +175,14 @@ async function shareDocument(sender, receiver) {
   const input = sender.getByLabel('Send file', { exact: true });
   const link = receiver.getByRole('link', { name: 'Download file' });
   await input.setInputFiles(file);
+  await sender.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
   await button(receiver, 'Decline file').click();
   await text(sender, 'File declined.').waitFor();
   assert.equal(await link.count(), 0);
   assert.equal(await button(receiver, 'Save to Files').count(), 0);
 
   await input.setInputFiles(file);
+  await sender.getByRole('button', { name: 'Offer 1 file', exact: true }).click();
   await button(receiver, 'Accept file').click();
   await text(sender, 'File delivered.').waitFor();
   const [download] = await Promise.all([
