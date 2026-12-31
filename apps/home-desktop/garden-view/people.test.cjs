@@ -637,3 +637,30 @@ test("An unfinished photo cannot cross a profile, browser or replaced phone gran
   );
   assert.deepEqual(user.chat({ op: "list" }).threads, []);
 });
+
+test("companion drops history if access or the selected model changes during a read", async () => {
+  const { companion } = require("./gyro-companion.cjs");
+  for (const op of ["list", "topic", "send"]) {
+    for (const reason of ["off", "replaced", "revoked"]) {
+      let status = { session: "first" };
+      let valid = true;
+      const change = () => {
+        if (reason === "revoked") valid = false;
+        else status = reason === "off" ? undefined : { session: "second" };
+        return { text: "private" };
+      };
+      const request = companion({
+        chat: { companion: () => status, handle: async () => ({ topic: change() }) },
+        owner: { conversations: { titles: change, read: change } },
+        run: (fn) => fn(),
+      });
+      const input = { op };
+      if (op !== "list") Object.assign(input, { topicId: "a", revision: "1" });
+      if (op === "send") Object.assign(input, { session: "first", text: "Hi", share: false });
+      const result = await request(input, null, () => valid);
+      assert.equal(result.unavailable, true, op + " " + reason);
+      assert.ok(result.error);
+      assert.doesNotMatch(JSON.stringify(result), /private/);
+    }
+  }
+});

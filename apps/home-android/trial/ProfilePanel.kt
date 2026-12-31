@@ -21,7 +21,7 @@ internal class ProfilePanel(
     private val body = LinearLayout(host).apply { orientation = VERTICAL }
     private val scroll = ScrollView(host).apply { addView(body) }
     private val transcript = LinearLayout(host).apply { orientation = VERTICAL }
-    private val poll = Runnable { observeChat() }
+    private val poll = Runnable { observeProfile() }
     @Volatile private var generation = 0
     private var page: JSONObject? = null
     private var pageIndex = 0
@@ -35,8 +35,8 @@ internal class ProfilePanel(
     private var attachment: ChatUpload? = null
     private var clip: File? = null
     private var player: VideoView? = null
-    private data class Pick(val me: String, val chat: Conversation, val caption: String, val index: Int)
-    private var picking: Pick? = null
+    private var picking: PendingAttachment? = null
+    private var retryPick: PendingAttachment? = null
     private var selectedFile: Uri? = null
 
     companion object { const val PICK_FILE = 914 }
@@ -73,6 +73,7 @@ internal class ProfilePanel(
 
     private fun resetPage() {
         releasePreview()
+        retryPick = null
         attachment = null
         identity.text = ""
         back.visibility = View.GONE
@@ -93,16 +94,20 @@ internal class ProfilePanel(
         body.removeAllViews()
     }
 
-    private fun visibleChat(): ConversationRead? {
-        if (!active || shared || audience?.route is Conversation.Route.Draft || !refresh.isEnabled || !hasWindowFocus() || !isShown ||
+    private fun visibleProfile(): ProfilePoll? {
+        if (!active || !refresh.isEnabled || !hasWindowFocus() || !isShown ||
             host.isFinishing || host.isDestroyed) return null
+        if (shared) {
+            val folder = page?.optJSONObject("folder")?.opt("id") as? String ?: return null
+            return ProfilePoll(null, null, generation, folder = folder)
+        }
         val me = page?.optJSONObject("me")?.opt("id") as? String ?: return null
-        return ConversationRead(me, audience, generation, scope, pageIndex)
+        return ProfilePoll(me, audience, generation, scope, pageIndex)
     }
 
-    private fun watchChat() {
+    private fun watchProfile() {
         removeCallbacks(poll)
-        if (visibleChat() != null) postDelayed(poll, 5_000)
+        if (visibleProfile() != null) postDelayed(poll, 5_000)
     }
 
     private fun denied() {
@@ -112,30 +117,32 @@ internal class ProfilePanel(
         notice.text = if (shared) "Ask Home for Shared access." else "Ask Home for local chat access."
     }
 
-    private fun observeChat() {
-        val read = visibleChat() ?: return
+    private fun observeProfile() {
+        val read = visibleProfile() ?: return
         Thread {
-            val result = runCatching { owner.call("/api/people", read.packet()) }
+            val result = runCatching { owner.call(read.path, read.packet()) }
             host.runOnUiThread {
-                if (visibleChat() != read) return@runOnUiThread
+                if (visibleProfile() != read) return@runOnUiThread
                 val status = (result.exceptionOrNull() as? HomeLink.Failure)?.status
-                if (status == 401 || status == 403) return@runOnUiThread denied()
                 try {
-                    val reply = result.getOrNull() ?: return@runOnUiThread
-                    if (reply.has("error")) return@runOnUiThread
-                    if (!read.accepts(reply)) return@runOnUiThread denied()
+                    when (read.action(status, result.getOrNull())) {
+                        ProfilePoll.Action.CLEAR -> return@runOnUiThread denied()
+                        ProfilePoll.Action.KEEP -> return@runOnUiThread
+                        ProfilePoll.Action.UPDATE -> Unit
+                    }
+                    val reply = result.getOrThrow()
                     if (read.target != null) {
                         updateTranscript(reply.getJSONArray("messages"))
                     } else if (page.toString() != reply.toString()) {
                         val y = scroll.scrollY
                         page = reply
                         draw()
-                        scroll.post { if (visibleChat() == read) scroll.scrollTo(0, y) }
+                        scroll.post { if (visibleProfile() == read) scroll.scrollTo(0, y) }
                     }
                 } catch (_: org.json.JSONException) {
                     denied()
                 } finally {
-                    watchChat()
+                    watchProfile()
                 }
             }
         }.start()
@@ -172,6 +179,10 @@ internal class ProfilePanel(
     }
 
     override fun refreshData() {
+        retryPick?.let {
+            picking = it
+            return refreshOnFocus()
+        }
         val target = audience
         if (target == null) list(page?.optJSONObject("folder")?.getString("id"))
         else if (target.route !is Conversation.Route.Draft) submit(target.request(), target)
@@ -238,7 +249,7 @@ internal class ProfilePanel(
                     submit(remaining.first(), target, remaining.drop(1))
                     return@runOnUiThread
                 }
-                try { draw(); watchChat() } catch (_: org.json.JSONException) {
+                try { draw(); watchProfile() } catch (_: org.json.JSONException) {
                     clearData()
                     notice.text = "Check Home and refresh."
                 }
@@ -253,7 +264,7 @@ internal class ProfilePanel(
 
     private fun chooseFile(chat: Conversation, me: String) {
         if (!active || picking != null || audience != chat) return
-        picking = Pick(me, chat, draft, pageIndex)
+        picking = PendingAttachment(me, chat, draft, pageIndex)
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).apply {
             type = "*/*"
             putExtra(Intent.EXTRA_MIME_TYPES, (ChatMedia.formats.keys + listOf("audio/x-wav", "audio/vnd.wave", "audio/x-m4a")).toTypedArray())
@@ -284,7 +295,19 @@ internal class ProfilePanel(
         refresh.isEnabled = false
         notice.text = "Working…"
         Thread {
-            val state = runCatching {
+            // Document providers can block. Restore the conversation only
+            // after the local read, with fresh grant and audience checks.
+            val file = if (uri == null || ticket != generation) null else runCatching {
+                require(uri.scheme == "content" && uri.authority?.startsWith(host.packageName) == false)
+                val resolver = host.contentResolver
+                val mime = when (val type = resolver.getType(uri)) {
+                    "audio/x-wav", "audio/vnd.wave" -> "audio/wav"
+                    "audio/x-m4a" -> "audio/mp4"
+                    else -> checkNotNull(type)
+                }
+                ChatUpload.read(mime, checkNotNull(resolver.openInputStream(uri))) { ticket == generation }
+            }.getOrNull()
+            val restored = runCatching {
                 val listing = transfer(ticket, Conversation.list(scope, pick.index))
                 check(listing.getJSONObject("me").getString("id") == pick.me)
                 val people = listing.getJSONArray("people")
@@ -299,20 +322,16 @@ internal class ProfilePanel(
                     result.getJSONArray("messages")
                 }
                 listing to lines
-            }.getOrNull()
-            val file = if (state == null || uri == null || ticket != generation) null else runCatching {
-                require(uri.scheme == "content" && uri.authority?.startsWith(host.packageName) == false)
-                val resolver = host.contentResolver
-                val mime = when (val type = resolver.getType(uri)) {
-                    "audio/x-wav", "audio/vnd.wave" -> "audio/wav"
-                    "audio/x-m4a" -> "audio/mp4"
-                    else -> checkNotNull(type)
-                }
-                ChatUpload.read(mime, checkNotNull(resolver.openInputStream(uri)))
-            }.getOrNull()
+            }
             host.runOnUiThread {
                 if (ticket != generation || !active) return@runOnUiThread
-                if (state == null) return@runOnUiThread denied()
+                val state = restored.getOrElse { failure ->
+                    retryPick = pick.retry((failure as? HomeLink.Failure)?.status, failure)
+                        ?: return@runOnUiThread denied()
+                    refresh.isEnabled = true
+                    notice.text = "Check Home. Refresh to recover the draft, then choose the file again."
+                    return@runOnUiThread
+                }
                 page = state.first
                 messages = state.second
                 pageIndex = pick.index
@@ -323,7 +342,7 @@ internal class ProfilePanel(
                     "Choose a supported photo, audio or video file up to 16 MiB." else ""
                 refresh.isEnabled = true
                 draw()
-                watchChat()
+                watchProfile()
             }
         }.start()
     }
@@ -357,7 +376,7 @@ internal class ProfilePanel(
                     notice.text = "Couldn’t open this file. Check Home and try again."
                     draw()
                 }
-                watchChat()
+                watchProfile()
             }
         }.start()
     }
@@ -453,16 +472,19 @@ internal class ProfilePanel(
         val action = icon("Ask agents", "@") {}.apply { visibility = View.GONE }
         row.addView(action, dp(48), dp(48))
         Thread {
-            val choices = runCatching {
+            val result = runCatching {
                 val list = owner.call("/api/people", JSONObject().put("op", "agents")).getJSONArray("agents")
                 List(list.length()) {
                     val item = list.getJSONObject(it)
                     AgentChoice(item.getString("id"), item.getString("name"), item.getBoolean("remote"))
                 }
-            }.getOrNull() ?: return@Thread
+            }
             host.runOnUiThread {
-                if (choices.isEmpty() || !active || ticket != generation || audience != chat || row.parent !== body)
-                    return@runOnUiThread
+                if (!active || ticket != generation || audience != chat || row.parent !== body) return@runOnUiThread
+                val status = (result.exceptionOrNull() as? HomeLink.Failure)?.status
+                if (status == 401 || status == 403) return@runOnUiThread denied()
+                val choices = result.getOrNull() ?: return@runOnUiThread
+                if (choices.isEmpty()) return@runOnUiThread
                 action.setOnClickListener { chooseAgents(chat, names, choices) }
                 action.visibility = View.VISIBLE
             }
@@ -549,6 +571,7 @@ internal class ProfilePanel(
                 draft = drafts[chat].orEmpty()
                 messages = JSONArray()
                 draw()
+                watchProfile()
             }
             if (pageIndex > 0 || current.optBoolean("more")) {
                 body.addView(LinearLayout(host).apply {

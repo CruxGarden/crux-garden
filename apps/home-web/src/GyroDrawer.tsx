@@ -294,7 +294,6 @@ export function GyroDrawer({
   const [error, report] = useState('');
   const [peers, select] = useState<string[]>([]);
   const agentKey = scope?.id ?? '';
-  const [agent, mount] = useState<string>();
   const open = !!mode;
   const control = useContext(GyroControl);
   useLayoutEffect(() => {
@@ -330,7 +329,6 @@ export function GyroDrawer({
   }, [open, editor]);
   useEffect(() => {
     if (!open) {
-      mount(undefined);
       select([]);
       show(undefined);
       return;
@@ -375,10 +373,6 @@ export function GyroDrawer({
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [token, open, mode === 'choose', scope?.id, page]);
-  useEffect(() => {
-    if (mode === 'agent') mount(agentKey);
-    else if (agent !== agentKey) mount(undefined);
-  }, [mode, agentKey, agent]);
   const local = house?.people.filter((p) => p.id !== house.me.id) ?? [];
   const chosen = local.filter((p) => peers.includes(p.id));
   const to =
@@ -536,20 +530,19 @@ export function GyroDrawer({
             </>
           )}
           </>}
-          {(mode === 'agent' || (open && agent === agentKey)) && (
-            <div hidden={mode !== 'agent'}>
-              <Reader
-                key={agentKey}
-                token={token}
-                wiki={false}
-                scope={scope?.id}
-                drafts={agentDrafts.current}
-                title={scope ? scope.title : title}
-                paused={mode !== 'agent'}
-                close={close}
-                visit={scope ? undefined : visit}
-              />
-            </div>
+          {/* Only text drafts survive leaving Agent. A fresh list checks the
+              current provider and session before restoring any draft. */}
+          {mode === 'agent' && (
+            <Reader
+              key={agentKey}
+              token={token}
+              wiki={false}
+              scope={scope?.id}
+              drafts={agentDrafts.current}
+              title={scope ? scope.title : title}
+              close={close}
+              visit={scope ? undefined : visit}
+            />
           )}
           {mode === 'home' && <small>Everyone on this Home</small>}
           {mode === 'people' && house && (

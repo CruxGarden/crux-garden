@@ -27,17 +27,17 @@ enum ProfileSpaceCheck {
     precondition(drafts[directory.threads!.first!.to] == "Group" && drafts[direct] == "Private")
     precondition(direct.request()?["to"] as? String == "b" && home.request()?["to"] as? String == "home")
     precondition(team.request()?["to"] as? [String] == ["b", "c"])
-    let recent = ConversationRead(me: "a", target: nil, generation: 2)
+    let recent = ProfilePoll(me: "a", target: nil, generation: 2)
     precondition(recent.packet?.count == 1 && recent.packet?["op"] as? String == "list")
-    precondition(recent.accepts(directory))
-    precondition(!ConversationRead(me: "b", target: nil, generation: 2).accepts(directory))
+    precondition(recent.action(directory) == .update)
+    precondition(ProfilePoll(me: "b", target: nil, generation: 2).action(directory) == .clear)
     let groupChat = Conversation(to: team, route: .global)
-    let opened = ConversationRead(me: "a", target: groupChat, generation: 3)
+    let opened = ProfilePoll(me: "a", target: groupChat, generation: 3)
     precondition(opened.packet?["op"] as? String == "read" && Set(opened.packet!.keys) == ["op", "to"])
     let response = try decode(#"{"to":["b","c"],"messages":[]}"#)
-    precondition(opened.accepts(response) && !opened.accepts(directory))
-    precondition(!ConversationRead(me: "a", target: Conversation(to: direct, route: .global), generation: 3).accepts(response))
-    precondition(opened != ConversationRead(me: "a", target: groupChat, generation: 4))
+    precondition(opened.action(response) == .update && opened.action(directory) == .clear)
+    precondition(ProfilePoll(me: "a", target: Conversation(to: direct, route: .global), generation: 3).action(response) == .clear)
+    precondition(opened != ProfilePoll(me: "a", target: groupChat, generation: 4))
     let threads = try decode("""
       {"threads":[{"to":"b","name":"Bay","text":"1","unread":0},
         {"to":"b","room":"first","scopeTitle":"Plans","name":"Bay","text":"2","unread":1},
@@ -48,9 +48,9 @@ enum ProfileSpaceCheck {
     let second = threads[2].chat
     precondition(global == threads[0].chat && Set([global, first, second]).count == 3)
     precondition(threads[1].label == "Bay · Plans" && threads[2].label == "Bay" && threads[2].subject == "Tea")
-    let scoped = ConversationRead(me: "a", target: nil, generation: 1, scope: "stable")
+    let scoped = ProfilePoll(me: "a", target: nil, generation: 1, scope: "stable")
     precondition(scoped.packet as? [String: String] == ["op": "list", "scope": "stable"])
-    let next = ConversationRead(me: "a", target: nil, generation: 1, scope: "stable", page: 1)
+    let next = ProfilePoll(me: "a", target: nil, generation: 1, scope: "stable", page: 1)
     precondition(next != scoped && next.packet?["scope"] as? String == "stable" && next.packet?["page"] as? Int == 1)
     precondition(Conversation.list(nil, page: 2)["page"] as? Int == 2 && Conversation.list(nil)["page"] == nil)
     let older = try decode(#"{"more":true,"threads":[]}"#)
@@ -58,7 +58,10 @@ enum ProfileSpaceCheck {
     for to in [home, direct, team] {
       let draft = Conversation.start(to, scope: "stable")
       precondition(draft.isDraft && draft.request() == nil)
-      precondition(ConversationRead(me: "a", target: draft, generation: 1).packet == nil)
+      let probe = ProfilePoll(me: "a", target: draft, generation: 1, scope: "stable")
+      precondition(probe.packet as? [String: String] == ["op": "list", "scope": "stable"])
+      precondition(probe.action(directory) == .keep && probe.action(nil) == .clear)
+      precondition(probe.action(response) == .clear)
       let send = draft.request("Hi")!
       precondition(send["scope"] as? String == "stable" && send["start"] as? Bool == true)
       precondition(Set(send.keys) == ["op", "to", "scope", "start", "text", "requestId"])
@@ -74,7 +77,7 @@ enum ProfileSpaceCheck {
     precondition(new.resolved(empty) == nil && new.resolved(empty, sent: true) == nil)
     precondition(new.resolved(assigned, sent: true) == first && first.resolved(assigned) == first)
     precondition(first.resolved(empty) == nil && second.resolved(assigned) == nil && global.resolved(assigned) == nil)
-    let poll = ConversationRead(me: "a", target: first, generation: 5, scope: "stable", page: 1)
+    let poll = ProfilePoll(me: "a", target: first, generation: 5, scope: "stable", page: 1)
     precondition(poll.packet as? [String: String] == ["op": "read", "to": "b", "room": "first"])
     precondition(Set(first.request("Hi")!.keys) == ["op", "to", "room", "text", "requestId"])
     for op in ["list", "topic", "send"] {
@@ -159,6 +162,13 @@ enum ProfileSpaceCheck {
        "rows":[{"id":"n","title":"A","kind":"note","by":"Ash"}],
        "note":{"id":"n","title":"A","text":"one","by":"Ash"}}
       """)
+    let editing = ProfilePoll(me: nil, target: nil, generation: 7, folder: "f")
+    precondition(editing.packet as? [String: String] == ["op": "list", "id": "f"])
+    precondition(editing.action(shared) == .keep && editing.action(nil) == .clear)
+    precondition(editing.action(directory) == .clear)
+    let temporary = try decode(#"{"error":"Busy"}"#)
+    precondition(editing.action(temporary) == .keep && opened.action(temporary) == .keep)
+    precondition(opened.action(nil) == .clear && recent.action(nil) == .clear)
     let save = shared.write("save", title: "A", text: "two")!
     precondition(save["id"] as? String == "n" && save["revision"] as? String == "r")
     precondition(Set(save.keys) == ["op", "id", "title", "text", "revision"])

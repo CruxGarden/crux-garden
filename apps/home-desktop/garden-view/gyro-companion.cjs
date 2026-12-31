@@ -1,5 +1,10 @@
 // A paired client can use the active personal model. Model setup, credentials,
 // export paths, attachment generation and raw owner commands stay on Home.
+const off = { unavailable: true, error: "Gyro is off on Home." };
+const disconnected = {
+  unavailable: true,
+  error: "The model changed or disconnected. Reopen Gyro to check Home.",
+};
 const operations = {
   list: [],
   topic: ["topicId", "revision"],
@@ -51,7 +56,7 @@ function withLocations(request, { person, owner, run, chat }) {
       !validRequest(body)
     )
       return denied;
-    if (!chat.companion()) return { error: "Gyro is off on Home." };
+    if (!chat.companion()) return off;
     try {
       const titles = await run(() => owner.conversationTitles([scope]));
       if (!valid() || !titles.has(scope)) return denied;
@@ -80,23 +85,31 @@ function companion({ chat, owner, run, changed }) {
       return { error: "Check this request and try again." };
     const { op, topicId, revision, text, token, index } = input;
     const status = chat.companion();
-    if (!status) return { error: "Gyro is off on Home." };
+    if (!status) return off;
+    // Access can change while a read waits on the owner or a reply is in flight.
+    const unavailable = () => {
+      if (!valid()) return { unavailable: true, error: "Access ended." };
+      const current = chat.companion();
+      if (!current) return off;
+      if (current.session !== status.session) return disconnected;
+    };
     const store = owner.conversations;
     if (op === "list" || op === "topic") {
       try {
         return await run(async () => {
-          if (!valid() || !chat.companion()) throw Error();
-          if (op === "list") return { ...status, topics: await store.titles() };
-          return { topic: await store.read(topicId, revision) };
+          const denied = unavailable();
+          if (denied) return denied;
+          const reply = op === "list"
+            ? { ...status, topics: await store.titles() }
+            : { topic: await store.read(topicId, revision) };
+          return unavailable() || reply;
         });
       } catch {
-        return { error: "Open the latest conversation from History." };
+        return unavailable() || { error: "Open the latest conversation from History." };
       }
     }
     if (!status.session || status.session !== input.session)
-      return {
-        error: "The model changed or disconnected. Reopen Gyro to check Home.",
-      };
+      return disconnected;
     if (op === "send" && status.cloud && !input.share)
       return {
         error: "Review the cloud provider and recent messages before sharing.",
@@ -148,6 +161,8 @@ function companion({ chat, owner, run, changed }) {
           : "Library updated.",
       };
     }
+    const denied = unavailable();
+    if (denied) return denied;
     if (result.destination) {
       const { places } = await run(() =>
         owner.navigate({ v: 1, op: "hello", id: 0 }),

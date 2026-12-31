@@ -168,14 +168,24 @@ internal data class ChatMedia(val mime: String, val bytes: Int) {
     }
 }
 
+/** On a temporary failure retain only the destination and caption for
+ * explicit Refresh. A retry cannot reopen a document or send anything. */
+internal data class PendingAttachment(val me: String, val chat: Conversation, val caption: String, val index: Int) {
+    fun retry(status: Int?, failure: Throwable): PendingAttachment? = takeIf {
+        if (status != null) status in 500..599 || status == 408 || status == 429
+        else failure is java.io.IOException
+    }
+}
+
 /** A bounded copy of one selected document. No source path, URI or name is sent. */
 internal class ChatUpload private constructor(val media: ChatMedia, private val data: ByteArray) {
     companion object {
-        fun read(mime: String, input: InputStream): ChatUpload = input.use {
+        fun read(mime: String, input: InputStream, current: () -> Boolean = { true }): ChatUpload = input.use {
             require(mime in ChatMedia.formats)
             val copy = ByteArrayOutputStream()
             val buffer = ByteArray(ChatMedia.CHUNK)
             while (true) {
+                check(current())
                 val n = it.read(buffer)
                 if (n < 0) break
                 require(n > 0 && n <= ChatMedia.LIMIT - copy.size())
@@ -231,14 +241,30 @@ internal class AgentSelection(lines: JSONArray, selected: Set<String>, val agent
     }
 }
 
-/** Bound to one visible profile, audience and action. Polls are always read-only. */
-internal data class ConversationRead(val me: String, val target: Conversation?, val generation: Int,
-                                     val scope: String? = null, val page: Int = 0) {
-    init { require(target?.route !is Conversation.Route.Draft) }
-    fun packet() = target?.request() ?: Conversation.list(scope, page)
-    fun accepts(reply: JSONObject) = if (target == null)
-        reply.optJSONObject("me")?.opt("id") == me && reply.optJSONArray("people") != null
-    else target.resolved(reply) != null
+/** New drafts and Shared editors only check access. Never read another
+ * conversation, change a read position, or replace an unsaved note. */
+internal data class ProfilePoll(val me: String?, val target: Conversation?, val generation: Int,
+                                val scope: String? = null, val page: Int = 0, val folder: String? = null) {
+    enum class Action { CLEAR, KEEP, UPDATE }
+
+    val path get() = if (folder == null) "/api/people" else "/api/shared"
+    private val draft get() = target?.route is Conversation.Route.Draft
+
+    fun packet() = when {
+        folder != null -> JSONObject().put("op", "list").put("id", folder)
+        target == null || draft -> Conversation.list(scope, page)
+        else -> target.request()
+    }
+
+    fun action(status: Int?, reply: JSONObject?): Action = when {
+        status == 401 || status == 403 -> Action.CLEAR
+        reply == null || reply.has("error") -> Action.KEEP
+        folder != null -> if (reply.optJSONObject("folder")?.opt("id") == folder) Action.KEEP else Action.CLEAR
+        target != null && !draft -> if (target.resolved(reply) == null) Action.CLEAR else Action.UPDATE
+        me == null || reply.optJSONObject("me")?.opt("id") != me || reply.optJSONArray("people") == null -> Action.CLEAR
+        draft -> Action.KEEP
+        else -> Action.UPDATE
+    }
 }
 
 /** Reuse only a contiguous suffix of the current immutable message window. */

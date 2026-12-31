@@ -47,6 +47,7 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
   ];
   let scoped;
   let valid = true;
+  let sharedAllowed = true;
   let lost = true,
     cloud = false;
   const device = { id: 'phone', name: 'Example phone', people: false, shared: false, edit: false };
@@ -210,6 +211,7 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
     }
     if (url.pathname === '/api/visit-contacts') return route.fulfill({ json: { items: [] } });
     if (url.pathname === '/api/shared') {
+      if (!sharedAllowed) return route.fulfill({status:403});
       if (op === 'save')
         return route.fulfill({ status: 409, json: { error: 'Note changed. Copy your draft.' } });
       if (op === 'folder')
@@ -558,6 +560,17 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
     ],
   );
   page.on('dialog', (d) => d.accept());
+  await button('Open Conversations',library).click();
+  await button('Home',panel).click();
+  await panel.getByText('Viewing Trip').waitFor();
+  sharedAllowed=false;
+  await button('Save',library).click();
+  await library.getByText('Reopen Home to check access.').waitFor();
+  assert.equal(await library.getByRole('textbox',{name:'Note',exact:true}).count(),0);
+  assert.equal(await panel.getByText('Viewing Trip').count(),0);
+  assert.equal(await button('Include title',panel).count(),0);
+  assert.equal(await input.inputValue(),'For everyone');
+  await button('Close',panel).click();
   await button('Close', library).click();
   await button('Devices').click();
   const devices = page.getByRole('dialog', { name: 'Devices' });

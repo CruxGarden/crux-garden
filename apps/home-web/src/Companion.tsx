@@ -16,6 +16,7 @@ type Reply = {
   destination?: string;
   createdId?: string;
   error?: string;
+  unavailable?: boolean;
   message?: string;
   edition?: string;
   editionChanged?: boolean;
@@ -39,14 +40,13 @@ export function Companion({ token }: { token: string }) {
 }
 
 export function Reader({
-  token, wiki, close, visit, title, paused, scope, drafts,
+  token, wiki, close, visit, title, scope, drafts,
 }: {
   token: string;
   wiki: boolean;
   close: () => void;
   visit?: (id: string) => void;
   title?: string;
-  paused?: boolean;
   scope?: string;
   drafts?: Map<string,string>;
 }) {
@@ -133,7 +133,15 @@ export function Reader({
         list({});
         select('');
       }
-      if (reply.error) return report(reply.error);
+      if (reply.error) {
+        if (!wiki && (reply.unavailable || op === 'list')) {
+          if (reply.unavailable) drafts?.clear();
+          setHistory({});
+          read(undefined);
+          setText('');
+        }
+        return report(reply.error);
+      }
       if (scope && (reply.destination || reply.choice || reply.review || reply.createdId))
         return report('Open Gyro from the toolbar to work with files.');
       if (reply.destination) {
@@ -198,7 +206,7 @@ export function Reader({
       targets?.[targets.length - 1]?.scrollIntoView({ block: 'start' });
     }
   }, [wiki, topic, pending, notice, busy, article, atEnd]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     panel.current?.showModal();
     if (!wiki) void request('list');
     return () => {
@@ -206,19 +214,6 @@ export function Reader({
       active.current = undefined;
     };
   }, [wiki, token]);
-
-  useLayoutEffect(() => {
-    if (paused) {
-      consent(false);
-      review({});
-      if (active.current) {
-        active.current.abort();
-        active.current = undefined;
-        wait(false);
-        report('Check History before trying again.');
-      }
-    }
-  }, [paused]);
 
   const body = (
     <>

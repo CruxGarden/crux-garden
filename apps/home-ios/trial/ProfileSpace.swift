@@ -131,21 +131,31 @@ struct Conversation: Hashable {
   }
 }
 
-/// Polls never carry a draft or a write. A user action invalidates the
-/// outstanding read even if it ends at the same conversation.
-struct ConversationRead: Equatable {
-  let me: String
+/// New drafts and Shared editors only check access. Never read another
+/// conversation, change a read position, or replace an unsaved note.
+struct ProfilePoll: Equatable {
+  enum Action { case clear, keep, update }
+  let me: String?
   let target: Conversation?
   let generation: Int
   var scope: String? = nil
   var page: Int = 0
+  var folder: String? = nil
+
   var packet: [String: Any]? {
-    if let target { return target.request() }
+    if let folder { return ["op": "list", "id": folder] }
+    if let target, !target.isDraft { return target.request() }
     return Conversation.list(scope, page: page)
   }
-  func accepts(_ reply: ProfileReply) -> Bool {
-    if let target { return target.resolved(reply) != nil }
-    return reply.me?.id == me && reply.people != nil
+
+  // A nil response means explicit denial. Transport errors throw instead.
+  func action(_ reply: ProfileReply?) -> Action {
+    guard let reply else { return .clear }
+    guard reply.error == nil else { return .keep }
+    if let folder { return reply.folder?.id == folder ? .keep : .clear }
+    if let target, !target.isDraft { return target.resolved(reply) == nil ? .clear : .update }
+    guard let me, reply.me?.id == me, reply.people != nil else { return .clear }
+    return target == nil ? .update : .keep
   }
 }
 
@@ -427,23 +437,31 @@ struct ProfileSpace: View {
     notice = shared ? "Ask Home for Shared access." : "Ask Home for local chat access."
   }
 
-  private var visibleChat: ConversationRead? {
-    guard !shared, target?.isDraft != true, phase == .active, pending == nil, let me = page?.me else { return nil }
-    return ConversationRead(me: me.id, target: target, generation: generation, scope: scope, page: pageIndex)
+  private var visibleProfile: ProfilePoll? {
+    guard phase == .active, pending == nil, let page else { return nil }
+    if shared {
+      guard let folder = page.folder else { return nil }
+      return ProfilePoll(me: nil, target: nil, generation: generation, folder: folder.id)
+    }
+    guard let me = page.me else { return nil }
+    return ProfilePoll(me: me.id, target: target, generation: generation, scope: scope, page: pageIndex)
   }
 
   // Keep stable row identities, the editor and the scroll position intact.
-  private func observeChat() async {
-    guard let read = visibleChat, let packet = read.packet else { return }
+  private func observeProfile() async {
+    guard let read = visibleProfile, let packet = read.packet else { return }
     while !Task.isCancelled {
       do {
         try await Task.sleep(for: .seconds(5))
-        guard visibleChat == read, !Task.isCancelled else { return }
+        guard visibleProfile == read, !Task.isCancelled else { return }
         let reply = try await post(packet)
-        guard !Task.isCancelled, visibleChat == read else { return }
-        guard let reply else { denied(); return }
-        guard reply.error == nil else { continue }
-        guard read.accepts(reply) else { denied(); return }
+        guard !Task.isCancelled, visibleProfile == read else { return }
+        switch read.action(reply) {
+        case .clear: denied(); return
+        case .keep: continue
+        case .update: break
+        }
+        guard let reply else { return }
         if let messages = reply.messages {
           if messages != lines { lines = messages }
         } else if reply.threads != page?.threads || reply.people != page?.people || reply.more != page?.more {
@@ -461,9 +479,14 @@ struct ProfileSpace: View {
     agents = []
     asking = false
     guard let target, !target.isDraft, !shared, phase == .active else { return }
-    let result = try? await post(["op": "agents"])
-    guard !Task.isCancelled, phase == .active, self.target == target else { return }
-    agents = result?.agents ?? []
+    do {
+      let result = try await post(["op": "agents"])
+      guard !Task.isCancelled, phase == .active, self.target == target else { return }
+      guard let result else { denied(); return }
+      agents = result.agents ?? []
+    } catch {
+      // Agent discovery is optional. A network error leaves human chat intact.
+    }
   }
 
   private func ask(_ selection: AgentSelection, in chat: Conversation) {
@@ -517,7 +540,7 @@ struct ProfileSpace: View {
   private func picked(_ result: Result<URL, Error>) {
     defer { pickingFor = nil }
     guard let chat = pickingFor, target == chat, case .success(let url) = result,
-          phase == .active, pending == nil else { return }
+          phase == .active, pending == nil, let me = page?.me else { return }
     generation += 1
     notice = ""
     pending = Task { @MainActor in
@@ -525,7 +548,21 @@ struct ProfileSpace: View {
       do {
         let file = try await Self.readFile(url)
         guard !Task.isCancelled, phase == .active, target == chat else { return }
-        upload = file
+        // Never attach after a slow document read without checking this
+        // profile again. The check carries neither file nor caption.
+        let check = ProfilePoll(me: me.id, target: nil, generation: generation, scope: scope, page: pageIndex)
+        let directory: ProfileReply?
+        do { directory = try await post(Conversation.list(scope, page: pageIndex)) }
+        catch {
+          if !Task.isCancelled { notice = "Check Home and choose the attachment again." }
+          return
+        }
+        guard !Task.isCancelled, phase == .active, target == chat else { return }
+        switch check.action(directory) {
+        case .clear: denied()
+        case .keep: notice = "Check Home and choose the attachment again."
+        case .update: upload = file
+        }
       } catch {
         if !Task.isCancelled { notice = "Choose a supported photo, audio or video file up to 16 MiB." }
       }
@@ -806,7 +843,7 @@ struct ProfileSpace: View {
                       + [.mpeg4Audio, .wav],
                     onCompletion: picked)
       .task(id: target) { await loadAgents() }
-      .task(id: visibleChat) { await observeChat() }
+      .task(id: visibleProfile) { await observeProfile() }
       .onAppear { list() }
       .onDisappear { reset() }
       .onChange(of: scope) { reset(); list() }

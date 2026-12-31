@@ -467,6 +467,7 @@ test('The bundled drawer sends only explicitly selected lines to two local agent
   const person=people.session(launch.directory,launch.ticket);
   const calls=[];
   const models=['fern','lake'];
+  let access='drafts';
   let home,browser;
   t.after(async()=>{
     await browser?.close();
@@ -475,7 +476,7 @@ test('The bundled drawer sends only explicitly selected lines to two local agent
     fs.rmSync(root,{recursive:true,force:true});
   });
   home=await startHome(runtime,launch.directory,{
-    person,access:()=> 'drafts',loopbackPairing:true,
+    person,access:()=>access,loopbackPairing:true,
     localInference:{
       discoverModels:async()=>models,
       streamChat:async({provider,model,messages,onText})=>{
@@ -541,6 +542,66 @@ test('The bundled drawer sends only explicitly selected lines to two local agent
   await click('History');
   await button('Can we see the stars?').waitFor();
   assert.equal(await button('Conversation').count(),0);
+  await click('Can we see the stars?');
+  await panel.getByText(/Answer from fern/).waitFor();
+  await input.fill('Unsent private draft');
+  access='off';
+  await click('History');
+  await panel.getByText('Gyro is off on Home.').waitFor();
+  assert.equal(await input.count(),0);
+  assert.equal(await panel.getByText(/Answer from fern/).count(),0);
+  assert.equal(await panel.getByText(/Local agent/).count(),0);
+  access='drafts';
+  await click('History');
+  await click('Can we see the stars?');
+  await panel.getByText(/Answer from fern/).waitFor();
+  assert.equal(await input.inputValue(),'');
+  await input.fill('For the first agent only');
+  await click('Back');
+  await click('Home');
+  await log.getByText('No messages yet').waitFor();
+  assert.equal(await panel.getByText(/Answer from fern/).count(),0);
+  assert.ok((await home.chat({op:'connect',provider,model:models[1]})).connected);
+  await click('Back');
+  await click('Agent');
+  await panel.getByText('Local agent · ollama · lake').waitFor();
+  assert.equal(await input.inputValue(),'');
+  await input.fill('Do not forward to a different model');
+  await home.chat({op:'off'});
+  await click('Send');
+  await panel.getByText(/model changed or disconnected/).waitFor();
+  assert.equal(await input.count(),0);
+  assert.equal(await panel.getByText(/Local agent/).count(),0);
+  await home.chat({op:'models',provider});
+  assert.ok((await home.chat({op:'connect',provider,model:models[0]})).connected);
+  await click('History');
+  await panel.getByText('Local agent · ollama · fern').waitFor();
+  await input.fill('Do not send while off');
+  access='off';
+  await click('Send');
+  await panel.getByText('Gyro is off on Home.').waitFor();
+  assert.equal(await input.count(),0);
+  // A previous agent selection cannot override a later AI Off choice. The
+  // human composer remains usable and its text never enters the excerpt.
+  await click('Back');
+  await click('All conversations');
+  await click('Open conversation with Home · everyone');
+  await log.getByText('End here').waitFor();
+  const human=panel.getByLabel('Message',{exact:true});
+  await human.fill('For people only');
+  access='drafts';
+  await click('Ask agents');
+  await panel.getByLabel(/End here/).check();
+  await click('Choose agents');
+  await panel.getByLabel(/fern.*Local/).check();
+  await click('Review');
+  assert.equal(await panel.getByLabel('Selected messages').textContent(),'End here');
+  access='off';
+  await click('Send');
+  await panel.getByRole('alert').waitFor();
+  await click('Cancel');
+  assert.equal(await human.inputValue(),'For people only');
+  assert.equal(calls.length,3);
   assert.deepEqual(errors,[]);
   console.log('PROFILE_UI '+JSON.stringify({addressed:true}));
 });

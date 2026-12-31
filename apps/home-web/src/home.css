@@ -1631,14 +1631,12 @@ dialog.gyro-drawer {
 @supports (field-sizing: content) {
   .gyro-drawer .conversation-tools textarea { height: auto; }
 }
-.gyro-drawer[open]:has(> div:not([hidden]) > .agent-chat),
-.gyro-drawer > div:not([hidden]):has(> .agent-chat),
+.gyro-drawer[open]:has(> .agent-chat),
 .gyro-drawer .agent-chat,
 .gyro-drawer .agent-chat fieldset {
   display: flex;
   flex-direction: column;
 }
-.gyro-drawer > div:not([hidden]):has(> .agent-chat),
 .gyro-drawer .agent-chat,
 .gyro-drawer .agent-chat fieldset { flex: 1; }
 .agent-compose { margin-block-start: auto; }
