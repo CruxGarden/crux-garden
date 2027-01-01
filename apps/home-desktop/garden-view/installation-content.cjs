@@ -93,6 +93,20 @@ function installationContent(db, graph, digest) {
         graph.link(member, id, "graft", "member");
     if (scope) graph.link(scope, id, "gate", "conversation");
   }
+  function createRoom(id, author, audience, scope) {
+    writeRoom(id, audience, scope);
+    graph.link(id, author, "gate", "creator");
+  }
+  // Only explicitly created conversations have a recorded author. The first
+  // retained sender in an implicit chat need not be the person who started it.
+  function migrateCreators() {
+    for (const { id, author } of db.prepare("SELECT id,author FROM room").iterate()) {
+      required(root, "room", id);
+      required(root, "profile", author);
+      graph.link(id, author, "gate", "creator");
+    }
+    db.exec("PRAGMA user_version=4");
+  }
   // The original to-only conversations need stable graph identities too.
   // Preserve their public addressing and idempotency on the wire.
   function roomId(thread, audience, create = false) {
@@ -252,7 +266,8 @@ function installationContent(db, graph, digest) {
     linkTopic,
     topicsAt,
     roomId,
-    writeRoom,
+    createRoom,
+    migrateCreators,
     message,
     writeMessage,
     preview,

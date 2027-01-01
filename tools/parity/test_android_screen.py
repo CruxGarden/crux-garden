@@ -61,6 +61,12 @@ class AndroidScreen(unittest.TestCase):
                           bounds=bounds, **{'content-desc': 'Home options'})
             return tree
 
+        def popup(context, *, enabled='true', bounds='[0,80][300,160]'):
+            rows = frame('Lighting', context)
+            rows[0].attrib.update(enabled='true', bounds='[0,0][300,80]')
+            rows[1].attrib.update(enabled=enabled, bounds=bounds, clickable='false')
+            return rows
+
         labels = ('Library', 'Dewdrop')
         for context in ('Calendar', 'Smart Home', 'Weather · Clear'):
             with self.subTest(context=context):
@@ -68,8 +74,10 @@ class AndroidScreen(unittest.TestCase):
                 read.side_effect = [frame('Library'), library('Library'), library(*labels, enabled='false'),
                                     library(*labels, clickable='false'), library(*labels, bounds='[0,0][0,0]'),
                                     library(*labels, bounds='[800,100][926,226]'),
-                                    frame(context), frame('Lighting'), frame('Lighting', context)]
-                menu = trial.lighting_menu(context)
+                                    frame(context), frame('Lighting'), frame('Lighting', context),
+                                    popup(context, enabled='false'), popup(context, bounds='[0,0][0,0]'),
+                                    popup(context, bounds='[0,-64][300,16]'), popup(context)]
+                menu = trial.home_menu(context)
                 self.assertEqual([n['text'] for n in menu], ['Lighting', context])
                 call.assert_called_once_with('shell', 'input', 'tap', '863', '163')
 
@@ -79,7 +87,27 @@ class AndroidScreen(unittest.TestCase):
     @patch.object(trial, 'hierarchy', return_value=frame('Library', 'Dewdrop', 'Home options'))
     def test_lighting_never_taps_an_unavailable_icon(self, read, sleep, clock, call):
         with self.assertRaisesRegex(ValueError, 'library-options'):
-            trial.lighting_menu('Calendar')
+            trial.home_menu('Calendar')
+        call.assert_not_called()
+
+    @patch.object(trial, 'call', side_effect=AssertionError('unexpected input'))
+    @patch.object(trial.time, 'sleep')
+    @patch.object(trial, 'hierarchy')
+    def test_lighting_reports_only_the_last_fixed_state(self, read, sleep, call):
+        for state, labels in (
+            ('outside-app', ()), ('menu', ('Lighting', 'Calendar')), ('library', ('Dewdrop', 'Library')),
+            ('calendar-shell', ('Calendar',)), ('calendar-tabs', ('Calendar', 'Upcoming')),
+            ('devices', ('Smart Home',)), ('loading', ('Calendar', 'Checking Calendar…')),
+            ('denied', ('Calendar', 'Allow Calendar for this phone in Devices on Home.')),
+            ('offline', ('Home unavailable. Check your connection and refresh.',)), ('other', ('Private',)),
+        ):
+            tree = frame(*labels)
+            ET.SubElement(tree, 'node', package='unknown', text='private search')
+            read.side_effect = [frame('Loading'), tree]
+            with self.subTest(state=state), patch.object(trial.time, 'monotonic', side_effect=[0, 5, 36]):
+                with self.assertRaises(ValueError) as error:
+                    trial.wait_for_screen('empty-calendar', 'Calendar', 'No upcoming items.', timeout=35)
+                self.assertEqual(str(error.exception), 'Home panel wait empty-calendar with ' + state)
         call.assert_not_called()
 
     @patch.object(trial, 'call', side_effect=AssertionError('unexpected input'))

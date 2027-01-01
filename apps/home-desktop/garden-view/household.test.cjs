@@ -1723,7 +1723,8 @@ test('profile members and Shared have separate revocable phone grants, independe
   fs.mkdirSync(launch.directory,{mode:0o700});
   const person=index.session(launch.directory,launch.ticket);
   const home=await startHome(runtime,launch.directory,{person,loopbackPairing:true,access:()=> 'off'});
-  t.after(async()=>{await home.close();index.close();fs.rmSync(location,{recursive:true,force:true})});
+  let edges;
+  t.after(async()=>{edges?.close();await home.close();index.close();fs.rmSync(location,{recursive:true,force:true})});
   const {origin,hash}=new URL(home.url);
   const post=(area,body)=>fetch(origin+'/api/'+area,{method:'POST',headers:{
     Origin:origin,'Content-Type':'application/json',Authorization:'Bearer '+hash.slice(1),
@@ -1746,12 +1747,25 @@ test('profile members and Shared have separate revocable phone grants, independe
   assert.equal(locations.lights,locations.smartHome);
   assert.equal(locations.agenda,locations.calendar);
   assert.equal((await fetch(origin+'/api/locations')).status,401);
+  // Observe the actual private placements behind the HTTP and native responses.
+  // Return only their verified panel titles to Parity.
+  const {DatabaseSync}=require('node:sqlite');
+  edges=new DatabaseSync(join(location,'Profiles-v1','people.db'),{readOnly:true});
+  const link=edges.prepare(`SELECT 1 FROM dimensions
+    WHERE source_id=? AND target_id=? AND type=? AND kind=? AND deleted IS NULL`);
   const titles=[];
   for (const [area,title] of Object.entries({agenda:'Calendar',lights:'Smart Home',shared:'Shared',people:'Profile',devices:'Devices',offline:'Offline Wikipedia',account:'Account',visits:'Saved conversations'})) {
     const scope=locations[area].split('/').pop();
     const packet={op:'send',scope,to:'home',text:'At '+area,requestId:require('node:crypto').randomUUID()};
     const sent=await web('people',packet);
     assert.ok(sent.room,area);
+    const {author,scope:privateScope}=edges.prepare('SELECT author,scope FROM room WHERE id=?').get(sent.room);
+    assert.equal(author,launch.id);
+    assert.ok(link.get(author,privateScope,'garden','private-content'));
+    assert.ok(link.get(privateScope,sent.room,'gate','conversation'));
+    assert.ok(link.get(sent.room,author,'gate','creator'));
+    assert.ok(link.get(sent.room,sent.messages[0].id,'garden','private-content'));
+    assert.ok(link.get(sent.messages[0].id,author,'gate','sender'));
     const scoped=await web('people',{op:'list',scope});
     assert.equal(scoped.threads.length,1);
     assert.equal(scoped.threads[0].scopeTitle,title);

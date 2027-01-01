@@ -100,6 +100,32 @@ def has_label(nodes, label):
         and n.get('enabled') == 'true') for n in nodes)
 
 
+def home_panel_state(nodes):
+    # Report only known states. Never include accessibility text, a screenshot,
+    # credentials, or the identity of another foreground package.
+    if not nodes:
+        return 'outside-app'
+    labels = {node.get('text') for node in nodes}
+    if {'Lighting', 'Calendar'} <= labels:
+        return 'menu'
+    if {'Library', 'Dewdrop'} <= labels:
+        return 'library'
+    if labels & {'Allow Calendar for this phone in Devices on Home.',
+                 'Share devices with this phone in Devices on Home.',
+                 'Sharing ended. Ask Home to share devices again.'}:
+        return 'denied'
+    if labels & {'Home unavailable. Check your connection and refresh Calendar.',
+                 'Home unavailable. Check your connection and refresh.'}:
+        return 'offline'
+    if labels & {'Checking Calendar…', 'Checking devices…'}:
+        return 'loading'
+    if 'Calendar' in labels:
+        return 'calendar-tabs' if 'Upcoming' in labels else 'calendar-shell'
+    if 'Smart Home' in labels:
+        return 'devices'
+    return 'other'
+
+
 def wait_for_screen(name, heading, context, *, timeout=15, ready=None):
     # The editor can remain visible while Home commits a change. Require both
     # observations together in the new view. Never tap Save a second time.
@@ -111,26 +137,34 @@ def wait_for_screen(name, heading, context, *, timeout=15, ready=None):
             return nodes
         if time.monotonic() >= deadline:
             # Even failed runs must keep drafts and pairing data out of logs.
+            if name in ('library-options', 'home-menu', 'empty-calendar', 'study-panel',
+                        'calendar-private', 'appliances-private'):
+                raise ValueError(f'Home panel wait {name} with {home_panel_state(nodes)}')
             raise ValueError(f'Expected screen did not settle: {name}')
 
 
-def lighting_menu(target):
+def home_menu(target):
     # A PNG capture and color settling may outlive the previous Library tree.
     # Only tap the actual icon in a fresh Library frame, never a matching title.
     def options(nodes):
         return [n for n in nodes if n.get('content-desc') == 'Home options'
                 and n.get('enabled') == 'true' and n.get('clickable') == 'true']
 
-    def ready(nodes):
-        controls = options(nodes)
-        if len(controls) != 1:
+    def ready(controls):
+        if len(controls) != 1 or controls[0].get('enabled') != 'true':
             return False
         edges = list(map(int, re.findall(r'-?\d+', controls[0].get('bounds', ''))))
         return len(edges) == 4 and 0 <= edges[0] < edges[2] and 0 <= edges[1] < edges[3]
 
-    library = wait_for_screen('library-options', 'Library', 'Dewdrop', ready=ready)
+    def rows(nodes):
+        # ListPopupWindow handles clicks on behalf of its TextView rows.
+        # A label alone can be present before its on-screen bounds settle.
+        return all(ready([n for n in nodes if n.get('text') == label])
+                   for label in ('Lighting', target))
+
+    library = wait_for_screen('library-options', 'Library', 'Dewdrop', ready=lambda ns: ready(options(ns)))
     action('Home options', options(library))
-    return wait_for_screen('lighting-menu', 'Lighting', target)
+    return wait_for_screen('home-menu', 'Lighting', target, ready=rows)
 
 
 def check(out):
@@ -1060,27 +1094,27 @@ def connected(runtime, screen):
             conditions = ('Clear', 'Rain', 'Storm', 'Snow')
             weather = 'Clear'
             for key in ('night', 'dawn', 'twilight', 'midnight', 'day'):
-                action('Lighting', lighting_menu('Calendar'))
+                action('Lighting', home_menu('Calendar'))
                 action(palettes[key]['name'])
                 for choice in conditions:
                     if weather != choice:
-                        action('Weather · ' + weather, lighting_menu('Weather · ' + weather))
+                        action('Weather · ' + weather, home_menu('Weather · ' + weather))
                         action(choice)
                         weather = choice
                     suffix = '' if choice == 'Clear' else '-' + choice.lower()
                     screen('lighting-' + key + suffix, 'Library', 'Dewdrop')
                     check_colors(key, choice)
                     checked.add((key, choice))
-                    menu = lighting_menu('Calendar')
+                    menu = home_menu('Calendar')
                     action('Calendar', menu)
                     agenda = wait_for_screen('empty-calendar', 'Calendar', 'No upcoming items.',
                                              timeout=35)
                     calendar_colors(agenda, key, choice, empty=True)
                     calendars.add((key, choice))
                     action('Close', agenda)
-                    menu = lighting_menu('Smart Home')
+                    menu = home_menu('Smart Home')
                     action('Smart Home', menu)
-                    panel = wait_for_text('Study')
+                    panel = wait_for_screen('study-panel', 'Smart Home', 'Study', timeout=35)
                     smart_colors(panel, key, choice)
                     smart_panels.add((key, choice))
                     action('Close', panel)
@@ -1257,8 +1291,7 @@ def connected(runtime, screen):
                 wait_for_text('Dewdrop')
                 check_colors('day', choice)
             prior_weather = choice
-        action('Home options')
-        action('Calendar')
+        action('Calendar', home_menu('Calendar'))
         permission = 'Allow Calendar for this phone in Devices on Home.'
         screen('calendar-private','Calendar',permission)
         owner.step('calendar')
@@ -1344,8 +1377,7 @@ def connected(runtime, screen):
             raise ValueError('Calendar details survived revocation')
         action('Close')
         screen('calendar-return','Library','Dewdrop')
-        action('Home options')
-        action('Smart Home')
+        action('Smart Home', home_menu('Smart Home'))
         permission = 'Share devices with this phone in Devices on Home.'
         screen('appliances-private','Smart Home',permission)
         owner.step('appliances')

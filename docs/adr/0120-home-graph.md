@@ -40,7 +40,7 @@ An article's edition and decoded path determine its address. A reconnect gives l
 
 ## Upgrades and verification
 
-Migrate existing content within its owner boundary. The installation schema upgrades transactionally to version 3. Atlas adopts earlier bookmarks and named collections on first use. Tags retain an indexed projection for search. Existing note links are processed in bounded background slices. Saved visits can be read locally without an upload. Leave existing contact credentials intact when adopting names.
+Migrate existing content within its owner boundary. The installation schema upgrades transactionally to version 4. A creator Gate connects each explicitly created conversation to the profile that started it. Use the private room index for the upgrade. Implicit chats have no recorded creator. Membership and permission checks stay separate. Atlas adopts earlier bookmarks and named collections on first use. Tags retain an indexed projection for search. Existing note links are processed in bounded background slices. Saved visits can be read locally without an upload. Leave existing contact credentials intact when adopting names.
 
 The repository pins an archive from the API's packaged local runtime. Rebuild it with the API packaging script, run `npm pack` on the resulting local runtime, then update the Home vendor file, lockfile and build provenance check together. The existing five checked build patches still apply to the private bundle. Do not edit installed modules.
 

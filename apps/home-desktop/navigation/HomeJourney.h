@@ -1092,6 +1092,16 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         !call("backHome") || !wait([&]{return trail->property("actionable").toBool();}) ||
         !click(trail->findChild<QQuickItem *>("trailCurrent")) ||
         !wait([&]{return locations->property("opened").toBool();})) return 152;
+    // The pane can finish animating before the owner has opened the folder.
+    // Files ignores Back during a pending reveal. Check the requested address
+    // and the same readiness conditions before sending the single Back action.
+    const auto libraryReady=[&](QObject *pane,const QString &id) {
+        auto *manager=pane->findChild<QObject *>("fileManager");
+        return manager && view.property("filesOpen").toBool() && !view.property("mapOpen").toBool() &&
+            pane->property("routeProgress").toReal()==1 && pane->property("currentId").toString()==id &&
+            manager->property("paneShown").toBool() && !manager->property("offline").toBool() &&
+            !manager->property("busy").toBool() && manager->property("pendingReveal").toString().isEmpty();
+    };
     chooser.property("visit").callWithInstance(chooser,{1});
     {
         const auto names=nav.destinations()["ids"].toMap();
@@ -1142,7 +1152,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             !wait([&]{return view.property("filesOpen").toBool() && !view.property("mapOpen").toBool();},
                 "organizing Library")) return 155;
         auto *organizer=window->findChild<QObject *>("homeFiles");
-        if (!organizer || !wait([&]{return organizer->property("routeProgress").toReal()==1;}) ||
+        if (!organizer || !wait([&]{return libraryReady(organizer,libraryId);},"Library folder ready") ||
             !QMetaObject::invokeMethod(organizer,"goBack") || !wait(ready,"return to Library") ||
             !rootMap->property("showBrowse").toBool()) return 155;
         auto *backButton=rootMap->findChild<QQuickItem *>("atlasBack");
@@ -1658,9 +1668,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (!wait([&]{return view.property("mapOpen").toBool() && map.property("showBrowse").toBool() &&
             map.property("currentId").toString()==libraryId;},"Library opens in Browse")) return 158;
     map.property("openSelection").callWithInstance(map);
-    if (!wait([&]{return view.property("filesOpen").toBool() && !view.property("mapOpen").toBool()
-            && organizer->property("currentId").toString()==libraryId && revealed(organizer)==1;},
-            "Atlas to Library")) return 158;
+    if (!wait([&]{return libraryReady(organizer,libraryId);},"Atlas to Library")) return 158;
     if (!QMetaObject::invokeMethod(organizer,"goBack") || !wait([&]{
             return view.property("mapOpen").toBool() && !view.property("filesOpen").toBool()
                 && revealed(atlas)==1 && atlas->property("currentId").toString()==libraryId;

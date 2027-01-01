@@ -3503,11 +3503,22 @@ test(
       );
       return values;
     }
-    const inspect = async (p, code) => {
+    const inspect = async (p, code, expected = 200) => {
       await p
         .getByRole('textbox', { name: 'Group invitation', exact: true })
         .fill(code);
-      await click(p, 'Check invitation');
+      // A rejected or missed submission never renders a comparison. Check
+      // that this exact invitation reached the owner before reading the UI.
+      const [checked] = await Promise.all([
+        p.waitForResponse(
+          (r) => new URL(r.url()).pathname === '/api/visit-contacts' &&
+            r.request().postDataJSON().op === 'inspectReview',
+          { timeout: 7000 },
+        ),
+        click(p, 'Check invitation'),
+      ]);
+      assert.ok(checked.request().postDataJSON().code === code);
+      assert.equal(checked.status(), expected);
     };
     async function answer(p, code, yes) {
       await inspect(p, code);
@@ -3541,7 +3552,7 @@ test(
       await click(p, 'I have an invitation');
       await click(p, 'My host');
     }
-    await inspect(b, elm);
+    await inspect(b, elm, 403);
     await b.getByRole('alert').waitFor();
     assert.equal(await b.getByLabel('Group comparison').count(), 0);
     const first = await answer(b, oak, true);
@@ -6155,7 +6166,7 @@ test(
       }
       for (const p of pages) {
         await p.getByLabel('Group comparison').waitFor({ timeout: 16000 });
-        assert.equal(await digits(p), await digits(a));
+        assert.ok((await digits(p)) === (await digits(a)));
         assert.equal(await p.locator('dialog.visit textarea').count(), 0);
       }
       reviewing = false;

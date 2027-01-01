@@ -8,7 +8,7 @@ upstream and the Home requirements, adapters and SDK setup here.
 
 ### Conversation locations
 
-[Panel checks](../../parity/features/conversation-locations.json) compare the four names resolved by the desktop owner with the Swift and Kotlin panel parsers. The owner reopens the scoped rooms with AI Off and checks phone access before, during and after a grant. The browser check counts sends and distinct scopes in Chromium, including a rejected location and a change of panel. Only synthetic titles and counts appear in the observations.
+[Panel checks](../../parity/features/conversation-locations.json) compare the four names resolved by the desktop owner with the Swift and Kotlin panel parsers. The owner checks the private context, creator, message placement and sender Dimensions on eight panel sends. It reopens the scoped rooms with AI Off and checks phone access before, during and after a grant. The browser check counts sends and distinct scopes in Chromium, including a rejected location and a change of panel. Only synthetic titles and counts appear in the observations.
 
 Use a freshly built `HOME_RUNTIME` from this checkout or leave it unset to build the desktop fixture. Run the assigned levels independently. The phone checks run on the host.
 

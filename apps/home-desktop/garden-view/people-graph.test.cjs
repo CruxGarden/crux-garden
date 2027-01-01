@@ -215,6 +215,7 @@ test("The private graph owns preferences, room messages, replies and attachment 
           )
           .get(from, to, type, kind),
       );
+    linked(room, a, "gate", "creator");
     linked(a, room, "graft", "member");
     linked(b, room, "graft", "member");
     linked(id, a, "gate", "sender");
@@ -315,6 +316,7 @@ test("A failed attachment cannot leave a partial graph, room or message and can 
     assert.equal(result.messages[0].text, "New");
     assert.equal(owner.chat(send).room, result.room);
     const graph = require("./content-graph.cjs").installationGraph(db);
+    assert.deepEqual(creators(db, result.room), [a]);
     const m = graph.read(result.room, "message", result.messages[0].id);
     assert.equal(m.text, "New");
     assert.equal(
@@ -360,6 +362,42 @@ test("A profile points to its actual Home and Mood and uses a single installatio
           "SELECT 1 FROM dimensions WHERE source_id=? AND target_id=? AND type='graft' AND kind='appearance'",
         )
         .get(home, mood.id),
+    );
+  } finally {
+    db.close();
+  }
+});
+
+function creators(db, room) {
+  return db
+    .prepare(
+      "SELECT target_id FROM dimensions WHERE source_id=? AND type='gate' AND kind='creator' AND deleted IS NULL",
+    )
+    .all(room)
+    .map((row) => row.target_id);
+}
+
+test("Room creators upgrade atomically without inventing a creator for implicit chats", (t) => {
+  const { root, file, a, room, open } = legacy(t);
+  openPeople(root).close();
+  const db = new DatabaseSync(file);
+  try {
+    // Version 3 had the same tables and room index but no creator Gates.
+    db.exec(`DELETE FROM dimensions WHERE kind='creator';
+      PRAGMA user_version=3;
+      CREATE TRIGGER stop_creator BEFORE INSERT ON dimensions WHEN NEW.kind='creator'
+      BEGIN SELECT RAISE(ABORT,'creator interrupted'); END`);
+    assert.throws(() => openPeople(root), /creator interrupted/);
+    assert.equal(db.prepare("PRAGMA user_version").get().user_version, 3);
+    assert.deepEqual(creators(db, room), []);
+    db.exec("DROP TRIGGER stop_creator");
+    openPeople(root).close();
+    assert.equal(db.prepare("PRAGMA user_version").get().user_version, 4);
+    open();
+    assert.deepEqual(creators(db, room), [a]);
+    assert.equal(
+      db.prepare("SELECT count(*) n FROM dimensions WHERE kind='creator'").get().n,
+      1,
     );
   } finally {
     db.close();

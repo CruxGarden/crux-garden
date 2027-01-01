@@ -39,9 +39,11 @@ if (result.status !== 0) {
   // Async frames may omit parentheses. Restrict source locations to the
   // stack so a message or the top-level test declaration cannot replace it.
   const stack = failed.split(/^  stack: \|.*$/m)[1] || '';
+  // Include the caller of a shared helper (e.g. digits -> answer ->
+  // a specific review round), without the frame text or any local path.
   const site = stack.match(
-    /(?:peer-(?:visit|contacts)\.test|visit-fixtures)\.cjs:\d+:\d+\)?(?=\s*$)/m,
-  )?.[0]?.replace(/\)$/, '');
+    /(?:peer-(?:visit|contacts)\.test|visit-fixtures)\.cjs:\d{1,5}:\d{1,4}\)?(?=\s*$)/gm,
+  )?.slice(0, 3).map(frame => frame.replace(/\)$/, '')).join(' ');
   const reason = failed.match(/^  name: '(TimeoutError|AssertionError|TypeError|AbortError)'$/m)?.[1]
     || failed.match(/^  code: '(ERR_[A-Z0-9_]+)'$/m)?.[1];
   // Only forward WebRTC state names and the browser's fixed failure categories.

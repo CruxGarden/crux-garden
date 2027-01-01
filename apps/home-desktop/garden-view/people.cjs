@@ -93,7 +93,7 @@ function openPeople(location, now = Date.now) {
  CREATE TABLE seen(reader TEXT NOT NULL REFERENCES person,thread TEXT NOT NULL,seq INTEGER NOT NULL,PRIMARY KEY(reader,thread));
  PRAGMA user_version=1; COMMIT;`);
   if (
-    ![1, 2, 3].includes(db.prepare("PRAGMA user_version").get().user_version) ||
+    ![1, 2, 3, 4].includes(db.prepare("PRAGMA user_version").get().user_version) ||
     db.prepare("SELECT id FROM person WHERE original=1").get()?.id !==
       (saved ? fs.readFileSync(binding, "utf8") : undefined)
   ) {
@@ -134,6 +134,8 @@ function openPeople(location, now = Date.now) {
       part BLOB NOT NULL,PRIMARY KEY(message,offset)) WITHOUT ROWID`);
         content.migrate();
       }
+      if (db.prepare("PRAGMA user_version").get().user_version === 3)
+        content.migrateCreators();
       for (const { id } of db.prepare("SELECT id FROM person").iterate())
         content.person(id);
     });
@@ -522,7 +524,7 @@ function openPeople(location, now = Date.now) {
                 audience,
                 creation,
               );
-              content.writeRoom(roomId, audience, location);
+              content.createRoom(roomId, p.id, audience, location);
             }
             const id = randomUUID();
             const record = db
