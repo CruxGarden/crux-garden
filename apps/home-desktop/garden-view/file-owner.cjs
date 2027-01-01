@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const { Worker } = require('node:worker_threads');
 const path = require('node:path');
-const { atlasPath } = require('./atlas-address.cjs');
+const { atlasPath, parseAtlasAddress } = require('./atlas-address.cjs');
 const { fileURLToPath, pathToFileURL } = require('node:url');
 const { randomUUID, createHash } = require('node:crypto');
 const { createInterface } = require('node:readline');
@@ -3495,7 +3495,10 @@ async function openFiles(
           );
         }
       },
-      pairingScope: Object.freeze({ ...scope }),
+      pairingScope: Object.freeze({
+        ...scope,
+        deviceParent: shell ? parseAtlasAddress(location('devices'), homeId).cruxId : homeId,
+      }),
       openDuringBuild,
       currentRevision: () => revision,
       async noteLinks(text, inline = false) {

@@ -3014,6 +3014,48 @@ test('Atlas inspects current device grants only in local Settings without changi
   assert.equal(changes, 4);
   assert.deepEqual(await inspect(), empty);
 });
+test('Paired device labels use the private panel and never grant access or carry credentials', async (t) => {
+  const session = await phoneSession(t);
+  const grant = await session.call('/api/pair', session.code, {});
+  assert.equal(grant.status, 200);
+  const { locations } = await session.home.navigate({ v: 1, id: 1, op: 'hello' });
+  const parent = locations.devices.split('/').at(-1);
+  const path = join(session.dir, 'paired-devices.json');
+  const saved = () => JSON.parse(fs.readFileSync(path, 'utf8'));
+  const initial = saved();
+  const [{ record, ...transport }] = initial.devices;
+  const { readPortableContent } = require('./content.cjs');
+  const { garden } = require('../../apps/home-desktop/garden-view/portable-content.cjs');
+  const item = readPortableContent(garden(parent), record, 'paired-device');
+  assert.equal(item.id, transport.id);
+  assert.deepEqual(item.value, { name: 'Phone' });
+  assert.equal(record.address, '/garden/' + parent + '/crux/' + item.id);
+  assert.equal(record.dimension.type, 'garden');
+  assert.equal(transport.name, undefined);
+  assert.equal((await session.call('/api/devices', grant.token)).status, 403);
+
+  // Simulate the earlier file. Adoption keeps the ID, scope and original
+  // credentials. No new invitation is needed and no extra right is granted.
+  const old = { ...initial, devices: [{ ...transport, name: 'Phone' }] };
+  fs.writeFileSync(path, JSON.stringify(old));
+  await session.restart();
+  assert.deepEqual(saved(), initial);
+  const roster = await session.devices();
+  assert.equal(roster.devices[0].id, item.id);
+  assert.equal(roster.devices[0].name, 'Phone');
+  assert.equal((await session.call('/api/agenda', grant.token, { op: 'list' })).status, 403);
+  await session.devices({ op: 'calendar', id: item.id, enabled: true });
+  assert.equal((await session.call('/api/agenda', grant.token, { op: 'list' })).status, 200);
+  assert.deepEqual(saved().devices[0].record, record);
+
+  const foreign = saved();
+  foreign.devices[0].record.dimension.sourceId = require('node:crypto').randomUUID();
+  fs.writeFileSync(path, JSON.stringify(foreign));
+  await session.restart();
+  assert.deepEqual((await session.devices()).devices, []);
+  assert.deepEqual(saved(), foreign);
+});
+
 test('a restored phone grant belongs to the issuing Home and owner', async (t) => {
   const first = await phoneSession(t);
   const second = await phoneSession(t);
