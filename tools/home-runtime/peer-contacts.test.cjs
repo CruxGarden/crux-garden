@@ -2120,7 +2120,11 @@ test(
                   checkpoint('tv-mic');
                   observations.tvMicrophone=true;
                   await a.getByText('Playing on TV',{exact:true}).waitFor();
-                  await stopTVMic.click();
+                  // Stop by remote after hearing audio. A locator click can
+                  // move focus and waits for pointer hit testing during playback.
+                  assert.ok(await stopTVMic.evaluate(el=>el===document.activeElement && !el.disabled),
+                    'Stop TV mic lost remote focus during playback');
+                  await a.keyboard.press('Enter');
                 } finally {
                   stopFeed();
                 }
