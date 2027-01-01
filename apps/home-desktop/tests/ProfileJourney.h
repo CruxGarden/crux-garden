@@ -127,9 +127,15 @@ static int checkProfileJourney(QQuickWindow *window, QQmlContext *context) {
         return wait("setupGuide.opened && setupGuide.lesson?.page.key==='"+key+"'");
     };
     const auto clickGuide=[&](const char *name) {
-        auto *button=window->findChild<QQuickItem *>(name);
+        // A Loader can leave the previous lesson pending deferred deletion
+        // when a popup reopens. Only the current lesson owns usable actions.
+        auto *guide=window->property("setupGuide").value<QObject *>();
+        auto *lesson=guide ? guide->property("lesson").value<QObject *>() : nullptr;
+        auto *button=lesson ? lesson->findChild<QQuickItem *>(name) : nullptr;
         if (!button || !button->isVisible() || !button->isEnabled()) {
-            qWarning()<<"Missing guide action"<<name;
+            qWarning()<<"Unavailable guide action"<<name<<"lesson"<<bool(lesson)
+                      <<"visible"<<(button && button->isVisible())
+                      <<"enabled"<<(button && button->isEnabled());
             return false;
         }
         return QMetaObject::invokeMethod(button,"click");

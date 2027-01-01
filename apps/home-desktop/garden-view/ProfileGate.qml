@@ -185,7 +185,9 @@ Window {
             }
             Cue {
                 objectName:"profileCue"
-                visible:gate.first
+                // Skip goes directly to the form. Keep the ownership and PIN
+                // guidance in view without repeating the introduction.
+                visible:gate.first && gate.step!=="form"
                 font.pixelSize:gate.welcome ? gate.sky.eventSize : gate.sky.topicTitle
                 text:gate.welcome ? qsTr("I’m Gyro.\nLet’s set up your Home.") :
                      gate.naming ? qsTr("What’s your name?") : qsTr("Your PIN opens your private space.")

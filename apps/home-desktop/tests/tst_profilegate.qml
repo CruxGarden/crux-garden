@@ -113,9 +113,19 @@ Item {
             keyClick(Qt.Key_Left)
             keyClick(Qt.Key_Return)
             verify(item("Name").visible && item("Pin").visible && item("Repeat").visible)
-            verify(item("Ownership").visible)
-            verify(waitForPolish(gate))
-            verify(item("Learn").mapToItem(gate.contentItem,0,item("Learn").height).y<=gate.height)
+            function checkForm() {
+                verify(waitForPolish(gate))
+                let bottom=0
+                for (const name of ["Ownership","Name","Pin","Repeat","Submit","Learn"]) {
+                    const field=item(name)
+                    verify(field.visible,name)
+                    const y=field.mapToItem(gate.contentItem,0,0).y
+                    verify(y>=bottom,name+" overlaps the preceding control")
+                    bottom=y+field.height
+                    verify(bottom<=gate.height,name+" extends below the window")
+                }
+            }
+            checkForm()
             item("Submit").click()
             item("Name").text="Fern"
             item("Pin").text="1234"
@@ -130,6 +140,7 @@ Item {
             item("Submit").click()
             compare(owner.calls.length,2)
             verify(!!gate.warning)
+            checkForm()
             compare(item("Pin").length+item("Repeat").length,0)
         }
         function test_existingProfiles() {

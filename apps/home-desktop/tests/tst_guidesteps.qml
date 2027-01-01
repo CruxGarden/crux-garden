@@ -58,7 +58,7 @@ Item {
             tryVerify(()=>popup.opened && popup.lesson?.page.key===key)
         }
         function click(name) {
-            const button=findChild(popup.contentItem,name)
+            const button=findChild(popup.lesson,name)
             verify(button?.visible && button.enabled,name)
             button.click()
         }
@@ -77,6 +77,13 @@ Item {
             compare(popup.lesson.page.key,"find")
             compare(root.route,"")
         }
+        function retryWithRemote() {
+            const wifi=findChild(popup.lesson,"guideWifi")
+            wifi.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            compare(wifi.Window.window.activeFocusItem.text,"Retry")
+            keyClick(Qt.Key_Return)
+        }
         function test_offline() {
             owner.profile={homeName:"Home",desktopGuide:"network"}
             begin("network")
@@ -84,14 +91,24 @@ Item {
             tryCompare(root,"route","guide-wifi")
             // No network grant or password ever enters progress.
             compare(owner.changes.length,0)
+            // Returning offline after an unsuccessful join must leave Wi-Fi
+            // available. Retrying cannot silently mark a step complete.
             begin("network")
+            retryWithRemote()
+            tryVerify(()=>findChild(popup.lesson,"guideWifi").activeFocus)
+            compare(popup.lesson.page.key,"network")
+            compare(owner.changes.length,0)
             click("guideNext")
             compare(popup.lesson.page.key,"note")
             compare(owner.changes,[{op:"preferences",desktopGuide:"note"}])
             click("guideBack")
             compare(popup.lesson.page.key,"network")
-            popup.close();tryVerify(()=>!popup.visible)
             root.online=true
+            retryWithRemote()
+            compare(popup.lesson.page.key,"note")
+            compare(owner.profile.desktopGuide,"note")
+            popup.close();tryVerify(()=>!popup.visible)
+            owner.profile={homeName:"Home",desktopGuide:"network"}
             begin("note")
             click("guideBack")
             compare(popup.lesson.page.key,"mood")
