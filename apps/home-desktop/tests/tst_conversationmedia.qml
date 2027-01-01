@@ -229,6 +229,11 @@ Item {
             // accept() would replace it with the offscreen backend's empty selection.
             picker.selectedFile=Qt.resolvedUrl("clip.wav")
             picker.accepted()
+            // Emitting the signal alone leaves Qt 6.11's modal picker
+            // intercepting the next test's keys. Close it before the
+            // loader releases the dialog on the next event loop turn.
+            picker.close()
+            verify(!picker.visible)
             tryVerify(()=>!!dock.attachment && !dock.pickerKey)
             compare(service.calls.length,0)
             dock.send()
