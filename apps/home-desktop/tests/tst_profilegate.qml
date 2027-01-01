@@ -27,6 +27,13 @@ Item {
         when:windowShown
         property var gate:null
         function item(name) { return findChild(gate,"profile"+name) }
+        function checkPrompt(name) {
+            const field=item(name)
+            verify(field.activeFocus && field.length===0,name)
+            // Check the label drawn by the Basic style, not just its value.
+            tryVerify(()=>field.children.some(child=>child.visible && child.width>0 &&
+                child.text===field.placeholderText),1000,name+" prompt missing on focus")
+        }
         function launch(remote=false,width=800,height=560) {
             owner.remote=remote
             gate=createTemporaryObject(picker,root,{width,height})
@@ -58,7 +65,7 @@ Item {
             tryVerify(()=>!item("Help").visible)
             keyClick(Qt.Key_Up)
             keyClick(Qt.Key_Return)
-            verify(item("Name").activeFocus)
+            checkPrompt("Name")
             verify(!item("Pin").visible)
             verify(waitForPolish(gate))
             compare(primary(),welcomeButton)
@@ -75,7 +82,7 @@ Item {
             verify(item("Ownership").visible && item("Ownership").text.includes("Admin") &&
                    item("Ownership").text.includes("Library"))
             for (const field of ["Pin","Repeat"]) {
-                verify(item(field).activeFocus)
+                checkPrompt(field)
                 compare(owner.calls.length,1)
                 for (const key of [Qt.Key_Return,Qt.Key_Return,Qt.Key_Right,Qt.Key_Return,
                          Qt.Key_Right,Qt.Key_Return,Qt.Key_Down,Qt.Key_Return,Qt.Key_Down,Qt.Key_Return,
@@ -126,6 +133,7 @@ Item {
                 }
             }
             checkForm()
+            checkPrompt("Name")
             item("Submit").click()
             item("Name").text="Fern"
             item("Pin").text="1234"
@@ -147,7 +155,8 @@ Item {
             const people=[{id:"adult",name:"Alex"},{id:"member",name:"Robin"}]
             owner.roster={people,admins:[people[0]],last:"member"}
             launch()
-            verify(!item("Cue").visible && !item("Learn").visible && item("Pin").activeFocus)
+            verify(!item("Cue").visible && !item("Learn").visible)
+            checkPrompt("Pin")
             item("Pin").text="246810"
             owner.deny=true
             keyClick(Qt.Key_Return)

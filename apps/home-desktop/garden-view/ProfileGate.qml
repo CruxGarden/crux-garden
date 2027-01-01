@@ -98,7 +98,8 @@ Window {
         Layout.fillWidth:true
         Layout.preferredHeight:44
         Accessible.name:placeholderText
-        horizontalAlignment:Text.AlignHCenter
+        // Centered Qt fields hide the prompt as soon as the field takes focus.
+        leftPadding:18; rightPadding:18
         font.pixelSize:18
         color:surface.ink; placeholderTextColor:surface.secondary
         background:ControlFrost {
@@ -249,7 +250,7 @@ Window {
             Secret {
                 id:pin; objectName:"profilePin"
                 visible:gate.ready && (!gate.first || gate.settingPin)
-                placeholderText:gate.creating ? qsTr("New PIN · 6–12 digits") : qsTr("PIN")
+                placeholderText:gate.settingPin ? qsTr("New PIN") : gate.creating ? qsTr("New PIN · 6–12 digits") : qsTr("PIN")
                 KeyNavigation.up:gate.creating ? (username.visible ? username : null) : picker
                 KeyNavigation.down:gate.creating ? repeatPin : submitButton
             }
