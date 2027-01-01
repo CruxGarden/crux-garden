@@ -6,6 +6,10 @@ const { randomUUID } = require('node:crypto');
 const { privateGraph } = require('./content-graph.cjs');
 
 function topics(db, profile, { authorId, homeId }, gyroId, check) {
+  // The installation's profile ID never enters this private Library.
+  const speaker = require('./portable-content.cjs').privateId(
+    'gyro-speaker:' + profile,
+  );
   const bindings = [profile, gyroId, authorId, homeId];
   const scope = `FROM home_gyro_topics t JOIN cruxes c ON c.id=t.id
     WHERE t.profile=? AND t.gyro_id=? AND c.author_id=? AND c.home_id=?
@@ -34,20 +38,31 @@ function topics(db, profile, { authorId, homeId }, gyroId, check) {
     });
   }
   const graph = (c) => privateGraph(c, { authorId, homeId });
-  // Preserve the UUID of each turn across appends. The transcript stays in
-  // protected Store entries. No prompt or reply enters the Atlas projection.
+  // Gyro only commits complete question/answer pairs. Preserve explicit
+  // provenance even though the client receives a compact array of strings.
+  function provenance(turns, visit) {
+    check(turns.length % 2 === 0);
+    for (let i = 0; i < turns.length; i += 2) {
+      const prompt = turns[i].id,
+        answer = turns[i + 1].id;
+      visit(prompt, speaker, 'sender');
+      visit(answer, gyroId, 'sender');
+      visit(answer, prompt, 'reply-to');
+    }
+  }
+  function linkTurns(g, turns) {
+    provenance(turns, (from, to, kind) => g.link(from, to, 'gate', kind));
+  }
+  // Preserve each turn's UUID on append. The transcript stays protected.
   function persist(g, id, name, turns) {
     g.write(gyroId, 'gyro-topic', id, { name });
     const prior = g.list(id, 'gyro-turn');
-    g.replace(
-      id,
-      'gyro-turn',
-      turns.map((value, index) => ({
-        id: prior[index]?.value === value ? prior[index].id : randomUUID(),
-        value,
-      })),
-      {},
-    );
+    check(prior.every((turn, index) => turn.value === turns[index]));
+    const added = turns
+      .slice(prior.length)
+      .map((value) => ({ id: randomUUID(), value }));
+    g.replace(id, 'gyro-turn', [...prior, ...added], {});
+    linkTurns(g, added);
   }
   function prepare(c) {
     c.exec(`CREATE TABLE IF NOT EXISTS home_gyro_topics(
@@ -58,6 +73,22 @@ function topics(db, profile, { authorId, homeId }, gyroId, check) {
       CREATE INDEX IF NOT EXISTS home_gyro_topics_by_owner
       ON home_gyro_topics(profile,gyro_id,touched DESC);`);
     const g = graph(c);
+    // Before sender Gates, position was the only record of authorship.
+    // Upgrade existing turns, including archived ones, without restoring a
+    // trashed topic or changing any of its timestamps, IDs or text.
+    if (!g.read(gyroId, 'gyro-speaker', speaker)) {
+      g.write(gyroId, 'gyro-speaker', speaker, {});
+      const turns = c.prepare(`SELECT d.target_id AS id FROM dimensions d
+        JOIN cruxes v ON v.id=d.target_id
+        WHERE d.source_id=? AND d.type='garden' AND d.kind='private-content'
+        AND d.deleted IS NULL AND v.kind='gyro-turn' AND v.deleted IS NULL
+        AND v.author_id=? AND v.home_id=? ORDER BY d.weight,d.rowid`);
+      for (const { id } of c
+        .prepare('SELECT t.id ' + scope + " AND t.turns=''")
+        .all(...bindings)) {
+        linkTurns(g, turns.all(id, authorId, homeId));
+      }
+    }
     if (
       c
         .prepare(
@@ -109,10 +140,28 @@ function topics(db, profile, { authorId, homeId }, gyroId, check) {
     check(row && (revision === undefined || row.revision === revision));
     const g = graph(c);
     const { name } = g.read(gyroId, 'gyro-topic', id);
+    const entries = g.list(id, 'gyro-turn');
+    const links = c
+      .prepare(
+        `SELECT source_id, target_id, kind FROM dimensions
+      WHERE source_id IN (SELECT value FROM json_each(?)) AND type='gate'
+      AND deleted IS NULL AND kind IN ('sender','reply-to') AND author_id=? AND home_id=?`,
+      )
+      .all(JSON.stringify(entries.map((t) => t.id)), authorId, homeId);
+    const targets = new Map(
+      links.map((edge) => [edge.source_id + ':' + edge.kind, edge.target_id]),
+    );
+    check(targets.size === links.length);
+    provenance(entries, (from, to, kind) => {
+      const key = from + ':' + kind;
+      check(targets.get(key) === to);
+      targets.delete(key);
+    });
+    check(!targets.size);
     return {
       ...row,
       name,
-      turns: g.list(id, 'gyro-turn').map((turn) => turn.value),
+      turns: entries.map((turn) => turn.value),
     };
   }
   function titles(c) {

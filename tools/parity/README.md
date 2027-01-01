@@ -6,6 +6,17 @@ from npm at the exact version in package.json and checks the lockfile integrity
 hash. It includes both `parity` and `crux-build`. Keep the CLI implementation
 upstream and the Home requirements, adapters and SDK setup here.
 
+### Conversation locations
+
+[Panel checks](../../parity/features/conversation-locations.json) compare the four names resolved by the desktop owner with the Swift and Kotlin panel parsers. The owner reopens the scoped rooms with AI Off and checks phone access before, during and after a grant. The browser check counts sends and distinct scopes in Chromium, including a rejected location and a change of panel. Only synthetic titles and counts appear in the observations.
+
+Use a freshly built `HOME_RUNTIME` from this checkout or leave it unset to build the desktop fixture. Run the assigned levels independently. The phone checks run on the host.
+
+```sh
+npm run --silent parity -- check --feature conversation-locations --level logic --target desktop --target ios --target android --strict
+npm run --silent parity -- check --feature conversation-locations --level ui --target web --strict
+```
+
 ### Builder apps across clients
 
 The **atlas-apps** checks use a disposable Home with a simulated local model. Each phone sends a question, reopens the answer from History, reviews it and saves it as a note. **Open in Atlas** must reach that note and **Back** must return to Gyro. Home checks the transcript and verifies the Library copy contains only the answer. Web also returns from Atlas to run a file command. Paired HTTPS checks distinguish two notes with the same title by ID and verify upload, favorites and Gyro permissions.

@@ -4,15 +4,19 @@ fun main() {
     val parent = "1d1ae233-1be1-49de-bc61-7a6d75f4f4bf"
     val child = "88730548-a4b8-4b91-aa84-13ec75cd8115"
     val panel = "/garden/$parent/crux/$child"
+    val titles = mutableListOf<String>()
     for (area in listOf("agenda", "lights", "shared", "offline")) {
         val path = "/api/$area"
-        check(PanelLocation.read(path, panel)?.id == child)
+        val place = checkNotNull(PanelLocation.read(path, panel))
+        check(place.id == child)
+        titles.add(place.title)
         for (bad in listOf(null, "", panel + "?gate=$parent", panel + "#bad", "/garden/$parent",
             panel.replace(child, parent), "https://example.org$panel"))
             check(PanelLocation.read(path, bad) == null)
     }
     check(PanelLocation.read("/api/people", panel) == null)
     check(PanelLocation.read("/api/gyro", panel) == null)
+    println("PANEL_SCOPES " + titles.joinToString(prefix = "[", postfix = "]") { "\"$it\"" })
     check(HomeView.META.key == "Meta" && HomeView.META.title == "Details")
     check(HomeView.entries.filter { it != HomeView.META }.all { it.key == it.title })
     val mixedID = "ABCDEFab-1234-4567-8123-abcdEF012345"

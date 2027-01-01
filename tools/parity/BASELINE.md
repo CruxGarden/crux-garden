@@ -4,17 +4,17 @@ This table records **required checks**. See the [run guide](README.md) for evide
 A dash means there is no assignment here. A phone-to-Home test runs separately from a phone-only check.
 Unassigned proposals are listed for review. They contribute no passes.
 
-## 262 required checks
+## 266 required checks
 
 | Client or connection | Required |
 | --- | ---: |
-| Android | 22 |
+| Android | 23 |
 | Android → Desktop | 29 |
-| Desktop | 74 |
-| iOS | 22 |
+| Desktop | 75 |
+| iOS | 23 |
 | iOS → Android | 1 |
 | iOS → Desktop | 29 |
-| Web | 85 |
+| Web | 86 |
 
 ## [Join a TV visit from a phone](../../parity/features/assisted-visits.json)
 
@@ -83,6 +83,13 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-calendar-owner-13 · timer-sound | ui | yes | yes | – | – | – |
 | AC-calendar-owner-20 · retry-save | ui | yes | yes | – | – | – |
 | AC-calendar-owner-4 · schedule | ui | yes | yes | – | – | – |
+
+## [Keep conversations at the current location](../../parity/features/conversation-locations.json)
+
+| Check | Level | Desktop | Web | iOS | Android | Paired checks |
+| --- | --- | --- | --- | --- | --- | --- |
+| AC-conversation-locations-1 · panel-addresses | logic | yes | – | yes | yes | – |
+| AC-conversation-locations-2 · panel-sends | ui | – | yes | – | – | – |
 
 ## [Withdraw a paired phone’s Files access](../../parity/features/files-access.json)
 

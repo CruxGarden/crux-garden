@@ -235,5 +235,8 @@ test('Private panels scope Conversations from the authenticated location and nev
         (b.scope === root.id || b.text?.includes('Private note')),
     ),
   );
+  const scopes = log.filter(([path, body]) => path === '/api/people' && body.op === 'send')
+    .map(([, body]) => body.scope);
+  console.log('PANEL_SCOPES ' + JSON.stringify([scopes.length, new Set(scopes).size]));
   assert.deepEqual(errors, []);
 });

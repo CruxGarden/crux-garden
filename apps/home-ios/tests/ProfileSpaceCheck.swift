@@ -12,6 +12,7 @@ enum ProfileSpaceCheck {
                   address.replacingOccurrences(of: id, with: String(repeating: "z", count: 36))] {
       precondition(PanelLocation(.shared, wrong) == nil)
     }
+    var titles: [String] = []
     for area: PanelLocation.Area in [.calendar, .lights, .shared, .offline] {
       var panel = PanelRoute(area)
       let stale = panel.begin()
@@ -21,6 +22,7 @@ enum ProfileSpaceCheck {
       precondition(place.id == id && place.area == area)
       panel.open(place)
       precondition(panel.selected == place)
+      titles.append(panel.selected!.area.title)
       let scope = panel.selected!.id
       precondition(Conversation.list(scope) as? [String: String] == ["op": "list", "scope": id])
       precondition(ChatChoice.scopedAgent("list", id: scope) == ["op": "list", "scope": id])
@@ -42,6 +44,8 @@ enum ProfileSpaceCheck {
         precondition(panel.current == nil)
       }
     }
+    let data = try! JSONEncoder().encode(titles)
+    print("PANEL_SCOPES " + String(decoding: data, as: UTF8.self))
   }
 
   static func main() throws {

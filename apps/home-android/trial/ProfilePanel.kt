@@ -118,6 +118,12 @@ internal class ProfilePanel(
         notice.text = if (shared) "Ask Home for Shared access." else "Ask Home for local chat access."
     }
 
+    private fun bindSharedLocation(reply: JSONObject?) {
+        if (!shared) return
+        val folder = page?.optJSONObject("folder")?.opt("id") as? String
+        bindLocation(sharedPanelReply(reply, folder, editing, owner.edit))
+    }
+
     private fun observeProfile() {
         val read = visibleProfile() ?: return
         Thread {
@@ -128,7 +134,11 @@ internal class ProfilePanel(
                 try {
                     when (read.action(status, result.getOrNull())) {
                         ProfilePoll.Action.CLEAR -> return@runOnUiThread denied()
-                        ProfilePoll.Action.KEEP -> return@runOnUiThread
+                        ProfilePoll.Action.KEEP -> {
+                            // Keep the editor, never the previous grant's location.
+                            bindSharedLocation(result.getOrNull())
+                            return@runOnUiThread
+                        }
                         ProfilePoll.Action.UPDATE -> Unit
                     }
                     val reply = result.getOrThrow()
@@ -214,7 +224,6 @@ internal class ProfilePanel(
                 if (status == 403 || status == 401) {
                     return@runOnUiThread denied()
                 }
-                if (shared) bindLocation(reply)
                 notice.text = when {
                     reply == null -> "Check Home. Refresh before trying again."
                     reply.has("error") -> reply.optString("error")
@@ -251,7 +260,7 @@ internal class ProfilePanel(
                     submit(remaining.first(), target, remaining.drop(1))
                     return@runOnUiThread
                 }
-                try { draw(); watchProfile() } catch (_: org.json.JSONException) {
+                try { draw(reply); watchProfile() } catch (_: org.json.JSONException) {
                     clearData()
                     notice.text = "Check Home and refresh."
                 }
@@ -455,7 +464,8 @@ internal class ProfilePanel(
             body.addView(this)
         }
 
-    private fun draw() {
+    private fun draw(reply: JSONObject? = null) {
+        bindSharedLocation(reply)
         body.removeAllViews()
         scroll.scrollTo(0, 0)
         val current = page ?: return

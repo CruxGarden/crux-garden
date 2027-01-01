@@ -1746,7 +1746,8 @@ test('profile members and Shared have separate revocable phone grants, independe
   assert.equal(locations.lights,locations.smartHome);
   assert.equal(locations.agenda,locations.calendar);
   assert.equal((await fetch(origin+'/api/locations')).status,401);
-  for (const [area,title] of Object.entries({shared:'Shared',people:'Profile',devices:'Devices',offline:'Offline Wikipedia',account:'Account',visits:'Saved conversations'})) {
+  const titles=[];
+  for (const [area,title] of Object.entries({agenda:'Calendar',lights:'Smart Home',shared:'Shared',people:'Profile',devices:'Devices',offline:'Offline Wikipedia',account:'Account',visits:'Saved conversations'})) {
     const scope=locations[area].split('/').pop();
     const packet={op:'send',scope,to:'home',text:'At '+area,requestId:require('node:crypto').randomUUID()};
     const sent=await web('people',packet);
@@ -1757,7 +1758,10 @@ test('profile members and Shared have separate revocable phone grants, independe
     const native=await home.navigate({op:'household',v:1,id:'household-81',area:'people',value:{op:'list',scope}});
     assert.equal(native.result.threads[0].room,sent.room);
     assert.equal(native.location,locations.people);
+    if (['agenda','lights','shared','offline'].includes(area))
+      titles.push(native.result.threads[0].scopeTitle);
   }
+  console.log("PANEL_SCOPES "+JSON.stringify(titles));
   const scoped=await web('people',{op:'send',scope,to:'home',text:'Library discussion',requestId:require('node:crypto').randomUUID()});
   assert.ok(scoped.room);
   assert.equal((await web('people',{op:'list',scope})).threads[0].scopeTitle,'Library');
@@ -1780,12 +1784,15 @@ test('profile members and Shared have separate revocable phone grants, independe
   }
   assert.equal((await call('/api/locations',token)).status,403);
   await web('devices',{op:'people',id:d.id,enabled:true});
+  const privateHistory=await call('/api/visits',token,list);
+  assert.equal(privateHistory.status,403);
+  assert.equal(privateHistory.location,undefined);
   const panelThreads=async area=>JSON.parse((await call('/api/people',token,
     {op:'list',scope:locations[area].split('/').pop()})).body);
   for(const area of ['account','devices','offline','shared','visits','calendar','smartHome'])
     assert.ok((await panelThreads(area)).error,area);
   await web('devices',{op:'calendar',id:d.id,enabled:true});
-  assert.deepEqual((await panelThreads('calendar')).threads,[]);
+  assert.deepEqual((await panelThreads('calendar')).threads.map(item=>item.scopeTitle),['Calendar']);
   await web('devices',{op:'calendar',id:d.id,enabled:false});
   assert.ok((await panelThreads('calendar')).error);
   await web('devices',{op:'shared',id:d.id,enabled:true});
@@ -1847,16 +1854,18 @@ test('Two Homes connect only the selected profiles. A child needs approval for t
       h.owner=await startHome(runtime,launch.directory,{person:index.session(launch.directory,launch.ticket),
         loopbackPairing:true,access:()=> 'drafts'});
       const {origin,hash}=new URL(h.owner.url);
-      return async(input,status=200,area='visit-contacts')=>{
+      return async(input,status=200,area='visit-contacts',location)=>{
         const r=await fetch(origin+'/api/'+area,{method:'POST',headers:{
           Origin:origin,'Content-Type':'application/json',Authorization:'Bearer '+hash.slice(1)
         },body:JSON.stringify(input)});
         const body=await r.text();
         assert.equal(r.status,status,area+' '+input.op);
+        if(location) assert.equal(r.headers.get('X-Home-Location'),location);
         return body&&JSON.parse(body);
       };
     }
-    return {admin,profile,login,call:await login(profile)};
+    return {admin,profile,login,call:await login(profile),
+      hello:()=>h.owner.navigate({op:'hello',v:1,id:28})};
   }
   const a=await start('River',true),b=await start('Skye',false);
   const local=await a.call({op:'offer',name:'Skye'}),remote=await b.call({op:'offer',name:'River'});
@@ -1879,6 +1888,19 @@ test('Two Homes connect only the selected profiles. A child needs approval for t
   await a.call(seal,403);
   assert.ok((await a.call(approval,200,'people')).ok);
   assert.equal((await a.call(list)).items[0].approved,true);
+  // Local saved messages keep their own scope even under supervision.
+  const lines=[{mine:false,body:'Private greeting',at:Date.now()}];
+  const saved=await a.call({op:'save',title:'Hello',lines},200,'visits');
+  const {visits}=(await a.hello()).locations;
+  assert.ok(visits);
+  assert.equal((await a.call(list,200,'visits',visits)).items[0].id,saved.id);
+  assert.deepEqual((await a.call({op:'open',id:saved.id},200,'visits',visits)).lines,lines);
+  const scope=visits.split('/').pop();
+  const sent=await a.call({op:'send',scope,to:a.admin.id,text:'Here',requestId:require('node:crypto').randomUUID()},200,'people');
+  assert.ok(sent.room);
+  const {threads}=await a.call({...list,scope},200,'people');
+  assert.equal(threads[0].scopeTitle,'Saved conversations');
+  await a.call({...list,scope},403,'gyro');
   const {proof}=await a.call(seal);
   const check={...seal,op:'open',id:remote.id,proof};
   assert.ok((await b.call(check)).ok);

@@ -185,6 +185,20 @@ fun main() {
         check(view.action(503, null) == ProfilePoll.Action.KEEP)
         check(view.action(null, JSONObject().put("error", "Busy")) == ProfilePoll.Action.KEEP)
     }
+    // A matching poll can keep a draft but only its own response may
+    // supply a location. A transport error must not revive the last one.
+    val latest = JSONObject(page.toString()).put("rows", JSONArray())
+    check(editing.action(null, latest) == ProfilePoll.Action.KEEP)
+    check(sharedPanelReply(latest, "f", "", true) === latest)
+    check(sharedPanelReply(latest, "f", "save", false) === latest)
+    for (mode in listOf("note", "folder", "save")) {
+        check(sharedPanelReply(latest, "f", mode, true) == null)
+    }
+    check(sharedPanelReply(null, "f", "", true) == null)
+    check(sharedPanelReply(page, "f", "", true) == null)
+    check(sharedPanelReply(latest, "other", "", true) == null)
+    check(sharedPanelReply(latest, null, "", true) == null)
+    check(sharedPanelReply(latest.put("error", "Busy"), "f", "", true) == null)
     val save = checkNotNull(sharedWrite(page, "save", "A", "two"))
     check(save.getString("id") == "n" && save.getString("revision") == "r")
     check(save.keys().asSequence().toSet() == setOf("op", "id", "title", "text", "revision"))

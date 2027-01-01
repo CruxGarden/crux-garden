@@ -614,6 +614,9 @@ async function startHome(
   // A message alone cannot invoke an agent. Membership is resolved
   // by the owner and cannot be selected by a paired or connected device.
   let shared;
+  // Supervised profiles can revisit their own local messages. Contact
+  // approval and group permissions remain separate from this history.
+  const personalClient = phone => !!personal && !tv && !phone;
   // A location is an identity, never a capability. Evaluate the same live
   // restrictions for discovery and for a conversation at a private panel.
   function areaAllowed(area, phone) {
@@ -623,7 +626,7 @@ async function startHome(
     if (area === 'people') return !!person && (!phone || phone.peopleAllowed());
     if (area === 'offline') return !phone || phone.booksAllowed();
     if (area === 'devices' || area === 'account') return !phone;
-    if (area === 'visits') return !phone && !supervised;
+    if (area === 'visits') return personalClient(phone);
     return true;
   }
   function locations() {
@@ -1067,7 +1070,7 @@ async function startHome(
     const visitForwarder = path === '/api/visit-forwarder';
     const visitService = path === '/api/visit-service';
     if (keepProject || jamming || visits || visitFile || visitContact || visitForwarder || visitService) {
-      if (phone || !personal || tv) return send(403);
+      if (!personalClient(phone)) return send(403);
       if (req.method !== 'POST') return send(405);
       if (req.url !== path) return send(400);
     }

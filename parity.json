@@ -82,6 +82,7 @@
     "tools/parity/probes/weather/",
     "tools/parity/garden.py",
     "tools/parity/home_navigation.py",
+    "tools/parity/conversation_locations.py",
     "tools/parity/files.py",
     "tools/parity/files.cjs",
     "tools/parity/paired.py",
@@ -95,6 +96,34 @@
     "tools/parity/pairs/"
   ],
   "runners": [
+    {
+      "feature": "conversation-locations",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Local API, disposable profiles and native owner requests with AI Off",
+      "command": ["python3", "-B", "tools/parity/conversation_locations.py"]
+    },
+    {
+      "feature": "conversation-locations",
+      "level": "ui",
+      "target": "web",
+      "environment": "Chromium and synthetic authenticated panel replies",
+      "command": ["python3", "-B", "tools/parity/conversation_locations.py"]
+    },
+    {
+      "feature": "conversation-locations",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift host profile and panel checks",
+      "command": ["python3", "-B", "tools/parity/conversation_locations.py"]
+    },
+    {
+      "feature": "conversation-locations",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin JVM Atlas and panel checks",
+      "command": ["python3", "-B", "tools/parity/conversation_locations.py"]
+    },
     {
       "feature": "home-account",
       "level": "ui",

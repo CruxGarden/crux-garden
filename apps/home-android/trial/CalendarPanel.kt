@@ -342,7 +342,9 @@ internal class CalendarPanel(
                 if (preview && (result.isSuccess || (result.exceptionOrNull() as? HomeLink.Failure)?.status == 400)) {
                     controls()
                     schedulePoll(requestStartedAt, interrupted = scheduledRead)
-                    val seconds = reviewedSeconds(result.getOrNull()?.opt("seconds"))
+                    val reply = result.getOrNull()
+                    val seconds = reviewedSeconds(reply?.opt("seconds"))
+                    bindLocation(reply?.takeIf { seconds != null })
                     if (seconds == null) notice.text = "Try a timer from 1 second to 24 hours, or use Timer."
                     else confirmTimer(seconds)
                     return@runOnUiThread

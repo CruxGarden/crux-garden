@@ -153,6 +153,7 @@ internal class SmartHomePanel(
                         return@runOnUiThread
                     }
                     if (proposal != null && (it as? HomeLink.Failure)?.status == 400) {
+                        bindLocation()
                         notice.text = "Name one shared device, or use its controls below."
                         post(poll)
                         return@runOnUiThread
@@ -225,6 +226,7 @@ internal class SmartHomePanel(
                     erase("Devices changed. Refresh and review the settings again.")
                     return@send
                 }
+                bindLocation(reply)
                 notice.text = ""
                 val command = JSONObject().put("revision", reviewed)
                 val builder = AlertDialog.Builder(host).setNegativeButton("Cancel", null)

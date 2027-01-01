@@ -306,6 +306,15 @@ internal data class MessageWindow(val removed: Int, val kept: Int) {
     }
 }
 
+// A poll can refresh the authenticated panel header without replacing the
+// editor. Never leave an unsaved edit to open a different panel.
+internal fun sharedPanelReply(reply: JSONObject?, folder: String?, editing: String, writable: Boolean): JSONObject? =
+    reply?.takeIf {
+        (editing.isEmpty() || !writable && editing == "save") &&
+            !folder.isNullOrEmpty() && it.optJSONObject("folder")?.opt("id") == folder &&
+            !it.has("error") && it.opt("revision") is String && it.optJSONArray("rows") != null
+    }
+
 internal fun sharedWrite(page: JSONObject, op: String, title: String, text: String): JSONObject? {
     if (op !in setOf("note", "folder", "save") || title.isBlank() || title.length > 80 || text.length > 16000)
         return null
