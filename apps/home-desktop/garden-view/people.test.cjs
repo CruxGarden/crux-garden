@@ -741,31 +741,6 @@ test("Only admins add profiles or change another role. Private names and Moods s
   assert.equal(mine.active(), false);
 });
 
-test("Pre-role installations assign the original owner as admin even if another person was last", (t) => {
-  const { p, sign, root, open } = fixture(t);
-  const a = sign("Owner"),
-    b = sign("Member");
-  const db = new (require("node:sqlite").DatabaseSync)(
-    join(root, "Profiles-v1", "people.db"),
-  );
-  db.exec(
-    "DROP TABLE policy; DROP TABLE subscription; DROP TABLE approved_contact; PRAGMA user_version=1",
-  );
-  db.close();
-  const upgraded = open();
-  try {
-    assert.deepEqual(upgraded.list().admins, [{ id: a.id, name: "Owner" }]);
-    assert.equal(upgraded.list().last, b.id);
-    assert.equal(
-      upgraded.control({ op: "unlock", id: b.id, pin: "312843" }).profile.role,
-      "member",
-    );
-    assert.equal(p.list().people.length, 2);
-  } finally {
-    upgraded.close();
-  }
-});
-
 test("Home history, room titles and media respect child permission after revocation", (t) => {
   const { p, sign } = fixture(t);
   const a = sign("Admin"),

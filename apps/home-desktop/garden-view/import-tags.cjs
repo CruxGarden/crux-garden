@@ -105,12 +105,17 @@ async function inspect(
 
 // Store the decision and tag list in the SAME Crux metadata write. A lost
 // acknowledgement or restart cannot trigger another pass over this item.
-async function commit(db, batch, stamp, action, draft, allowed) {
+async function commit(db, batch, stamp, action, draft, allowed, tagGraph) {
   if (action === 'undoPage') {
     // One local API transaction. Never call a queued runtime method while
     // inside execute. A failure on any member rolls the whole page back.
     const items = batch.applied;
-    await db.execute(async ({ crux, fileContent }) => {
+    const changes = new Map();
+    for (const item of items) {
+      const tags = item.tags.filter((tag) => !item.added.includes(tag));
+      changes.set(item.id, { tags, apply: await tagGraph.plan(item.id, tags) });
+    }
+    await db.execute(async ({ crux, fileContent, dimension }) => {
       for (const item of items) {
         check(allowed());
         await fileContent.assertWorkspaceWritable(item.id);
@@ -121,13 +126,15 @@ async function commit(db, batch, stamp, action, draft, allowed) {
             digest(meta.tags, meta.importTags.added) ===
               digest(item.tags, item.added),
         );
+        const { tags, apply } = changes.get(item.id);
         await crux.update(item.id, {
           meta: {
             ...meta,
-            tags: item.tags.filter((tag) => !item.added.includes(tag)),
+            tags,
             importTags: { done: true },
           },
         });
+        await apply(dimension);
       }
       check(allowed());
     });
@@ -137,10 +144,14 @@ async function commit(db, batch, stamp, action, draft, allowed) {
   if (action === 'undo') {
     const item = batch.applied.pop();
     check(item);
-    await db.mergeCruxMeta(item.id, {
-      tags: item.tags.filter((label) => !item.added.includes(label)),
-      importTags: { done: true },
-    });
+    await tagGraph.update(
+      item.id,
+      {
+        tags: item.tags.filter((label) => !item.added.includes(label)),
+        importTags: { done: true },
+      },
+      allowed,
+    );
     return [item.id];
   }
   const item = batch.pending.shift();
@@ -151,15 +162,19 @@ async function commit(db, batch, stamp, action, draft, allowed) {
     check(action === 'apply' && draft.labels.length);
     const tags = [...item.tags, ...draft.labels];
     const order = (batch.applied.at(-1)?.order ?? 0) + 1;
-    await db.mergeCruxMeta(item.id, {
-      tags,
-      importTags: {
-        batch: stamp,
-        order,
-        added: draft.labels,
-        after: digest(tags),
+    await tagGraph.update(
+      item.id,
+      {
+        tags,
+        importTags: {
+          batch: stamp,
+          order,
+          added: draft.labels,
+          after: digest(tags),
+        },
       },
-    });
+      allowed,
+    );
     batch.applied.push({ ...item, tags, added: draft.labels, order });
   }
   return [item.id];

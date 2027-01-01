@@ -50,15 +50,16 @@ final class VisitExchange: ObservableObject {
   private let route: (Bool, VisitAddress?) throws -> VisitAddress
 
   init(
-    read: @escaping () throws -> [VisitContact] = { try VisitContacts.read() },
-    write: @escaping ([VisitContact]) throws -> Void = { try VisitContacts.write($0) },
+    read: (() throws -> [VisitContact])? = nil,
+    write: (([VisitContact]) throws -> Void)? = nil,
     permitted: Bool = true,
     meetingPost: VisitMeeting.Post? = nil,
     route: @escaping (Bool, VisitAddress?) throws -> VisitAddress = VisitAddress.local
   ) {
     self.permitted = permitted
-    self.read = read
-    self.write = write
+    let contacts = VisitContacts()
+    self.read = read ?? contacts.read
+    self.write = write ?? contacts.write
     self.route = route
     self.meetingPost = meetingPost
   }
@@ -69,8 +70,9 @@ final class VisitExchange: ObservableObject {
     self.permitted = false
     close()
     self.scope = scope
-    read = { try VisitContacts.read(scope: scope) }
-    write = { try VisitContacts.write($0, scope: scope) }
+    let contacts = VisitContacts(scope: scope)
+    read = contacts.read
+    write = contacts.write
     archive = scope.map {
       VisitArchive(folder: URL.applicationSupportDirectory.appending(path: "paired-" + $0, directoryHint: .isDirectory))
     } ?? .shared
@@ -597,6 +599,8 @@ final class VisitExchange: ObservableObject {
 // Keep those copies out of iCloud, pairing state and all network handlers.
 actor VisitArchive {
   static let shared = VisitArchive(folder: URL.applicationSupportDirectory)
+  // Distinct actors may briefly point to the same scope while resuming.
+  private static let access = NSLock()
   private let directory: URL
   init(folder: URL) {
     directory = folder.appending(path: "saved-visits", directoryHint: .isDirectory)
@@ -630,6 +634,8 @@ actor VisitArchive {
   }
 
   private func apply(_ input: Data) throws -> (Int, Data) {
+    Self.access.lock()
+    defer { Self.access.unlock() }
     typealias Object = [String: Any]
     let empty = Data("{}".utf8)
     guard input.count <= 64000, let request = try JSONSerialization.jsonObject(with: input) as? Object,
@@ -641,18 +647,60 @@ actor VisitArchive {
     var attributes = URLResourceValues()
     attributes.isExcludedFromBackup = true
     try folder.setResourceValues(attributes)
-    func valid(_ id: String) -> Bool { UUID(uuidString: id)?.uuidString.lowercased() == id }
     func files() throws -> [URL] {
       try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter {
-        valid($0.lastPathComponent)
+        VisitGarden.valid($0.lastPathComponent)
       }
+    }
+    func write(_ row: Object, _ url: URL) throws {
+      let data = try JSONSerialization.data(withJSONObject: row, options: .withoutEscapingSlashes)
+      guard data.count <= 65536 else { throw VisitFailure.denied }
+      #if os(iOS) && !targetEnvironment(simulator)
+        try data.write(to: url, options: [.atomic, .completeFileProtection])
+      #else
+        try data.write(to: url, options: .atomic)
+      #endif
+    }
+    let root = folder.appendingPathComponent(".garden.json")
+    var loaded: VisitGarden?
+    func garden(create: Bool) throws -> VisitGarden {
+      if let loaded { return loaded }
+      let result: VisitGarden
+      if fm.fileExists(atPath: root.path) {
+        let bytes = try Data(contentsOf: root)
+        guard bytes.count <= 1024, let row = try JSONSerialization.jsonObject(with: bytes) as? Object
+        else { throw VisitFailure.denied }
+        result = try VisitGarden.archive(row)
+      } else {
+        guard create else { throw VisitFailure.denied }
+        result = try VisitGarden.archive()
+        try write(result.root, root)
+      }
+      loaded = result
+      return result
     }
     func read(_ url: URL) throws -> Object {
       let data = try Data(contentsOf: url)
-      guard data.count <= 64000, let item = try JSONSerialization.jsonObject(with: data) as? Object,
-        item["id"] as? String == url.lastPathComponent
+      guard data.count <= 65536, var row = try JSONSerialization.jsonObject(with: data) as? Object
       else { throw VisitFailure.denied }
-      return item
+      let id = url.lastPathComponent
+      let legacy = row["id"] != nil
+      if legacy {
+        guard data.count <= 64000, row.removeValue(forKey: "id") as? String == id
+        else { throw VisitFailure.denied }
+      } else {
+        // Never adopt a foreign placement, including one with a missing root.
+        row = try garden(create: false).value(row, id)
+      }
+      guard row.count == 3, let name = row["name"] as? String, name.utf16.count <= 80,
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        let saved = row["saved"] as? NSNumber, CFGetTypeID(saved) != CFBooleanGetTypeID(),
+        let time = Int64(exactly: saved), time >= 0,
+        let snapshot = row["snapshot"] as? Object, validSnapshot(snapshot)
+      else { throw VisitFailure.denied }
+      if legacy { try write(garden(create: true).record(id, row), url) }
+      row["id"] = id
+      return row
     }
     if op == "list" || op == "drafts" {
       let entries = try files().compactMap { url -> Object? in
@@ -663,7 +711,7 @@ actor VisitArchive {
       }
       return (200, try JSONSerialization.data(withJSONObject: ["items": entries]))
     }
-    guard let id = request["id"] as? String, valid(id) else { throw VisitFailure.denied }
+    guard let id = request["id"] as? String, VisitGarden.valid(id) else { throw VisitFailure.denied }
     let url = folder.appending(path: id)
     switch op {
     case "open": return (200, try JSONSerialization.data(withJSONObject: read(url)))
@@ -681,18 +729,14 @@ actor VisitArchive {
         return (200, empty)
       }
       guard try files().count < 50 else { return (507, empty) }
-      let item: Object = [
+      var item: Object = [
         "id": id, "name": name, "saved": Int(Date().timeIntervalSince1970 * 1000),
         "snapshot": snapshot
       ]
       let data = try JSONSerialization.data(withJSONObject: item, options: .withoutEscapingSlashes)
       guard data.count <= 64000 else { throw VisitFailure.denied }
-      #if os(iOS) && !targetEnvironment(simulator)
-        try data.write(to: url, options: [.atomic, .completeFileProtection])
-      #else
-        // Host-side fixtures lack the iOS Data Protection entitlement.
-        try data.write(to: url, options: .atomic)
-      #endif
+      item.removeValue(forKey: "id")
+      try write(garden(create: true).record(id, item), url)
     default: throw VisitFailure.denied
     }
     return (200, empty)

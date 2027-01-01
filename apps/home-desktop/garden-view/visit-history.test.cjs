@@ -80,7 +80,10 @@ test('retrying a lost save reply finds one private copy and cannot replace it', 
   assert.deepEqual(command({ op: 'open', id: otherId }), [404]);
   assert.deepEqual(command({ op: 'delete', id }), [200, { ok: true }]);
   assert.deepEqual(command(list), [200, { items: [] }]);
-  assert.deepEqual(other({ op: 'open', id: otherId }), [200, { lines: save.lines }]);
+  assert.deepEqual(other({ op: 'open', id: otherId }), [
+    200,
+    { lines: save.lines },
+  ]);
 });
 
 test('visit commands reject arbitrary paths, extra data and invalid lines before writing', (t) => {
@@ -170,4 +173,38 @@ test('visit files and folders cannot redirect reads, writes or deletion', (t) =>
     assert.deepEqual(fs.readFileSync(target), original);
     fs.unlinkSync(file);
   }
+});
+
+test('saved visit has one private address and rejects a changed placement', (t) => {
+  const { directory, command } = fixture(t);
+  const [, { id }] = command(save);
+  const file = join(directory, id);
+  const [header, lines] = fs.readFileSync(file, 'utf8').split('\n');
+  const { profile, record } = JSON.parse(header);
+  assert.equal(
+    record.address,
+    '/garden/' + record.dimension.sourceId + '/crux/' + record.crux.id,
+  );
+  assert.equal(record.dimension.targetId, record.crux.id);
+  assert.equal(record.crux.kind, 'saved-visit');
+  record.dimension.sourceId = require('node:crypto').randomUUID();
+  fs.writeFileSync(file, JSON.stringify({ profile, record }) + '\n' + lines);
+  assert.throws(() => command({ op: 'open', id }));
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ ...record.value, profile }) + '\n' + lines,
+  );
+  assert.deepEqual(command({ op: 'open', id }), [200, { lines: save.lines }]);
+});
+test('the mobile archive fixture uses the same private API contract', () => {
+  const {
+    garden,
+    record,
+  } = require('../../../tools/home-runtime/portable-content.json');
+  const { readPortableContent } = require('./content-graph.cjs');
+  assert.deepEqual(readPortableContent(garden, record, 'saved-visit'), {
+    parent: garden.id,
+    id: record.crux.id,
+    value: record.value,
+  });
 });

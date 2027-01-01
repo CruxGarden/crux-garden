@@ -1,6 +1,8 @@
 // Native Home and its local browser use separate instances. No disk state,
 // discovery, redirects, OS proxies or caller-supplied service names. The
 // token lives in this instance until disconnect, replacement or shutdown.
+const { randomUUID } = require('node:crypto');
+const { privateId, portable } = require('./portable-content.cjs');
 const http = require('node:http');
 const https = require('node:https');
 const {
@@ -535,12 +537,29 @@ function createLights({ requireReview = false } = {}) {
       throw Error();
     grants.share(id, ids, session);
   }
+  function deviceAddress(kind, row) {
+    const id = privateId(session.garden + ':' + row.id);
+    return portable(session.garden, kind, id, { name: row.name }).address;
+  }
   function snapshot(scope, applied = 0) {
     const failed = scope?.failed ?? session?.failed;
     const visible = (row) => !scope || scope.selected.has(row.id);
     const failedIds = failed ? [...failed] : [];
+    // A new connection starts a fresh device namespace. Revisions and grants
+    // still authorize every command. Never include an unshared device.
+    const locations = {};
+    if (session) {
+      for (const [kind, rows] of [
+        ['light', session.lights],
+        ['thermostat', session.thermostats],
+      ]) {
+        for (const row of rows.values())
+          if (visible(row)) locations[row.id] = deviceAddress(kind, row);
+      }
+    }
     return {
       connected: !!session,
+      ...(session && { locations }),
       ...(scope
         ? { revision: scope.revision(revision), until: scope.until }
         : requireReview
@@ -677,13 +696,20 @@ function createLights({ requireReview = false } = {}) {
         );
         signal.throwIfAborted();
         revision++;
-        session = { connection, lights, thermostats, failed: new Set() };
+        session = { connection, lights, thermostats, failed: new Set(), garden: randomUUID() };
         return snapshot();
       }
       if (!['evening', 'retry', 'setLight', 'temperature'].includes(op))
         throw new Notice('Unknown Home Assistant action.', 'ACTION');
       if (!session)
         throw new Notice('Connect to Home Assistant first.', 'DISCONNECTED');
+      if (packet.address !== undefined) {
+        const light = op === 'setLight';
+        const row = (light ? session.lights : session.thermostats).get(packet.id);
+        if (!row || (!light && op !== 'temperature') ||
+            deviceAddress(light ? 'light' : 'thermostat', row) !== packet.address)
+          throw new Notice('Devices changed. Review this device again.', 'SELECTION');
+      }
       // An operation may span multiple reads and writes. Work on a snapshot
       // and check the same grant immediately before every service request.
       const sent = new Set();

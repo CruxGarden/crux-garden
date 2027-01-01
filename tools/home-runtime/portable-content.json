@@ -1,0 +1,35 @@
+{
+  "garden": {
+    "id": "5fa8c208-6274-48cc-ab51-7be15681710a",
+    "kind": "garden",
+    "title": "Saved visits",
+    "visibility": "private",
+    "discoverable": false
+  },
+  "record": {
+    "crux": {
+      "id": "79c2371e-705f-43ff-83ec-138784973414",
+      "kind": "saved-visit",
+      "visibility": "private",
+      "discoverable": false
+    },
+    "dimension": {
+      "id": "6afe0364-f62e-424a-9318-dd2b62718083",
+      "sourceId": "5fa8c208-6274-48cc-ab51-7be15681710a",
+      "targetId": "79c2371e-705f-43ff-83ec-138784973414",
+      "type": "garden",
+      "kind": "private-content"
+    },
+    "address": "/garden/5fa8c208-6274-48cc-ab51-7be15681710a/crux/79c2371e-705f-43ff-83ec-138784973414",
+    "value": {
+      "name": "Seed exchange",
+      "saved": 1798761600000,
+      "snapshot": {
+        "messages": [
+          { "mine": true, "text": "Could we trade seeds on Saturday?" },
+          { "mine": false, "text": "Yes, I'll bring the peas." }
+        ]
+      }
+    }
+  }
+}

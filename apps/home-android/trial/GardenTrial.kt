@@ -1220,7 +1220,7 @@ class GardenTrial : Activity() {
             showing != null -> "/api/shelf?view=files&reveal=" + android.net.Uri.encode(showing)
             mode == "Files" || query.isNotEmpty() -> "/api/shelf?view=files"
             exact != null -> {
-                if (exact.length > 256 || !exact.matches(Regex("/garden/[a-z0-9/?=&-]+"))) throw UnavailableAddress()
+                if (!AtlasTarget.canRequest(exact)) throw UnavailableAddress()
                 "/api/atlas?compact=1&place=1&address=" + android.net.Uri.encode(exact)
             }
             else -> "/api/atlas?compact=1&place=1"+(via?.let{"&graft="+android.net.Uri.encode(it)} ?: "")

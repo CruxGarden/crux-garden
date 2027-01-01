@@ -31,6 +31,7 @@ export type Thermostat = Lamp & {
   adjustable: boolean;
 };
 type Lights = {
+  locations?: Record<string, string>;
   revision: number;
   connected: boolean;
   lights: Lamp[];
@@ -451,7 +452,13 @@ export function Household({ token, launcher }: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(
-          target === 'lights' ? { ...data, revision: lights?.revision } : data,
+          target === 'lights'
+            ? {
+                ...data,
+                revision: lights?.revision,
+                address: typeof data.id === 'string' ? lights?.locations?.[data.id] : undefined,
+              }
+            : data,
         ),
         // Leave room for one retry within the 15-second chime window.
         signal: AbortSignal.timeout(quiet ? 5000 : 20000),

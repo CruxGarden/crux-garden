@@ -7,6 +7,7 @@ const {
   datePages,
 } = require('./atlas-calendar.cjs');
 const { mediaSuffixes } = require('./home-graph.cjs');
+const { atlasFields, atlasPath, isAtlasToken, parseAtlasAddress } = require('./atlas-address.cjs');
 const { prepareCache } = require('./atlas-cache.cjs');
 const {
   advanced,
@@ -381,19 +382,9 @@ async function atlasPages(
   }
   // A local address confers no rights. A supplied context must still be
   // the item's actual parent. Never use branch()'s missing-focus fallback.
-  async function resolveAddress(address) {
-    if (
-      !address ||
-      typeof address !== 'object' ||
-      Array.isArray(address) ||
-      Object.keys(address).some(
-        (key) => !['gardenId', 'cruxId', 'gateId', 'graftId', 'growthId'].includes(key),
-      ) ||
-      Object.values(address).some(
-        (value) => typeof value !== 'string' || !value || value.length > 128,
-      )
-    )
-      return null;
+  async function resolveAddress(value) {
+    const address = atlasFields(value);
+    if (!address) return null;
     const { cruxId, gardenId, gateId, graftId, growthId } = address;
     // An earlier Home could copy an address for Apps > Files. Accept
     // that one trusted command identity only in its original context.
@@ -431,11 +422,6 @@ async function atlasPages(
   }
   // Notes carry local references, never access grants or copied display names.
   // Only the current owner's Atlas projection supplies names and icons.
-  const uuid = '[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}';
-  const pathPattern = new RegExp(
-    '^/garden/(' + uuid + ')(?:/crux/(' + uuid + ')(?:\\?((?:(?:gate|graft|growth)=' +
-      uuid + ')(?:&(?:gate|graft|growth)=' + uuid + '){0,2}))?)?$',
-  );
   async function target(id) {
     const row = await db.get(
       `SELECT a.title,a.garden,a.note,a.version,a.parent,p.parent grandparent,
@@ -450,24 +436,16 @@ async function atlasPages(
     const role = shell.builtins.get(id)?.role;
     const kind = version ? 'version' : id === home ? 'home' : role === 'settings'
       ? 'settings' : (role && role !== 'library') || row.builder === 'app' ? 'app' : garden ? 'folder' : note ? 'note' : 'file';
-    const path = id === home ? '/garden/' + id : version
-      ? '/garden/' + grandparent + '/crux/' + parent + '?growth=' + id
-      : '/garden/' + parent + '/crux/' + id;
+    const path = atlasPath(id === home ? { gardenId: home } : version
+      ? { gardenId: grandparent, cruxId: parent, growthId: id }
+      : { gardenId: parent, cruxId: id });
+    if (!path) return;
     return { id, title, location, kind, path, parent };
   }
   async function resolveLink(path, followMove = false) {
-    const match = pathPattern.exec(path);
-    if (!match) return;
-    const [, gardenId, cruxId, options] = match;
-    if (!cruxId && gardenId !== home) return;
-    const address = cruxId ? { gardenId, cruxId } : { gardenId };
-    const context = {};
-    for (const field of options?.split('&') ?? []) {
-      const [key, value] = field.split('=');
-      if (address[key + 'Id']) return;
-      address[key + 'Id'] = value;
-      if (key !== 'growth') context[key + 'Id'] = value;
-    }
+    const address = parseAtlasAddress(path, home);
+    if (!address) return;
+    const { cruxId, gateId, graftId, growthId } = address;
     // An inserted reference follows the same local Crux through a move.
     // A pasted route must match exactly. Never drop a Gate or Graft.
     if (followMove && cruxId && !address.gateId && !address.graftId) {
@@ -478,17 +456,11 @@ async function atlasPages(
     const id = await resolveAddress(address);
     if (!id) return;
     const item = await target(id);
-    if (!item || !options) return item;
-    // The current owner supplies both identity and canonical dimension order.
-    // A wrapped note may follow a move, so rebuild from the resolved placement.
-    return { ...item, path: contextualPath(item.path, address), context };
-  }
-  function contextualPath(path, { gateId, graftId, growthId }) {
-    const params = new URLSearchParams();
-    if (gateId) params.set('gate', gateId);
-    if (graftId) params.set('graft', graftId);
-    if (growthId) params.set('growth', growthId);
-    return path.split('?')[0] + '?' + params;
+    if (!item || !(gateId || graftId || growthId)) return item;
+    const context = {};
+    if (gateId) context.gateId = gateId;
+    if (graftId) context.graftId = graftId;
+    return { ...item, path: atlasPath(address), context };
   }
   async function nearestAncestors(parent) {
     // Keep the nearest three ancestors. Each crumb is clickable and comes
@@ -507,7 +479,7 @@ async function atlasPages(
   async function noteTargets(query, start) {
     if (query.startsWith('/')) {
       const match = await resolveLink(query);
-      return { items: match ? [{ ...match, path: query }] : [] };
+      return { items: match ? [match] : [] };
     }
     const page = await searchWindow(query, start, false, [], undefined, false, false, 6);
     if (page.progress) return { items: [], indexing: true };
@@ -530,7 +502,7 @@ async function atlasPages(
     const attachments = [];
     while (attachments.length < 64) {
       const tail = /\n\[\[(\/garden\/[^\s\]]{1,320})\]\]$/.exec(body);
-      if (!tail || !pathPattern.test(tail[1])) break;
+      if (!tail || !isAtlasToken(tail[1])) break;
       const item = await resolveLink(tail[1], true);
       attachments.unshift({ ...(item || { unavailable: true }), raw: tail[0].slice(1) });
       body = body.slice(0, tail.index);
@@ -548,7 +520,7 @@ async function atlasPages(
     for (const match of text.matchAll(tokens)) {
       const [raw, wrapped, plain] = match;
       const path = wrapped ?? plain;
-      if (!pathPattern.test(path)) continue;
+      if (!isAtlasToken(path)) continue;
       if (!links.has(raw)) {
         if (links.size >= 64) break;
         const item = await resolveLink(path, !!wrapped);
@@ -746,9 +718,10 @@ async function atlasPages(
           node.id === parent || node.parentId === id ||
           (id === shell.ids.apps && node.pinned)) continue;
       if (gates.has(node.id) || grafts.has(node.id))
-        node.linkedAddress = contextualPath('/garden/' + node.parentId + '/crux/' + node.id, {
-          gateId: gates.has(node.id) ? id : undefined,
-          graftId: grafts.has(node.id) ? id : undefined,
+        node.linkedAddress = atlasPath({
+          gardenId: node.parentId, cruxId: node.id,
+          ...(gates.has(node.id) && { gateId: id }),
+          ...(grafts.has(node.id) && { graftId: id }),
         });
     }
     return { nodes, edges, window: { focus: id, count, start, total, ids } };
@@ -1327,12 +1300,40 @@ async function atlasPages(
     clearSearches();
     await run('DELETE FROM temp.atlas_folders');
   }
+  // The projection intentionally stores endpoints, not edge kinds. Refresh
+  // every outgoing Graft for this note so a different kind can still keep
+  // two peers connected. Never expose a target outside the visible slice.
+  const pendingLinks = new Set();
+  async function refreshLinks() {
+    for (const id of pendingLinks) {
+      const before = await db.all(
+        "SELECT dst FROM atlas_links WHERE src=? AND type='graft'", [id]);
+      const after = await db.all(
+        `SELECT d.target_id dst FROM dimensions d
+         JOIN atlas_nodes a ON a.id=d.source_id JOIN atlas_nodes b ON b.id=d.target_id
+         WHERE d.source_id=? AND d.home_id=? AND d.type='graft' AND d.deleted IS NULL
+         ORDER BY d.rowid`, [id, homeId]);
+      if (before.length || after.length) {
+        await run("DELETE FROM atlas_links WHERE src=? AND type='graft'", [id]);
+        await run(
+          "INSERT INTO atlas_links(src,dst,type) SELECT ?,value,'graft' FROM json_each(?)",
+          [id, after.map(row => row.dst)]);
+        for (const endpoint of new Set([id,...before.concat(after).map(row => row.dst)])) {
+          await run('DELETE FROM atlas_slots WHERE parent=?', [endpoint]);
+          await appendLinks(endpoint);
+        }
+      }
+      pendingLinks.delete(id);
+    }
+  }
   // Maintain a warm projection for common edits. Any unsupported change
   // discards this disposable index and rebuilds from the authoritative DB.
   async function update(commands, focus, { frozen, firstNewRow } = {}) {
     clearSearches();
     // A Note save during import can invalidate search state. Never publish
     // the frozen, pre-transfer membership as a complete persistent index.
+    const first = commands[0];
+    if (first?.op === 'edit') pendingLinks.add(first.id);
     if (frozen) return true;
     await cache.invalidate?.();
     const ok =
@@ -1340,6 +1341,8 @@ async function atlasPages(
         ? await appendImport(firstNewRow)
         : await patch(commands, focus);
     if (!ok) return false;
+    if (first?.op === 'create') pendingLinks.add(focus);
+    await refreshLinks();
     await cache.seal?.(count, originalsCount);
     return true;
   }
@@ -1587,6 +1590,7 @@ async function atlasPages(
       await cache.seal?.(count, originalsCount);
     },
     indexSlice,
+    refreshLinks,
     shelfFilter,
     shelfWindow,
     shelfCount,

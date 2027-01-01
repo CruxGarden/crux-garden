@@ -246,6 +246,10 @@ data class HomeVisit(val id: String, val page: Int, val query: String, val mode:
  * Home can validate dimensions on a pasted or previously resolved path. */
 internal data class AtlasTarget(val id: String, val address: String?, val graft: String?) {
     companion object {
+        // Filter local transport only. Home checks the full path and permissions.
+        private val local = Regex("/garden/[a-zA-F0-9/?=&-]+")
+        fun canRequest(path: String) = path.length <= 256 && path.matches(local)
+
         fun dimensions(path: String): String {
             val keys = path.substringAfter('?', "").split('&').map { it.substringBefore('=') }
             val labels = mutableListOf("Location")

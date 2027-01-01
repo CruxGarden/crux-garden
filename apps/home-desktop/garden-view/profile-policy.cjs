@@ -15,51 +15,44 @@ const label = (value, length) =>
 const invalid = { error: 'Check the profile settings.' };
 const denied = { error: 'Enter an admin PIN.' };
 
-function profilePolicy(db, checkPin) {
+function profilePolicy(db, checkPin, content) {
   // Upgrade the original installation owner exactly once. Missing rows in
   // an upgraded index must never confer a role or silently reset approvals.
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    if (db.prepare('PRAGMA user_version').get().user_version === 1) {
-      db.exec(`CREATE TABLE policy(
-        id TEXT PRIMARY KEY REFERENCES person,role TEXT NOT NULL CHECK(role IN ('admin','member','child')),
-        shared INTEGER NOT NULL,homeChat INTEGER NOT NULL,ai INTEGER NOT NULL,
-        homeName TEXT NOT NULL DEFAULT 'Home',mood TEXT NOT NULL DEFAULT '{}');
-        INSERT INTO policy(id,role,shared,homeChat,ai)
-        SELECT id,CASE original WHEN 1 THEN 'admin' ELSE 'member' END,1,1,1 FROM person;
-        CREATE TABLE approved_contact(person TEXT NOT NULL REFERENCES person,contact TEXT NOT NULL,
-          PRIMARY KEY(person,contact));
-        CREATE TABLE subscription(singleton INTEGER PRIMARY KEY CHECK(singleton=1),account TEXT NOT NULL);
-        PRAGMA user_version=2;`);
-    }
-    if (
-      db
-        .prepare(
-          'SELECT 1 FROM person LEFT JOIN policy USING(id) WHERE role IS NULL LIMIT 1',
-        )
-        .get() ||
-      db
-        .prepare(
-          "SELECT 1 FROM person WHERE NOT EXISTS(SELECT 1 FROM policy WHERE role='admin')",
-        )
-        .get()
-    )
-      throw Error('Restore the profile index.');
-    db.exec('COMMIT');
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
+  if (db.prepare('PRAGMA user_version').get().user_version === 1) {
+    db.exec(`CREATE TABLE policy(
+      id TEXT PRIMARY KEY REFERENCES person,role TEXT NOT NULL CHECK(role IN ('admin','member','child')),
+      shared INTEGER NOT NULL,homeChat INTEGER NOT NULL,ai INTEGER NOT NULL,
+      homeName TEXT NOT NULL DEFAULT 'Home',mood TEXT NOT NULL DEFAULT '{}');
+      INSERT INTO policy(id,role,shared,homeChat,ai)
+      SELECT id,CASE original WHEN 1 THEN 'admin' ELSE 'member' END,1,1,1 FROM person;
+      CREATE TABLE approved_contact(person TEXT NOT NULL REFERENCES person,contact TEXT NOT NULL,
+        PRIMARY KEY(person,contact));
+      CREATE TABLE subscription(singleton INTEGER PRIMARY KEY CHECK(singleton=1),account TEXT NOT NULL);
+      PRAGMA user_version=2;`);
   }
+  if (
+    db
+      .prepare(
+        'SELECT 1 FROM person LEFT JOIN policy USING(id) WHERE role IS NULL LIMIT 1',
+      )
+      .get() ||
+    db
+      .prepare(
+        "SELECT 1 FROM person WHERE NOT EXISTS(SELECT 1 FROM policy WHERE role='admin')",
+      )
+      .get()
+  )
+    throw Error('Restore the profile index.');
   const admins = () =>
     db
       .prepare(
-        "SELECT id,name FROM person JOIN policy USING(id) WHERE role='admin' ORDER BY person.rowid",
+        "SELECT id FROM person JOIN policy USING(id) WHERE role='admin' ORDER BY person.rowid",
       )
       .all()
-      .map((row) => ({ ...row }));
+      .map(({ id }) => ({ id, name: content.person(id).name }));
   const admin = (id, pin) =>
     admins().some((p) => p.id === id) && !!checkPin(id, pin);
-  const permissions = ({ id, name, role, shared, homeChat, ai }) => ({
+  const permissions = ({ id, role, shared, homeChat, ai }, name) => ({
     id,
     name,
     role,
@@ -68,16 +61,13 @@ function profilePolicy(db, checkPin) {
     ai: !!ai,
   });
   function profile(id) {
-    const row = db
-      .prepare(
-        'SELECT policy.*,person.name FROM policy JOIN person USING(id) WHERE id=?',
-      )
-      .get(id);
+    const row = db.prepare('SELECT * FROM policy WHERE id=?').get(id);
     if (!row || !roles.includes(row.role)) throw Error('Locked');
+    const { name, homeName, mood } = content.person(id);
     return {
-      ...permissions(row),
-      homeName: row.homeName,
-      mood: JSON.parse(row.mood),
+      ...permissions(row, name),
+      homeName,
+      mood,
       external: row.role !== 'child',
       ...(row.role === 'child' && { admins: admins() }),
     };
@@ -119,11 +109,11 @@ function profilePolicy(db, checkPin) {
           )
         )
           return invalid;
-        db.prepare('UPDATE policy SET homeName=?,mood=? WHERE id=?').run(
-          homeName.trim().normalize('NFC'),
-          JSON.stringify({ ...me.mood, ...mood }),
-          id,
-        );
+        content.saveProfile(id, {
+          name: me.name,
+          homeName: homeName.trim().normalize('NFC'),
+          mood: { ...me.mood, ...mood },
+        });
         return { profile: profile(id) };
       }
       case 'manage': {
@@ -148,10 +138,10 @@ function profilePolicy(db, checkPin) {
         return {
           profiles: db
             .prepare(
-              'SELECT id,name,role,shared,homeChat,ai FROM person JOIN policy USING(id) ORDER BY person.rowid',
+              'SELECT id,role,shared,homeChat,ai FROM person JOIN policy USING(id) ORDER BY person.rowid',
             )
             .all()
-            .map(permissions),
+            .map((row) => permissions(row, content.person(row.id).name)),
         };
       }
       case 'approveContact': {
@@ -182,13 +172,8 @@ function profilePolicy(db, checkPin) {
     )
       return false;
     const me = profile(id);
-    if (me.role === 'admin')
-      db.prepare('INSERT OR IGNORE INTO subscription VALUES(1,?)').run(account);
-    else if (!me.ai) return false;
-    return (
-      db.prepare('SELECT account FROM subscription WHERE singleton=1').get()
-        ?.account === account
-    );
+    if (me.role === 'admin') return content.bindPlan(account);
+    return me.ai && content.plan() === account;
   }
   function approved(id, contact) {
     return (
@@ -198,8 +183,7 @@ function profilePolicy(db, checkPin) {
         .get(id, contact)
     );
   }
-  const linked = () =>
-    !!db.prepare('SELECT 1 FROM subscription WHERE singleton=1').get();
+  const linked = () => !!content.plan();
   return {
     admins,
     admin,

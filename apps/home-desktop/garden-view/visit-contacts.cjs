@@ -157,6 +157,7 @@ function visitContacts(
   meeting,
   displays,
   supervised = false,
+  book,
 ) {
   const reviews = visitReviews({ idOk, validProof, signProof, checkProof });
   // Unanswered offers expire in memory. Restart discards them too.
@@ -168,6 +169,7 @@ function visitContacts(
     pending.delete(id);
   }
   return function command(input, disconnected) {
+    if (book && !book.active()) return [403];
     const { op, id } = input;
     if (
       [
@@ -209,18 +211,26 @@ function visitContacts(
         (fd, size) => {
           const entry = JSON.parse(readAt(fd, size).toString('utf8'));
           if (entry.profile !== profile) return;
+          check(entry.id === key);
+          if (book && !suffix) {
+            const name = book.label(key);
+            if (name !== undefined) entry.name = name;
+            // An older saved credential carried its local label. Adopt only
+            // that string. A fresh key without a committed label is inert.
+            else if (nameOk(entry.name)) book.save(key, entry.name);
+            else return;
+          }
           check(
-            entry.id === key &&
-              (suffix === '.meeting' || suffix === '.relay'
-                ? idOk(entry.setup)
-                : nameOk(entry.name)),
+            suffix === '.meeting' || suffix === '.relay'
+              ? idOk(entry.setup)
+              : nameOk(entry.name),
           );
           return entry;
         },
         4096,
       );
     }
-    const groups = visitGroups({ root, profile, read, idOk, nameOk });
+    const groups = visitGroups({ root, profile, read, idOk, nameOk, book });
     if (op === 'listGroups' || op === 'createGroup' || op === 'removeGroup') {
       const result = groups.command(input);
       if (op === 'listGroups' && displays?.native && result[0] === 200)
@@ -360,10 +370,13 @@ function visitContacts(
         list().some((item) => item.name.toLowerCase() === name.toLowerCase())
       )
         return [409];
-      firstMarker(
-        join(root, id),
-        JSON.stringify({ id, name, profile, own, peer }),
-      );
+      const writeCredential = () =>
+        firstMarker(
+          join(root, id),
+          JSON.stringify({ id, profile, own, peer, ...(!book && { name }) }),
+        );
+      if (book) book.save(id, name, writeCredential);
+      else writeCredential();
       return [200, { ok: true }];
     }
     if (op === 'cancel' && fields === 2) {
@@ -450,8 +463,12 @@ function visitContacts(
       meeting?.cancel(id);
       removeConnection(id);
       removeRelay();
-      fs.unlinkSync(join(root, id));
-      syncDirectory(root);
+      const removeCredential = () => {
+        fs.unlinkSync(join(root, id));
+        syncDirectory(root);
+      };
+      if (book) book.forget(id, removeCredential);
+      else removeCredential();
       reviews.revoke(id);
       groups.forget(id);
       return [200, { ok: true }];

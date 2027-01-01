@@ -3,6 +3,46 @@ import Network
 
 @main
 struct VisitCheck {
+  static func checkContacts(_ contact: VisitContact) throws {
+    typealias Row = VisitGarden.Row
+    func unpack(_ data: Data) throws -> Row {
+      try JSONSerialization.jsonObject(with: data) as! Row
+    }
+    var index = VisitContactIndex()
+    let (rows, legacy) = try index.decode(JSONEncoder().encode([contact]))
+    precondition(legacy)
+    let encoded = try index.encode(rows)
+    let directory = try unpack(encoded)
+    let entry = (directory["entries"] as! [Row])[0]
+    let record = entry["record"] as! Row
+    let route = entry["transport"] as! Row
+    precondition(route["label"] == nil && route["ringing"] == nil)
+    let json = String(decoding: try JSONSerialization.data(withJSONObject: record, options: [.withoutEscapingSlashes]), as: UTF8.self)
+    precondition(!json.contains(contact.secret.base64EncodedString()) && !json.contains(contact.address)
+                 && !json.contains(contact.pin) && (record["crux"] as! Row)["kind"] as? String == "visit-contact")
+    var reopened = VisitContactIndex()
+    let (saved, old) = try reopened.decode(encoded)
+    var row = saved[0]
+    precondition(!old && row.secret == contact.secret && row.address == contact.address && row.pin == contact.pin &&
+                 row.port == contact.port && row.id == contact.id && row.hosted == contact.hosted)
+    row.label = "Ash"
+    row.ringing = true
+    let changed = try unpack(reopened.encode([row]))
+    let renamed = (changed["entries"] as! [Row])[0]["record"] as! Row
+    let value = renamed["value"] as! Row
+    precondition(value["label"] as? String == "Ash" && value["ringing"] as? Bool == true)
+    precondition(renamed["address"] as? String == record["address"] as? String &&
+                 renamed["dimension"] as? [String: String] == record["dimension"] as? [String: String])
+    let empty = try unpack(reopened.encode([]))
+    precondition((empty["entries"] as! [Row]).isEmpty &&
+                 (empty["garden"] as! Row)["id"] as? String == (directory["garden"] as! Row)["id"] as? String)
+    var foreign = record
+    foreign["address"] = "other"
+    let invalid: Row = ["garden": directory["garden"]!, "entries": [["record": foreign, "transport": route]]]
+    let data = try JSONSerialization.data(withJSONObject: invalid)
+    precondition((try? reopened.decode(data)) == nil)
+  }
+
   static func main() throws {
     for host in ["192.31.196.10", "2600::1"] {
       let ip = VisitAddress(host)!
@@ -23,6 +63,7 @@ struct VisitCheck {
     let other = VisitContact(
       id: "other", label: "Family", address: "192.31.196.14", port: 55002,
       pin: first.pin, secret: second.secret, hosted: false, ringing: false)
+    try checkContacts(entry)
     let saved = try VisitContacts.adding(entry, card: second.pin, to: [])
     let both = try VisitContacts.adding(other, card: first.pin, to: saved)
     precondition(both.map(\.label) == ["TV 1", "TV 2"] && !both[0].ringing && !both[1].ringing)

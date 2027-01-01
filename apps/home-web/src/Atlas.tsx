@@ -218,12 +218,14 @@ function AtlasAddress({ path, token, revision, visit }: {
   const [draft, change] = useState('');
   const query = draft.trim();
   // Only offer a local path for resolution. Home verifies placement and scope.
-  const local = query.length <= 256 && /^\/garden\/[a-z0-9/?=&-]+$/.test(query);
+  const local = query.length <= 256 && /^\/garden\/[a-zA-F0-9/?=&-]+$/.test(query);
   const { data, recovery } = useHomeRead<{ items: Target[] }>(
     local ? '/api/note-targets?' + new URLSearchParams({ query }) : undefined,
     token, revision,
   );
-  const target = data?.items.find(item => item.path === query);
+  // useHomeRead scopes the reply to this exact query. The owner returns
+  // one canonical target or none, even for reordered or mixed-case IDs.
+  const target = data?.items.length === 1 ? data.items[0] : undefined;
   async function copy() {
     try {
       // The owner provides a local Crux path. The browser URL can contain a session token.
@@ -244,12 +246,12 @@ function AtlasAddress({ path, token, revision, visit }: {
         value={draft} onChange={event => { report(''); change(event.target.value); }}
         onKeyDown={event => {
           if (event.key === 'Enter' && target && !event.nativeEvent.isComposing)
-            visit(target.id, query);
+            visit(target.id, target.path);
         }}
       />
       {recovery}
       {target && (
-        <button className="primary" onClick={() => visit(target.id, query)}>
+        <button className="primary" onClick={() => visit(target.id, target.path)}>
           Open <LinkName item={target} />
         </button>
       )}

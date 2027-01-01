@@ -485,7 +485,10 @@ test('a matching light state needs a newer Home revision before the switch is ve
       const response = await original(path, init);
       if (path !== '/api/lights') return response;
       const snapshot = await response.json();
+      const address = '/garden/01234567-89ab-cdef-0123-456789abcdef/crux/a4dac01f-91cc-8eab-86bf-2cdf3f2d9cce';
+      snapshot.locations = { [snapshot.lights[0].id]: address };
       if (JSON.parse(init.body).op !== 'setLight') return Response.json({ ...snapshot, revision: 7 });
+      if (JSON.parse(init.body).address !== address) throw Error('Missing reviewed device address');
       snapshot.lights[0].state = 'on';
       return Response.json({ ...snapshot, revision: revisions.shift(), applied: 1 });
     };

@@ -1,7 +1,9 @@
-// Explicit personal saves only. Like device grants these live outside the
-// graph, object store, search index and Home backup snapshots.
+// Explicit personal saves use the API's portable private graph. Their files
+// stay outside Library search and backup snapshots, just like phone archives.
 'use strict';
 const { createHash, randomBytes } = require('node:crypto');
+const { readPortableContent } = require('./content-graph.cjs');
+const { privateId, garden, portable } = require('./portable-content.cjs');
 const { isDeepStrictEqual } = require('node:util');
 const fs = require('node:fs');
 const { join } = require('node:path');
@@ -63,6 +65,20 @@ function valid(input) {
   }
 }
 
+// Keep original file handles and nonce receipts stable, including older
+// saves. The private owner, never a supplied address, selects the root.
+function visitGarden(profile) {
+  return garden(privateId('visits:' + profile));
+}
+function record(profile, handle, summary) {
+  return portable(
+    visitGarden(profile).id,
+    'saved-visit',
+    privateId('saved-visit:' + profile + ':' + handle),
+    summary,
+  );
+}
+
 // The first JSON line is a bounded summary. Listing needs no transcript
 // parsing and the summary and lines are published in a single file.
 function readVisit(file, id, profile, open) {
@@ -70,11 +86,21 @@ function readVisit(file, id, profile, open) {
   return withInput(
     file,
     (fd, size) => {
-      const prefix = readAt(fd, Math.min(size, 1024));
+      const prefix = readAt(fd, Math.min(size, 2048));
       const end = prefix.indexOf(10);
       check(end > 0);
-      const meta = JSON.parse(prefix.toString('utf8', 0, end));
-      if (meta.profile !== profile) return;
+      const header = JSON.parse(prefix.toString('utf8', 0, end));
+      if (header.profile !== profile) return;
+      const stored = Object.hasOwn(header, 'record')
+        ? header.record
+        : record(profile, id, header);
+      const item = readPortableContent(
+        visitGarden(profile),
+        stored,
+        'saved-visit',
+      );
+      check(item.id === privateId('saved-visit:' + profile + ':' + id));
+      const meta = item.value;
       check(
         meta.id === id &&
           text(meta.title, 80) &&
@@ -128,7 +154,6 @@ function visitHistory(directory, profile, input) {
         : [409];
     }
     const summary = {
-      profile,
       id,
       title: input.title,
       at: Date.now(),
@@ -136,7 +161,9 @@ function visitHistory(directory, profile, input) {
     };
     firstMarker(
       file,
-      JSON.stringify(summary) + '\n' + JSON.stringify(input.lines),
+      JSON.stringify({ profile, record: record(profile, id, summary) }) +
+        '\n' +
+        JSON.stringify(input.lines),
     );
     return [200, { id }];
   }

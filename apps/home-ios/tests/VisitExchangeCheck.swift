@@ -27,14 +27,78 @@ struct VisitExchangeCheck {
     let copy: Body = ["op": "save", "id": id, "name": "A visit",
       "snapshot": ["messages": [["mine": true, "text": "hello"]]]]
     @discardableResult
-    func call(_ request: Body, _ expected: Int = 200) async throws -> Body {
+    func call(_ request: Body, _ expected: Int = 200, in scope: URL? = nil) async throws -> Body {
       let input = try JSONSerialization.data(withJSONObject: request)
       // Reopen a fresh archive each time to verify persistence after closing.
-      let (status, output) = await VisitArchive(folder: folder).handle(input)
+      let (status, output) = await VisitArchive(folder: scope ?? folder).handle(input)
       precondition(status == expected)
       return try JSONSerialization.jsonObject(with: output) as! Body
     }
+    let archive = folder.appendingPathComponent("saved-visits")
+    try fm.createDirectory(at: archive, withIntermediateDirectories: false)
+    let vector = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .appendingPathComponent("../../../tools/home-runtime/portable-content.json")
+    let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: vector)) as! Body
+    let fixtureGarden = fixture["garden"] as! Body
+    var known = fixture["record"] as! Body
+    let gardenURL = archive.appendingPathComponent(".garden.json")
+    try JSONSerialization.data(withJSONObject: fixtureGarden).write(to: gardenURL)
+    let knownID = (known["crux"] as! Body)["id"] as! String
+    let imported = archive.appendingPathComponent(knownID)
+    let original = try JSONSerialization.data(withJSONObject: known)
+    try original.write(to: imported)
+    let opened = try await call(["op": "open", "id": knownID])
+    precondition(opened.count == 4 && opened["name"] as? String == "Seed exchange")
+    precondition(((opened["snapshot"] as! Body)["messages"] as! [Body]).count == 2)
+    var foreign = known["dimension"] as! Body
+    foreign["sourceId"] = VisitGarden.uuid()
+    known["dimension"] = foreign
+    let wrong = try JSONSerialization.data(withJSONObject: known)
+    try wrong.write(to: imported)
+    try await call(["op": "open", "id": knownID], 409)
+    let unchanged = try Data(contentsOf: imported)
+    precondition(unchanged == wrong)
+    try original.write(to: imported)
+    try await call(["op": "delete", "id": knownID])
+
+    try fm.removeItem(at: gardenURL)
+    let entry = archive.appendingPathComponent(id)
+    var legacy = copy
+    legacy.removeValue(forKey: "op")
+    legacy["saved"] = 1234
+    let invalid = try JSONSerialization.data(withJSONObject: legacy.merging(["id": knownID]) { _, new in new })
+    try invalid.write(to: entry)
+    try await call(["op": "list"], 409)
+    let unmodified = try Data(contentsOf: entry)
+    precondition(unmodified == invalid && !fm.fileExists(atPath: gardenURL.path))
+    try JSONSerialization.data(withJSONObject: legacy).write(to: entry)
+    let restored = try await call(["op": "open", "id": id])
+    precondition(restored["saved"] as? Int == 1234)
+    let migrated = try Data(contentsOf: entry)
+    let record = try JSONSerialization.jsonObject(with: migrated) as! Body
+    let garden = try JSONSerialization.jsonObject(with: Data(contentsOf: gardenURL)) as! Body
+    precondition(garden["id"] as? String != fixtureGarden["id"] as? String)
+    let value = try VisitGarden.archive(garden).value(record, id)
+    precondition(value["name"] as? String == "A visit")
+    precondition(record["address"] as? String == "/garden/" + (garden["id"] as! String) + "/crux/" + id)
+    // Matching filenames in different pairings never share a placement.
+    let other = folder.appendingPathComponent("paired-other")
+    try await call(copy.merging(["name": "Second"]) { _, new in new }, in: other)
+    let second = other.appendingPathComponent("saved-visits").appendingPathComponent(id)
+    let separate = try Data(contentsOf: second)
+    let otherRecord = try JSONSerialization.jsonObject(with: separate) as! Body
+    precondition(otherRecord["address"] as? String != record["address"] as? String)
+    try migrated.write(to: second)
+    try separate.write(to: entry)
+    try await call(["op": "open", "id": id], 409)
+    try await call(["op": "open", "id": id], 409, in: other)
+    let firstBytes = try Data(contentsOf: entry)
+    let secondBytes = try Data(contentsOf: second)
+    precondition(firstBytes == separate && secondBytes == migrated)
+    try migrated.write(to: entry)
     try await call(copy)
+    let retried = try Data(contentsOf: entry)
+    precondition(retried == migrated)
     try await call(copy)
     var changed = copy
     changed["name"] = "Another visit"

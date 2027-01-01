@@ -1,5 +1,6 @@
 // Read the same indexed Wikipedia editions as KiwixSearch.h. Neither request
 // paths nor markup cross the client boundary. Results expire after ten minutes.
+const { article } = require('./portable-content.cjs');
 const { randomUUID } = require('node:crypto');
 
 async function local(path) {
@@ -145,6 +146,9 @@ function reader(get = local) {
         if (!Number.isSafeInteger(page) || page < 1) throw Error();
         const item = offered.get(token);
         if (!item || client !== item.client) throw Error();
+        // An address locates the selected article. Only a live grant can open it.
+        if (input.address !== undefined && input.address !== item.record.address)
+          throw Error();
         if (!books.some((x) => x.id === item.book.id && x.path === item.book.path))
           return editionChanged(client, item.book.id);
         const html = await get(
@@ -174,7 +178,8 @@ function reader(get = local) {
         item.until = performance.now() + 600000;
         return {
           article: {
-            title: item.title,
+            title: item.record.value.title,
+            address: item.record.address,
             text: pages[page - 1],
             ...(pages.length > 1 ? { token, page, pages: pages.length } : {}),
           },
@@ -204,7 +209,7 @@ function reader(get = local) {
         const key = randomUUID();
         if (offered.size >= 256) offered.delete(offered.keys().next().value);
         offered.set(key, {
-          title,
+          record: article(book.id, path, title),
           book,
           path,
           client,
@@ -214,6 +219,7 @@ function reader(get = local) {
           title,
           detail: field(item, 'description').slice(0, 220),
           token: key,
+          address: offered.get(key).record.address,
         });
       }
       return {

@@ -374,6 +374,8 @@ C.Popup {
         notice=""; action=value.op
         snoozing=month && action==="snooze" ? value : null
         request="household-"+(++serial)
+        if (!calendar && value.id && devices.locations)
+            value.address=devices.locations[value.id]
         if (!session.household(request,calendar?"agenda":"lights",value)) {
             forgetTimer()
             request=""; lightReview=null; notice="Reconnect to Home and try again."

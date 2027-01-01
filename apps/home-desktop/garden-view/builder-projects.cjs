@@ -189,10 +189,8 @@ async function builderProjects(
       });
       linksChanged = true;
     } else if (action === 'removeFromApps' && link) {
-      await db.run(
-        'UPDATE dimensions SET deleted=CURRENT_TIMESTAMP, updated=CURRENT_TIMESTAMP WHERE id=? AND deleted IS NULL',
-        [link.id],
-      );
+      await db.privateContent(scope)
+        .unlink(apps, id, 'graft', 'builder-app');
       linksChanged = true;
     }
     if (existing.kind === 'app') existing.pinned = pin ? action === 'addToApps' : !!link;

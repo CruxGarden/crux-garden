@@ -346,6 +346,13 @@ test('Calendar is a separate, persistent per-phone grant and cannot manage peers
   assert.deepEqual(snapshot, await native('agenda', list));
   const [{ id, occurrence }] = snapshot.due;
   assert.equal(savedId, id);
+  // A separate Files grant cannot enumerate or address private Calendar
+  // placements, even while the scheduled task is still active.
+  const shelf = await second.call('/api/shelf?view=files', second.token);
+  assert.equal(shelf.status, 200);
+  assert.ok(!shelf.body.includes(id) && !shelf.body.includes(draft.title));
+  const place = await second.call('/api/atlas?compact=1&place=1&id=' + id, second.token);
+  assert.deepEqual(place, { status: 404, body: '' });
   assert.equal((await agenda({ op: 'complete', id })).status, 400);
   const complete = { op: 'complete', id, occurrence };
   const both = await Promise.all([agenda(complete), agenda(complete)]);
@@ -363,25 +370,47 @@ test('Calendar is a separate, persistent per-phone grant and cannot manage peers
   assert.deepEqual(await call('/api/shelf', token), denied);
 });
 
+// Stall only the Calendar record transaction. Other content on this owner
+// must remain usable while a phone grant changes or the clock advances.
+function observeAgenda(t, hooks) {
+  const agenda = require('./agenda.cjs');
+  const { createAgenda } = agenda;
+  t.mock.method(agenda, 'createAgenda', (config) => {
+    const { graph } = config;
+    assert.ok(graph && config.parentId);
+    return createAgenda({
+      ...config, now: hooks.now,
+      graph: {
+        async read(...args) {
+          const result = await graph.read(...args);
+          await hooks.afterRead?.();
+          return result;
+        },
+        replace(...args) {
+          hooks.beforeWrite?.();
+          return graph.replace(...args);
+        },
+      },
+    });
+  });
+}
+
 test('withdrawing Calendar during a storage read blocks a queued write even after immediate re-grant', async (t) => {
+  const hooks = {};
+  observeAgenda(t, hooks);
   const { web, native } = await fixture(t);
   const { call, token } = await pairPhone(web);
   const [phone] = (await web('devices')).devices;
   const grant = (enabled) =>
     web('devices', { op: 'calendar', id: phone.id, enabled });
   await grant(true);
-  const prototype = require(runtime).LocalGraphRuntime.prototype;
-  const get = prototype.get;
   let interrupted = false;
-  t.mock.method(prototype, 'get', async function (sql, args) {
-    const row = await get.call(this, sql, args);
-    if (String(args?.[0]).startsWith('home:agenda:1:') && !interrupted) {
-      interrupted = true;
-      await grant(false);
-      await grant(true);
-    }
-    return row;
-  });
+  hooks.afterRead = async () => {
+    if (interrupted) return;
+    interrupted = true;
+    await grant(false);
+    await grant(true);
+  };
   const pending = await call('/api/agenda', token, {
     op: 'add',
     at: Date.now(),
@@ -681,6 +710,8 @@ test('selected controls require their own live approval and do not grant managem
     [zone],
   );
   assert.equal(initial.until, approval.until);
+  assert.deepEqual(Object.keys(initial.locations).sort(), [light, zone].sort());
+  assert.deepEqual((await ok()).locations, initial.locations);
   assert.deepEqual(await call(status, second), denied);
   for (const packet of [
     { op: 'disconnect' },
@@ -1543,11 +1574,8 @@ test('reopening after a quit alert cannot export that same timer after a clock r
 test('a failed startup save cannot rearm a closed-app reminder after clock correction', async (t) => {
   const at = Date.UTC(2026, 11, 24, 9);
   let clock = at - 60000;
-  const agenda = require('./agenda.cjs');
-  const { createAgenda } = agenda;
-  t.mock.method(agenda, 'createAgenda', (config) =>
-    createAgenda({ ...config, now: () => clock }),
-  );
+  const hooks = { now: () => clock };
+  observeAgenda(t, hooks);
   const { native, web, restart, quit } = await fixture(t);
   for (const offset of [0, 1000, 2000, 3000])
     await native('agenda', { op: 'add', kind: 'reminder', title: 'Private', at: at + offset });
@@ -1557,19 +1585,13 @@ test('a failed startup save cannot rearm a closed-app reminder after clock corre
 
   // The OS still owns the first two slots while saving the first due
   // receipt stalls, then fails. The user corrects the clock before Retry.
-  const prototype = require(runtime).LocalGraphRuntime.prototype;
-  const save = prototype.putSetting;
-  let failing = true;
-  t.mock.method(prototype, 'putSetting', async function (key, value) {
-    if (failing && key.startsWith('home:agenda:1:')) {
-      clock = at + 1000;
-      throw Error('Interrupted save');
-    }
-    return save.call(this, key, value);
-  });
+  hooks.beforeWrite = () => {
+    clock = at + 1000;
+    throw Error('Interrupted save');
+  };
   clock = at;
   assert.ok((await native('agenda', { op: 'tick' })).error);
-  failing = false;
+  hooks.beforeWrite = undefined;
   clock = at - 500;
   const retry = await native('agenda', list);
   assert.deepEqual(retry.due, []);
@@ -1590,30 +1612,21 @@ test('a failed startup save cannot rearm a closed-app reminder after clock corre
 test('a failed background save cannot replay stale alerts on the web, desktop or quit', async (t) => {
   const at = Date.UTC(2026, 11, 24, 9);
   let clock = at - 60000;
-  const agenda = require('./agenda.cjs');
-  const { createAgenda } = agenda;
-  t.mock.method(agenda, 'createAgenda', (config) =>
-    createAgenda({ ...config, now: () => clock }),
-  );
+  const hooks = { now: () => clock };
+  observeAgenda(t, hooks);
   const { native, web, quit } = await fixture(t);
   for (const offset of [0, 1000, 1001, 3000])
     await native('agenda', { op: 'add', kind: 'reminder', title: 'Private', at: at + offset });
 
   // A running owner tries to save the first due receipt. The write
   // fails after sleep. The next browser poll sees a corrected clock.
-  const prototype = require(runtime).LocalGraphRuntime.prototype;
-  const save = prototype.putSetting;
-  let failing = true;
-  t.mock.method(prototype, 'putSetting', async function (key, value) {
-    if (failing && key.startsWith('home:agenda:1:')) {
-      clock = at + 16001;
-      throw Error('Interrupted save');
-    }
-    return save.call(this, key, value);
-  });
+  hooks.beforeWrite = () => {
+    clock = at + 16001;
+    throw Error('Interrupted save');
+  };
   clock = at;
   assert.ok((await native('agenda', { op: 'tick' })).error);
-  failing = false;
+  hooks.beforeWrite = undefined;
   clock = at + 1001;
   const { due } = await web('agenda', list);
   assert.equal(due.length, 3);
@@ -1637,11 +1650,8 @@ test('a failed background save cannot replay stale alerts on the web, desktop or
 test('a slow startup read leaves crossed alerts with the OS but keeps later reminders audible', async (t) => {
   const at = Date.UTC(2026, 11, 24, 9);
   let clock = at - 60000;
-  const agenda = require('./agenda.cjs');
-  const { createAgenda } = agenda;
-  t.mock.method(agenda, 'createAgenda', (config) =>
-    createAgenda({ ...config, now: () => clock }),
-  );
+  const hooks = { now: () => clock };
+  observeAgenda(t, hooks);
   const { native, web, restart, quit } = await fixture(t);
   const add = (offset) =>
     native('agenda', { op: 'add', kind: 'reminder', title: 'Private', at: at + offset });
@@ -1655,14 +1665,8 @@ test('a slow startup read leaves crossed alerts with the OS but keeps later remi
   // Suspend during the SQLite read, then correct the clock after waking.
   clock = at - 100;
   await restart();
-  const prototype = require(runtime).LocalGraphRuntime.prototype;
-  const get = prototype.get;
   let finishAt = at + 1000;
-  t.mock.method(prototype, 'get', async function (sql, args) {
-    const row = await get.call(this, sql, args);
-    if (String(args?.[0]).startsWith('home:agenda:1:')) clock = finishAt;
-    return row;
-  });
+  hooks.afterRead = () => { clock = finishAt; };
   const first = await native('agenda', { op: 'tick' });
   clock = finishAt = at - 500;
   const afterCorrection = await native('agenda', list);

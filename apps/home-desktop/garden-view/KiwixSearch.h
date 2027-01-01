@@ -12,6 +12,7 @@
 #include <QPointer>
 #include <QTimer>
 #include <QUuid>
+#include <QCryptographicHash>
 #include <QVariant>
 #include <QXmlStreamReader>
 #include <algorithm>
@@ -120,7 +121,17 @@ inline QString snippet(QXmlStreamReader &xml) {
     return plain(text,360);
 }
 
-struct Hit { QString title, excerpt, path; };
+// Match the portable API's article identity. Keep the provider path and
+// article bytes local, and revalidate the actual edition before reading.
+inline QString articleAddress(const Edition &book,const QString &path) {
+    const auto parent=book.id.toLower();
+    auto bytes=QCryptographicHash::hash(("article:"+parent+":"+path).toUtf8(),
+                                      QCryptographicHash::Sha256).left(16);
+    bytes[6]=char((quint8(bytes[6])&15)|128);
+    bytes[8]=char((quint8(bytes[8])&63)|128);
+    return "/garden/"+parent+"/crux/"+QUuid::fromRfc4122(bytes).toString(QUuid::WithoutBraces);
+}
+struct Hit { QString title, excerpt, path, address; };
 inline bool articles(const QByteArray &body,const Edition &book,QList<Hit> &hits) {
     QXmlStreamReader xml(body);
     if (!begin(xml,u"rss") || !xml.readNextStartElement() || xml.name()!=u"channel") return false;
@@ -140,6 +151,7 @@ inline bool articles(const QByteArray &body,const Edition &book,QList<Hit> &hits
         }
         if (item.title.isEmpty() || !safePath(item.path) || !item.path.startsWith(book.path+"/") ||
             item.path.size()>2048 || hits.size()>=5) return false;
+        item.address=articleAddress(book,item.path);
         hits.append(item);
     }
     return finished(xml);
@@ -501,7 +513,7 @@ public:
     QVariantList results() const {
         QVariantList rows;
         for (const auto &hit:hits)
-            rows.append(QVariantMap{{"title",hit.title},{"excerpt",hit.excerpt}});
+            rows.append(QVariantMap{{"title",hit.title},{"excerpt",hit.excerpt},{"address",hit.address}});
         return rows;
     }
 
@@ -569,6 +581,7 @@ public:
     }
     Q_INVOKABLE void readArticle(int index) {
         if (busy() || selected>=0 || index<0 || index>=hits.size()) return;
+        if (hits[index].address!=Wikipedia::articleAddress(book,hits[index].path)) return;
         selected=index;
         message.clear();
         get(catalog(),[this,index](const QByteArray &body) {

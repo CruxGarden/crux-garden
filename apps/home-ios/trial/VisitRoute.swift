@@ -147,6 +147,63 @@ struct VisitAddress: Equatable {
   }
 }
 
+// Device-local counterparts of the portable private graph. Only a garden
+// and its placements are addressable. Transport credentials stay separate.
+struct VisitGarden {
+  typealias Row = [String: Any]
+  let id: String
+  private let title, kind: String
+  static func uuid() -> String { UUID().uuidString.lowercased() }
+  static func valid(_ id: String) -> Bool { UUID(uuidString: id)?.uuidString.lowercased() == id }
+  static func archive(_ row: Row? = nil) throws -> VisitGarden {
+    try VisitGarden("Saved visits", "saved-visit", row)
+  }
+  static func contacts(_ row: Row? = nil) throws -> VisitGarden {
+    try VisitGarden("Contacts", "visit-contact", row)
+  }
+
+  private init(_ title: String, _ kind: String, _ row: Row?) throws {
+    self.title = title
+    self.kind = kind
+    if let row {
+      guard row.count == 5, row["title"] as? String == title else { throw VisitFailure.denied }
+      id = try Self.nodeId(row, "garden")
+    } else { id = Self.uuid() }
+  }
+
+  private static func nodeId(_ row: Row, _ kind: String) throws -> String {
+    guard let id = row["id"] as? String, valid(id), row["kind"] as? String == kind,
+      row["visibility"] as? String == "private", let flag = row["discoverable"] as? NSNumber,
+      CFGetTypeID(flag) == CFBooleanGetTypeID(), !flag.boolValue
+    else { throw VisitFailure.denied }
+    return id
+  }
+
+  private func node(_ key: String, _ kind: String) -> Row {
+    ["id": key, "kind": kind, "visibility": "private", "discoverable": false]
+  }
+  var root: Row { node(id, "garden").merging(["title": title]) { _, new in new } }
+  private func address(_ child: String) -> String { "/garden/\(id)/crux/\(child)" }
+  func record(_ child: String, _ value: Row, edge: String = uuid()) throws -> Row {
+    guard Self.valid(child), Self.valid(edge), child != id, edge != id, edge != child
+    else { throw VisitFailure.denied }
+    let dimension = ["id": edge, "sourceId": id, "targetId": child,
+                     "type": "garden", "kind": "private-content"]
+    return ["crux": node(child, kind), "dimension": dimension, "address": address(child), "value": value]
+  }
+
+  func value(_ row: Row, _ child: String) throws -> Row {
+    guard row.count == 4, row["address"] as? String == address(child),
+      let crux = row["crux"] as? Row, crux.count == 4, try Self.nodeId(crux, kind) == child, child != id,
+      let edge = row["dimension"] as? [String: String], edge.count == 5,
+      let key = edge["id"], Self.valid(key), key != id, key != child,
+      edge["sourceId"] == id, edge["targetId"] == child, edge["type"] == "garden",
+      edge["kind"] == "private-content", let value = row["value"] as? Row
+    else { throw VisitFailure.denied }
+    return value
+  }
+}
+
 struct VisitContact: Codable {
   let id: String
   var label: String
@@ -161,35 +218,106 @@ struct VisitContact: Codable {
   }
 }
 
+// Serialized only inside the same device-only Keychain item. Contact
+// metadata is addressable, credentials stay on the original transport.
+struct VisitContactIndex {
+  private typealias Row = VisitGarden.Row
+  private var garden: VisitGarden?
+  private var slots: [String: (String, String)] = [:]
+
+  mutating func decode(_ data: Data) throws -> ([VisitContact], Bool) {
+    let raw = try JSONSerialization.jsonObject(with: data)
+    var placements: [String: (String, String)] = [:]
+    let root: VisitGarden
+    let payload: Data
+    if let legacy = raw as? [Row] {
+      guard legacy.count <= 16, legacy.allSatisfy({ $0.count == 8 }) else { throw VisitFailure.denied }
+      root = try VisitGarden.contacts()
+      payload = data
+    } else {
+      guard let directory = raw as? Row, directory.count == 2, let parent = directory["garden"] as? Row,
+        let entries = directory["entries"] as? [Row], entries.count <= 16 else { throw VisitFailure.denied }
+      root = try VisitGarden.contacts(parent)
+      var ids: Set<String> = [root.id]
+      var list = [Row]()
+      for entry in entries {
+        guard entry.count == 2, var route = entry["transport"] as? Row, route.count == 6,
+          let id = route["id"] as? String, let record = entry["record"] as? Row,
+          let child = (record["crux"] as? Row)?["id"] as? String,
+          let edge = (record["dimension"] as? Row)?["id"] as? String,
+          ids.insert(child).inserted, ids.insert(edge).inserted
+        else { throw VisitFailure.denied }
+        let value = try root.value(record, child)
+        guard value.count == 2, let label = value["label"] as? String, let ringing = value["ringing"]
+        else { throw VisitFailure.denied }
+        route["label"] = label
+        route["ringing"] = ringing
+        placements[id] = (child, edge)
+        list.append(route)
+      }
+      payload = try JSONSerialization.data(withJSONObject: list)
+    }
+    let contacts = try JSONDecoder().decode([VisitContact].self, from: payload)
+    guard Set(contacts.map(\.id)).count == contacts.count, Set(contacts.map(\.pin)).count == contacts.count
+    else { throw VisitFailure.denied }
+    garden = root
+    slots = placements
+    return (contacts, raw is [Row])
+  }
+
+  mutating func encode(_ contacts: [VisitContact]) throws -> Data {
+    guard contacts.count <= 16, Set(contacts.map(\.pin)).count == contacts.count,
+      Set(contacts.map(\.id)).count == contacts.count else { throw VisitFailure.invalid }
+    let root = try garden ?? VisitGarden.contacts()
+    var entries = [Row]()
+    var placements: [String: (String, String)] = [:]
+    for row in contacts {
+      let slot = slots[row.id] ?? (VisitGarden.uuid(), VisitGarden.uuid())
+      let transport: Row = ["id": row.id, "address": row.address, "port": row.port, "pin": row.pin,
+                            "secret": row.secret.base64EncodedString(), "hosted": row.hosted]
+      let value: Row = ["label": row.label, "ringing": row.ringing]
+      let record = try root.record(slot.0, value, edge: slot.1)
+      entries.append(["record": record, "transport": transport])
+      placements[row.id] = slot
+    }
+    let data = try JSONSerialization.data(withJSONObject: ["garden": root.root, "entries": entries])
+    slots = placements
+    garden = root
+    return data
+  }
+}
+
 // Independent of the paired Home access token. No key, address or private
 // phone contact list is sent to Home or supplied by the WebView.
-enum VisitContacts {
+final class VisitContacts {
+  private let scope: String?
+  private var index = VisitContactIndex()
+  init(scope: String? = nil) { self.scope = scope }
+
   static private func query(_ scope: String?) -> [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: "garden.crux.home", kSecAttrAccount as String: scope.map { "direct-visits." + $0 } ?? "direct-visits",
     ]
   }
-  static func read(scope: String? = nil) throws -> [VisitContact] {
-    var request = query(scope)
+  func read() throws -> [VisitContact] {
+    var request = Self.query(scope)
     request[kSecReturnData as String] = true
     var value: CFTypeRef?
     let status = SecItemCopyMatching(request as CFDictionary, &value)
     if status == errSecItemNotFound { return [] }
     guard status == errSecSuccess, let data = value as? Data,
-      let list = try? JSONDecoder().decode([VisitContact].self, from: data),
-      list.count <= 16, Set(list.map(\.id)).count == list.count
+      let (contacts, legacy) = try? index.decode(data)
     else { throw VisitFailure.denied }
-    return list
+    if legacy { try write(contacts) }
+    return contacts
   }
-  static func write(_ contacts: [VisitContact], scope: String? = nil) throws {
-    let query = query(scope)
-    guard contacts.count <= 16, Set(contacts.map(\.pin)).count == contacts.count else {
-      throw VisitFailure.invalid
-    }
+
+  func write(_ contacts: [VisitContact]) throws {
+    let query = Self.query(scope)
     let values: [String: Any] = [
       kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-      kSecValueData as String: try JSONEncoder().encode(contacts),
+      kSecValueData as String: try index.encode(contacts),
     ]
     var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
     if status == errSecItemNotFound {

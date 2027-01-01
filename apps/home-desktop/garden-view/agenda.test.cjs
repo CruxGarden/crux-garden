@@ -48,12 +48,78 @@ function fixture(afterRead, afterWrite) {
     open,
     reopen: () => owner(),
     ...owner(),
+    db,
     rows,
     writes: () => writes,
     at: (time) => (stamp = time),
     fail: (value) => (fail = value),
   };
 }
+
+test('Calendar migrates active items and receipts atomically, without replay after the last removal', async (t) => {
+  const now = () => friday - minute;
+  const reopen = storedAgenda(t);
+  const { db, run, graph, parentId } = await reopen(now);
+  const legacy = createAgenda({ db, profile: 'owner', now }).run;
+  const key = 'home:agenda:1:owner';
+  const setting = () => db.get('SELECT value FROM settings WHERE key=?', [key]);
+  const draft = { ...reminder, kind: 'task', creationId: '1234-1' };
+  const timer = { op: 'timer', seconds: 120, nonce: '1234-2' };
+  const task = await legacy(draft);
+  await legacy({ op: 'complete', id: task.savedId });
+  await legacy({ ...reminder, kind: 'event' });
+  await legacy(reminder);
+  const before = await legacy(timer);
+  const original = await setting();
+
+  // Interrupt the *last* step of migration. Neither a partial graph nor a
+  // retired setting can survive a failed transaction.
+  await db.run(`CREATE TEMP TRIGGER fail_calendar BEFORE DELETE ON settings
+    WHEN OLD.key='home:agenda:1:owner' BEGIN SELECT RAISE(ABORT,'Interrupted'); END`);
+  await assert.rejects(run(list), /Interrupted/);
+  assert.deepEqual(await setting(), original);
+  assert.equal(await graph.read(parentId, 'agenda'), undefined);
+  await db.run('DROP TRIGGER fail_calendar');
+  assert.deepEqual(await run(list), before);
+  assert.equal(await setting(), undefined);
+  const stored = await graph.read(parentId, 'agenda');
+  assert.deepEqual(stored.items.map(({ id }) => id), before.items.map(({ id }) => id));
+  assert.equal(stored.state.items, undefined);
+  assert.equal(stored.state.history[0].creation.id, draft.creationId);
+  assert.deepEqual(await run(draft), before);
+  assert.deepEqual(await run(timer), before);
+  for (const { id } of before.items) await run({ op: 'cancel', id });
+  const finished = await graph.read(parentId, 'agenda');
+  assert.deepEqual(finished.items, []);
+  assert.equal(finished.state.history.length, 4);
+  await db.putSetting(key, original.value);
+  const next = await reopen(now);
+  assert.deepEqual((await next.run(list)).items, []);
+  assert.deepEqual((await next.run(timer)).items, []);
+});
+
+test('Calendar rejects an invalid placement, another profile and a lost grant before importing', async () => {
+  const { db, rows, run } = fixture();
+  await run(reminder);
+  const [legacy] = rows.values();
+  const value = JSON.parse(legacy).items[0];
+  const state = { profile: 'home', history: [] };
+  let writes = 0, allowed = true;
+  const open = (read) => createAgenda({
+    db, profile: 'home', now: () => friday,
+    graph: { read, replace() { writes++; } },
+    parentId: require('node:crypto').randomUUID(),
+  }).run;
+  for (const snapshot of [
+    null,
+    { state, items: [{ id: 'other', value }] },
+    { state: { ...state, profile: 'other' }, items: [] },
+  ]) await assert.rejects(open(async () => snapshot)(tick), /could not be read/);
+  const revoked = open(async () => { allowed = false; });
+  await assert.rejects(revoked(tick, () => allowed), /access ended/);
+  assert.equal(writes, 0);
+  assert.equal([...rows.values()][0], legacy);
+});
 
 function storedAgenda(t) {
   const { LocalGraphRuntime } = require(
@@ -70,8 +136,17 @@ function storedAgenda(t) {
     db = db
       ? await LocalGraphRuntime.open(join(dir, 'files.db'))
       : await LocalGraphRuntime.create(join(dir, 'files.db'));
-    await db.enterLocalGarden();
-    return createAgenda({ db, profile: 'owner', now });
+    const home = (await db.enterLocalGarden()).id;
+    const settings = Object.fromEntries((await db.listSettings()).map(({ key, value }) => [key, value]));
+    const scope = {
+      authorId: settings['cruxgarden:local:authorId'],
+      homeId: settings['cruxgarden:local:homeId'],
+    };
+    const { ids } = await require('./home-graph.cjs').installHome(db, scope, home, settings);
+    const graph = require('./content-graph.cjs').contentGraph(db, scope);
+    const parentId = ids.calendar;
+    const owner = createAgenda({ db, profile: 'owner', now, graph, parentId });
+    return { ...owner, db, graph, parentId };
   };
 }
 

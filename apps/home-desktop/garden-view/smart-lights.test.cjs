@@ -78,6 +78,9 @@ test('inspect is read-only and projects light IDs, safe labels and states only',
     { id: 'light.study', name: 'study', state: 'unknown', failed: false },
   ]);
   assert.equal(view.connected, true);
+  assert.deepEqual(Object.keys(view.locations), view.lights.map((row) => row.id));
+  assert.match(view.locations['light.desk'], /^\/garden\/[0-9a-f-]{36}\/crux\/[0-9a-f-]{36}$/);
+  assert.deepEqual((await s.run({ op: 'status' })).locations, view.locations);
   assert.ok(!JSON.stringify(view).includes(token));
   assert.ok(!JSON.stringify(view).includes('127.0.0.1'));
   view.lights[0].state = 'on';
@@ -86,6 +89,8 @@ test('inspect is read-only and projects light IDs, safe labels and states only',
     { method: 'GET', path: '/api/states', payload: undefined },
   ]);
   assert.deepEqual(await createLights().run({ op: 'status' }), disconnected);
+  assert.deepEqual(await s.run({ op: 'disconnect' }), disconnected);
+  assert.notEqual((await s.inspect()).locations['light.desk'], view.locations['light.desk']);
 });
 
 test('fixed scene uses hardware capabilities and verifies the actual light before success', async (t) => {
@@ -150,7 +155,12 @@ test('Evening uses the latest lamp limits and keeps them through a sparse switch
     row.state = path.endsWith('turn_off') ? 'off' : 'on';
     return [];
   });
-  await s.inspect();
+  const address = (await s.inspect()).locations[id];
+  await assert.rejects(
+    s.run({ op: 'setLight', id, address: address + 'x', on: true }),
+    { code: 'LIGHTS_SELECTION' },
+  );
+  assert.equal(s.requests.length, 1);
   row.attributes.min_color_temp_kelvin = 3200;
   const scene = { op: 'evening', ids: [id] };
   const warm = { entity_id: id, brightness_pct: 35, color_temp_kelvin: 3200 };
@@ -160,7 +170,7 @@ test('Evening uses the latest lamp limits and keeps them through a sparse switch
   // A switch has no scene settings. A partial state response from it
   // should neither remove dimming nor undo the last known Kelvin limit.
   row.attributes = { friendly_name: 'desk' };
-  await s.run({ op: 'setLight', id, on: false });
+  await s.run({ op: 'setLight', id, address, on: false });
   await s.run(scene);
   assert.deepEqual(writes.slice(1), [{ entity_id: id }, warm]);
 

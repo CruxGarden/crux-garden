@@ -118,7 +118,8 @@ int main(int argc,char **argv) {
         requests.first()!="/catalog/v2/entries?category=wikipedia&count=24" ||
         requests.last()!="/search?format=xml&pageLength=5&books.id=95abf1ce-6911-47e5-90d2-12629a16902e&pattern=fox%20%26%20hare%2B%23%2525%3F") return 2;
     if (!reader.edition().contains("2026-12-19") || reader.results().size()!=1 ||
-        reader.results().first().toMap()!=QVariantMap{{"title","Fox & hare"},{"excerpt","A forest animal."}}) return 3;
+        reader.results().first().toMap()!=QVariantMap{{"title","Fox & hare"},{"excerpt","A forest animal."},
+          {"address","/garden/95abf1ce-6911-47e5-90d2-12629a16902e/crux/63d2381f-887a-8dad-9051-92001d7153d9"}}) return 3;
 
     for (auto link:{"https://example.com/x","//example.com/x","/content/other/A/a",
                     "/content/offline/../escape","/content/offline/%2e%2e/escape","/content/offline/%252e%252e",
@@ -145,6 +146,8 @@ int main(int argc,char **argv) {
     directory=catalog;
     reader.search("fox");
     if (!wait(reader) || reader.results().size()!=1) return 8;
+    if (reader.results().first().toMap()["address"].toString()!=
+        "/garden/95abf1ce-6911-47e5-90d2-12629a16902e/crux/63d2381f-887a-8dad-9051-92001d7153d9") return 82;
     requests.clear();
     reader.readArticle(0);
     if (!wait(reader) || !reader.notice().isEmpty() || reader.reading()!=0 ||

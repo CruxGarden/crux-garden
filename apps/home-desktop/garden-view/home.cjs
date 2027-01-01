@@ -410,7 +410,7 @@ async function startHome(
   // allowing the first Home page to count towards OS update health.
   try {
     tv?.confirm(owner.profile);
-    person?.confirm(owner.profile);
+    person?.confirm(owner.profile,owner.homeIdentity);
   } catch (error) {
     await owner.close();
     throw error;
@@ -447,7 +447,7 @@ async function startHome(
     ? require('./tv-gardens.cjs').tvGardens(tv ? tvHome : directory, owner.profile, offerGardens)
     : undefined;
   const contacts = personal && !tv && require('./visit-contacts.cjs').visitContacts(
-    directory, owner.profile, require('./visit-meeting.cjs').familyMeeting(meetingFile), displays, supervised,
+    directory, owner.profile, require('./visit-meeting.cjs').familyMeeting(meetingFile), displays, supervised, person?.visitContacts,
   );
   if (displays) {
     assets.set('/visit-display', [readFileSync(join(runtime, 'web', 'display.html')), 'text/html; charset=utf-8']);
@@ -701,7 +701,12 @@ async function startHome(
         status = 403;
         body = '';
       }
+      // Resolve only the authenticated operation. The header carries an
+      // opaque location, never a token, member list or ability to open it.
+      const location = status===200 && path.startsWith('/api/')
+        ? owner.location(path.slice(5)) : undefined;
       res.writeHead(status, {
+        ...(location && { 'X-Home-Location':location }),
         'Content-Type': type,
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
@@ -1459,7 +1464,10 @@ async function startHome(
       if (packet.op === 'household' && packet.v === 1 && !packet.browser &&
           typeof packet.id === 'string' && /^household-[0-9]{1,12}$/.test(packet.id)) {
         const service = ['people','shared','scopedGyro'].includes(packet.area) ? localPeople : household;
-        return service(packet.area, packet.value).then(result => ({v:1,id:packet.id,result}));
+        return service(packet.area, packet.value).then(result => ({
+          v:1,id:packet.id,result,
+          ...(!result?.error && unlocked() && {location:owner.location(packet.area)}),
+        }));
       }
       if (packet.op === 'mountedLibrary')
         return betweenItems(async () => {

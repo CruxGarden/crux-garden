@@ -1105,6 +1105,10 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             if (!nav.parseAddress(bad)["invalid"].toBool()) return 151;
         const auto origin=names["apps"].toString(), version=names["gyro"].toString();
         const auto options=nav.parseAddress(path+"?growth="+version+"&gate="+homeId+"&graft="+origin);
+        const auto mixed="/garden/"+homeId.toUpper()+"/crux/"+libraryId+
+            "?graft="+origin.toUpper()+"&growth="+version.toUpper()+"&gate="+homeId;
+        if (nav.parseAddress(mixed)!=options || !nav.parseAddress(mixed+"&gate="+homeId)["invalid"].toBool())
+            return 151;
         if (options.size()!=5 || nav.addressFor(libraryId,homeId,options)!=
             path+"?gate="+homeId+"&graft="+origin+"&growth="+version) return 151;
         auto *rootMap=window->findChild<QQuickItem *>("homeMap");

@@ -476,7 +476,9 @@ test(
     const scoped = route + '&gate=' + original.parentId;
     await enter.fill(scoped + '&gate=' + original.parentId);
     await places.getByText(/unavailable on this Home/).waitFor();
-    await enter.fill(scoped);
+    // UUID case and parameter order are normalized by the same owner that
+    // verifies this placement and the dedicated Apps shortcut.
+    await enter.fill(scoped.replace(/[0-9a-f-]{36}/g, id => id.toUpperCase()));
     await click(places, 'Open ' + original.title);
     await button(places, 'Via Apps').waitFor();
     assert.equal(await page.locator('.app-page').count(), 0);

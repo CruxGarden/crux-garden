@@ -90,7 +90,24 @@ function persisted(topic, deleted) {
     assert.ok(!JSON.stringify(crux).includes(topic.name));
     assert.equal(crux.deleted !== null, deleted);
     assert.equal(savedRevision, topic.revision);
-    assert.deepEqual(JSON.parse(savedTurns), topic.turns);
+    assert.equal(savedTurns, '');
+    const edges = await db.all(
+      `SELECT d.source_id AS parent FROM dimensions d
+      WHERE d.target_id=? AND d.deleted IS NULL AND d.type='garden' AND d.kind='private-content'`,
+      [topic.id],
+    );
+    assert.deepEqual(edges, [{ parent: gyroId }]);
+    const rowsByTurn = await db.all(
+      `SELECT s.value FROM dimensions d JOIN cruxes c ON c.id=d.target_id
+      JOIN store s ON s.crux_id=c.id AND s.visitor_id=c.author_id AND s.key='private:content'
+      WHERE d.source_id=? AND d.deleted IS NULL AND d.type='garden' AND c.kind='gyro-turn'
+      AND c.deleted IS NULL AND s.mode='protected' ORDER BY d.weight`,
+      [topic.id],
+    );
+    assert.deepEqual(
+      rowsByTurn.map((r) => JSON.parse(r.value)),
+      topic.turns,
+    );
     for (const turn of topic.turns)
       assert.ok(!JSON.stringify(crux).includes(turn));
   };

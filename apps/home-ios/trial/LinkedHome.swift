@@ -784,8 +784,7 @@ struct LinkedHome: View {
     let graft = restoring == nil ? via : restoring?.graft
     let context: String
     if let exact, view != 0, filter.isEmpty {
-      guard exact.hasPrefix("/garden/"), exact.utf8.count <= 256,
-        exact.range(of: "[^a-z0-9/?=&-]", options: .regularExpression) == nil,
+      guard AtlasTarget.canRequest(exact),
         let escaped = exact.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
       else { throw LinkError.unavailableAddress }
       context = "&address=" + escaped
@@ -2075,9 +2074,9 @@ private struct CompanionReply: Decodable {
     let options: [Option]
   }
   struct Edition: Decodable, Identifiable { let id, title: String }
-  struct Hit: Decodable { let title, token, detail: String }
+  struct Hit: Decodable { let title, token, detail, address: String }
   struct Article: Decodable {
-    let title, text: String
+    let title, text, address: String
     let token: String?
     let page, pages: Int?
   }
@@ -2177,12 +2176,12 @@ private struct PairedReader: View {
       if let token = article.token, let page = article.page, let pages = article.pages {
         Text("Page \(page) of \(pages)")
         if page > 1 {
-          Button("Previous page") { send("article", ["token": token, "page": page - 1]) }
+          Button("Previous page") { send("article", ["address": article.address, "token": token, "page": page - 1]) }
         }
       }
       Text(article.text).textSelection(.enabled)
       if let token = article.token, let page = article.page, let pages = article.pages, page < pages {
-        Button("Next page") { send("article", ["token": token, "page": page + 1]) }
+        Button("Next page") { send("article", ["address": article.address, "token": token, "page": page + 1]) }
       }
     } else {
       TextField("Search Wikipedia", text: $offline.query).textFieldStyle(.roundedBorder)
@@ -2196,7 +2195,7 @@ private struct PairedReader: View {
       if let hits = offline.hits {
         if hits.isEmpty { Text("No articles found.") }
         ForEach(hits, id: \.token) { hit in
-          Button(hit.title) { send("article", ["token": hit.token]) }
+          Button(hit.title) { send("article", ["address": hit.address, "token": hit.token]) }
           Text(hit.detail)
         }
       }

@@ -3,6 +3,14 @@ package garden.crux.home
 fun main() {
     check(HomeView.META.key == "Meta" && HomeView.META.title == "Details")
     check(HomeView.entries.filter { it != HomeView.META }.all { it.key == it.title })
+    val mixedID = "ABCDEFab-1234-4567-8123-abcdEF012345"
+    val mixedPath = "/garden/$mixedID/crux/$mixedID?growth=$mixedID&gate=$mixedID&graft=$mixedID"
+    check(AtlasTarget.canRequest(mixedPath))
+    check(!AtlasTarget("", mixedPath, null).confirmed("home", false, null))
+    for (path in listOf("https://example.invalid", "/garden/", "$mixedPath#token", "$mixedPath%20",
+                        "$mixedPath\n", "/garden/" + "a".repeat(249))) {
+        check(!AtlasTarget.canRequest(path))
+    }
     val base = "/garden/library/crux/note"
     val origin = "$base?gate=source"
     val linked = "$origin&graft=related"

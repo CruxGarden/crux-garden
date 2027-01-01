@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "@cruxgarden/local-api": "https://raw.githubusercontent.com/CruxGarden/app/7765d49d90e07fe90de087d98b617fc03342a407/electron/vendor/cruxgarden-local-api-0.0.0-unification.r849c39af01b0.h74ff9386.tgz",
+    "@cruxgarden/local-api": "file:vendor/cruxgarden-local-api-0.0.0-unification.re87d11bc89b3.h0ca84108.tgz",
     "better-sqlite3": "13.0.3",
     "jszip": "3.10.1",
     "livekit-server-sdk": "2.21.0",

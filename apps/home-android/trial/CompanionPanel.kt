@@ -125,7 +125,7 @@ internal class CompanionPanel(
             offline.article?.let { article ->
                 val page = article.optInt("page", 1)
                 val pages = article.optInt("pages", 1)
-                fun turn(to: Int) = send("article", "token" to article.getString("token"), "page" to to)
+                fun turn(to: Int) = send("article", "address" to article.getString("address"), "token" to article.getString("token"), "page" to to)
                 button("Back to results") { offline.article = null; notice.text = ""; draw() }
                 line(article.getString("title"))
                 if (pages > 1) line("Page $page of $pages")
@@ -163,7 +163,7 @@ internal class CompanionPanel(
                 if (hits.length() == 0) line("No articles found.")
                 for (i in 0 until hits.length()) {
                     val hit = hits.getJSONObject(i)
-                    button(hit.getString("title")) { send("article","token" to hit.getString("token")) }
+                    button(hit.getString("title")) { send("article", "address" to hit.getString("address"), "token" to hit.getString("token")) }
                     line(hit.getString("detail"))
                 }
             }

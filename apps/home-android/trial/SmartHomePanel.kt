@@ -28,6 +28,7 @@ internal class SmartHomePanel(
     private var busy = false
     private var writing = false
     private var serial = 0
+    private var locations: JSONObject? = null
     private var revision = ""
     private var until = 0L
     private val poll = Runnable { send(JSONObject().put("op", "status")) }
@@ -51,6 +52,7 @@ internal class SmartHomePanel(
         removeCallbacks(expired)
         closeReview()
         rows.removeAllViews()
+        locations = null
         revision = ""
         until = 0
         notice.text = message
@@ -75,6 +77,7 @@ internal class SmartHomePanel(
             if (until <= System.currentTimeMillis()) return expired.run()
             // A dialog retains the exact revision that was reviewed, never a newer one.
             if (input.getString("revision") != revision) return erase("Devices changed. Refresh to review.")
+            if (write && input.has("id")) locations?.opt(input.getString("id"))?.let { input.put("address", it) }
         }
         removeCallbacks(poll)
         val ticket = ++serial
@@ -175,6 +178,7 @@ internal class SmartHomePanel(
                     val next = data.getString("revision")
                     if (!background || revision != next || until != data.getLong("until")) {
                         closeReview()
+                        locations = data.optJSONObject("locations")
                         revision = next
                         until = data.getLong("until")
                         render(data, input, scene, unit)

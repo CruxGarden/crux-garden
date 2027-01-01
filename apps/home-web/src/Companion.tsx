@@ -21,8 +21,9 @@ type Reply = {
   edition?: string;
   editionChanged?: boolean;
   editions?: { id: string; title: string }[];
-  hits?: { title: string; detail: string; token: string }[];
+  hits?: { title: string; detail: string; address: string; token: string }[];
   article?: {
+    address: string;
     title: string;
     text: string;
     token?: string;
@@ -83,7 +84,7 @@ export function Reader({
   const [forward, setForward] = useState(false);
   const turnPage = (number: number) => {
     setForward(number > page);
-    void request('article', { token: article?.token, page: number });
+    void request('article', { address: article?.address, token: article?.token, page: number });
   };
   // Put a failed turn beside its retry button, even on a long page.
   const atEnd = !!article && forward && (busy || !!notice);
@@ -305,7 +306,7 @@ export function Reader({
               {results.hits?.map((h) => (
                 <section key={h.token}>
                   <button
-                    onClick={() => request('article', { token: h.token })}
+                    onClick={() => request('article', { address: h.address, token: h.token })}
                   >
                     {h.title}
                   </button>

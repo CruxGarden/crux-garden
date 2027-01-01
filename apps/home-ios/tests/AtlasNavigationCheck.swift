@@ -3,6 +3,14 @@ struct AtlasNavigationCheck {
     static func main() {
         precondition(HomeView(rawValue: 2) == .meta && HomeView.meta.title == "Details")
         precondition([HomeView.files, .graph, .orbit, .browse].map(\.rawValue) == [0, 1, 3, 4])
+        let mixedID = "ABCDEFab-1234-4567-8123-abcdEF012345"
+        let mixedPath = "/garden/\(mixedID)/crux/\(mixedID)?growth=\(mixedID)&gate=\(mixedID)&graft=\(mixedID)"
+        precondition(AtlasTarget.canRequest(mixedPath))
+        precondition(!AtlasTarget(id: "", address: mixedPath, graft: nil).confirmed(focus: "home", exact: false, via: nil))
+        for path in ["https://example.invalid", "/garden/", mixedPath + "#token", mixedPath + "%20",
+                     mixedPath + "\n", "/garden/" + String(repeating: "a", count: 249)] {
+            precondition(!AtlasTarget.canRequest(path))
+        }
         let base = "/garden/library/crux/note"
         let origin = base + "?gate=source"
         let linked = origin + "&graft=related"
