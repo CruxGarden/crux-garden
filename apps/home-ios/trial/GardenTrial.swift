@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct GardenTrial: App {
-    @StateObject private var visits = VisitExchange()
+    @StateObject private var visits = VisitExchange(permitted: false)
     @Environment(\.scenePhase) private var phase
     var body: some Scene {
         WindowGroup {
@@ -195,8 +195,14 @@ struct RouteMotion: ViewModifier {
 
 private struct Explorer: View {
     let sample: Sample
-    @AppStorage("home.light") private var mood = "night"
-    @AppStorage("home.weather") private var weather = GardenWeather.clear
+    @AppStorage("home.light") private var storedMood = "night"
+    @AppStorage("home.weather") private var storedWeather = GardenWeather.clear
+    @State private var profile: PhoneProfile? = LinkedHome.initialProfile
+    private var mood: String { profile.map { $0.mood.light ?? "night" } ?? storedMood }
+    private var weather: GardenWeather {
+      guard let profile else { return storedWeather }
+      return GardenWeather.allCases.first { $0.rawValue.lowercased() == profile.mood.weather } ?? .clear
+    }
     @State private var localHour = LightingStyle.clockHour()
     private var style: LightingStyle { LightingStyle.resolve(mood, weather, localHour: localHour) }
     private var quiet: Color { style.color(\.quiet) }
@@ -248,9 +254,14 @@ private struct Explorer: View {
     var body: some View {
         ZStack {
             if connected {
-                LinkedHome(startChat: startChat) { connected = false; startChat = nil }
+                LinkedHome(profile: $profile, startChat: startChat) {
+                    profile = nil
+                    visits.bind(scope: nil, permitted: false)
+                    connected = false
+                    startChat = nil
+                }
             } else {
-                browser
+                browser.onAppear { visits.bind(scope: nil, permitted: !LinkedHome.paired) }
             }
         }
         .onPreferenceChange(HomeSceneLayout.self) { scene = $0 }
@@ -280,15 +291,17 @@ private struct Explorer: View {
                     Menu {
                         Button("Agent", systemImage: "sparkles") { startChat = .agent(cloud: nil); connected = true }
                         Button(ChatChoice.nearby.title, systemImage: "person.2") { startChat = .nearby; connected = true }
-                        Button(ChatChoice.connected.title, systemImage: "video") { visits.open() }
-                            .disabled(visits.waiting != nil)
+                        if visits.permitted {
+                            Button(ChatChoice.connected.title, systemImage: "video") { visits.open() }
+                                .disabled(visits.waiting != nil)
+                        }
                     } label: { ToolbarIcon("Gyro", "bubble.left.and.bubble.right") }
                     .buttonStyle(PlasmaButton(style: style, compact: true))
                     if !nav.previewing {
                         Menu {
                             if visits.waiting != nil {
                               Button("Stop listening", systemImage: "bell.slash") { visits.close() }
-                            } else {
+                            } else if visits.permitted {
                               Button("Visit family",systemImage:"video"){visits.open()}
                               Button("Use a visit file…", systemImage: "doc.badge.plus") { visits.selectProfile() }
                             }

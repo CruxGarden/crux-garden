@@ -9,6 +9,8 @@ Item {
     objectName: "conversations"
     required property var host
     required property var identity
+    readonly property var person: identity?.profile || {}
+    readonly property string homeName: person.homeName || qsTr("Home")
     required property var agent
     required property bool active
     required property string place
@@ -150,11 +152,228 @@ Item {
         readonly property var finishColors: dock.host.finishColors
         readonly property bool immediate: systemStill
     }
-    component Action: RouteButton { host: theme }
+    function moveFocus(item,forward,event) {
+        event.accepted=television && expanded && ["inbox","new","lock"].includes(mode)
+        if (!event.accepted) return
+        let next=item.nextItemInFocusChain(forward)
+        for (let i=0;next && next!==item && i<96;i++) {
+            let path=next
+            while (path && path!==panel) path=path.parent
+            if (path && next.visible && next.enabled && next.activeFocusOnTab) {
+                next.forceActiveFocus(Qt.TabFocusReason)
+                return
+            }
+            next=next.nextItemInFocusChain(forward)
+        }
+    }
+    component Action: RouteButton {
+        host:theme
+        Keys.onDownPressed:e=>dock.moveFocus(this,true,e)
+        Keys.onUpPressed:e=>dock.moveFocus(this,false,e)
+    }
     component Label: Text {
         font.family:outfitFamily; font.pixelSize:16
         color:dock.host.ink; textFormat:Text.PlainText
         elide:Text.ElideRight; verticalAlignment:Text.AlignVCenter
+    }
+    component Entry: C.TextField {
+        id:field
+        width:parent.width; height:40; font.pixelSize:16; font.family:outfitFamily
+        color:surface.ink; placeholderTextColor:surface.secondary
+        Accessible.name:placeholderText
+        Keys.onDownPressed:e=>dock.moveFocus(field,true,e)
+        Keys.onUpPressed:e=>dock.moveFocus(field,false,e)
+        background:ControlFrost {
+            id:surface; mood:dock.host.finishColors
+            bright:false; resting:true; keyboard:field.activeFocus
+        }
+    }
+    component Option: C.CheckBox {
+        width:parent.width
+        Keys.onSelectPressed:e=>{ if (!e.isAutoRepeat) click() }
+        Keys.onReturnPressed:e=>{ if (!e.isAutoRepeat) click() }
+        Keys.onDownPressed:e=>dock.moveFocus(this,true,e)
+        Keys.onUpPressed:e=>dock.moveFocus(this,false,e)
+        contentItem:Label { leftPadding:parent.indicator.width+parent.spacing; text:parent.text }
+    }
+    component ProfileSettings: C.ScrollView {
+        id:settings
+        objectName:"profileSettings"
+        clip:true; contentWidth:availableWidth
+        readonly property bool admin:dock.person.role==="admin"
+        function edit(field,event) {
+            event.accepted=television
+            if (event.accepted && !event.isAutoRepeat) {
+                pad.entry=field
+                keypad.open()
+            }
+        }
+        C.Popup {
+            id:keypad
+            objectName:"profileKeypad"
+            parent:C.Overlay.overlay
+            anchors.centerIn:parent
+            focus:true; modal:true; padding:10
+            onOpened:pad.focusAt(0)
+            onClosed:{
+                if (pad.entry) pad.entry.forceActiveFocus(Qt.TabFocusReason)
+                pad.entry=null
+            }
+            background:Rectangle { color:theme.finishColors.inset; radius:dock.host.sky.sheetRadius }
+            contentItem:Column {
+                spacing:8
+                Label {
+                    width:pad.width; height:32
+                    horizontalAlignment:Text.AlignHCenter
+                    text:!pad.entry?.length ? pad.entry?.placeholderText || "" :
+                         pad.letters ? pad.entry.text : "•".repeat(pad.entry.length)
+                }
+                ProfilePad {
+                    id:pad
+                    objectName:"profilePad"
+                    entry:null; host:theme; letters:entry===homeName
+                    onDone:accepted=>{
+                        const name=letters
+                        keypad.close()
+                        if (!accepted) return
+                        if (name) { if (save.enabled) save.click() }
+                        else settings.manage()
+                    }
+                }
+            }
+        }
+        property var others:[]
+        property string target:""
+        readonly property var selected:others.find(p=>p.id===target)
+        readonly property var roles:["member","child","admin"]
+        readonly property var roleLabels:[qsTr("Member"),qsTr("Child"),qsTr("Admin")]
+        property string role:""
+        function select(person) {
+            password.clear()
+            target=person?.id || ""
+            role=person?.role || ""
+            resetRights()
+        }
+        function resetRights() {
+            const current=selected?.role==="child" && role==="child"
+            shared.checked=current && selected.shared
+            chat.checked=current && selected.homeChat
+            ai.checked=current && selected.ai
+        }
+        function manage() {
+            if (!admin || password.length<6) return
+            const update={op:"manage",pin:password.text}
+            password.clear()
+            if (selected) {
+                update.target=target
+                update.role=role
+                if (role==="child") {
+                    update.shared=shared.checked
+                    update.homeChat=chat.checked
+                    update.ai=ai.checked
+                }
+            }
+            const result=dock.identity.transact(update)
+            dock.warning=result.error || ""
+            if (result.error) return
+            others=result.profiles.filter(p=>p.id!==dock.person.id)
+            if (!others.length) dock.warning=qsTr("No other profiles")
+            if (update.target) dock.warning=qsTr("Saved")
+            const index=Math.max(0,others.findIndex(p=>p.id===target))
+            people.currentIndex=index
+            select(others[index])
+        }
+        Column {
+            width:settings.availableWidth; spacing:8
+            Label {
+                text:settings.roleLabels[settings.roles.indexOf(dock.person.role)] || ""
+                color:dock.host.quietInk
+            }
+            RowLayout {
+                width:parent.width
+                Entry {
+                    id:homeName; objectName:"profileHomeName"
+                    Layout.fillWidth:true; maximumLength:40
+                    placeholderText:qsTr("Home name")
+                    text:dock.homeName
+                    Keys.onReturnPressed:e=>settings.edit(homeName,e)
+                    Keys.onSelectPressed:e=>settings.edit(homeName,e)
+                    onAccepted:if (save.enabled) save.click()
+                }
+                Action {
+                    id:save; objectName:"saveHomeName"
+                    text:qsTr("Save"); hint:qsTr("Save Home name")
+                    enabled:!!homeName.text.trim() && homeName.text.trim()!==dock.homeName
+                    onClicked:{
+                        const result=dock.identity.transact({op:"preferences",homeName:homeName.text.trim()})
+                        dock.warning=result.error || ""
+                        if (!result.error) homeName.text=result.profile.homeName
+                    }
+                }
+            }
+            Action {
+                visible:settings.admin && !television && !!fileSession?.backupAvailable
+                width:parent.width; text:qsTr("Account"); glyph:"account"; showLabel:true
+                onClicked:if (!fileSession.openAccount()) dock.warning=qsTr("Couldn’t open the browser.")
+            }
+            C.ComboBox {
+                id:people; objectName:"managePerson"; width:parent.width
+                model:settings.others; textRole:"name"
+                visible:!!settings.others.length; Accessible.name:qsTr("Profile")
+                onActivated:index=>settings.select(settings.others[index])
+                Keys.onDownPressed:e=>{ if (popup.visible) e.accepted=false; else dock.moveFocus(people,true,e) }
+                Keys.onUpPressed:e=>{ if (popup.visible) e.accepted=false; else dock.moveFocus(people,false,e) }
+                Keys.onReturnPressed:e=>{ if (popup.visible || !television) e.accepted=false; else popup.open() }
+            }
+            RowLayout {
+                width:parent.width; visible:!!settings.selected
+                Repeater {
+                    model:settings.roles
+                    delegate:Action {
+                        required property int index
+                        required property string modelData
+                        objectName:"manage-"+modelData
+                        text:settings.roleLabels[index]; Layout.fillWidth:true
+                        chosen:modelData===settings.role
+                        onClicked:if (!chosen) {
+                            password.clear()
+                            settings.role=modelData
+                            settings.resetRights()
+                        }
+                    }
+                }
+            }
+            Column {
+                visible:settings.role==="child"; width:parent.width
+                Option { id:shared; objectName:"grantShared"; text:qsTr("Shared folder and existing files") }
+                Option { id:chat; objectName:"grantHomeChat"; text:qsTr("Home chat and history") }
+                Option { id:ai; objectName:"grantAI"; text:qsTr("Allow AI") }
+            }
+            Label {
+                width:parent.width; visible:!!settings.selected && settings.selected.role!==settings.role
+                wrapMode:Text.Wrap
+                text:settings.role==="admin" ? qsTr("Can manage profiles and billing.") :
+                    settings.role==="member" ? qsTr("Allows Shared, Home history, AI and Visits.") :
+                    qsTr("Visits require approved contacts.")
+            }
+            Entry {
+                id:password; objectName:"managePIN"; visible:settings.admin
+                placeholderText:qsTr("Admin PIN")
+                maximumLength:12; echoMode:TextInput.Password; passwordMaskDelay:0
+                inputMethodHints:Qt.ImhDigitsOnly | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                validator:RegularExpressionValidator { regularExpression:/[0-9]{0,12}/ }
+                Keys.onReturnPressed:e=>settings.edit(password,e)
+                Keys.onSelectPressed:e=>settings.edit(password,e)
+                onAccepted:settings.manage()
+            }
+            Action {
+                objectName:"manageProfiles"
+                width:parent.width; visible:settings.admin
+                text:settings.selected ? qsTr("Save permissions") : qsTr("Manage profiles")
+                enabled:password.length>=6
+                onClicked:settings.manage()
+            }
+        }
     }
     function browse(id="",label="") {
         if (!active || sending) return
@@ -185,7 +404,7 @@ Item {
     onActiveChanged: if (!active && expanded) close()
     // Names are free text. Keep a person called Home distinct from broadcasts.
     function audienceName(recipient,name) {
-        if (recipient==="home") return qsTr("Everyone at Home")
+        if (recipient==="home") return qsTr("Everyone at %1").arg(homeName)
         if (Array.isArray(recipient)) return qsTr("Group · %1").arg(name)
         return name
     }
@@ -354,6 +573,13 @@ Item {
             }
         }
     }
+    // On TV, the controller's right shoulder opens the same dock as the rail.
+    Shortcut {
+        sequence:"PgDown"; autoRepeat:false
+        enabled:television && dock.active && !dock.expanded && !dock.visitVisible &&
+                !dock.modalTool && !!dock.host.headerEnabled && !dock.host.editingText
+        onActivated:dock.browse()
+    }
     Shortcut { sequence:"Ctrl+Shift+G"; enabled:dock.active && !dock.visitVisible; onActivated:dock.expanded ? dock.close() : dock.scope ? dock.browse() : dock.open() }
     RouteMotion { id:slide; kind:RouteMotion.Pane; presented:dock.expanded }
     RouteMotion { id:change; kind:RouteMotion.Page }
@@ -413,7 +639,8 @@ Item {
                     maximumLineCount:2; wrapMode:Text.Wrap
                 }
                 Action {
-                    visible:dock.mode==="inbox"; glyph:"add"; text:qsTr("New conversation")
+                    visible:dock.mode==="inbox"; glyph:"add"; text:qsTr("People")
+                    hint:qsTr("People · New conversation"); showLabel:dock.mode==="inbox" && panel.width>=380
                     onClicked:dock.go("new")
                 }
                 Action {
@@ -458,12 +685,15 @@ Item {
                     }
                     Action {
                         objectName:"homeConversation"
-                        visible:dock.mode==="inbox"; width:parent.width; text:qsTr("Home"); glyph:"home"; showLabel:true
+                        visible:dock.mode==="inbox" && !!dock.person.homeChat
+                        width:parent.width; text:dock.homeName; glyph:"home"; showLabel:true
+                        hint:dock.audienceName("home",text)
                         onClicked:dock.start("home",text)
                     }
                     Action {
-                        visible:dock.mode==="inbox" && !dock.modalTool && dock.host.canVisit
-                        width:parent.width; text:qsTr("Visit"); glyph:"visit"; showLabel:true
+                        objectName:"profileConnections"
+                        visible:(dock.mode==="inbox" || dock.mode==="new") && !dock.modalTool && dock.host.canVisit
+                        width:parent.width; text:qsTr("Connections"); glyph:"visit"; showLabel:true
                         onClicked:{ dock.close(); dock.host.openFamily() }
                     }
                     Repeater {
@@ -494,16 +724,25 @@ Item {
             RowLayout {
                 visible:dock.mode==="inbox" && !dock.modalTool && !dock.scope
                 Action {
-                    Layout.fillWidth:true; text:dock.identity?.name || ""; glyph:"account"; showLabel:true
-                    hint:qsTr("Switch profile"); onClicked:dock.go("lock",null,text)
+                    objectName:"profileAction"
+                    Layout.fillWidth:true; Layout.minimumWidth:0; glyph:"account"; showLabel:true
+                    text:[dock.identity?.name,dock.homeName].filter(Boolean).join(" · ")
+                    hint:qsTr("%1 · Profile settings").arg(text)
+                    onClicked:dock.go("lock",null,dock.identity.name)
                 }
                 Action {
-                    objectName:"sharedAction"
+                    objectName:"sharedAction"; visible:!!dock.person.shared
                     Layout.fillWidth:true; text:qsTr("Shared"); glyph:"folder"; showLabel:true
                     onClicked:{ dock.close(); dock.showShared() }
                 }
             }
-            Item { visible:dock.mode==="lock"; Layout.fillHeight:true }
+            // Destroy the PIN, access list and pending edits on Back, close or lock.
+            Loader {
+                Layout.fillWidth:true; Layout.fillHeight:true
+                visible:dock.mode==="lock"
+                active:visible && dock.expanded && dock.active
+                sourceComponent:Component { ProfileSettings {} }
+            }
             Action {
                 visible:dock.mode==="lock"; Layout.fillWidth:true
                 enabled:dock.canLock

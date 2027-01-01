@@ -9,12 +9,13 @@ export function skyHour(mode: Lighting, localHour: number) {
   return choices.find(([label]) => label === mode)?.[1] ?? localHour;
 }
 
-export function LightingPicker({ mode, onChange }: {
+export function LightingPicker({ mode, onChange, disabled }: {
   mode: Lighting;
+  disabled?: boolean;
   onChange: (mode: Lighting) => void;
 }) {
   return (
-    <select aria-label="Lighting" value={mode} onChange={event => {
+    <select disabled={disabled} aria-label="Lighting" value={mode} onChange={event => {
       const choice = choices[event.currentTarget.selectedIndex];
       if (choice) onChange(choice[0]);
     }}>

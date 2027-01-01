@@ -21,12 +21,14 @@ import org.json.JSONObject
 private fun PhoneContact.summary() = JSONObject().put("id", id).put("label", label).put("ringing", ringing)
         .put("suggestion", if (hosted) "wait" else "call")
 
-internal class VisitContacts(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFIX, 0)
+internal class VisitContacts(context: Context, scope: String? = null) {
+    private val namespace = scope?.let { "$PREFIX.$it" } ?: PREFIX
+    private val prefs = context.applicationContext.getSharedPreferences(namespace, 0)
+    val archive = scope?.let { java.io.File(context.noBackupFilesDir, "paired-$it") } ?: context.noBackupFilesDir
     private val store by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
     private val key by lazy {
-        (store.getKey(PREFIX, null) as? SecretKey) ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder(PREFIX, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        (store.getKey(namespace, null) as? SecretKey) ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(namespace, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
@@ -39,7 +41,7 @@ internal class VisitContacts(context: Context) {
 
     fun identity(id: String, fresh: Boolean): VisitWire.Identity = synchronized(lock) {
         require(idFormat.matches(id))
-        val alias = "$PREFIX.$id"
+        val alias = "$namespace.$id"
         if (fresh) {
             check(!store.containsAlias(alias))
             KeyPairGenerator.getInstance("EC", "AndroidKeyStore").apply {
@@ -53,7 +55,7 @@ internal class VisitContacts(context: Context) {
     }
 
     fun discard(id: String) = synchronized(lock) {
-        if (idFormat.matches(id) && all().none { it.id == id }) store.deleteEntry("$PREFIX.$id")
+        if (idFormat.matches(id) && all().none { it.id == id }) store.deleteEntry("$namespace.$id")
     }
 
     fun all(): List<PhoneContact> = synchronized(lock) {

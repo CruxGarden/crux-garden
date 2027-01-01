@@ -7,8 +7,11 @@ type Snapshot = { id: string; createdAt: string };
 type Size = { bytes: number; files: number };
 type BackupState = {
   plans?: Plans;
+  invoices?: {id:string; created:string; amount:number; currency:string; status:string}[];
   revision: string;
   email?: string;
+  planAccess?: boolean;
+  usingPlan?: boolean;
   drive: boolean;
   restoreFolder?: string;
   folder?: string;
@@ -224,6 +227,8 @@ type Plans = {
   trialDays?: number;
   tax?: 'inclusive' | 'exclusive';
   manage: boolean;
+  change?: boolean;
+  cancel?: boolean;
   pending: boolean;
   attention: boolean;
 };
@@ -258,9 +263,15 @@ function PlansPanel({
             </p>
           )}
           {plans.manage && (
-            <button onClick={() => void run('portal', { confirm: true })}>
-              Manage billing
-            </button>
+            <>
+              <p>Review and confirm changes in Stripe.</p>
+              <div className="actions">
+                <button onClick={() => void run('portal', { confirm:true })}>Manage billing</button>
+                {plans.change && <button onClick={() => void run('portal', { confirm:true, flow:'update' })}>Upgrade or change plan</button>}
+                <button onClick={() => void run('portal', { confirm:true, flow:'payment' })}>Payment methods</button>
+                {plans.change && plans.cancel && <button onClick={() => void run('portal', { confirm:true, flow:'cancel' })}>Cancel subscription</button>}
+              </div>
+            </>
           )}
           {plans.pending && (
             <>
@@ -377,8 +388,7 @@ function PlansPanel({
         </>
       )}
       <p>
-        Billing opens in a separate tab. When you return, check for changes
-        here.
+        Billing opens in a separate tab. Check for changes if your plan hasn’t updated.
       </p>
       <button
         onClick={() => {
@@ -392,7 +402,7 @@ function PlansPanel({
   );
 }
 
-export function Account({ token, visit }: { token: string; visit: boolean }) {
+export function Account({ token, visit, cloud }: { token: string; visit: boolean; cloud:boolean }) {
   const [open, setOpen] = useState(visit);
   return (
     <>
@@ -401,18 +411,19 @@ export function Account({ token, visit }: { token: string; visit: boolean }) {
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
-        <ToolIcon name="account" label="Account" />
+        <ToolIcon name="account" label={cloud ? 'Account' : 'Backups'} />
       </button>
-      {open && <AccountPanel token={token} close={() => setOpen(false)} />}
+      {open && <AccountPanel key={String(cloud)} cloud={cloud} token={token} close={() => setOpen(false)} />}
     </>
   );
 }
-function AccountPanel({ token, close }: { token: string; close: () => void }) {
+function AccountPanel({ token, cloud, close }: { token: string; cloud:boolean; close: () => void }) {
+  const billing = useRef(false);
   const panel = useRef<HTMLDialogElement>(null);
   const pending = useRef(false);
   const [waiting, wait] = useState(false);
   const [state, update] = useState<BackupState>();
-  const [tab, view] = useState<'Backups' | 'Sign in' | 'Usage' | 'Plans'>(
+  const [tab, view] = useState<'Backups' | 'Sign in' | 'Usage' | 'Plans' | 'Invoices'>(
     'Backups',
   );
   const [destination, choose] = useState<Destination>('drive');
@@ -439,6 +450,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
     function clearFailedUsage() {
       if (tab === 'Plans')
         update((previous) => previous && { ...previous, plans: undefined });
+      if (tab === 'Invoices') update(previous => previous && {...previous, invoices: undefined});
       if (op === 'usage')
         update((previous) => previous && { ...previous, usage: undefined });
     }
@@ -477,6 +489,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
           throw new Error();
         popup.location.replace(destination.href);
         opened = true;
+        billing.current = true;
       }
       // The short-lived Stripe URL never enters application state or history here.
       delete body.billingUrl;
@@ -487,17 +500,19 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
       if (op === 'login') {
         to('');
         view('Backups');
-        choose('cloud');
+        choose(cloud ? 'cloud' : 'drive');
         recover(false);
       }
       if (op === 'logout') {
+        billing.current = false;
         view('Backups');
         choose('drive');
         recover(false);
       }
-      if (op === 'status' && !state && !next.drive && next.email)
+      if (cloud && op === 'status' && !state && !next.drive && next.email)
         choose('cloud');
       if (op === 'usage') view('Usage');
+      if (op === 'invoices') view('Invoices');
       if (op === 'list') recover(true);
       if (op === 'backup' || op === 'restore') recover(false);
     } catch {
@@ -519,6 +534,21 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
     const timer = setTimeout(() => void run('status'), 900);
     return () => clearTimeout(timer);
   }, [state, waiting, refresh]);
+  useEffect(() => {
+    // Only refresh the already open Plans tab after a user-initiated trip
+    // to billing. A manual sync remains available for a delayed webhook.
+    function returned() {
+      if (!billing.current || document.hidden || pending.current || !panel.current?.open) return;
+      billing.current = false;
+      if (cloud && tab === 'Plans' && state?.email) void run('plans');
+    }
+    window.addEventListener('focus',returned);
+    document.addEventListener('visibilitychange',returned);
+    return () => {
+      window.removeEventListener('focus',returned);
+      document.removeEventListener('visibilitychange',returned);
+    };
+  },[tab,state,cloud]);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -561,16 +591,16 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
     <dialog
       className="connections household account"
       ref={panel}
-      aria-label="Account and backups"
+      aria-label={cloud ? 'Account and backups' : 'Backups'}
       onClose={close}
     >
       <div className="actions">
-        <h2>Account</h2>
+        <h2>{cloud ? 'Account' : 'Backups'}</h2>
         <button onClick={() => panel.current?.close()}>Close</button>
       </div>
       {state && (
         <>
-          {state.email && <p>{state.email}</p>}
+          {cloud && state.email && <p>{state.email}</p>}
           {state.busy ? (
             <section>
               <p role="status">
@@ -597,7 +627,14 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                 >
                   Backups
                 </button>
-                {state.email ? (
+                {!cloud ? state.planAccess && (
+                  state.usingPlan ?
+                    <button onClick={() => void run('logout')}>Disconnect Home plan</button> :
+                    <button aria-pressed={tab === 'Sign in'} onClick={() => {
+                      view('Sign in');
+                      report('');
+                    }}>Use Home plan</button>
+                ) : state.email ? (
                   <>
                     <button
                       aria-pressed={tab === 'Usage'}
@@ -611,6 +648,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                     >
                       Plans
                     </button>
+                    <button aria-pressed={tab === 'Invoices'} onClick={() => void run('invoices')}>Invoices</button>
                     <button onClick={() => void run('logout')}>Sign out</button>
                   </>
                 ) : (
@@ -627,10 +665,8 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
               </div>
               {tab === 'Sign in' ? (
                 <form onSubmit={submit} key={sent}>
-                  <p>
-                    Sign in for backups and included AI.
-                    Signing in lasts until you quit Home.
-                  </p>
+                  {cloud ? <p>Sign in or create an account. One account covers this Home.</p> :
+                    <p>Ask the account holder to sign in for Included AI. Access ends when you switch profiles or quit.</p>}
                   {sent ? (
                     <>
                       <label>
@@ -654,7 +690,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                         <input
                           type="email"
                           name="email"
-                          autoComplete="email"
+                          autoComplete={cloud ? 'email' : 'off'}
                           maxLength={254}
                           required
                         />
@@ -665,6 +701,16 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                 </form>
               ) : tab === 'Plans' ? (
                 <PlansPanel plans={state.plans} run={run} />
+              ) : tab === 'Invoices' ? (
+                <section>
+                  <h3>Recent invoices</h3>
+                  {state.invoices?.length === 0 && <p>No invoices yet.</p>}
+                  {state.invoices?.map(invoice => <p key={invoice.id}>
+                    <time dateTime={invoice.created}>{new Date(invoice.created).toLocaleDateString()}</time>{' · '}
+                    {new Intl.NumberFormat(undefined, {style:'currency', currency:invoice.currency, currencyDisplay:'code'}).format(invoice.amount / 100)}
+                    {' · '}{invoice.status.replaceAll('_',' ')}
+                  </p>)}
+                </section>
               ) : tab === 'Usage' ? (
                 <>
                   <Usage usage={state.usage} ai={state.ai} />
@@ -697,7 +743,7 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                         <p>{new Date(result.finished).toLocaleString()}</p>
                       </section>
                     ))}
-                  {state.daily && state.next && (
+                  {state.daily && (cloud || state.daily === 'drive') && state.next && (
                     <section>
                       Next backup to {label(state.daily)} ·{' '}
                       {new Date(state.next).toLocaleString()}
@@ -723,12 +769,12 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                     >
                       Drive
                     </button>
-                    <button
+                    {cloud && <button
                       aria-pressed={destination === 'cloud'}
                       onClick={() => switchTo('cloud')}
                     >
                       Cloud
-                    </button>
+                    </button>}
                   </div>
                   {!available ? (
                     destination === 'drive' ? (

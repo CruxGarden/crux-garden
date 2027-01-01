@@ -17,7 +17,7 @@ function fixture(t) {
       op: "create",
       name,
       pin,
-      authorizer: p.list().last,
+      authorizer: p.list().admins[0]?.id,
       pinForCurrent: "312843",
     });
   return { root, open, p, sign, advance: (ms) => (now += ms) };
@@ -650,17 +650,185 @@ test("companion drops history if access or the selected model changes during a r
         return { text: "private" };
       };
       const request = companion({
-        chat: { companion: () => status, handle: async () => ({ topic: change() }) },
+        chat: {
+          companion: () => status,
+          handle: async () => ({ topic: change() }),
+        },
         owner: { conversations: { titles: change, read: change } },
         run: (fn) => fn(),
       });
       const input = { op };
       if (op !== "list") Object.assign(input, { topicId: "a", revision: "1" });
-      if (op === "send") Object.assign(input, { session: "first", text: "Hi", share: false });
+      if (op === "send")
+        Object.assign(input, { session: "first", text: "Hi", share: false });
       const result = await request(input, null, () => valid);
       assert.equal(result.unavailable, true, op + " " + reason);
       assert.ok(result.error);
       assert.doesNotMatch(JSON.stringify(result), /private/);
     }
   }
+});
+
+test("Only admins add profiles or change another role. Private names and Moods survive switches", (t) => {
+  const { p, sign } = fixture(t);
+  const admin = sign("Anna"),
+    member = sign("Ben", "452381");
+  const prefs = (u, values) =>
+    p.control({ op: "preferences", ticket: u.ticket, ...values });
+  assert.equal(admin.profile.role, "admin");
+  assert.equal(member.profile.role, "member");
+  assert.ok(prefs(admin, { homeName: "stale" }).error);
+  assert.ok(
+    p.control({
+      op: "create",
+      name: "Other",
+      authorizer: member.id,
+      pinForCurrent: "452381",
+      pin: "123456",
+      role: "admin",
+    }).error,
+  );
+  const mine = p.session(member.directory, member.ticket);
+  assert.ok(
+    mine.settings({
+      op: "manage",
+      pin: "452381",
+      target: admin.id,
+      role: "member",
+    }).error,
+  );
+  assert.equal(
+    prefs(member, {
+      homeName: "Will's House",
+      role: "admin",
+      mood: { light: "night" },
+    }).profile.role,
+    "member",
+  );
+  assert.deepEqual(prefs(member, { mood: { weather: "snow" } }).profile.mood, {
+    light: "night",
+    weather: "snow",
+  });
+  for (const change of [
+    { homeName: "  " },
+    { homeName: "\u202eSpoof" },
+    { mood: { ai: true } },
+    { mood: { light: "fake" } },
+  ])
+    assert.ok(prefs(member, change).error);
+  const a = p.control({ op: "unlock", id: admin.id, pin: "312843" });
+  assert.equal(a.profile.homeName, "Home");
+  assert.deepEqual(a.profile.mood, {});
+  assert.equal(
+    prefs(a, { homeName: "The Family Stepp", mood: { theme: "copper" } })
+      .profile.homeName,
+    "The Family Stepp",
+  );
+  const manage = (target, role, pin = "312843") =>
+    p.control({ op: "manage", ticket: a.ticket, pin, target, role });
+  assert.ok(manage(member.id, "admin", "111111").error);
+  assert.ok(manage(a.id, "child").error);
+  assert.ok(manage(member.id, "unknown").error);
+  assert.equal(manage(member.id, "child").profiles[1].role, "child");
+  assert.ok(!JSON.stringify(manage()).includes("Will's House"));
+  const b = p.control({ op: "unlock", id: member.id, pin: "452381" });
+  assert.equal(b.profile.homeName, "Will's House");
+  assert.deepEqual(b.profile.mood, { light: "night", weather: "snow" });
+  assert.equal(b.profile.ai, false);
+  assert.equal(b.profile.external, false);
+  assert.equal(b.profile.shared, false);
+  assert.equal(b.profile.homeChat, false);
+  assert.equal(mine.active(), false);
+});
+
+test("Pre-role installations assign the original owner as admin even if another person was last", (t) => {
+  const { p, sign, root, open } = fixture(t);
+  const a = sign("Owner"),
+    b = sign("Member");
+  const db = new (require("node:sqlite").DatabaseSync)(
+    join(root, "Profiles-v1", "people.db"),
+  );
+  db.exec(
+    "DROP TABLE policy; DROP TABLE subscription; DROP TABLE approved_contact; PRAGMA user_version=1",
+  );
+  db.close();
+  const upgraded = open();
+  try {
+    assert.deepEqual(upgraded.list().admins, [{ id: a.id, name: "Owner" }]);
+    assert.equal(upgraded.list().last, b.id);
+    assert.equal(
+      upgraded.control({ op: "unlock", id: b.id, pin: "312843" }).profile.role,
+      "member",
+    );
+    assert.equal(p.list().people.length, 2);
+  } finally {
+    upgraded.close();
+  }
+});
+
+test("Home history, room titles and media respect child permission after revocation", (t) => {
+  const { p, sign } = fixture(t);
+  const a = sign("Admin"),
+    b = sign("Kid");
+  const unlock = (u) => {
+    const x = p.control({ op: "unlock", id: u.id, pin: "312843" });
+    return p.session(x.directory, x.ticket);
+  };
+  const parent = unlock(a);
+  const upload = randomUUID();
+  const data = Buffer.from([
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+  ]);
+  const photo = parent.chat({
+    op: "upload",
+    upload,
+    mime: "image/png",
+    bytes: data.length,
+    offset: 0,
+    data: data.toString("base64"),
+  });
+  assert.ok(!photo.error, JSON.stringify(photo));
+  const post = parent.chat(
+    {
+      op: "send",
+      to: "home",
+      text: "Private history",
+      attachment: upload,
+      requestId: randomUUID(),
+      scope: "s",
+    },
+    new Map([["s", "Title"]]),
+  );
+  const message = post.messages[0].id;
+  const change = (actor, enabled) =>
+    actor.settings({
+      op: "manage",
+      pin: "312843",
+      target: b.id,
+      role: "child",
+      homeChat: enabled,
+    });
+  assert.ok(change(parent, false).profiles);
+  const child = unlock(b);
+  assert.deepEqual(child.chat({ op: "list" }).threads, []);
+  assert.ok(child.chat({ op: "read", room: post.room, to: "home" }).error);
+  assert.ok(child.chat({ op: "download", message, offset: 0 }).error);
+  assert.ok(
+    child.chat({
+      op: "send",
+      to: "home",
+      requestId: randomUUID(),
+      text: "Hello",
+    }).error,
+  );
+  assert.equal(
+    child.chat({ op: "send", to: a.id, requestId: randomUUID(), text: "Hi" })
+      .messages.length,
+    1,
+  );
+  assert.ok(change(unlock(a), true).profiles);
+  assert.equal(
+    unlock(b).chat({ op: "download", message, offset: 0 }).data,
+    data.toString("base64"),
+  );
 });

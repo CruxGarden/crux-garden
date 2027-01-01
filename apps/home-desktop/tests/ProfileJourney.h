@@ -8,16 +8,28 @@
 
 // This probe runs against a new directory only. Drive the same picker and
 // service as a regular launch, including the private pipe and profile ticket.
-static bool exercisePicker(ProfileGate &profiles, const QTemporaryDir &scratch) {
-    if (!scratch.isValid() || !QDir(scratch.path()).isEmpty()) return false;
-    QTimer::singleShot(0,&profiles,[] {
+static bool chooseTestProfile(ProfileGate &profiles, const QTemporaryDir &scratch,
+                              const QString &name, int role=-1) {
+    QTimer::singleShot(0,&profiles,[name,role] {
         for (auto *window:QGuiApplication::topLevelWindows()) {
             auto *field=window->findChild<QObject *>("profileName");
             if (!field) continue;
             auto *pin=window->findChild<QObject *>("profilePin");
             auto *repeat=window->findChild<QObject *>("profileRepeat");
             if (pin && repeat) {
-                field->setProperty("text","River");
+                if (name.isEmpty()) {
+                    auto *picker=window->findChild<QObject *>("profilePicker");
+                    if (!picker) { window->close(); return; }
+                    picker->setProperty("currentIndex",0);
+                } else if (role>=0) {
+                    window->setProperty("creating",true);
+                    auto *choice=window->findChild<QObject *>("profileRole");
+                    auto *admin=window->findChild<QObject *>("profileCurrent");
+                    if (!choice || !admin) { window->close(); return; }
+                    admin->setProperty("text","265107");
+                    choice->setProperty("currentIndex",role);
+                }
+                field->setProperty("text",name);
                 pin->setProperty("text","265107");
                 repeat->setProperty("text",pin->property("text"));
                 QMetaObject::invokeMethod(window,"submit");
@@ -34,11 +46,48 @@ static bool exercisePicker(ProfileGate &profiles, const QTemporaryDir &scratch) 
         qWarning("Temporary profile creation failed");
         return false;
     }
+    return true;
+}
+static bool exercisePicker(ProfileGate &profiles, const QTemporaryDir &scratch) {
+    if (!scratch.isValid() || !QDir(scratch.path()).isEmpty()) return false;
+    {
+        ProfileGate first;
+        if (!chooseTestProfile(first,scratch,"River") || first.profile().value("role")!="admin") return false;
+        const QVariantMap mood{{"weather","snow"},{"light","dawn"}};
+        const auto reply=first.transact({{"op","preferences"},{"homeName","Brook"},{"mood",mood}});
+        if (reply.size()!=1 || !reply.contains("profile") || first.profile().value("mood").toMap()!=mood ||
+            !first.transact({{"op","list"}}).contains("error")) return false;
+    }
+    QString childId,childSuffix;
+    {
+        ProfileGate child;
+        if (!chooseTestProfile(child,scratch,"Robin",1)) return false;
+        const auto p=child.profile();
+        childSuffix=child.settingsSuffix();
+        childId=p.value("id").toString();
+        if (childSuffix.isEmpty() || childId.isEmpty() || p.value("role")!="child" ||
+            p.value("homeName")=="Brook" || !p.value("mood").toMap().isEmpty() ||
+            p.value("ai").toBool() || p.value("external").toBool() ||
+            p.value("homeChat").toBool() || p.value("shared").toBool() ||
+            !child.transact({{"op","manage"},{"pin","265107"}}).contains("error")) return false;
+    }
+    {
+        // The most recent profile is a child. Creation must use an admin.
+        ProfileGate member;
+        if (!chooseTestProfile(member,scratch,"Birch",0) || member.profile().value("role")!="member" ||
+            member.settingsSuffix().isEmpty() || member.settingsSuffix()==childSuffix) return false;
+    }
+    if (!chooseTestProfile(profiles,scratch,QString()) || profiles.profile().value("homeName")!="Brook" ||
+        profiles.profile().value("mood").toMap().value("weather")!="snow") return false;
+    const auto updated=profiles.transact({{"op","manage"},{"pin","265107"},{"target",childId},
+                                          {"role","child"},{"shared",true}});
+    if (updated.value("profiles").toList().size()!=3 || updated.size()!=1) return false;
     if (profiles.name()!="River" || !profiles.settingsSuffix().isEmpty() ||
         QDir::fromNativeSeparators(profiles.directory())!=scratch.filePath("Home-v1")) {
         qWarning("First profile did not retain its original Library and settings");
         return false;
     }
+    qInfo("Role creation, admin approval and independent profile preferences passed");
     return true;
 }
 
@@ -74,6 +123,13 @@ static int checkProfileJourney(QQuickWindow *window, QQmlContext *context) {
     if (!wait("welcomeReady && conversations.active && Number.isFinite(homeY) && Number.isFinite(homeScale) && Number.isFinite(side)")) return 151;
     if (!evaluate("conversations.open(); true") ||
         !wait("conversations.roster.me?.name==='River' && workspace.width<1050")) return 152;
+    auto *trail=window->findChild<QObject *>("gardenTrail");
+    auto *account=window->findChild<QObject *>("profileAction");
+    if (!trail || trail->property("currentTitle").toString()!="Brook" ||
+        !account || !account->property("text").toString().contains("Brook")) {
+        qWarning("The unlocked profile's Home label is missing");
+        return 171;
+    }
     // Cover the entire working area at rest, including non-TV aspect ratios.
     auto *stage=window->findChild<QQuickItem *>("homeStage");
     auto *work=window->findChild<QQuickItem *>("workspace");

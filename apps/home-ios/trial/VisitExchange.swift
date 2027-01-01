@@ -30,7 +30,11 @@ final class VisitExchange: ObservableObject {
   private var meeting: VisitMeeting?
   private var introduction: Task<Void, Never>?
   private let meetingPost: VisitMeeting.Post?
-  private var active = false
+  private var front = false
+  @Published private(set) var permitted = true
+  private var scope: String?
+  private(set) var archive = VisitArchive.shared
+  private var active: Bool { front && permitted }
   private var watchers: [String: NWListener] = [:]
   private var listener: NWListener?
   private var wire: NWConnection?
@@ -41,24 +45,41 @@ final class VisitExchange: ObservableObject {
   private var ownerPin: String?
   private var sendAnswer: ((String, @escaping Reply) throws -> Void)?
   private var polling = false
-  private let read: () throws -> [VisitContact]
-  private let write: ([VisitContact]) throws -> Void
+  private var read: () throws -> [VisitContact]
+  private var write: ([VisitContact]) throws -> Void
   private let route: (Bool, VisitAddress?) throws -> VisitAddress
 
   init(
-    read: @escaping () throws -> [VisitContact] = VisitContacts.read,
-    write: @escaping ([VisitContact]) throws -> Void = VisitContacts.write,
+    read: @escaping () throws -> [VisitContact] = { try VisitContacts.read() },
+    write: @escaping ([VisitContact]) throws -> Void = { try VisitContacts.write($0) },
+    permitted: Bool = true,
     meetingPost: VisitMeeting.Post? = nil,
     route: @escaping (Bool, VisitAddress?) throws -> VisitAddress = VisitAddress.local
   ) {
+    self.permitted = permitted
     self.read = read
     self.write = write
     self.route = route
     self.meetingPost = meetingPost
   }
 
+  // Stop listeners and invalidate any old WebView before switching stores.
+  func bind(scope: String?, permitted: Bool) {
+    guard scope != self.scope || permitted != self.permitted else { return }
+    self.permitted = false
+    close()
+    self.scope = scope
+    read = { try VisitContacts.read(scope: scope) }
+    write = { try VisitContacts.write($0, scope: scope) }
+    archive = scope.map {
+      VisitArchive(folder: URL.applicationSupportDirectory.appending(path: "paired-" + $0, directoryHint: .isDirectory))
+    } ?? .shared
+    self.permitted = permitted
+    monitor()
+  }
+
   func foreground(_ enabled: Bool) {
-    active = enabled
+    front = enabled
     if enabled { monitor() } else { close() }
   }
   func selectProfile() {

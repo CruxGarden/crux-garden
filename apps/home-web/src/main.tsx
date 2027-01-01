@@ -1,10 +1,11 @@
 import { changeRoute } from './routeMotion';
 import { GyroDrawer, type Mode } from './GyroDrawer';
 import { GyroButton, GyroControl, type Editor } from './GyroButton';
+import { ProfileButton, useProfile, presets } from './HomeProfile';
 import { Shared } from './Shared';
 import { ToolIcon } from './ToolIcon';
 import { NoteEditor, LinkName, type Link } from './NoteLinks';
-import { GardenVisit, Visit } from './GardenVisit';
+import { GardenVisit, Visit, type VisitLauncher } from './GardenVisit';
 import { PersonalVisit } from './AskAgents';
 import { OriginalPreview } from './OriginalPreview';
 import { useWeather } from './Weather';
@@ -321,7 +322,7 @@ function App() {
     setScope({id,title});
     talk('choose');
   }
-  const launchVisit = useRef<((action?: 'panel' | 'close') => void) | null>(null);
+  const launchVisit = useRef<VisitLauncher | null>(null);
   const [visitHost, setVisitHost] = useState<HTMLDivElement | null>(null);
   const [visiting, setVisiting] = useState(false);
   const launchHousehold = useRef<((area: 'agenda' | 'lights', ask?: boolean) => void) | null>(null);
@@ -332,7 +333,13 @@ function App() {
   const [uploading, setUploading] = useState(false);
   const pickerInput = useRef<HTMLInputElement>(null);
   const [reload, bump] = useState(0);
-  const [mode, setMode] = useState<Lighting>('Local time');
+  const [localMode, setMode] = useState<Lighting>('Local time');
+  const preferences = useProfile(key,watching);
+  const {profile} = preferences;
+  const mode = watching ? preferences.light ?? 'Local time' : localMode;
+  const ready = !watching || !!profile;
+  const sharedAllowed = ready && profile?.shared !== false;
+  const aiAllowed = ready && profile?.ai !== false;
   const [trail, setTrail] = useState<HTMLElement | null>(null);
   const [neighbors, setNeighbors] = useState<HTMLDivElement | null>(null);
   const [snapshot, setGarden] = useState<Garden>();
@@ -381,7 +388,10 @@ function App() {
   const [error, report] = useState('');
   const expired = error === expiredMessage;
 
-  const { weather, picker } = useWeather();
+  const { weather, picker } = useWeather(watching ? {
+    weather: preferences.weather, busy: preferences.busy || !ready,
+    save: name => void preferences.update({mood:{weather:name.toLowerCase()}}),
+  } : undefined);
   const [hour, tick] = useState(localHour);
   const light = useMemo(() => lightingAt(skyHour(mode, hour)), [mode, hour]);
   useEffect(() => {
@@ -688,16 +698,16 @@ function App() {
             : 'Open a writable folder in Files to import'}
         </div>
       )}
-      {snapshot && <>
-        <GyroDrawer key={key} token={key} mode={visiting?'visit':gyro}
+      {snapshot && ready && <>
+        <GyroDrawer profile={profile} key={key} token={key} mode={visiting?'visit':gyro}
           choose={mode => visiting ? launchVisit.current?.('close') : mode ? talk(mode) : globalChat()}
           visitSlot={setVisitHost}
           atItem={contextId && contextTitle ? () => scopedChat(contextId,contextTitle) : undefined}
           all={() => globalChat('choose')}
           scope={scope} title={scope ? undefined : contextTitle} editor={editor?.dialog}
           visit={editor || holdingDraft || saving ? undefined : id => followLink(id)}
-          connected={() => launchVisit.current?.('panel')} />
-        {shared && <Shared token={key} close={() => showShared(false)} />}
+          connected={contact => launchVisit.current?.('panel',contact)} />
+        {sharedAllowed && shared && <Shared token={key} close={() => showShared(false)} />}
       </>}
       <div className="workspace-bar">
         {folder && current && garden && (
@@ -722,16 +732,18 @@ function App() {
           </nav>
         )}
         <header>
+          {snapshot && watching && <ProfileButton token={key} {...preferences} />}
           <div ref={lightingControl} className="atmosphere">
             <div className="scene-picker">
               <ToolIcon name="lighting" label={mode} />
               <LightingPicker
-                mode={mode}
+                mode={mode} disabled={!ready || preferences.busy}
                 onChange={(next) => {
                   // Commit the clock and mode together so Plasma never starts
                   // a transition to the hour when the last preset was chosen.
                   if (next === 'Local time') tick(localHour());
-                  setMode(next);
+                  if (watching) void preferences.update({mood:{light:presets[next]}});
+                  else setMode(next);
                 }}
               />
             </div>
@@ -740,10 +752,10 @@ function App() {
               {picker}
             </div>
           </div>
-          {snapshot && (
-            <PersonalVisit.Provider value={watching}>
+          {snapshot && ready && (
+            <PersonalVisit.Provider value={watching && aiAllowed}>
             <GardenVisit
-              launcher={launchVisit} host={visitHost} dock={setVisiting}
+              profile={profile} launcher={launchVisit} host={visitHost} dock={setVisiting}
               token={key}
               initial={!!visitLink || returnToGroups}
               inviteId={visitLink?.[1]}
@@ -810,8 +822,8 @@ function App() {
             />
             </PersonalVisit.Provider>
           )}
-          {snapshot && <GyroButton />}
-          {snapshot && <Account token={key} visit={!!accountLink} />}
+          {snapshot && ready && <GyroButton />}
+          {snapshot && ready && <Account cloud={!profile || profile.role === 'admin'} token={key} visit={!!accountLink} />}
           {snapshot && <Household token={key} launcher={launchHousehold} />}
           {snapshot && (
             <Connections
@@ -822,6 +834,7 @@ function App() {
           )}
         </header>
       </div>
+      {preferences.error && <p className="notice" role="alert">{preferences.error}</p>}
       {dropStatus && (
         <p className="notice" role="status">
           {dropStatus}{' '}
@@ -881,7 +894,7 @@ function App() {
                         </button>
                       </>
                     )}
-                    {!atlas && folder.id === items[0]?.id &&
+                    {sharedAllowed && !atlas && folder.id === items[0]?.id &&
                       <button onClick={() => showShared(true)}>Shared</button>}
                     <Trash
                       token={key}
@@ -1001,7 +1014,7 @@ function App() {
                   contextItem={setAtlasItem}
                   conversationScope={scope?.id}
                   conversations={scopedChat}
-                  shared={() => showShared(true)}
+                  shared={sharedAllowed ? () => showShared(true) : undefined}
                   key={JSON.stringify([
                     current.id,
                     term,
@@ -1021,11 +1034,11 @@ function App() {
                   library={items[0]!.id}
                   browseMedia={browseMedia}
                   tools={{
-                    gyro: [
+                    gyro: aiAllowed ? [
                       { label: 'Talk to Gyro', open: () => globalChat('agent') },
                       { label: 'Ask about a timer', open: () => launchHousehold.current?.('agenda', true) },
                       { label: 'Ask about Smart Home', open: () => launchHousehold.current?.('lights', true) },
-                    ],
+                    ] : [],
                     calendar: [{ label: 'Open Calendar', open: () => launchHousehold.current?.('agenda') }],
                     smartHome: [{ label: 'Open Smart Home', open: () => launchHousehold.current?.('lights') }],
                     visit: [{ label: 'Visit family', open: () => launchVisit.current?.() }],
@@ -1293,7 +1306,8 @@ function App() {
 }
 function VisitPane() {
   const [ended, finish] = useState(false);
-  const [personal,enable] = useState(false);
+  const [personal,enable] = useState<boolean>();
+  const preferences = useProfile(visitLink?.[2] ?? '', personal === true && !ended);
   const sent=useRef(false);
   useEffect(()=>{bridge?.postMessage('ready')},[]);
   useEffect(()=>{
@@ -1302,13 +1316,14 @@ function VisitPane() {
     const controller=new AbortController();
     void fetch('/api/session', {
       method:'HEAD', cache:'no-store', redirect:'error',
-      headers:{Authorization:'Bearer '+owner}, signal:controller.signal,
+      headers:{Authorization:'Bearer '+owner},
+      signal:AbortSignal.any([controller.signal,AbortSignal.timeout(3500)]),
     }).then(response=>{
       if(response.status===204 && !controller.signal.aborted) {
         watchProfile(owner);
         enable(true);
-      }
-    }).catch(()=>{ /* Without an authenticated profile, keep agents unavailable. */ });
+      } else if (!controller.signal.aborted) enable(false);
+    }).catch(()=>{ if (!controller.signal.aborted) enable(false); });
     return ()=>controller.abort();
   },[ended]);
   function leave(action:'close'|'browser') {
@@ -1317,10 +1332,16 @@ function VisitPane() {
     finish(true);
     bridge?.postMessage(action);
   }
-  return <main className="visit-pane" style={surfaceStyle(lightingAt(localHour()), 'Clear')}>
+  const hour = skyHour(preferences.light ?? 'Local time', localHour());
+  return <main className="visit-pane" style={surfaceStyle(lightingAt(hour), preferences.weather ?? 'Clear')}>
     {visitLink && !ended ?
-      <PersonalVisit.Provider value={personal}>
-        <Visit token={visitLink[2]} inviteId={visitLink[1]} leave={()=>leave('close')}
+      !personal || !preferences.profile ?
+        <>
+          <p role="status">{personal === false ? 'Unlock your profile and reopen Visit.' : preferences.error || 'Opening Visit…'}</p>
+          <button onClick={()=>leave('close')}>Close</button>
+        </> :
+      <PersonalVisit.Provider value={preferences.profile.ai}>
+        <Visit profile={preferences.profile} token={visitLink[2]} inviteId={visitLink[1]} leave={()=>leave('close')}
           browser={bridge?()=>leave('browser'):undefined}/>
       </PersonalVisit.Provider> :
       <p role="status">Open Visit from Home.</p>}

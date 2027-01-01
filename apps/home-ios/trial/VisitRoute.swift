@@ -164,14 +164,14 @@ struct VisitContact: Codable {
 // Independent of the paired Home access token. No key, address or private
 // phone contact list is sent to Home or supplied by the WebView.
 enum VisitContacts {
-  static private var query: [String: Any] {
+  static private func query(_ scope: String?) -> [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "garden.crux.home", kSecAttrAccount as String: "direct-visits",
+      kSecAttrService as String: "garden.crux.home", kSecAttrAccount as String: scope.map { "direct-visits." + $0 } ?? "direct-visits",
     ]
   }
-  static func read() throws -> [VisitContact] {
-    var request = query
+  static func read(scope: String? = nil) throws -> [VisitContact] {
+    var request = query(scope)
     request[kSecReturnData as String] = true
     var value: CFTypeRef?
     let status = SecItemCopyMatching(request as CFDictionary, &value)
@@ -182,7 +182,8 @@ enum VisitContacts {
     else { throw VisitFailure.denied }
     return list
   }
-  static func write(_ contacts: [VisitContact]) throws {
+  static func write(_ contacts: [VisitContact], scope: String? = nil) throws {
+    let query = query(scope)
     guard contacts.count <= 16, Set(contacts.map(\.pin)).count == contacts.count else {
       throw VisitFailure.invalid
     }

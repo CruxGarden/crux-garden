@@ -151,7 +151,13 @@ async function waitForContacts(people, disconnected) {
   return [200, { ...first.result, id: first.item.id }];
 }
 
-function visitContacts(directory, profile, meeting, displays) {
+function visitContacts(
+  directory,
+  profile,
+  meeting,
+  displays,
+  supervised = false,
+) {
   const reviews = visitReviews({ idOk, validProof, signProof, checkProof });
   // Unanswered offers expire in memory. Restart discards them too.
   const pending = new Map();
@@ -163,7 +169,18 @@ function visitContacts(directory, profile, meeting, displays) {
   }
   return function command(input, disconnected) {
     const { op, id } = input;
-    if (['tvLink', 'tvGroupVisit', 'tvRequest', 'tvGroupRequest', 'tvControl', 'tvGroup', 'tvPlayback', 'tvGroupPlayback'].includes(op))
+    if (
+      [
+        'tvLink',
+        'tvGroupVisit',
+        'tvRequest',
+        'tvGroupRequest',
+        'tvControl',
+        'tvGroup',
+        'tvPlayback',
+        'tvGroupPlayback',
+      ].includes(op)
+    )
       return displays?.screen ? displays.screen(input) : [403];
     if ((op === 'display' || op === 'tvVisit') && displays)
       return displays.owner(input);
@@ -214,7 +231,9 @@ function visitContacts(directory, profile, meeting, displays) {
     const review = reviews.command(input, groups, read);
     if (review) return review;
     if (!exists && op !== 'offer')
-      return op === 'list' ? [200, { items: [], ...(displays?.native && { nativeDisplay: true }) }] : [404];
+      return op === 'list'
+        ? [200, { items: [], ...(displays?.native && { nativeDisplay: true }) }]
+        : [404];
     function connection(key) {
       if (meeting) return; // A launcher-managed Home uses its fixed server.
       if (configured.has(key)) return configured.get(key);
@@ -247,6 +266,11 @@ function visitContacts(directory, profile, meeting, displays) {
         items.push({
           id: key,
           name: item.name,
+          // The local label is chosen by the child. Let the approving adult
+          // compare the actual remote public card over a trusted channel.
+          ...(supervised && {
+            peerCard: publicKey(item.peer).export({ format: 'jwk' }).x,
+          }),
           ...(relay && {
             relay: {
               setup: relay.setup,

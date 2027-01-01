@@ -40,7 +40,7 @@ function matches(bytes, mime) {
       return false;
   }
 }
-function mediaSession(db, person, uuid) {
+function mediaSession(db, person, uuid, homeChat) {
   const pending = new Map();
   const validId = (id) => typeof id === "string" && uuid.test(id);
   function discard(id) {
@@ -144,10 +144,10 @@ function mediaSession(db, person, uuid) {
       .prepare(
         `SELECT a.part FROM attachment_part a
       JOIN message m ON a.message=m.id LEFT JOIN room r ON m.thread='@'||r.id
-      WHERE a.message=? AND a.offset=? AND (coalesce(r.audience,m.thread)='home'
+      WHERE a.message=? AND a.offset=? AND ((?=1 AND coalesce(r.audience,m.thread)='home')
         OR instr('/'||coalesce(r.audience,m.thread)||'/','/'||?||'/')>0)`,
       )
-      .get(message, offset, person);
+      .get(message, offset, Number(homeChat), person);
     if (!row?.part?.length) return invalid;
     return {
       offset: offset + row.part.length,

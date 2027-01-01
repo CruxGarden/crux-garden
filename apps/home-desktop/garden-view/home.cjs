@@ -372,6 +372,18 @@ async function startHome(
   if (person && (!unlocked() || (expectedProfile && person.expected && expectedProfile !== person.expected)))
     throw Error('Unlock your profile.');
   expectedProfile ??= person?.expected;
+  const rights = person?.profile();
+  const supervised = rights?.role === 'child';
+  if (rights && !rights.ai) {
+    access = () => 'off';
+    localInference = managedLocal = personalOpenAI = undefined;
+  }
+  // A paired device learns its own display preferences, never other names
+  // or an administrator list without the separate Conversations grant.
+  function pairedSettings() {
+    const {id,role,homeName,mood,ai,external,shared,homeChat} = person.profile();
+    return {id,role,homeName,mood,ai,external,shared,homeChat};
+  }
   const tv = tvHome === undefined || person?.original === false
     ? undefined
     : require('./tv-profile.cjs').tvProfile(tvHome, directory, expectedProfile);
@@ -411,39 +423,41 @@ async function startHome(
   // Backups work independently of the AI policy. Only an explicitly
   // cloud-enabled personal desktop can hand the session to Gyro.
   const personal = !demo && !device && owner.profile;
-  const projects = personal && !tv
+  const projects = !supervised && personal && !tv
     ? require('./builder-visit.cjs').projectVisits(owner, changed) : null;
-  const jam = personal && !tv ? require('./builder-jam.cjs').createJam() : null;
-  const forwarder = personal && !tv
+  const jam = !supervised && personal && !tv ? require('./builder-jam.cjs').createJam() : null;
+  const forwarder = !supervised && personal && !tv
     ? require('../../../tools/home-runtime/visit-forwarder.cjs').createForwarder(forwarderBinary)
     : undefined;
-  const roomService = personal && !tv
+  const roomService = !supervised && personal && !tv
     ? require('../../../tools/home-runtime/visit-service.cjs').createService(serviceFile ?? (secondServiceFile !== undefined ? null : undefined))
     : undefined;
   // A managed setup must explicitly opt in to both addresses.
-  const secondService = personal && !tv
+  const secondService = !supervised && personal && !tv
     ? require('../../../tools/home-runtime/visit-service.cjs').createService(
         secondServiceFile ?? (serviceFile !== undefined ? null : undefined))
     : undefined;
-  const displays = personal && !tv && require('./visit-display.cjs').visitDisplays(offerDisplay, loopbackPairing);
+  const displays = !supervised && personal && !tv && require('./visit-display.cjs').visitDisplays(offerDisplay, loopbackPairing);
   // Only the installed TV's private child pipe can operate a shared remote.
   // It never creates personal contacts, a viewer URL or a LAN listener.
-  const remote = !demo && tv && device && offerDisplay && offerLink
+  const remote = !demo && !supervised && (tv || (tvHome && person?.original === false)) && device && offerDisplay && offerLink
     ? require('./visit-lan.cjs').television(offerLink, offerDisplay, loopbackPairing)
     : undefined;
   const gardens = remote && offerGardens
-    ? require('./tv-gardens.cjs').tvGardens(tvHome, owner.profile, offerGardens)
+    ? require('./tv-gardens.cjs').tvGardens(tv ? tvHome : directory, owner.profile, offerGardens)
     : undefined;
   const contacts = personal && !tv && require('./visit-contacts.cjs').visitContacts(
-    directory, owner.profile, require('./visit-meeting.cjs').familyMeeting(meetingFile), displays,
+    directory, owner.profile, require('./visit-meeting.cjs').familyMeeting(meetingFile), displays, supervised,
   );
   if (displays) {
     assets.set('/visit-display', [readFileSync(join(runtime, 'web', 'display.html')), 'text/html; charset=utf-8']);
     assets.set('/display.js', [readFileSync(join(runtime, 'web', 'display.js')), 'text/javascript']);
   }
-  if (personal) account ??= require('./home-account.cjs').homeAccount();
+  if (personal) account ??= require('./home-account.cjs').homeAccount(undefined, Date.now, person?.bindAccount);
   const vault = personal && require('./home-protection.cjs').protection({
     account, directory, runtime, ai: !!personalOpenAI,
+    member: !!rights && rights.role !== 'admin',
+    linked: person?.linked,
   });
   const chat = require('./gyro-chat.cjs').chatSession(
     owner.conversations,
@@ -604,11 +618,21 @@ async function startHome(
     const valid = () => !!person?.active() && (!allowed || allowed());
     const unavailable = {error:'Unlock your profile.'};
     if (!valid() || !value || Array.isArray(value)) return unavailable;
+    if (area === 'scopedGyro' && !rights.ai) return {error:'AI is off.'};
     if (area === 'scopedGyro' && !allowed && ['list','topic','send'].includes(value.op))
       return companion(value, undefined, valid);
     if (area === 'people') {
+      if (['preferences','profile','manage','addProfile','approveContact'].includes(value.op)) {
+        if (value.op==='approveContact') {
+          if (source?.id !== 'browser' || !supervised || !contacts) return unavailable;
+          const [status, result] = await contacts({op:'list'});
+          if (status!==200 || !result.items.some(item=>item.id===value.contact) || !valid())
+            return {error:'Choose a saved person.'};
+        }
+        return person.settings(value);
+      }
       if (value.op==='agents' || value.op==='ask') {
-        const access=()=>valid() && (!gyroAllowed || gyroAllowed());
+        const access=()=>rights.ai && valid() && (!gyroAllowed || gyroAllowed());
         if (value.op==='agents') return {agents:access() ? chat.agents() : []};
         return person.ask(value,chat,access);
       }
@@ -627,7 +651,7 @@ async function startHome(
         return {error:'Choose a location in Atlas.'};
       }
     }
-    if (area !== 'shared') return unavailable;
+    if (area !== 'shared' || !rights.shared) return unavailable;
     shared ??= require('./shared-folder.cjs').openSharedFolder({runtime,directory:person.shared});
     try {
       const folder = await shared;
@@ -700,6 +724,10 @@ async function startHome(
     )
       return send(403);
     if (!unlocked()) return send(403);
+    if ((gyroRequest && rights && !rights.ai) || (localArea==='shared' && rights && !rights.shared)) return send(403);
+    if (supervised && (path.startsWith('/visit-control/') ||
+        ['/api/visit-service','/api/visit-forwarder','/api/visit-file'].includes(path) ||
+        req.headers['x-garden-visit'] !== undefined)) return send(403);
     if (localArea) {
       if (!person || !personal || tv || (phone ? !allowed?.() : req.headers.origin !== origin)) return send(403);
       if (req.method !== 'POST' || req.url !== path) return send(400);
@@ -982,6 +1010,7 @@ async function startHome(
         if (!result || (phone && !phone.allowed())) return send(403);
         if (result.unavailable || (place && !result.place)) return send(404);
         const data = compact ? compactAtlas(result, !!phone) : result;
+        if (person && phone) data.profileSettings = pairedSettings();
         if (data.place && (webBuilder || (personal && !tv && phone && compact &&
             phone.builderAllowed() && (data.focus === data.place.library ||
               data.detail.role === 'builder' || data.place.app))))
@@ -1004,7 +1033,7 @@ async function startHome(
       if (req.url !== path) return send(400);
     }
     const keepProject = path === '/api/builder-project';
-    if ((jamming || keepProject) && (!personal || tv || req.headers.origin !== origin)) return send(403);
+    if ((jamming || keepProject) && (supervised || !personal || tv || req.headers.origin !== origin)) return send(403);
     const visits = path === '/api/visits';
     const visitFile = path === '/api/visit-file';
     const visitContact = path === '/api/visit-contacts';
@@ -1040,7 +1069,9 @@ async function startHome(
         if (!valid() || (phone && localArea === 'shared' && !phone.edit && !['list','open'].includes(input.op)))
           return send(403);
         const visitRequest=localArea==='people' && input.op==='askVisit';
-        if (visitRequest && (phone || !personal)) return send(403);
+        if (phone && (['manage','approveContact','addProfile'].includes(input.op) ||
+            (input.op==='preferences' && !phone.edit))) return send(403);
+        if (visitRequest && (phone || !personal || supervised)) return send(403);
         const result = visitRequest ? await person.askVisit(input,chat,valid)
           : await localPeople(localArea, input, valid, phone?.gyroAllowed,
             phone ? {id:phone.grant,valid:phone.peopleAllowed} : {id:'browser',valid:()=>true});
@@ -1214,7 +1245,16 @@ async function startHome(
         const disconnected = new AbortController();
         res.once('close', () => disconnected.abort());
         if (res.destroyed) return;
+        // A new public card may be exchanged offline. Only a local admin
+        // can authorize it to authenticate a live one-to-one connection.
+        if (supervised && !['list','offer','cancel','save','forget'].includes(input.op) &&
+            (!['seal','open','prove','check','exchange','ring'].includes(input.op) ||
+             !person.approved(input.id))) return send(403);
         const [status, result] = await contacts(input, disconnected.signal);
+        if (!unlocked()) return send(403);
+        if (supervised && status===200 && input.op==='list') {
+          result.items = result.items.map(item=>({...item, approved:person.approved(item.id)}));
+        }
         if (res.destroyed) return;
         return send(status, JSON.stringify(result), 'application/json');
       }
@@ -1233,6 +1273,12 @@ async function startHome(
       }
       if (path === '/api/account') {
         if (phone || !vault) return send(403);
+        if (rights && rights.role!=='admin') {
+          const planSession = !!personalOpenAI && person.linked() &&
+            ['code','login','logout'].includes(input?.op);
+          if (!planSession && (!['status','list','backup','restore','syncNow','stopDaily','cancel'].includes(input?.op)
+              || input.destination==='cloud')) return send(403);
+        }
         if (req.method !== 'POST') return send(405);
         try {
           const data = await vault.command(input);
@@ -1303,6 +1349,7 @@ async function startHome(
         phone && input ? () => grants.run(apply) : apply,
       );
       if (phone && !phone.allowed()) return send(403);
+      if (person && phone && status === 200 && data?.items) data.profileSettings = pairedSettings();
       if (phone && status === 200 && data?.items) data.supportsFavorites = true;
       if (phone?.importsAllowed() && status === 200 && data?.items) data.canImport = true;
       send(status, JSON.stringify(data), 'application/json');

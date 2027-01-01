@@ -10,6 +10,9 @@ private struct Link: Codable {
   let edit: Bool
   let manage: Bool?
   let profileName: String?
+  var visitScope: String {
+    SHA256.hash(data: Data(("visits:" + token).utf8)).map { String(format: "%02x", $0) }.joined()
+  }
 
   init(_ code: String) throws {
     let fields = code.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: ":")
@@ -283,6 +286,7 @@ private struct NoteChoices: Decodable {
 }
 
 private struct Shelf: Decodable {
+  let profileSettings: PhoneProfile?
   struct Page: Decodable {
     let start, total, limit: Int
     let ids: [String]
@@ -589,8 +593,14 @@ extension Link {
 struct LinkedHome: View {
   @EnvironmentObject private var visits: VisitExchange
   @Environment(\.accessibilityReduceMotion) private var reduced
-  @AppStorage("home.light") private var mood = "night"
-  @AppStorage("home.weather") private var weather = GardenWeather.clear
+  @AppStorage("home.light") private var storedMood = "night"
+  @AppStorage("home.weather") private var storedWeather = GardenWeather.clear
+  @Binding var profile: PhoneProfile?
+  private var mood: String { profile.map { $0.mood.light ?? "night" } ?? storedMood }
+  private var weather: GardenWeather {
+    guard let profile else { return storedWeather }
+    return GardenWeather.allCases.first { $0.rawValue.lowercased() == profile.mood.weather } ?? .clear
+  }
   @State private var localHour = LightingStyle.clockHour()
   private var style: LightingStyle { LightingStyle.resolve(mood, weather, localHour: localHour) }
   private var well: Color { style.color(\.field) }
@@ -621,6 +631,7 @@ struct LinkedHome: View {
   }
 
   static var paired: Bool { Link.load() != nil }
+  static var initialProfile: PhoneProfile? { Link.load()?.profileName == nil ? nil : .pending }
   var startChat: ChatChoice?
   let close: () -> Void
   @State private var link = Link.load()
@@ -721,6 +732,10 @@ struct LinkedHome: View {
         if link != nil && (error is URLError || error as? LinkError == .access) {
           let rejected = error as? LinkError == .access
           if rejected {
+            household = nil
+            renamingHome = false
+            homeName = ""
+            if profile != nil { profile = .pending }
             playbackPositions.clear()
             due.enabled = false
             history = HomeHistory()
@@ -742,6 +757,7 @@ struct LinkedHome: View {
           lookup = ""
           playerChat = false
           playing = false
+          visits.bind(scope: nil, permitted: false)
           interruption = rejected ? .revoked : .offline
           destination = nil
           bin = nil
@@ -808,6 +824,7 @@ struct LinkedHome: View {
     if restoring == nil || !samePlace || data?.revision != next.revision || next.place?.app == nil {
       playing = false
     }
+    applyProfile(next.profileSettings, home: home)
     data = next
     graphStart =
       next.focus == id && (next.shelf?.start ?? 0) == start && group < next.results.count
@@ -1124,20 +1141,74 @@ struct LinkedHome: View {
     }
   }
 
+  @State private var renamingHome = false
+  @State private var homeName = ""
+  @State private var policyTicket = 0
+
+  private func applyProfile(_ settings: PhoneProfile?, home: Link) {
+    guard home.token == link?.token else { return }
+    policyTicket += 1
+    profile = settings ?? (home.profileName == nil ? nil : .pending)
+    let permitted = settings?.visits ?? (home.profileName == nil)
+    visits.bind(scope: home.visitScope, permitted: permitted && phase != .background)
+  }
+
+  private func checkVisits() {
+    guard let home = link, let profile, !profile.id.isEmpty, interruption == nil else { return }
+    policyTicket += 1
+    let ticket = policyTicket
+    Task { @MainActor in
+      do {
+        let shelf: Shelf = try await home.call("/api/shelf?view=files")
+        guard policyTicket == ticket, home.token == link?.token, phase == .active, interruption == nil else { return }
+        guard let current = shelf.profileSettings, current.id == profile.id else { throw LinkError.access }
+        applyProfile(current, home: home)
+      } catch {
+        guard policyTicket == ticket, home.token == link?.token, phase == .active, interruption == nil else { return }
+        visits.bind(scope: nil, permitted: false)
+        // A temporary outage leaves the editor intact. A rejected Files
+        // grant takes the same recovery path as an explicit refresh.
+        if error as? LinkError == .access { perform { throw LinkError.access } }
+      }
+    }
+  }
+
+  private func savePreferences(_ packet: [String: Any]) {
+    guard let home = link, home.edit, !busy, let profile, !profile.id.isEmpty else { return }
+    busy = true
+    notice = ""
+    Task { @MainActor in
+      defer { busy = false }
+      do {
+        let result: ProfileReply = try await home.call("/api/people", body: packet)
+        guard let updated = result.profile, profile.id == updated.id else { throw LinkError.access }
+        applyProfile(updated, home: home)
+      } catch LinkError.access {
+        notice = "Ask Home for Edit and Conversations access."
+      } catch { notice = "Check Home and try again." }
+    }
+  }
+
   @ViewBuilder private var visitOptions: some View {
     if visits.waiting != nil {
       Button("Stop listening", systemImage: "bell.slash") { visits.close() }
-    } else {
+    } else if visits.permitted {
       Button("Visit family", systemImage: "video") { visits.open() }
       Button("Use a visit file…", systemImage: "doc.badge.plus") { visits.selectProfile() }
     }
+  }
+
+  private var canChangeMood: Bool {
+    if let profile { return !profile.id.isEmpty && link?.edit == true }
+    return link?.profileName == nil
   }
 
   @ViewBuilder private var moodOptions: some View {
     Menu("Lighting", systemImage: "sun.max") {
       Picker("Lighting", selection: Binding(get: { mood }, set: { next in
         if next == GardenLighting.local.key { localHour = LightingStyle.clockHour() }
-        mood = next
+        if profile != nil { savePreferences(PhoneProfile.appearance(light: next)) }
+        else if link?.profileName == nil { storedMood = next }
       })) {
         ForEach(GardenLighting.allCases, id: \.self) { mode in
           Text(mode.rawValue).tag(mode.key)
@@ -1145,7 +1216,10 @@ struct LinkedHome: View {
       }
     }
     Menu("Weather · " + weather.rawValue, systemImage: "cloud") {
-      Picker("Weather", selection: $weather) {
+      Picker("Weather", selection: Binding(get: { weather }, set: { next in
+        if profile != nil { savePreferences(PhoneProfile.appearance(weather: next.rawValue.lowercased())) }
+        else if link?.profileName == nil { storedWeather = next }
+      })) {
         ForEach(GardenWeather.allCases, id: \.self) { choice in
           Text(choice.rawValue).tag(choice)
         }
@@ -1155,10 +1229,16 @@ struct LinkedHome: View {
 
   @ViewBuilder private var phoneOptions: some View {
     if let name = link?.profileName { Label(name, systemImage: "person") }
+    if let profile {
+      Button("People", systemImage: "person.2") { household = .people }
+      if canChangeMood {
+        Button("Home name", systemImage: "pencil") { homeName = profile.homeName; renamingHome = true }
+      }
+    }
     Button("Find in Atlas", systemImage: "magnifyingglass") { showFinder(true) }
     visitOptions
     Button("Smart Home", systemImage: "house") { household = .appliances }
-    moodOptions
+    if canChangeMood { moodOptions }
     Button("Refresh", systemImage: "arrow.clockwise") {
       if let link, let visit = location { perform { try await readVisit(link, visit) } }
     }
@@ -1190,10 +1270,12 @@ struct LinkedHome: View {
         Button("Browse Apps", systemImage: "square.grid.2x2") { browse(place.apps, 0, "", 4, follow: true) }
       }
     case "gyro":
-      Button("Talk to Gyro", systemImage: "bubble.left") { household = .gyro }
+      if profile?.ai != false {
+        Button("Talk to Gyro", systemImage: "bubble.left") { household = .gyro }
+        Button("Ask about a timer", systemImage: "timer") { household = .gyroTimer }
+        Button("Ask about Smart Home", systemImage: "house") { household = .gyroDevices }
+      }
       Button("Offline Wikipedia", systemImage: "book") { household = .wikipedia }
-      Button("Ask about a timer", systemImage: "timer") { household = .gyroTimer }
-      Button("Ask about Smart Home", systemImage: "house") { household = .gyroDevices }
     case "calendar":
       Button("Open Calendar", systemImage: "calendar") { household = .calendar }
     case "smartHome":
@@ -1203,7 +1285,7 @@ struct LinkedHome: View {
     case "settings":
       Menu("Phone settings", systemImage: "gearshape") { phoneOptions }
     case "mood":
-      moodOptions
+      if canChangeMood { moodOptions }
     default:
       EmptyView()
     }
@@ -1509,7 +1591,7 @@ struct LinkedHome: View {
 
   @ViewBuilder private func atlasTools(_ data: Shelf, _ place: AtlasPlace) -> some View {
     Menu {
-      Button("Home", systemImage: "house") { browse(place.home, 0, "", mode, follow: true) }
+      Button(profile?.homeName ?? "Home", systemImage: "house") { browse(place.home, 0, "", mode, follow: true) }
         .accessibilityIdentifier("atlas-home")
       Button("Library", systemImage: "folder") { browse(place.library, 0, "", mode, follow: true) }
         .accessibilityIdentifier("atlas-library")
@@ -1577,7 +1659,7 @@ struct LinkedHome: View {
               playerTitle = ""
               if playing, let visit = location { perform { try await readVisit(link, visit) } }
             }) {
-              PairedReader(link: link, style: style, wiki: false, shared: false,
+              PairedReader(link: link, style: style, allowAI: profile?.ai != false, wiki: false, shared: false,
                            local: link.profileName != nil, context: playerTitle, scope: nil) { id in
                 playing = false
                 playerChat = false
@@ -1609,7 +1691,7 @@ struct LinkedHome: View {
         Text(query.isEmpty ? item.title : (mediaTitle ?? query)).font(.title.weight(.medium)).lineLimit(2)
         Spacer()
         if mode == 0 {
-          if item.garden && item.parent == nil && query.isEmpty && !searching {
+          if item.garden && item.parent == nil && query.isEmpty && !searching && profile?.shared != false {
             Button { household = .shared } label: { ToolbarIcon("Shared", "folder.badge.person.crop") }
               .buttonStyle(PlasmaButton(style: style, compact: true))
           }
@@ -1715,6 +1797,8 @@ struct LinkedHome: View {
     addressText = ""
     household = nil
     link = nil
+    profile = nil
+    visits.bind(scope: nil, permitted: false)
     data = nil
     notice = ""
     code = ""
@@ -1774,7 +1858,10 @@ struct LinkedHome: View {
 
   @ViewBuilder private var top: some View {
     HStack(spacing: 4) {
-      Button(action: close) { ToolbarIcon("Close", "xmark") }
+      Button {
+        policyTicket += 1
+        close()
+      } label: { ToolbarIcon("Close", "xmark") }
       .buttonStyle(PlasmaButton(style: style, compact: true))
       .disabled(!op.isEmpty || busy || findingInAtlas)
       if interruption == nil && browsing {
@@ -1789,6 +1876,7 @@ struct LinkedHome: View {
           }.buttonStyle(PlasmaButton(style: style, compact: true)).accessibilityIdentifier("linkedForward").disabled(busy)
         }
       }
+      if let profile, interruption == nil { Text(profile.homeName).font(.headline).lineLimit(1) }
       Spacer()
       if busy { ProgressView() }
       if interruption == nil && link != nil && browsing {
@@ -1851,6 +1939,7 @@ struct LinkedHome: View {
                     try home.store()
                     playbackPositions = PlaybackPositions()
                     link = home
+                    if home.profileName != nil { profile = .pending }
                     code = ""
                     try await read(home, "")
                   }
@@ -1887,7 +1976,7 @@ struct LinkedHome: View {
       .onChange(of: data?.focus) {
         if initialChat, let startChat, data != nil {
           initialChat = false
-          household = startChat.party == .person ? .people : .gyro
+          household = startChat.party == .person || profile?.ai == false ? .people : .gyro
         }
       }
       .sheet(item: $household) { area in
@@ -1896,12 +1985,12 @@ struct LinkedHome: View {
           switch area {
           case .conversations:
             if let data, data.place != nil, data.detail?.version == false, let item = data.current {
-              PairedReader(link: link, style: style, wiki: false, shared: false,
+              PairedReader(link: link, style: style, allowAI: profile?.ai != false, wiki: false, shared: false,
                            local: true, context: item.title, scope: item.id) { _ in }
                 .id(item.id)
             }
           case .gyro, .people, .wikipedia, .shared:
-            PairedReader(link: link, style: style, wiki: area == .wikipedia, shared: area == .shared,
+            PairedReader(link: link, style: style, allowAI: profile?.ai != false, wiki: area == .wikipedia, shared: area == .shared,
                          local: area == .people,
                          context: data?.current?.title, scope: nil) { id in
               household = nil
@@ -1951,7 +2040,26 @@ struct LinkedHome: View {
         household = nil
         lastSave = nil
       }
-      .onAppear { if link != nil && data == nil && interruption == nil { browse("") } }
+      .onAppear {
+        if data == nil {
+          visits.bind(scope: nil, permitted: false)
+          if link?.profileName != nil { profile = .pending }
+          if link != nil && interruption == nil { browse("") }
+        }
+      }
+      .onChange(of: phase) {
+        if phase == .background && profile != nil {
+          policyTicket += 1
+          visits.bind(scope: nil, permitted: false)
+        }
+        if phase == .active && !visits.permitted { checkVisits() }
+      }
+      .alert("Home name", isPresented: $renamingHome) {
+        TextField("Home name", text: $homeName)
+        Button("Cancel", role: .cancel) {}
+        Button("Save") { if let packet = PhoneProfile.name(homeName) { savePreferences(packet) } }
+          .disabled(PhoneProfile.name(homeName) == nil)
+      }
   }
 }
 
@@ -1987,7 +2095,7 @@ private struct CompanionReply: Decodable {
 private struct PairedReader: View {
   let link: Link
   let style: LightingStyle
-  let wiki, shared: Bool
+  let allowAI, wiki, shared: Bool
   @State var local: Bool
   let context, scope: String?
   @EnvironmentObject private var visits: VisitExchange
@@ -2174,14 +2282,18 @@ private struct PairedReader: View {
         if wiki || shared { Text(wiki ? "Offline Wikipedia" : "Shared").font(.title2) }
         else {
           Menu {
-            Button("Agent", systemImage: "sparkles") {
-              if local { local = false; send("list") }
+            if allowAI {
+              Button("Agent", systemImage: "sparkles") {
+                if local { local = false; send("list") }
+              }
             }
             Button(ChatChoice.nearby.title, systemImage: "person.2") {
               if !local { clear(); local = true }
             }
-            Button(ChatChoice.connected.title, systemImage: "video") { visits.open(inChat: true) }
-              .disabled(visits.waiting != nil)
+            if visits.permitted {
+              Button(ChatChoice.connected.title, systemImage: "video") { visits.open(inChat: true) }
+                .disabled(visits.waiting != nil)
+            }
           } label: {
             Label(local ? ChatChoice.nearby.title : ChatChoice.agent(cloud: model?.cloud).title,
                   systemImage: local ? "person.2" : "sparkles")

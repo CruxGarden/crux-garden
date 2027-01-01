@@ -6,6 +6,25 @@ enum ProfileSpaceCheck {
     func decode(_ value: String) throws -> ProfileReply {
       try JSONDecoder().decode(ProfileReply.self, from: Data(value.utf8))
     }
+    func settings(_ role: String, external: Bool = true) throws -> PhoneProfile {
+      try decode("""
+        {"profile":{"id":"a","homeName":"Nest","role":"\(role)","mood":{"light":"dawn"},
+          "shared":true,"homeChat":false,"ai":false,"external":\(external)}}
+        """).profile!
+    }
+    let member = try settings("member")
+    precondition(member.homeName == "Nest" && member.mood.light == "dawn" && member.mood.weather == nil)
+    precondition(member.visits && member.shared && !member.homeChat && !member.ai)
+    let restricted = try [settings("child"), settings("unknown"), settings("admin", external: false)]
+    precondition(restricted.allSatisfy { !$0.visits })
+    let renamed = PhoneProfile.name("  Nest  ") as? [String: String]
+    precondition(renamed == ["op": "preferences", "homeName": "Nest"])
+    precondition(PhoneProfile.name(" ") == nil && PhoneProfile.name(String(repeating: "a", count: 41)) == nil)
+    precondition(PhoneProfile.name("a\u{202E}b") == nil)
+    let light = PhoneProfile.appearance(light: "day")
+    precondition(light.count == 2 && light["op"] as? String == "preferences")
+    precondition(light["mood"] as? [String: String] == ["light": "day"])
+    precondition(PhoneProfile.appearance(weather: "rain")["mood"] as? [String: String] == ["weather": "rain"])
     let directory = try decode("""
       {"me":{"id":"a","name":"Ash"},"people":[{"id":"a","name":"Ash"},
         {"id":"b","name":"Bay"},{"id":"c","name":"Cy"}],

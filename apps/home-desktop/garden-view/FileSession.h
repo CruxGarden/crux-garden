@@ -236,6 +236,11 @@ class FileSession final : public QObject {
     Q_PROPERTY(bool cloudModel READ cloudModel NOTIFY modelChanged)
     Q_PROPERTY(bool localModel READ localModel NOTIFY modelChanged)
 public:
+    bool allowExternal=true, allowAI=true;
+    void applyProfile(const QVariantMap &person) {
+        allowExternal=person.value("external").toBool();
+        allowAI=person.value("ai").toBool();
+    }
     std::function<void(QProcessEnvironment&)> authorizeProfile;
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
 #ifdef HOME_MAC_VISIT
@@ -575,7 +580,7 @@ public:
     bool tvCalling() const { return screen.tvCalling(); }
     bool visitTV() const {
 #if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(Q_OS_LINUX)
-        return requireProfile && !browserUrl.isEmpty() && !expectedProfile.isEmpty() &&
+        return allowExternal && requireProfile && !browserUrl.isEmpty() && !expectedProfile.isEmpty() &&
             qEnvironmentVariable("CRUX_OS_SESSION")=="1";
 #else
         return false;
@@ -616,7 +621,7 @@ public:
     }
     bool openProjectVisit(const QString &invite) {
         const QUuid id(invite);
-        return personalBrowserAvailable() && id.version()==QUuid::Random && id.variant()==QUuid::DCE &&
+        return allowExternal && personalBrowserAvailable() && id.version()==QUuid::Random && id.variant()==QUuid::DCE &&
             id.toString(QUuid::WithoutBraces)==invite && openPersonalVisit(invite);
     }
     Q_INVOKABLE bool openVisit() {
@@ -699,7 +704,7 @@ public:
         // Home has one local owner. Launch policy limits
         // the profile preference. Command text never selects its own access.
         const auto args=QCoreApplication::arguments();
-        const QString access=args.contains("--ai-off") ? "off" :
+        const QString access=!allowAI || args.contains("--ai-off") ? "off" :
                              args.contains("--gyro-files-read-only") ? "search" : "drafts";
 #ifdef HOME_SERVICE
         // The empty packaging probe never reaches the large-library path.
@@ -786,7 +791,7 @@ public:
     bool cloudAvailable() const {
 #ifdef HOME_SERVICE
         const auto args=QCoreApplication::arguments();
-        return !args.contains("--ai-off") && !args.contains("--ai-local-only") &&
+        return allowAI && !args.contains("--ai-off") && !args.contains("--ai-local-only") &&
                !args.contains("--files-check") && !args.contains("--home-files-check");
 #else
         return false;
@@ -795,7 +800,7 @@ public:
     bool deviceLocal() const {
 #if defined(HOME_SERVICE) && defined(HOME_DEVICE)
         const auto args=QCoreApplication::arguments();
-        return !args.contains("--ai-off") && !args.contains("--files-check") &&
+        return allowAI && !args.contains("--ai-off") && !args.contains("--files-check") &&
                !args.contains("--home-files-check");
 #else
         return false;

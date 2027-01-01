@@ -23,7 +23,7 @@ C.Popup {
     .concat(aiEnabled ? [{route:"gyro",title:"Meet Gyro",detail:device ?
         "Set up a local model or connect a provider." :
         "Connect a local or cloud model."}] : [])
-    .concat(device ? [{route:"wifi",title:"Wi-Fi",detail:"Connect for downloads and updates."}] : [])
+    .concat(device && host.systemAccess!==false ? [{route:"wifi",title:"Wi-Fi",detail:"Connect for downloads and updates."}] : [])
     .concat(host.frozen || systemStill ? [] : [{route:"tour",title:"Play demo",detail:"Take a tour with sample content."}])
     function choose(route) {
         if (!opened || pending) return

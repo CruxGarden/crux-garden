@@ -19,6 +19,14 @@ import org.json.JSONObject
 /** Requests are pinned before sending the device token. Home checks the grant for each route. */
 class HomeLink(private val address:String, private val pin:String, private val token:String, val edit:Boolean, val manage:Boolean=false,
                val profileName:String?=null) {
+    // A pairing has its own private device-side contact store. This local
+    // namespace never goes to the WebView, Home or the other participant.
+    internal val visitScope by lazy {
+        MessageDigest.getInstance("SHA-256").digest(("visits:" + token).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+    internal var profile: PhoneProfile? = null
+
     companion object {
         private const val alias="garden.crux.paired"
         private fun key(): SecretKey {

@@ -16,7 +16,23 @@
       "require": ["web"],
       "test": "plan-actions",
       "expect": "On personal Home, stop on blocked popups, explicitly start checkout, suppress duplicates while pending, check activation, open the portal and sign out. Use simulated destinations without sending any request to a payment service.",
-      "expected": ["checkout.stripe.com", "billing.stripe.com", 3]
+      "expected": ["checkout.stripe.com", "billing.stripe.com", 6]
+    },
+    {
+      "id": "AC-home-account-3",
+      "level": "ui",
+      "require": ["web"],
+      "test": "subscription",
+      "expect": "Read simulated invoices without exposing provider links. Verify the selected portal action for billing, plan changes, payment methods and cancellation.",
+      "expected": ["manage", "update", "payment", "cancel"]
+    },
+    {
+      "id": "AC-home-account-4",
+      "level": "ui",
+      "require": ["web"],
+      "test": "linked-plan",
+      "expect": "Authorize a member session with the linked account. Keep billing controls, invoices and account details private and disconnect explicitly.",
+      "expected": true
     }
   ]
 }

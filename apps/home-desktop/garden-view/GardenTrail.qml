@@ -23,12 +23,13 @@ Item {
     readonly property bool actionable: host.headerEnabled && !host.changingGarden && !!navigation && !navigation.busy
     function titleOf(item) {
         const index=roots.indexOf(item?.id)
+        if (index===0 && host.homeName) return host.homeName
         return (index>=0 ? destinations.tabs?.[index] : item?.title) || "Home"
     }
     readonly property var locations: {
         const items=[]
         for (let i=0;i<roots.length;i++)
-            if (roots[i]) items.push({id:roots[i],title:destinations.tabs[i],tab:i})
+            if (roots[i]) items.push({id:roots[i],title:titleOf({id:roots[i]}),tab:i})
         for (const garden of chain)
             if (!roots.includes(garden.id) && garden.id!==currentId)
                 items.push({id:garden.id,title:garden.title,tab:-1})

@@ -215,3 +215,9 @@ nav button:nth-child(2)::before {
   height: 1px;
   overflow: hidden;
 }
+.workspace-bar .home-profile {
+  max-inline-size: min(13rem, 50vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -6,6 +6,22 @@ import org.json.JSONObject
 
 // Host check using Android's org.json implementation.
 fun main() {
+    val settings = JSONObject("""{"id":"a","homeName":"Nest","role":"member","mood":{"light":"dawn"},
+        "shared":true,"homeChat":false,"ai":false,"external":true}""")
+    val adult = checkNotNull(PhoneProfile.read(settings))
+    check(adult.homeName == "Nest" && adult.light == "dawn" && adult.weather == "clear")
+    check(adult.visits && adult.shared && !adult.homeChat && !adult.ai)
+    for (role in listOf("child", "unknown")) check(PhoneProfile.read(settings.put("role", role))?.visits == false)
+    check(PhoneProfile.read(settings.put("role", "admin").put("external", false))?.visits == false)
+    check(PhoneProfile.read(null) == null && PhoneProfile.read(JSONObject()) == null)
+    val renamed = checkNotNull(PhoneProfile.name("  Nest  "))
+    check(renamed.length() == 2 && renamed.getString("homeName") == "Nest" && renamed.getString("op") == "preferences")
+    check(PhoneProfile.name(" ") == null && PhoneProfile.name("a".repeat(41)) == null && PhoneProfile.name("a\u202Eb") == null)
+    val light = PhoneProfile.mood(light = "day")
+    check(light.length() == 2 && light.getString("op") == "preferences")
+    check(light.getJSONObject("mood").toString() == """{"light":"day"}""")
+    check(PhoneProfile.mood(weather = "rain").getJSONObject("mood").toString() == """{"weather":"rain"}""")
+
     check(ChatChoice.nearby.party == ChatChoice.Party.PERSON && ChatChoice.nearby.location == ChatChoice.Location.LOCAL)
     check(ChatChoice.connected.party == ChatChoice.Party.PERSON && ChatChoice.connected.location == ChatChoice.Location.REMOTE)
     check(ChatChoice.agent(false).location == ChatChoice.Location.LOCAL)

@@ -14,8 +14,9 @@ Window {
     readonly property var mood: ({family:picker.font.family})
     readonly property bool immediate: true
     color: finishColors.inset
-    property var roster: ({people:[],last:""})
+    property var roster: ({people:[],admins:[],last:""})
     property bool creating: !roster.people.length
+    readonly property bool adding: creating && roster.people.length>0
     property string warning: ""
     property var entry: null
     readonly property bool remote: profileGate.remote
@@ -28,7 +29,8 @@ Window {
             return
         }
         const input=creating ? {op:"create",name:username.text,pin:pin.text,
-            authorizer:roster.last,pinForCurrent:currentPin.text}
+            role:adding ? role.currentValue : "admin",
+            authorizer:adding ? admin.currentValue : "",pinForCurrent:currentPin.text}
             : {op:"unlock",id:picker.currentValue,pin:pin.text}
         const result=profileGate.transact(input)
         pin.clear(); repeatPin.clear(); currentPin.clear()
@@ -42,13 +44,14 @@ Window {
         const result=profileGate.transact({op:"list"})
         if (result.error) { warning=result.error; return }
         roster=result
+        admin.currentIndex=Math.max(0,result.admins.findIndex(p=>p.id===result.last))
         picker.currentIndex=Math.max(0,result.people.findIndex(p=>p.id===result.last))
         if (creating) username.forceActiveFocus()
         else pin.forceActiveFocus()
     }
     function advance(field) {
         if (remote && !field.length) pad.focusAt(0)
-        else if (field===currentPin) username.forceActiveFocus()
+        else if (field===currentPin) role.forceActiveFocus()
         else if (field===username) pin.forceActiveFocus()
         else if (field===pin && creating) repeatPin.forceActiveFocus()
         else submit()
@@ -73,6 +76,12 @@ Window {
             if (e.accepted) pad.focusAt(0)
         }
     }
+    component Picker: C.ComboBox {
+        Keys.onReturnPressed:e=>{
+            e.accepted=gate.remote && !popup.visible
+            if (e.accepted) popup.open()
+        }
+    }
     component Secret: Field {
         maximumLength:12
         echoMode:TextInput.Password
@@ -87,13 +96,14 @@ Window {
         ColumnLayout {
             Layout.preferredWidth:Math.min(300,gate.width-40)
             Layout.alignment:Qt.AlignHCenter
-            spacing:10
+            spacing:gate.adding ? 5 : 10
             RouteGlyph {
+                visible:!gate.adding
                 Layout.alignment:Qt.AlignHCenter
                 Layout.preferredHeight:44; Layout.preferredWidth:44
                 glyph:"account"; ink:gate.finishColors.nightSelectedInk
             }
-            C.ComboBox {
+            Picker {
                 id:picker; objectName:"profilePicker"
                 visible:!gate.creating
                 Layout.fillWidth:true
@@ -105,10 +115,34 @@ Window {
                     if (e.accepted) pin.forceActiveFocus()
                 }
             }
+            Picker {
+                id:admin; objectName:"profileAdmin"
+                visible:gate.adding; Layout.fillWidth:true
+                textRole:"name"; valueRole:"id"; model:gate.roster.admins
+                Accessible.name:qsTr("Authorizing admin")
+                displayText:qsTr("Admin · %1").arg(currentText)
+                onActivated:{ currentPin.clear(); currentPin.forceActiveFocus() }
+                Keys.onDownPressed:e=>{
+                    e.accepted=!popup.visible
+                    if (e.accepted) currentPin.forceActiveFocus()
+                }
+            }
             Secret {
                 id:currentPin; objectName:"profileCurrent"
-                visible:gate.creating && !!gate.roster.last
-                placeholderText:(gate.roster.people.find(p=>p.id===gate.roster.last)?.name || "")+" · "+qsTr("Current PIN")
+                visible:gate.adding
+                placeholderText:qsTr("Admin PIN")
+                KeyNavigation.up:admin
+                KeyNavigation.down:role
+            }
+            Picker {
+                id:role; objectName:"profileRole"
+                visible:gate.adding; Layout.fillWidth:true
+                Accessible.name:qsTr("New profile role")
+                textRole:"label"; valueRole:"value"
+                model:[{label:qsTr("Member"),value:"member"},{label:qsTr("Child"),value:"child"},
+                       {label:qsTr("Admin"),value:"admin"}]
+                onActivated:username.forceActiveFocus()
+                KeyNavigation.up:currentPin
                 KeyNavigation.down:username
             }
             Field {
@@ -148,58 +182,21 @@ Window {
                     currentPin.clear(); pin.clear(); repeatPin.clear(); username.clear()
                     gate.warning=""
                     gate.creating=!gate.creating
-                    if (gate.creating) currentPin.forceActiveFocus()
+                    role.currentIndex=0
+                    if (gate.creating) admin.forceActiveFocus()
                     else pin.forceActiveFocus()
                 }
             }
         }
-        // No keyboard service, profile database or personal suggestions are
-        // needed for a new console. Keep the controller on the selected key.
-        FocusScope {
+        ProfilePad {
             id:pad
             visible:gate.remote && !!gate.entry
             Layout.alignment:Qt.AlignHCenter
-            Layout.preferredWidth:keys.width
-            Layout.preferredHeight:keys.height
-            readonly property bool letters:gate.entry===username
-            readonly property var labels:letters ?
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").concat(["-","Space","Delete","OK"]) :
-                ["1","2","3","4","5","6","7","8","9","Delete","0","OK"]
-            function focusAt(index) {
-                const key=buttons.itemAt(index)
-                if (key) key.forceActiveFocus(Qt.TabFocusReason)
-            }
-            function leave() { gate.entry.forceActiveFocus(Qt.TabFocusReason) }
-            function choose(label) {
+            entry:gate.entry; host:gate; letters:gate.entry===username
+            onDone:accepted=>{
                 const field=gate.entry
-                if (label==="OK") {
-                    leave()
-                    if (field.length) gate.advance(field)
-                } else if (label==="Delete") {
-                    if (field.length) field.remove(field.length-1,field.length)
-                } else if (field.length<field.maximumLength) {
-                    const value=label==="Space" ? " " : letters && field.length ? label.toLowerCase() : label
-                    field.insert(field.length,value)
-                }
-            }
-            Keys.onEscapePressed:pad.leave()
-            Keys.onBackPressed:pad.leave()
-            Grid {
-                id:keys; columns:pad.letters ? 6 : 3; spacing:4
-                Repeater {
-                    id:buttons; model:pad.visible ? pad.labels : []
-                    delegate:RouteButton {
-                        required property int index
-                        required property string modelData
-                        host:gate; text:modelData
-                        width:pad.letters ? 46 : 96; height:44
-                        onClicked:pad.choose(modelData)
-                        Keys.onUpPressed:pad.focusAt(index-keys.columns)
-                        Keys.onDownPressed:pad.focusAt(index+keys.columns)
-                        Keys.onLeftPressed:if (index%keys.columns) pad.focusAt(index-1); else pad.leave()
-                        Keys.onRightPressed:if ((index+1)%keys.columns) pad.focusAt(index+1)
-                    }
-                }
+                field.forceActiveFocus(Qt.TabFocusReason)
+                if (accepted) gate.advance(field)
             }
         }
     }

@@ -146,6 +146,18 @@ struct VisitExchangeCheck {
     _ = await request(caller, "join", localInvite)
     _ = await request(caller, "reply", ["code": answer])
     _ = await request(receiver, "poll")
+    // A paired profile cannot inherit the previous listener, WebView or archive.
+    let oldVisit = receiver.visitID
+    let oldArchive = receiver.archive
+    receiver.bind(scope: "restricted", permitted: false)
+    precondition(receiver.visitID != oldVisit && !receiver.presented && receiver.archive !== oldArchive)
+    receiver.open()
+    receiver.selectProfile()
+    precondition(!receiver.presented && !receiver.selectingProfile)
+    _ = await request(receiver, "direct-status", [:], 403)
+    receiver.foreground(false)
+    receiver.foreground(true)
+    _ = await request(receiver, "direct-status", [:], 403)
     receiver.foreground(false)
     caller.foreground(false)
     _ = await request(receiver, "direct-status", [:], 403)

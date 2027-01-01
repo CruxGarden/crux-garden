@@ -65,12 +65,16 @@ Choose **Save in Library**, then **Add to Apps**. You can **Run app** from eithe
 
 ## Profiles and Conversations
 
-Create a profile and choose a 6–12 digit PIN. The first profile takes ownership of the existing Library. Home remembers the last profile and asks for its PIN at launch. To switch, open **Conversations** and choose your name. Each person has a private Library. **Shared** and the **Home** conversation are visible to everyone with a local profile.
+Create a profile and choose a 6–12 digit PIN. The first profile takes ownership of the existing Library. Home remembers the last profile and asks for its PIN at launch. To switch, open **Conversations** and choose your name. Each person has a private Library, Home name and Mood.
+
+The first profile is Admin. On an existing installation the first Library owner becomes Admin and others become Members. Use an admin PIN to add a profile or change another person's role. Child profiles start with Shared, Home conversations and AI off. Enabling Shared or Home conversations includes older files and messages. For a paired phone, allow Conversations and Edit to change its owner's Home name and Mood.
 
 - Open **Conversations** for the inbox, or use the conversation icon in **Atlas** for the selected item. **+** starts a separate thread. Add the title only when you want to share it.
 - Choose the recipients before sending a photo, audio or video file (up to 16 MiB). The original may include embedded location data. Recipients choose when to open it.
 - To ask an agent, select the messages and review the recipients. Agents receive the chosen text, including selected captions. Media stays on Home. AI Off leaves human conversations available.
 - Use **Visit** to invite someone outside Home. Inviting them leaves Shared and local conversations private. A Visit agent reply stays private until you copy it into a draft and send it.
+
+To connect two profiles, open **Visit → Saved contacts → Add person** on both Homes. Pick local names and exchange cards privately. Save each other's cards within five minutes. For a child, compare the saved card with the other person before entering an admin PIN. Choose one another for the Visit and compare the numbers before talking. This shares no other household members. To stop future visits, revoke the approval or forget the contact. End any open call separately. Paired phones use their own saved connections for adult profiles. Use the Home owner interface for approved child visits.
 
 The PIN controls access within the app. Protect your operating system account and back up the full Home directory, including the profile index and owner marker. There is no PIN reset.
 
@@ -1246,9 +1250,11 @@ If Home can’t read some backup dates, it shows how many it skipped. Try an ava
 
 ### Review a subscription
 
-On your personal Home desktop, sign in under **Library → More actions → Account and backups** and select **Plans**. Home checks the account, current prices and whether the backup and AI services respond. Check any availability warning before picking a monthly or yearly price. The provider opens in a new tab for review and payment. If you close that tab, you can resume or cancel the unfinished checkout.
+One subscription covers Home. The first successful admin sign-in links the account. Other admins use the same account. Switching profiles or signing out ends the session and keeps the link. On your personal desktop, sign in as an Admin under **Library → More actions → Account and backups** and select **Plans**. Home checks the account, current prices and whether the backup and AI services respond. Check any availability warning before picking a monthly or yearly price. The provider opens in a new tab for review and payment. If you close that tab, you can resume or cancel the unfinished checkout.
 
-Return to **Plans → Check for changes** to confirm activation. **Usage** shows the current limits. For an existing subscription, open **Manage billing** to review billing with the provider. A plan change doesn’t enable AI or start a backup. Keep your recovery phrase somewhere safe. Billing and recovery stay on the owner’s computer.
+Return to **Plans → Check for changes** to confirm activation. **Usage** shows the current limits. Open **Invoices** to review recent charges. Use **Upgrade or change plan**, **Payment methods** or **Cancel subscription** to review and confirm the change with Stripe. **Manage billing** opens the full portal. A plan change doesn’t enable AI or start a backup. Keep your recovery phrase somewhere safe. Billing and recovery stay on the owner’s computer.
+
+With online AI enabled, a Member or AI-enabled Child can open **Backups → Use Home plan**. Have the linked account holder sign in for the session, then choose Included AI in Gyro. This uses Home's allowance. Only Admins can view billing details or manage cloud backups.
 
 For the [backup decision](../../docs/adr/0113-home-backups.md) and tests, build the Home service kit first. Run `tools/home-runtime/check-removable` with `HOME_RUNTIME` set to its absolute runtime directory on macOS. It mounts a disposable exFAT image, removes synthetic originals and reopens the recovered profile. The CMake `check-companions` target tests the chooser with simulated mounts.
 

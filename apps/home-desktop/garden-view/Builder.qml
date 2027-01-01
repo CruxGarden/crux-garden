@@ -99,7 +99,7 @@ C.Popup {
         canvas.peerBody=""
     }
     function startDuet() {
-        if (kind!=="music" || canvas.problem || !host.canVisit || host.television) return
+        if (kind!=="music" || canvas.problem || !host.canVisit || host.projectVisits===false || host.television) return
         lastReply=Date.now()
         sharing=navigation.livePattern("join",source.text,canvas.voice)
         message=sharing ? "In Connect, choose Build together, Music, then Use desktop project." : "Connect is unavailable."
@@ -527,7 +527,7 @@ C.Popup {
             enabled:!studio.pending
             Action {
                 objectName:"builderDuet"
-                visible:studio.kind==="music" && !studio.host.television && studio.host.canVisit && !studio.confirming
+                visible:studio.kind==="music" && !studio.host.television && studio.host.canVisit && studio.host.projectVisits!==false && !studio.confirming
                 text:studio.sharing?"Stop sharing":"Build together"
                 onClicked:if (studio.sharing) { studio.endDuet(); studio.message="Stopped sharing" } else studio.startDuet()
             }

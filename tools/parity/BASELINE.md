@@ -4,7 +4,7 @@ This table records **required checks**. See the [run guide](README.md) for evide
 A dash means there is no assignment here. A phone-to-Home test runs separately from a phone-only check.
 Unassigned proposals are listed for review. They contribute no passes.
 
-## 258 required checks
+## 262 required checks
 
 | Client or connection | Required |
 | --- | ---: |
@@ -14,7 +14,7 @@ Unassigned proposals are listed for review. They contribute no passes.
 | iOS | 22 |
 | iOS → Android | 1 |
 | iOS → Desktop | 29 |
-| Web | 81 |
+| Web | 85 |
 
 ## [Join a TV visit from a phone](../../parity/features/assisted-visits.json)
 
@@ -147,6 +147,8 @@ Unassigned proposals are listed for review. They contribute no passes.
 | --- | --- | --- | --- | --- | --- | --- |
 | AC-home-account-1 · allowances | ui | – | yes | – | – | – |
 | AC-home-account-2 · plan-actions | ui | – | yes | – | – | – |
+| AC-home-account-3 · subscription | ui | – | yes | – | – | – |
+| AC-home-account-4 · linked-plan | ui | – | yes | – | – | – |
 
 ## [Navigate Home as a Garden](../../parity/features/home-navigation.json)
 
@@ -231,6 +233,8 @@ Unassigned proposals are listed for review. They contribute no passes.
 | --- | --- | --- | --- | --- | --- | --- |
 | AC-messages-1 · compose | ui | – | yes | – | – | – |
 | AC-messages-10 · addressed | ui | – | yes | – | – | – |
+| AC-messages-11 · profiles | ui | – | yes | – | – | – |
+| AC-messages-12 · people | ui | – | yes | – | – | – |
 | AC-messages-2 · rejection | ui | – | yes | – | – | – |
 | AC-messages-3 · delivery (proposed) | pair | – | – | – | – | – |
 | AC-messages-4 · privacy (proposed) | pair | – | – | – | – | – |

@@ -23,7 +23,7 @@ internal class CompanionPanel(
     init {
         if (!wiki) panel.addView(LinearLayout(host).apply {
             addView(control(ChatChoice.nearby.title, local), weight())
-            addView(control(ChatChoice.connected.title, connected), weight())
+            if (owner.profile?.visits ?: (owner.profileName == null)) addView(control(ChatChoice.connected.title, connected), weight())
         })
         panel.addView(notice)
         panel.addView(scroll, LayoutParams(full, 0, 1f))

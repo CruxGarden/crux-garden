@@ -1745,6 +1745,28 @@ test('profile members and Shared have separate revocable phone grants, independe
     await web('devices',{op:area,id:d.id,enabled:false});
     assert.equal((await call(path,token,list)).status,403);
   }
+  const patch={op:'preferences',homeName:"Will's House",mood:{light:'day'}};
+  assert.equal((await call('/api/people',token,patch)).status,403);
+  await web('devices',{op:'people',id:d.id,enabled:true});
+  assert.equal((await call('/api/people',token,patch)).status,200);
+  for (const path of ['/api/shelf?view=files','/api/atlas?place=1&compact=1']) {
+    const page=JSON.parse((await call(path,token)).body);
+    assert.equal(page.profileSettings.homeName,patch.homeName);
+    assert.equal(page.profileSettings.mood.light,'day');
+    assert.equal(page.profileSettings.admins,undefined);
+  }
+  assert.equal((await call('/api/people',token,{op:'manage',pin:'642057'})).status,403);
+  const add={op:'addProfile',name:'New member',pin:'129847',pinForCurrent:'642057',role:'member'};
+  assert.equal((await call('/api/people',token,add)).status,403);
+  const member=await web('people',add);
+  assert.deepEqual(Object.keys(member).sort(),['id','name','ok']);
+  assert.equal((await web('people',list)).me.id,launch.id);
+  const reader=await pairPhone(web,false);
+  const state=await (await fetch(origin+'/api/devices',{headers:{Authorization:'Bearer '+hash.slice(1)}})).json();
+  const device=state.devices.find(item=>item.id!==d.id);
+  await web('devices',{op:'people',id:device.id,enabled:true});
+  assert.equal((await reader.call('/api/people',reader.token,patch)).status,403);
+  assert.equal((await reader.call('/api/people',reader.token,list)).status,200);
   const result=await home.navigate({op:'household',v:1,id:'household-17',area:'people',
     value:{op:'send',to:'home',text:'Set a timer for five minutes',requestId:require('node:crypto').randomUUID()}});
   assert.equal(result.result.messages[0].name,'Maya');
@@ -1754,4 +1776,68 @@ test('profile members and Shared have separate revocable phone grants, independe
   index.control({op:'unlock',id:launch.id,pin:'642057'});
   assert.equal((await post('people',list)).status,403);
   assert.equal((await post('shared',list)).status,403);
+});
+
+test('Two Homes connect only the selected profiles. A child needs approval for that specific contact',async t=>{
+  const open=require('./people.cjs').openPeople;
+  const homes=[];
+  t.after(async()=>{for(const h of homes){await h.owner?.close();h.index.close();fs.rmSync(h.root,{recursive:true,force:true})}});
+  async function start(name,child) {
+    const root=fs.mkdtempSync(join(tmpdir(),'two-homes-')),index=open(root);
+    const h={root,index};
+    homes.push(h);
+    const admin=index.control({op:'create',name:'Admin',pin:'642057'});
+    const profile=index.control({op:'create',name,pin:'958304',authorizer:admin.id,
+      pinForCurrent:'642057',role:child?'child':'member'});
+    async function login(person) {
+      await h.owner?.close();
+      const launch=index.control({op:'unlock',id:person.id,pin:person===admin?'642057':'958304'});
+      fs.mkdirSync(launch.directory,{mode:0o700,recursive:true});
+      h.owner=await startHome(runtime,launch.directory,{person:index.session(launch.directory,launch.ticket),
+        loopbackPairing:true,access:()=> 'drafts'});
+      const {origin,hash}=new URL(h.owner.url);
+      return async(input,status=200,area='visit-contacts')=>{
+        const r=await fetch(origin+'/api/'+area,{method:'POST',headers:{
+          Origin:origin,'Content-Type':'application/json',Authorization:'Bearer '+hash.slice(1)
+        },body:JSON.stringify(input)});
+        const body=await r.text();
+        assert.equal(r.status,status,area+' '+input.op);
+        return body&&JSON.parse(body);
+      };
+    }
+    return {admin,profile,login,call:await login(profile)};
+  }
+  const a=await start('River',true),b=await start('Skye',false);
+  const local=await a.call({op:'offer',name:'Skye'}),remote=await b.call({op:'offer',name:'River'});
+  assert.deepEqual(Object.keys(local).sort(),['card','id']);
+  await a.call({op:'save',id:local.id,card:remote.card});
+  await b.call({op:'save',id:remote.id,card:local.card});
+  const approval={op:'approveContact',authorizer:a.admin.id,pin:'642057',contact:local.id,approved:true};
+  assert.equal((await a.call(list)).items[0].approved,false);
+  assert.equal((await a.call(list)).items[0].peerCard,remote.card);
+  assert.equal((await b.call(list)).items[0].peerCard,undefined);
+  await a.call({op:'listGroups'},403);
+  await a.call(list,403,'shared');
+  await a.call(list,403,'jam');
+  await a.call({action:'claim'},403,'builder-project');
+  await a.call({op:'login'},403,'account');
+  await b.call({op:'portal'},403,'account');
+  await a.call({op:'list'},403,'gyro');
+  assert.ok((await a.call({...approval,pin:'958304'},200,'people')).error);
+  const seal={op:'seal',id:local.id,invitation:null,code:'Y29kZQ=='};
+  await a.call(seal,403);
+  assert.ok((await a.call(approval,200,'people')).ok);
+  assert.equal((await a.call(list)).items[0].approved,true);
+  const {proof}=await a.call(seal);
+  const check={...seal,op:'open',id:remote.id,proof};
+  assert.ok((await b.call(check)).ok);
+  const other=await b.login(b.admin);
+  assert.deepEqual((await other(list)).items,[]);
+  await other(check,404);
+  const back=await b.login(b.profile);
+  assert.ok((await back(check)).ok);
+  await a.call({...approval,approved:false},200,'people');
+  await a.call(seal,403);
+  const roster=await a.call(list,200,'people');
+  assert.deepEqual(roster.people.map(x=>x.name),['Admin','River']);
 });

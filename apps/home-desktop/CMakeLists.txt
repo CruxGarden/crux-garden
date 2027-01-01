@@ -159,7 +159,7 @@ if(HOME_GARDEN_VIEW)
       FILES_NODE="${FILES_NODE}" FILES_HOST="${view}/file-owner.cjs")
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
-    FILES "${view}/ProfileGate.qml" "${view}/ConversationDock.qml" "${view}/SharedFolder.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
+    FILES "${view}/ProfileGate.qml" "${view}/ProfilePad.qml" "${view}/ConversationDock.qml" "${view}/SharedFolder.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
           "${view}/WorkHome.qml" "${view}/MoodArt.qml" "${view}/ArtHome.qml" "${view}/MoodGallery.qml" "${view}/Classic.js" "${view}/ClassicDesktop.qml" "${view}/ClassicWindow.qml"
           "${view}/ClassicBevel.qml" "${view}/ClassicTile.qml" "${view}/ClassicButton.qml"
           "${view}/classic/monitor.png" "${view}/classic/weave.png"
@@ -473,7 +473,7 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
         "${scene}/ControlFrost.qml" "${scene}/Palettes.js"
         "${scene}/RouteMotion.qml" "${scene}/RouteLoader.qml"
         "${view}/Map.js" "${view}/GraphMode.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
-        "${view}/ConversationDock.qml" "${view}/HomeMedia.qml"
+        "${view}/ProfilePad.qml" "${view}/ConversationDock.qml" "${view}/HomeMedia.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_conversationmedia.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_atlaslocations.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_routes.qml" "${routes}"

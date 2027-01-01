@@ -1,6 +1,6 @@
 {
   "title": "Message another person in Crux Garden",
-  "goal": "Local profile conversations and Shared on one Home. Use isolated synthetic identities. Only synthetic recipients, media and model replies. No SMS or external delivery.",
+  "goal": "Local profile conversations and Shared on one Home. Use isolated synthetic identities. Use only synthetic recipients, media and model replies, including for two test Homes on one host. No SMS or external delivery.",
   "criteria": [
     {"id":"AC-messages-1", "level":"ui", "require":["web"], "test":"compose", "expect":"Select a person, enter a multiline message with emoji and send. Show the outgoing text once in the correct conversation.","expected":true},
     {"id":"AC-messages-2", "level":"ui", "require":["web"], "test":"rejection", "expect":"If Home rejects sending, keep the draft and never show a successful delivery.","expected":true},
@@ -11,6 +11,8 @@
     {"id":"AC-messages-7", "level":"ui", "require":["web"], "test":"scope", "expect":"Start from a note, return by room ID, and keep the private item title out of the other person's view.", "expected":true},
     {"id":"AC-messages-8", "level":"ui", "require":["web"], "test":"independent", "expect":"Start two conversations with the same person at one note and reopen each without mixing their messages.", "expected":true},
     {"id":"AC-messages-9", "level":"ui", "require":["web"], "test":"media", "expect":"Send a photo, audio and video in a private conversation. Retry without duplicates. Require a tap to fetch each file and release it on close.", "expected":true},
-    {"id":"AC-messages-10", "level":"ui", "require":["web"], "test":"addressed", "expect":"Address two test agents with selected messages. Check the exact text received by each agent and separate replies from private Gyro history.", "expected":true}
+    {"id":"AC-messages-10", "level":"ui", "require":["web"], "test":"addressed", "expect":"Address two test agents with selected messages. Check the exact text received by each agent and separate replies from private Gyro history.", "expected":true},
+    {"id":"AC-messages-11", "level":"ui", "require":["web"], "test":"profiles", "expect":"Save a personal Home name and Mood. Create a profile with admin approval, reload and verify privacy between profiles. Check the child’s Home conversations, AI and Shared access after an admin changes it.", "expected":true},
+    {"id":"AC-messages-12", "level":"ui", "require":["web"], "test":"people", "expect":"Exchange public cards between two test Homes. Require admin approval for a child, compare a fresh Visit, deliver a message and revoke access.", "expected":true}
   ]
 }

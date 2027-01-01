@@ -1,5 +1,31 @@
 import Foundation
 
+/// Only presentation preferences can be written from a paired phone.
+struct PhoneProfile: Decodable, Equatable {
+  struct Mood: Decodable, Equatable {
+    let light, weather: String?
+  }
+  let id, homeName, role: String
+  let mood: Mood
+  let shared, homeChat, ai, external: Bool
+  var visits: Bool { !id.isEmpty && (role == "admin" || role == "member") && external }
+
+  // Do not inherit another pairing’s Mood or permissions during startup.
+  static let pending = PhoneProfile(id: "", homeName: "Home", role: "", mood: .init(light: nil, weather: nil),
+                                    shared: false, homeChat: false, ai: false, external: false)
+
+  static func name(_ name: String) -> [String: Any]? {
+    let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard (1...40).contains(value.utf16.count), value.rangeOfCharacter(from: .controlCharacters) == nil
+    else { return nil }
+    return ["op": "preferences", "homeName": value]
+  }
+
+  static func appearance(light: String? = nil, weather: String? = nil) -> [String: Any] {
+    ["op": "preferences", "mood": ["light": light, "weather": weather].compactMapValues { $0 }]
+  }
+}
+
 struct ChatChoice {
   enum Party { case agent, person }
   enum Location { case local, remote }
@@ -160,6 +186,7 @@ struct ProfilePoll: Equatable {
 }
 
 struct ProfileReply: Decodable {
+  let profile: PhoneProfile?
   struct Person: Decodable, Identifiable, Equatable { let id, name: String }
   struct Line: Decodable, Identifiable, Equatable {
     let id, from, name, text: String
@@ -464,7 +491,7 @@ struct ProfileSpace: View {
         guard let reply else { return }
         if let messages = reply.messages {
           if messages != lines { lines = messages }
-        } else if reply.threads != page?.threads || reply.people != page?.people || reply.more != page?.more {
+        } else if reply.profile != page?.profile || reply.threads != page?.threads || reply.people != page?.people || reply.more != page?.more {
           page = reply
           selected.formIntersection((reply.people ?? []).map(\.id))
         }
@@ -746,8 +773,10 @@ struct ProfileSpace: View {
         }
       }
       Text("New chat").font(.headline)
-      Button("Everyone at Home", systemImage: "house") {
-        open(.start(.person("home"), scope: scope))
+      if page.profile?.homeChat != false {
+        Button("Everyone at Home", systemImage: "house") {
+          open(.start(.person("home"), scope: scope))
+        }
       }
       ForEach(people) { person in
         Toggle(person.name, isOn: Binding(get: { selected.contains(person.id) }, set: {
