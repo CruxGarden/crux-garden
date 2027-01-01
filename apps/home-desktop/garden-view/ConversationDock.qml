@@ -184,7 +184,11 @@ Item {
         for (let i=0;next && next!==item && i<96;i++) {
             let path=next
             while (path && path!==panel) path=path.parent
-            if (path && next.visible && next.enabled && next.activeFocusOnTab) {
+            // A tab stop on a ScrollView or its scrollbar consumes the
+            // remote's arrows. Only land on controls that handle both keys.
+            if (path && next.visible && next.enabled && next.activeFocusOnTab &&
+                    (next instanceof Action || next instanceof Entry ||
+                     next instanceof Option || next instanceof C.ComboBox)) {
                 next.forceActiveFocus(Qt.TabFocusReason)
                 return
             }
@@ -692,6 +696,7 @@ Item {
             }
             C.ScrollView {
                 id:inbox
+                objectName:"conversationInbox"
                 visible:!dock.writing && dock.mode!=="lock"
                 Layout.fillWidth:true; Layout.fillHeight:true
                 contentWidth:availableWidth; clip:true

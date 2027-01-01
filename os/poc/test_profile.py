@@ -85,6 +85,9 @@ class ProfileTests(unittest.TestCase):
             launch.assert_called_once()
 
     def test_disposable_profile_probe_uses_stdin_and_a_new_ticket(self):
+        person = {'id': '2278b98e-7aaa-46a9-935b-bdafa8874111', 'name': 'TV'}
+        picker = {'people': [person], 'admins': [person], 'last': person['id']}
+
         def reply(cmd, *, input, env, capture_output, **kwargs):
             self.assertTrue(capture_output)
             self.assertEqual(cmd[:4], [str(self.root/'bin/node'), '--jitless',
@@ -92,19 +95,40 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(env, {'HOME': cmd[4], 'PATH': '/usr/bin:/bin'})
             self.assertEqual(Path(cmd[4]).parent, self.home)
             value = json.loads(input)
-            if value['op'] == 'list':
-                return SimpleNamespace(stdout='{"people":[],"last":""}')
-            self.assertNotIn(value['pin'], ' '.join(cmd))
-            answer = {'id':'first', 'directory':str(Path(cmd[4])/'Home-v1'),
-                      'ticket':('a' if value['op']=='create' or reuse else 'b')*64}
+            op = value['op']
+            if op == 'list':
+                answer = picker if calls else {'people': [], 'admins': [], 'last': ''}
+            else:
+                self.assertNotIn(value['pin'], ' '.join(cmd))
+                self.assertEqual(value['name'] if op == 'create' else value['id'],
+                                 person['name'] if op == 'create' else person['id'])
+                answer = {**person, 'directory': str(Path(cmd[4])/'Home-v1'),
+                          'profile': {**person, 'role': 'admin'},
+                          'ticket': ('a' if op == 'create' else 'b') * 64}
+            if len(calls) == step:
+                answer = {**answer, **mutation}
+            calls.append(op)
             return SimpleNamespace(stdout=json.dumps(answer))
 
         with patch.object(probe.subprocess, 'run', side_effect=reply):
-            reuse = False
+            calls, step, mutation = [], None, {}
             probe.check_gate(self.home, self.root)
-            reuse = True
-            with self.assertRaisesRegex(ValueError, 'reopen'):
-                probe.check_gate(self.home, self.root)
+            self.assertEqual(calls, ['list', 'create', 'list', 'unlock'])
+            for step, mutation, error in (
+                (0, {'admins': [person]}, 'empty'),
+                (0, {'last': person['id']}, 'empty'),
+                (0, {'extra': True}, 'empty'),
+                (1, {'profile': {**person, 'role': 'member'}}, 'create'),
+                (1, {'ticket': ''}, 'create'),
+                (2, {'admins': []}, 'picker'),
+                (2, {'people': [{**person, 'ticket': 'a' * 64}]}, 'picker'),
+                (3, {'ticket': 'a' * 64}, 'reopen'),
+                (3, {'ticket': 'z' * 64}, 'reopen'),
+                (3, {'directory': '/wrong'}, 'reopen'),
+            ):
+                calls = []
+                with self.subTest(step=step, error=error), self.assertRaisesRegex(ValueError, error):
+                    probe.check_gate(self.home, self.root)
         self.assertFalse(list(self.home.iterdir()))
 
     def test_model_storage_handles_read_only_recovery_and_rejects_failed_directory_flush(self):

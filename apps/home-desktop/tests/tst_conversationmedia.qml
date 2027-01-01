@@ -79,7 +79,10 @@ Item {
             root.canVisit=false
             root.television=false
         }
-        function test_tvProfileFocus() {
+        function test_tvProfileFocus_data() {
+            return [{tag:"focusable scroll views",focusable:true},{tag:"platform"}]
+        }
+        function test_tvProfileFocus(data) {
             dock.close()
             root.television=true
             // The earlier native attachment chooser can leave the offscreen
@@ -89,11 +92,18 @@ Item {
             keyClick(Qt.Key_PageDown)
             tryVerify(()=>dock.expanded)
             reply({people:[],threads:[]})
+            // Some Qt styles include scroll containers in the tab chain.
+            // The D-pad must pass through them to actionable controls.
+            const inbox=findChild(dock,"conversationInbox")
+            const previous=inbox.activeFocusOnTab
+            if (data.focusable) inbox.activeFocusOnTab=true
             const account=findChild(dock,"profileAction")
             for (let step=0;step<8 && !account.activeFocus;step++) keyClick(Qt.Key_Down)
             verify(account.activeFocus)
+            if (data.focusable) inbox.activeFocusOnTab=previous
             keyClick(Qt.Key_Return)
             compare(dock.mode,"lock")
+            if (data.focusable) findChild(dock,"profileSettings").activeFocusOnTab=true
             keyClick(Qt.Key_Down)
             const field=findChild(dock,"profileHomeName")
             tryVerify(()=>field.activeFocus)
@@ -105,7 +115,14 @@ Item {
             keyClick(Qt.Key_Escape)
             tryVerify(()=>!keypad.visible)
             const pin=findChild(dock,"managePIN")
-            pin.forceActiveFocus()
+            const save=findChild(dock,"saveHomeName")
+            keyClick(Qt.Key_Down)
+            tryVerify(()=>save.activeFocus)
+            keyClick(Qt.Key_Up)
+            tryVerify(()=>field.activeFocus)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            tryVerify(()=>pin.activeFocus)
             keyClick(Qt.Key_Return)
             tryVerify(()=>keypad.opened)
             keyClick(Qt.Key_Return)

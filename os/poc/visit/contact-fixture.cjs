@@ -4,9 +4,6 @@ const { randomBytes } = require('node:crypto');
 const { join } = require('node:path');
 const { mkdirSync } = require('node:fs');
 const {
-  tvGardens,
-} = require('../../../apps/home-desktop/garden-view/tv-gardens.cjs');
-const {
   tvConnectServer,
 } = require('../../../tools/home-runtime/tv-connect-server.cjs');
 
@@ -57,6 +54,9 @@ async function run() {
     const profile = random();
     const client = {
       restart() {
+        // Packaged remotes start their own Home processes on a runner with
+        // no source dependencies. Only in-process clients need this owner.
+        const { tvGardens } = require('../../../apps/home-desktop/garden-view/tv-gardens.cjs');
         client.owner?.close();
         client.state = {};
         client.owner = tvGardens(

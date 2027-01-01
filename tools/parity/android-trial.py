@@ -114,7 +114,7 @@ def wait_for_screen(name, heading, context, *, timeout=15, ready=None):
             raise ValueError(f'Expected screen did not settle: {name}')
 
 
-def lighting_calendar_menu():
+def lighting_menu(target):
     # A PNG capture and color settling may outlive the previous Library tree.
     # Only tap the actual icon in a fresh Library frame, never a matching title.
     def options(nodes):
@@ -130,7 +130,7 @@ def lighting_calendar_menu():
 
     library = wait_for_screen('library-options', 'Library', 'Dewdrop', ready=ready)
     action('Home options', options(library))
-    return wait_for_screen('calendar-menu', 'Lighting', 'Calendar')
+    return wait_for_screen('lighting-menu', 'Lighting', target)
 
 
 def check(out):
@@ -1060,28 +1060,25 @@ def connected(runtime, screen):
             conditions = ('Clear', 'Rain', 'Storm', 'Snow')
             weather = 'Clear'
             for key in ('night', 'dawn', 'twilight', 'midnight', 'day'):
-                action('Home options', wait_for_text('Library'))
-                action('Lighting')
+                action('Lighting', lighting_menu('Calendar'))
                 action(palettes[key]['name'])
                 for choice in conditions:
                     if weather != choice:
-                        action('Home options', wait_for_text('Library'))
-                        action('Weather · ' + weather)
+                        action('Weather · ' + weather, lighting_menu('Weather · ' + weather))
                         action(choice)
                         weather = choice
                     suffix = '' if choice == 'Clear' else '-' + choice.lower()
                     screen('lighting-' + key + suffix, 'Library', 'Dewdrop')
                     check_colors(key, choice)
                     checked.add((key, choice))
-                    menu = lighting_calendar_menu()
+                    menu = lighting_menu('Calendar')
                     action('Calendar', menu)
                     agenda = wait_for_screen('empty-calendar', 'Calendar', 'No upcoming items.',
                                              timeout=35)
                     calendar_colors(agenda, key, choice, empty=True)
                     calendars.add((key, choice))
                     action('Close', agenda)
-                    action('Home options', wait_for_text('Library'))
-                    menu = wait_for_screen('smart-menu', 'Lighting', 'Smart Home')
+                    menu = lighting_menu('Smart Home')
                     action('Smart Home', menu)
                     panel = wait_for_text('Study')
                     smart_colors(panel, key, choice)

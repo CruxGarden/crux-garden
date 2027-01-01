@@ -62,13 +62,16 @@ class AndroidScreen(unittest.TestCase):
             return tree
 
         labels = ('Library', 'Dewdrop')
-        read.side_effect = [library('Library'), library(*labels, enabled='false'),
-                            library(*labels, clickable='false'), library(*labels, bounds='[0,0][0,0]'),
-                            library(*labels, bounds='[800,100][926,226]'),
-                            frame('Calendar'), frame('Lighting'), frame('Lighting', 'Calendar')]
-        menu = trial.lighting_calendar_menu()
-        self.assertEqual([n['text'] for n in menu], ['Lighting', 'Calendar'])
-        call.assert_called_once_with('shell', 'input', 'tap', '863', '163')
+        for context in ('Calendar', 'Smart Home', 'Weather · Clear'):
+            with self.subTest(context=context):
+                call.reset_mock()
+                read.side_effect = [frame('Library'), library('Library'), library(*labels, enabled='false'),
+                                    library(*labels, clickable='false'), library(*labels, bounds='[0,0][0,0]'),
+                                    library(*labels, bounds='[800,100][926,226]'),
+                                    frame(context), frame('Lighting'), frame('Lighting', context)]
+                menu = trial.lighting_menu(context)
+                self.assertEqual([n['text'] for n in menu], ['Lighting', context])
+                call.assert_called_once_with('shell', 'input', 'tap', '863', '163')
 
     @patch.object(trial, 'call')
     @patch.object(trial.time, 'monotonic', side_effect=[0, 16])
@@ -76,7 +79,7 @@ class AndroidScreen(unittest.TestCase):
     @patch.object(trial, 'hierarchy', return_value=frame('Library', 'Dewdrop', 'Home options'))
     def test_lighting_never_taps_an_unavailable_icon(self, read, sleep, clock, call):
         with self.assertRaisesRegex(ValueError, 'library-options'):
-            trial.lighting_calendar_menu()
+            trial.lighting_menu('Calendar')
         call.assert_not_called()
 
     @patch.object(trial, 'call', side_effect=AssertionError('unexpected input'))
