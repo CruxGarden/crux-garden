@@ -26,6 +26,27 @@ Reach a useful local Home without a cloud account. Let the household choose stor
 - 011 · Unlock a private profile
 - 012 · [Guest Home](screens/guest.jpg)
 
+### Guided first use
+
+Planned for the redesign. Build on [Quick Start](../../../../apps/home-desktop/garden-view/QuickStart.qml). The first success is making something private and finding it again. Gyro points to one real control at a time, with an icon, a short label and one optional sentence. Keep each step in the same scene. Start with “I’m Gyro. Let’s set up your Home.”
+
+| Moment | What the person does | Gyro’s cue |
+| --- | --- | --- |
+| First profile | Choose a name and set a PIN. Identify the first person as Admin and explain any existing Library claim before confirmation. | “Your PIN opens your private space.” |
+| Make it yours | Name Home and try a Mood. Both choices belong to this profile. | “What should we call your Home?” |
+| Get connected | On a Home device with network permission, show the current connection. If offline, offer Wi-Fi, retry or **Later**. Skip the prompt on a working connection. | “You can keep going offline.” |
+| First note | Open Library and choose **New note**. Let the person write something or skip. Never create a sample in their Library automatically. | “Your notes and files live here.” |
+| Find it again | Go Home. Open Atlas on the left and return to the same note. | “Atlas helps you find your way back.” |
+| Talk or share | Open Conversations on the right. Show the current location and audience before any message. Introduce Shared only where allowed. | “Opening a chat keeps your note private.” |
+
+**Teach the rest where it happens.** Introduce folders when organizing a note, Apps when opening one, and versions when marking a point to return to. When someone asks what Gyro can do, show available help and clearly distinguish optional AI chat from the local guide. When someone chooses Shared, identify the local people who can see it. A connected person needs a specific invitation. Use everyday labels throughout.
+
+**Different ways in.** On an existing Home, an Admin adds a person. Each new profile gets its own introduction. Returning people unlock the last selected profile or switch. On web, iPhone and Android, guide people through the applicable connection, pairing and approved access steps. Use the available panel or compact view. Keep system Wi-Fi and household setup on the device that controls them. Respect [role and child restrictions](../../../adr/0119-profile-connections.md).
+
+**Controls and privacy.** Use built-in local cues even offline and with AI Off. Offer explanations on demand. Never enable a model, microphone, cloud account, import or sharing as part of the tour. Show permission requests separately when someone chooses the action. Allow Back, Skip and replay from Settings. Resume an interrupted walkthrough after unlock without repeating a completed action or retaining a PIN or network password in progress data.
+
+**Verification for implementation.** Use the [API addresses](../../../adr/0120-home-graph.md) for destinations. Test fresh setup offline, a failed Wi-Fi join, interruption and resume, profile switching, a restricted Child and pairing with limited grants. Reopen the same note by identity and confirm no unintended message, share or AI request. Check remote, keyboard, touch, accessible names and reduced motion.
+
 ## Gyro & Plasma
 
 Keep the conversation in the same environment. Make the destination of a request, hardware mute, cancellation, failure and the effect of a proposed action explicit.
