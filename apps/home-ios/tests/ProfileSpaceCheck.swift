@@ -2,10 +2,102 @@ import Foundation
 
 @main
 enum ProfileSpaceCheck {
+  static func checkPanelLocations() {
+    let parent = UUID().uuidString.lowercased()
+    let id = UUID().uuidString.lowercased()
+    let address = "/garden/" + parent + "/crux/" + id
+    for wrong in [id, "https://home" + address, address + "/more", address + "?token=private",
+                  address.uppercased(), address.replacingOccurrences(of: "/crux/", with: "/gate/"),
+                  address.replacingOccurrences(of: id, with: parent),
+                  address.replacingOccurrences(of: id, with: String(repeating: "z", count: 36))] {
+      precondition(PanelLocation(.shared, wrong) == nil)
+    }
+    var titles: [String] = []
+    for area: PanelLocation.Area in [.calendar, .lights, .shared, .offline] {
+      var panel = PanelRoute(area)
+      let stale = panel.begin()
+      let first = panel.begin()
+      panel.finish(first, path: area.rawValue, address: address)
+      let place = panel.current!
+      precondition(place.id == id && place.area == area)
+      panel.open(place)
+      precondition(panel.selected == place)
+      titles.append(panel.selected!.area.title)
+      let scope = panel.selected!.id
+      precondition(Conversation.list(scope) as? [String: String] == ["op": "list", "scope": id])
+      precondition(ChatChoice.scopedAgent("list", id: scope) == ["op": "list", "scope": id])
+      let poll = panel.begin()
+      panel.finish(poll, path: area.rawValue, address: address)
+      precondition(panel.selected == place)
+      let revoked = panel.begin()
+      panel.finish(revoked, path: area.rawValue, address: nil)
+      panel.finish(stale, path: area.rawValue, address: address)
+      panel.open(place)
+      precondition(panel.current == nil && panel.selected == nil)
+      let cancelled = panel.begin()
+      panel.clear()
+      panel.finish(cancelled, path: area.rawValue, address: address)
+      precondition(panel.current == nil)
+      for path in ["/api/people", "/api/gyro", "/api/atlas", area.rawValue + "?stale"] {
+        let unrelated = panel.begin()
+        panel.finish(unrelated, path: path, address: address)
+        precondition(panel.current == nil)
+      }
+    }
+    let data = try! JSONEncoder().encode(titles)
+    print("PANEL_SCOPES " + String(decoding: data, as: UTF8.self))
+  }
+
+  static func checkGuide() {
+    for unknown in ["", "broken", "later-unknown"] {
+      precondition(PhoneGuide.current(unknown, create: true) == nil && PhoneGuide.resume(unknown) == .access)
+      precondition(PhoneGuide.menu(unknown) == "Start guide")
+    }
+    for step in PhoneGuide.allCases {
+      precondition(PhoneGuide.current(step.rawValue, create: true) == step)
+      precondition(PhoneGuide.current(step.paused, create: true) == nil && PhoneGuide.resume(step.paused) == step)
+      precondition(PhoneGuide.menu(step.paused) == "Resume guide")
+      if step.optional { precondition(step.advance(create: true, skip: true).1 == .stay) }
+    }
+    let access = PhoneGuide.access, note = PhoneGuide.note, atlas = PhoneGuide.atlas, audience = PhoneGuide.audience
+    precondition(!access.optional && access.back(create: true) == nil && !audience.optional)
+    precondition(access.advance(create: true) == (note.rawValue, .stay))
+    precondition(note.back(create: true) == .access && note.advance(create: true) == (atlas.rawValue, .write))
+    precondition(PhoneGuide.current(PhoneGuide.resume(note.paused).rawValue, create: false) == .atlas)
+    precondition(access.advance(create: false).0 == atlas.rawValue && note.advance(create: false).1 == .stay)
+    precondition(atlas.back(create: false) == .access && atlas.back(create: true) == .note)
+    precondition(atlas.advance(create: false) == (audience.rawValue, .map))
+    precondition(audience.back(create: false) == .atlas)
+    let (done, action) = audience.advance(create: false)
+    precondition(action == .home && PhoneGuide.current(done, create: true) == nil)
+    precondition(PhoneGuide.menu(done) == "Replay guide" && PhoneGuide.resume(done) == .access)
+  }
+
   static func main() throws {
+    checkGuide()
+    checkPanelLocations()
     func decode(_ value: String) throws -> ProfileReply {
       try JSONDecoder().decode(ProfileReply.self, from: Data(value.utf8))
     }
+    func settings(_ role: String, external: Bool = true) throws -> PhoneProfile {
+      try decode("""
+        {"profile":{"id":"a","homeName":"Nest","role":"\(role)","mood":{"light":"dawn"},
+          "shared":true,"homeChat":false,"ai":false,"external":\(external)}}
+        """).profile!
+    }
+    let member = try settings("member")
+    precondition(member.homeName == "Nest" && member.mood.light == "dawn" && member.mood.weather == nil)
+    precondition(member.visits && member.shared && !member.homeChat && !member.ai)
+    let restricted = try [settings("child"), settings("unknown"), settings("admin", external: false)]
+    precondition(restricted.allSatisfy { !$0.visits })
+    let renamed = PhoneProfile.name("  Nest  ") as? [String: String]
+    precondition(renamed == ["op": "preferences", "homeName": "Nest"])
+    precondition(PhoneProfile.name(" ") == nil && PhoneProfile.name(String(repeating: "a", count: 41)) == nil)
+    precondition(PhoneProfile.name("a\u{202E}b") == nil)
+    let light = PhoneProfile.appearance(light: "day")
+    precondition(light.count == 2 && light["op"] as? String == "preferences")
+    precondition(light["mood"] as? [String: String] == ["light": "day"])
+    precondition(PhoneProfile.appearance(weather: "rain")["mood"] as? [String: String] == ["weather": "rain"])
     let directory = try decode("""
       {"me":{"id":"a","name":"Ash"},"people":[{"id":"a","name":"Ash"},
         {"id":"b","name":"Bay"},{"id":"c","name":"Cy"}],
@@ -178,6 +270,7 @@ enum ProfileSpaceCheck {
     precondition(shared.write("import", title: "A", text: "") == nil)
     precondition(shared.write("save", title: "", text: "") == nil)
     precondition(shared.write("note", title: "A", text: String(repeating: "x", count: 16001)) == nil)
+    print("GUIDE_PASSED")
     print("iPhone profile message and Shared requests passed")
   }
 }

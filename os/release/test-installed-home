@@ -174,9 +174,11 @@ def enter_profile(saved, expect, remote, timeout=180):
     if saved:
         expect("profile-unlock", r"\bUnlock\b[\s\S]*Add\s+profile", timeout=timeout)
     else:
-        expect("profile-create", r"(?:New|Repeat)\s+PIN[\s\S]*Create\s+profile", timeout=timeout)
+        expect("profile-intro", r"Gyro[\s\S]*set up your Home", timeout=timeout)
+        remote("ret")
         # Select the first letter on the on-screen keyboard and move to OK.
         remote("ret", "ret", *["right"]*5, *["down"]*4, "ret")
+        expect("profile-create", r"(?:New|Repeat)\s+PIN[\s\S]*Create\s+profile", timeout=timeout)
     # Enter the same six synthetic digits via the TV keypad. A fresh
     # installation needs confirmation, a returning profile needs one entry.
     for _ in range(1 if saved else 2):
@@ -335,6 +337,8 @@ def check():
                 # Take the same path as a new household. No network adapter,
                 # service configuration, acceptance, camera or microphone.
                 wait_for_screen("first-desktop", process, r"\bWelcome\b[\s\S]*Explore Home", 1200 if emulated_arm else 180)
+                press("down", "ret")
+                wait_for_screen("shortcuts", process, r"Import files[\s\S]*Visit family", 45)
                 press("down", "down", "down", "ret")
                 wait_for_screen("family", process, r"Visit family[\s\S]*Call directly|Try a direct visit", 45)
                 press("down", "ret")

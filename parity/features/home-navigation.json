@@ -186,7 +186,7 @@
       "level": "ui",
       "require": ["desktop"],
       "test": "profile-conversations",
-      "expect": "Create a local profile with a PIN, send a Home message with AI Off, keep it beside Library and close it at phone width without losing the work surface.",
+      "expect": "Check Admin, Member and Child creation with a PIN. Restore a personal Home name and Mood. Send a Home message with AI Off, keep it beside Library and close it at phone width without losing the work surface.",
       "expected": true
     },
     {
@@ -195,6 +195,14 @@
       "require": ["desktop"],
       "test": "profile-media",
       "expect": "Send a photo through the installed app in a scoped local conversation. Require explicit opening, compare decoded pixels and remove the temporary copy on Back.",
+      "expected": true
+    },
+    {
+      "id": "AC-home-navigation-23",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "guided-first-use",
+      "expect": "Walk through setup with AI Off. Resume by profile, explicitly save a private note, return to it in Atlas and open Conversations without sending. Check replay.",
       "expected": true
     }
   ]

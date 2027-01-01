@@ -86,6 +86,7 @@ struct SharedDevices: Decodable {
     }
   }
 
+  var locations: [String: String]?
   let revision: String
   let until: Int64
   let connected: Bool
@@ -288,6 +289,7 @@ import SwiftUI
 
 struct PairedSmartHome: View {
   let style: LightingStyle
+  let panel: PanelOwner
   var startWithGyro = false
   @State private var didChooseStart = false
   let request: ([String: Any], Date?) async throws -> SharedDevices?
@@ -323,6 +325,7 @@ struct PairedSmartHome: View {
   }
 
   private func clear(_ message: String = "") {
+    panel.route.clear()
     accessCheck.cancel()
     closeRequest()
     pending?.cancel()
@@ -355,6 +358,7 @@ struct PairedSmartHome: View {
       }
       packet = change.packet
       packet["revision"] = devices.revision
+      if let id = packet["id"] as? String { packet["address"] = devices.locations?[id] }
       expiry = devices.expiry
     }
     // A foreground request can supersede a status read, never another write.
@@ -616,6 +620,7 @@ struct PairedSmartHome: View {
         Button { clear(); dismiss() } label: { ToolbarIcon("Done", "xmark") }
         Spacer()
         if busy { ProgressView() }
+        if !asking, devices != nil { PanelConversation(panel: panel).disabled(busy) }
         if !asking, devices?.canAsk == true {
           Button { notice = ""; asking = true } label: {
             Text("Ask Gyro").padding(.horizontal, 8)

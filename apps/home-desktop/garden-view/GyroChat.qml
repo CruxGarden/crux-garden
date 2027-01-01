@@ -69,7 +69,9 @@ Item {
     readonly property bool busy: pending !== 0
     readonly property bool choosing: voice.visible || requestHelp.visible || wiki.visible || sheet.visible || search.visible || review.visible || saved.visible
     readonly property bool streaming: busy && operation==="send"
-    readonly property bool disabledByHost: host.args.includes("--ai-off")
+    readonly property bool managesAccount: typeof profiles==="undefined" || !profiles || profiles.profile.role==="admin"
+    readonly property bool disabledByHost: host.args.includes("--ai-off") ||
+        (typeof profiles!=="undefined" && !!profiles && !profiles.profile.ai)
     property string question: ""
     property string answer: ""
     property var savedTurns: []
@@ -1242,6 +1244,7 @@ Item {
     // Intercept an explicit offline lookup before either the demo or a
     // connected model handles the composer. Results never join the transcript.
     readonly property var reference:typeof kiwixSearch==="undefined" ? null : kiwixSearch
+    readonly property bool offlineOpen: wiki.visible
     readonly property bool shelfReading: wiki.visible && !!wiki.shelf
     function readFromShelf(source) {
         if (!reference || wiki.visible) return
@@ -2516,6 +2519,7 @@ Item {
                 Note {
                     visible:body.review && !chat.welcome
                     text:chat.included ?
+                        !chat.managesAccount ? "An admin manages Included AI. Stopping a reply can still use allowance." :
                         "To sign in, choose Open in browser → Account → Sign in. Check limits in Account → Usage. Stopping a reply can still use allowance." :
                         chat.deviceCloud ?
                         "Review each message and any recent history before sending to OpenAI. Files stay here. Anyone using this Home profile can read saved chats. The key stays in memory until you leave Gyro or go five minutes without a request." :
@@ -2525,7 +2529,7 @@ Item {
                 }
                 Choice {
                     objectName:"gyroGardenAccount"
-                    visible:chat.included && !!fileSession?.browserAvailable && (body.review || body.manage)
+                    visible:chat.included && chat.managesAccount && !!fileSession?.browserAvailable && (body.review || body.manage)
                     width:parent.width; text:"Account and usage"; enabled:!chat.busy
                     onClicked:if (!fileSession.openAccount()) chat.warning="Couldn’t open the browser."
                 }

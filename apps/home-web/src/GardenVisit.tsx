@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import type { HomeProfile } from './HomeProfile';
 import { ToolIcon } from './ToolIcon';
 import { ConnectionHealth } from './ConnectionHealth';
 import { SaveVisit, VisitHistory, type Line } from './VisitHistory';
@@ -50,8 +51,9 @@ import { PeerCall } from './PeerCall';
 // The isolated TV probe has no owner session or filesystem actions.
 declare const __TV_PROBE__: boolean;
 
+export type VisitLauncher = (action?: 'panel' | 'close', person?: Contact) => void;
 export function GardenVisit({
-  launcher,
+  launcher, profile,
   host,
   dock,
   token,
@@ -63,13 +65,15 @@ export function GardenVisit({
   destination?: FileDestination;
   token: string;
   initial: boolean;
-  launcher?: React.Ref<(action?: 'panel' | 'close') => void>;
+  profile?: HomeProfile;
+  launcher?: React.Ref<VisitLauncher>;
   host?: HTMLElement | null;
   dock?: (visible: boolean) => void;
   inviteId?: string;
   groups?: boolean;
 }) {
   const [open, show] = useState(initial);
+  const [person, preselect] = useState<Contact>();
   const [resume, reset] = useState(groups);
   const [ticket, setTicket] = useState(inviteId);
   const [listening, listen] = useState(false);
@@ -80,13 +84,15 @@ export function GardenVisit({
   }
   function leave() {
     setPanel(false);
+    preselect(undefined);
     listen(false);
     reset(false);
     setTicket(undefined);
     show(false);
   }
-  useImperativeHandle(launcher, () => (action) => {
+  useImperativeHandle(launcher, () => (action, contact) => {
     if (action === 'close') return leave();
+    if (!open) preselect(contact);
     if (action === 'panel') setPanel(true);
     openVisit();
   });
@@ -100,6 +106,8 @@ export function GardenVisit({
     <Visit
       token={token}
       destination={destination}
+      profile={profile}
+      person={person}
       groups={resume}
       inviteId={ticket}
       embedded={embedded}
@@ -149,6 +157,7 @@ export function moveVisitFocus(el: HTMLDialogElement, step: number) {
 }
 
 export function Visit({
+  profile, person,
   listening = false,
   embedded,
   browser,
@@ -161,6 +170,8 @@ export function Visit({
 }: {
   destination?: FileDestination;
   groups?: boolean;
+  profile?: HomeProfile;
+  person?: Contact;
   embedded?: boolean;
   browser?: () => void;
   listening?: boolean;
@@ -169,12 +180,13 @@ export function Visit({
   inviteId?: string;
   token?: string;
 }) {
+  const restricted = profile?.external === false;
   const dialog = useRef<HTMLDialogElement>(null);
   const peer = useRef<GardenPeer | null>(null);
   const [event, set] = useState<
     VisitEvent | { state: 'choose' | 'history' | 'groups' }
   >({
-    state: groups ? 'groups' : 'choose',
+    state: groups && !restricted ? 'groups' : 'choose',
   });
   const [display, setDisplay] = useState<Display>();
   useLayoutEffect(() => () => closeScreen(display), [display]);
@@ -191,7 +203,7 @@ export function Visit({
   const [copied, copy] = useState('');
   const [lines, log] = useState<(Line & { sequence?: number })[]>([]);
   const [delivered, acknowledge] = useState(0);
-  const [selected, select] = useState<Contact>();
+  const [selected, select] = useState<Contact | undefined>(!restricted || person?.approved ? person : undefined);
   const [canReview, setCanReview] = useState(false);
   const [savingProgress, setSavingProgress] = useState(false);
   const [contactState, setContactState] = useState<ContactState>();
@@ -323,6 +335,7 @@ export function Visit({
     arrival?: Arrival,
     keepTV?: VisitTV,
   ) {
+    if (restricted && !selected?.approved) return;
     setupRequest.current?.abort();
     const request = new AbortController();
     setupRequest.current = request;
@@ -398,6 +411,7 @@ export function Visit({
         directOnly ? helper.trim() : '',
         false,
         typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__,
+        true, // PeerCall listens after both confirmations.
       );
       peer.current = active;
       if (meeting) void active.meet();
@@ -527,7 +541,7 @@ export function Visit({
         </h2>
         {ready && (
           <small className="visit-identity">
-            {selected ? 'Saved device · ' : 'This visit · '}
+            {selected ? (profile ? 'Connected person · ' : 'Saved device · ') : 'This visit · '}
             <bdi>{recipient}</bdi>
           </small>
         )}
@@ -537,7 +551,7 @@ export function Visit({
       {first && (
         <>
           <div hidden={requesting}>
-            {inviteId && (
+            {inviteId && !restricted && (
               <p className="builder-launch">
                 <strong>Build together</strong> Connect with one person. You’ll
                 review the project before inviting them.
@@ -545,13 +559,15 @@ export function Visit({
             )}
             <p>
               {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token
-                ? 'Chat, call or share a file. Choose Groups to visit several people together. Each person can save messages on their own Home.'
+                ? restricted
+                  ? selected ? 'Exchange invitations with this approved person.' : 'Choose an approved person in Saved contacts.'
+                  : 'Chat, call or share a file. Choose Groups to visit several people together. Each person can save messages on their own Home.'
                 : 'TV test · Camera and microphone are simulated. Use test messages only.'}
             </p>
-            <p>
+            {(!restricted || selected?.approved) && <p>
               Exchange codes privately with someone you trust. They can include
               network addresses. Your files stay private.
-            </p>
+            </p>}
             {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
               token &&
               (selected ? (
@@ -568,17 +584,18 @@ export function Visit({
                   >
                     Clear selection
                   </button>
-                  <MeetingSetup
+                  {!restricted && <MeetingSetup
                     key={selected.id}
                     token={token}
                     contact={selected}
                     update={select}
                     removing={setRemoving}
-                  />
+                  />}
                 </>
               ) : (
                 <>
                   <VisitContacts
+                    profile={profile}
                     token={token}
                     inbox={
                       !code && !pass && !useRelay && !helper.trim()
@@ -596,7 +613,7 @@ export function Visit({
                       select(person);
                     }}
                   />
-                  {!directOnly && !useRelay && !pass && !code && (
+                  {!restricted && !directOnly && !useRelay && !pass && !code && (
                     <button onClick={() => set({ state: 'groups' })}>
                       Groups
                     </button>
@@ -605,7 +622,7 @@ export function Visit({
               ))}
             {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
               token &&
-              !directOnly &&
+              !restricted && !directOnly &&
               !useRelay && (
                 <FamilyConnection
                   key={selected?.id ?? 'new'}
@@ -616,10 +633,10 @@ export function Visit({
                   choose={choosePass}
                 />
               )}
-            {!directOnly && !selected?.relay && !pass && family.fields}
+            {!restricted && !directOnly && !selected?.relay && !pass && family.fields}
             {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
               token &&
-              !requesting && (
+              !restricted && !requesting && (
                 <>
                   <ConnectionHealth
                     key={JSON.stringify([
@@ -731,7 +748,7 @@ export function Visit({
                 }}
               />
             )}
-          {!requesting && (
+          {!requesting && (!restricted || selected?.approved) && (
             <button className="primary" onClick={() => start()}>
               Create invitation
             </button>
@@ -741,11 +758,11 @@ export function Visit({
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
         token &&
         event.state === 'history' && (
-          <VisitHistory token={token} back={() => set({ state: 'choose' })} />
+          <VisitHistory embedded={embedded} token={token} back={() => set({ state: 'choose' })} />
         )}
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
         token &&
-        event.state === 'groups' && (
+        !restricted && event.state === 'groups' && (
           <GroupDestination.Provider value={destination}>
             <VisitGroups
               token={token}
@@ -809,7 +826,7 @@ export function Visit({
             )}
         </>
       )}
-      {!requesting && (first || event.state === 'invite') && (
+      {!requesting && (!restricted || selected?.approved) && (first || event.state === 'invite') && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -898,7 +915,7 @@ export function Visit({
           </p>
           {selected && (
             <p>
-              Saved device verified · <bdi>{selected.name}</bdi>
+              {profile ? 'Person verified' : 'Saved device verified'} · <bdi>{selected.name}</bdi>
             </p>
           )}
           <strong className="visit-number">{event.value}</strong>
@@ -1007,17 +1024,18 @@ export function Visit({
           interruption={interruption}
           saved={!!selected && !!token}
           waitingTV={waitingTV}
-          controlToken={selected?.nativeDisplay ? token : undefined}
+          controlToken={!restricted && selected?.nativeDisplay ? token : undefined}
           display={display}
           tv={typeof __TV_PROBE__ !== 'undefined' && __TV_PROBE__}
           supportsVoiceOnly={active.supportsVoiceOnly}
+          supportsCallReady={active.supportsCallReady}
           channel={active.calls}
           audio={active.audio}
           video={active.video}
         />
       )}
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
-        (ready || endedOnOwner) && (
+        !restricted && (ready || endedOnOwner) && (
           <VisitReview token={token}>
             {ready && !interruption && blocked !== active && (
               <SessionBuilder
@@ -1069,14 +1087,14 @@ export function Visit({
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
         token &&
         ready &&
-        active.canSaveContact && (
+        !restricted && active.canSaveContact && (
           <SaveContact
             state={contactState}
             save={(name) => active.saveContact(name)}
           />
         )}
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
-        token && ready && !interruption && (
+        !restricted && token && ready && !interruption && (
           <VisitAgents token={token} lines={lines} draft={draft} edit={setDraft} />
         )}
       {endedOnOwner && draft.trim() && (
@@ -1138,7 +1156,7 @@ export function Visit({
       )}
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
         token &&
-        active &&
+        !restricted && active &&
         (ready || endedOnOwner) && (
           <PeerFiles
             recipient={recipient}

@@ -370,3 +370,159 @@ test('a stale identity cannot reopen data underneath a removed folder', async (t
   ])
     assert.deepEqual(Object.keys(await next.run(input, kim)), ['error']);
 });
+
+async function inspectShared(directory, visit) {
+  const db = await require(runtime).LocalGraphRuntime.open(
+    join(directory, 'shared-v1', 'files.db'),
+  );
+  try {
+    return await visit(db);
+  } finally {
+    await db.close();
+  }
+}
+
+const writers = (db) =>
+  db.all(`SELECT d.id, d.source_id AS item, c.id AS writer
+  FROM dimensions d JOIN cruxes c ON c.id=d.target_id
+  JOIN dimensions p ON p.target_id=c.id AND p.type='garden' AND p.kind='private-content'
+  WHERE d.type='gate' AND d.kind='shared-writer' AND d.deleted IS NULL
+    AND c.kind='shared-writer' AND c.deleted IS NULL AND p.deleted IS NULL
+    AND c.visibility='private' AND c.discoverable=0 ORDER BY item`);
+
+test('Shared binds the last writer by private identity, never by display name', async (t) => {
+  const { owner, root, directory, open } = await fixture(t);
+  const write = (revision, person) =>
+    owner.run(
+      { op: 'note', id: root.folder.id, title: 'Plans', revision },
+      person,
+    );
+  const first = await write(root.revision, alex);
+  const second = await write(first.revision, { ...alex, name: 'Kim' });
+  const third = await write(second.revision, kim);
+  assert.equal(third.rows.length, 3);
+  await owner.close();
+  const links = await inspectShared(directory, writers);
+  assert.equal(links.length, 3);
+  const writer = (page) =>
+    links.find((row) => row.item === page.note.id).writer;
+  assert.equal(writer(first), writer(second));
+  assert.notEqual(writer(second), writer(third));
+  assert.ok(!JSON.stringify(third).includes(writer(first)));
+  const next = await open();
+  const saved = await next.run(
+    {
+      op: 'save',
+      id: first.note.id,
+      text: 'revised',
+      revision: third.revision,
+    },
+    kim,
+  );
+  assert.equal(saved.note.by, 'Kim');
+  await next.close();
+  const updated = await inspectShared(directory, writers);
+  assert.equal(updated.length, 3);
+  assert.equal(
+    updated.find((row) => row.item === first.note.id).writer,
+    writer(third),
+  );
+  assert.equal(
+    updated.find((row) => row.item === second.note.id).writer,
+    writer(first),
+  );
+});
+
+test('Old Shared bylines migrate atomically without guessing profile identities', async (t) => {
+  const { owner, root, directory, open } = await fixture(t);
+  const one = await owner.run(
+    {
+      op: 'folder',
+      id: root.folder.id,
+      title: 'Projects',
+      revision: root.revision,
+    },
+    alex,
+  );
+  const two = await owner.run(
+    {
+      op: 'note',
+      id: root.folder.id,
+      title: 'Note',
+      text: 'Hello',
+      revision: one.revision,
+    },
+    alex,
+  );
+  await owner.close();
+  const ids = two.rows.map((row) => row.id).sort();
+  async function prior(db, id, by) {
+    await db.execute(async ({ crux }) => {
+      const { meta } = await crux.findById(id);
+      await crux.update(id, {
+        meta: { ...meta, shared: { ...meta.shared, by } },
+      });
+    });
+  }
+  await inspectShared(directory, async (db) => {
+    for (const { id } of await writers(db)) await db.deleteDimension(id);
+    await db.execute(({ crux }) =>
+      crux.update(root.folder.id, { meta: { sharedRevision: two.revision } }),
+    );
+    await prior(db, ids[0], 'Alex');
+    await prior(db, ids[1], '');
+  });
+  await assert.rejects(open());
+  await inspectShared(directory, async (db) => {
+    assert.deepEqual(await writers(db), []);
+    await prior(db, ids[1], 'Alex');
+  });
+  const next = await open();
+  assert.deepEqual(await next.run({ op: 'open', id: two.note.id }, kim), two);
+  await next.close();
+  const links = await inspectShared(directory, writers);
+  assert.equal(links.length, 2);
+  assert.notEqual(links[0].writer, links[1].writer);
+  const reopened = await open();
+  assert.deepEqual(
+    await reopened.run({ op: 'open', id: two.note.id }, kim),
+    two,
+  );
+  await reopened.close();
+  assert.deepEqual(await inspectShared(directory, writers), links);
+});
+
+test('A revoked write leaves no author and a missing byline never falls back to the reader', async (t) => {
+  const { owner, root, directory, open } = await fixture(t);
+  const input = {
+    op: 'note',
+    id: root.folder.id,
+    title: 'Local',
+    text: 'Private',
+    revision: root.revision,
+  };
+  let live = 0;
+  assert.ok((await owner.run(input, alex, () => ++live < 3)).error);
+  const page = await owner.run(input, kim);
+  const edit = {
+    op: 'save',
+    id: page.note.id,
+    revision: page.revision,
+    text: 'Edit',
+  };
+  const renamed = await owner.run(edit, { ...kim, name: 'K' });
+  assert.equal(renamed.note.by, 'K');
+  await owner.close();
+  await inspectShared(directory, async (db) => {
+    const [{ count }] = await db.all(
+      "SELECT count(*) AS count FROM cruxes WHERE kind='shared-writer'",
+    );
+    assert.equal(count, 1);
+    const links = await writers(db);
+    assert.equal(links.length, 1);
+    await db.deleteDimension(links[0].id);
+  });
+  const next = await open();
+  const reply = await next.run({ op: 'open', id: page.note.id }, alex);
+  assert.deepEqual(Object.keys(reply), ['error']);
+});

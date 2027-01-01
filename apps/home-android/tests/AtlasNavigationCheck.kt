@@ -1,8 +1,32 @@
 package garden.crux.home
 
 fun main() {
+    val parent = "1d1ae233-1be1-49de-bc61-7a6d75f4f4bf"
+    val child = "88730548-a4b8-4b91-aa84-13ec75cd8115"
+    val panel = "/garden/$parent/crux/$child"
+    val titles = mutableListOf<String>()
+    for (area in listOf("agenda", "lights", "shared", "offline")) {
+        val path = "/api/$area"
+        val place = checkNotNull(PanelLocation.read(path, panel))
+        check(place.id == child)
+        titles.add(place.title)
+        for (bad in listOf(null, "", panel + "?gate=$parent", panel + "#bad", "/garden/$parent",
+            panel.replace(child, parent), "https://example.org$panel"))
+            check(PanelLocation.read(path, bad) == null)
+    }
+    check(PanelLocation.read("/api/people", panel) == null)
+    check(PanelLocation.read("/api/gyro", panel) == null)
+    println("PANEL_SCOPES " + titles.joinToString(prefix = "[", postfix = "]") { "\"$it\"" })
     check(HomeView.META.key == "Meta" && HomeView.META.title == "Details")
     check(HomeView.entries.filter { it != HomeView.META }.all { it.key == it.title })
+    val mixedID = "ABCDEFab-1234-4567-8123-abcdEF012345"
+    val mixedPath = "/garden/$mixedID/crux/$mixedID?growth=$mixedID&gate=$mixedID&graft=$mixedID"
+    check(AtlasTarget.canRequest(mixedPath))
+    check(!AtlasTarget("", mixedPath, null).confirmed("home", false, null))
+    for (path in listOf("https://example.invalid", "/garden/", "$mixedPath#token", "$mixedPath%20",
+                        "$mixedPath\n", "/garden/" + "a".repeat(249))) {
+        check(!AtlasTarget.canRequest(path))
+    }
     val base = "/garden/library/crux/note"
     val origin = "$base?gate=source"
     val linked = "$origin&graft=related"

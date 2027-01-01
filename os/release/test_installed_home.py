@@ -407,6 +407,9 @@ class InstalledHome(unittest.TestCase):
                 yield proc, serial if phase == "interactive" else None
 
             def verify(phase, process, pattern, timeout):
+                if phase == "profile-intro":
+                    self.assertRegex("I’m Gyro.\nLet’s set up your Home.", pattern)
+                    self.assertNotRegex("Unlock\nAdd profile", pattern)
                 if phase == "profile-create":
                     self.assertRegex("New PIN · 6–12 digits\nRepeat PIN\nCreate profile", pattern)
                     self.assertNotRegex("Unlock\nAdd profile", pattern)
@@ -475,10 +478,10 @@ class InstalledHome(unittest.TestCase):
             name = ["ret", "ret"] + ["right"]*5 + ["down"]*4 + ["ret"]
             pin = ["ret", "ret", "right", "ret", "right", "ret", "down", "ret",
                    "down", "ret", "left", "ret", "right", "down", "ret"]
-            start = disk_keys.index("right") - 2
+            start = disk_keys.index("right") - 3
             helper_keys = [] if serial else ["ret", "ret", "right", "ret", "right", "ret", "esc"]
             self.assertEqual(disk_keys[start:], [
-                *name, *pin, *pin, "down", "down", "down", "ret", "down", "ret", *helper_keys,
+                "ret", *name, *pin, *pin, "down", "ret", "down", "down", "down", "ret", "down", "ret", *helper_keys,
                 "esc", "down", "down", "ret", "esc", "esc",
                 "f12", "esc", *pin, "f12", "esc",
             ])
@@ -678,7 +681,7 @@ class InstalledHome(unittest.TestCase):
     def test_first_run_requires_the_guide_and_family_consent_before_system_menu(self):
         with self.assertRaisesRegex(RuntimeError, "first-desktop"):
             self.exercise(welcome=False)
-        for screen in ("profile-create", "profile-unlock", "family", "direct", "tv-chooser", "tv-direct", "tv-keypad",
+        for screen in ("profile-intro", "profile-create", "profile-unlock", "shortcuts", "family", "direct", "tv-chooser", "tv-direct", "tv-keypad",
                        "tv-invalid", "tv-closed", "family-consent"):
             with self.subTest(screen=screen), self.assertRaisesRegex(RuntimeError, screen):
                 self.exercise(screen)

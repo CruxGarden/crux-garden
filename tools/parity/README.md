@@ -6,6 +6,17 @@ from npm at the exact version in package.json and checks the lockfile integrity
 hash. It includes both `parity` and `crux-build`. Keep the CLI implementation
 upstream and the Home requirements, adapters and SDK setup here.
 
+### Conversation locations
+
+[Panel checks](../../parity/features/conversation-locations.json) compare the four names resolved by the desktop owner with the Swift and Kotlin panel parsers. The owner checks the private context, creator, message placement and sender Dimensions on eight panel sends. It reopens the scoped rooms with AI Off and checks phone access before, during and after a grant. The browser check counts sends and distinct scopes in Chromium, including a rejected location and a change of panel. Only synthetic titles and counts appear in the observations.
+
+Use a freshly built `HOME_RUNTIME` from this checkout or leave it unset to build the desktop fixture. Run the assigned levels independently. The phone checks run on the host.
+
+```sh
+npm run --silent parity -- check --feature conversation-locations --level logic --target desktop --target ios --target android --strict
+npm run --silent parity -- check --feature conversation-locations --level ui --target web --strict
+```
+
 ### Builder apps across clients
 
 The **atlas-apps** checks use a disposable Home with a simulated local model. Each phone sends a question, reopens the answer from History, reviews it and saves it as a note. **Open in Atlas** must reach that note and **Back** must return to Gyro. Home checks the transcript and verifies the Library copy contains only the answer. Web also returns from Atlas to run a file command. Paired HTTPS checks distinguish two notes with the same title by ID and verify upload, favorites and Gyro permissions.
@@ -187,6 +198,20 @@ For the separate paired UI trials, choose **Weather** beside Lighting. Check the
   --ai-off --silent` to verify the PIN picker, Atlas, full workspace rendering and compact return.
   Connect uses live invitations and explicitly saved local copies. It has no account
   inbox with automatic thread storage or replay across visits.
+
+## Guided setup
+
+Run `npm run parity -- check --feature guided-setup --strict` with the built
+Home runtime, Playwright Chromium, Swift, a JDK and Kotlin. Set
+`ANDROID_JSON_JAR` to the host JSON jar pinned in
+[parity.yml](../../.github/workflows/parity.yml) or use the copy CI puts in
+`RUNNER_TEMP`. The adapter checks its SHA-256 before use.
+
+The browser saves a private note and returns to it in Atlas. Swift and Kotlin
+test guide progression and permission loss. The separate `files-access` paired
+journeys use Learn more, Next, Back, pause and resume after a real pairing on
+the simulator and emulator. Desktop runs the installed profile journey in
+`home-navigation` with AI off. No physical call is covered here.
 
 ## Garden navigation on phones
 
@@ -1002,6 +1027,8 @@ npm run parity:baseline -- --clients /tmp/home-clients.json
 npm run --silent parity -- check --level pair --json > /tmp/home-pairs.json
 npm run parity:baseline -- --pairs /tmp/home-pairs.json
 ```
+
+When paired trials run separately, pass all their JSON files together after `--pairs`. Include one result per required assignment from the same clean commit. Separate reports can omit unassigned proposals. No omitted row counts as a pass. Keep failed attempts for diagnosis outside that selection. The audit rejects duplicates, gaps and mixed revisions.
 
 CI uses `--automated` with the same complete client report. The hosted Mac cannot operate two physical TVs. The only missing result allowed in that audit is AC-garden-visits-2. Its row must still be present. A failed TV trial or any other missing required check fails CI. The dashboard and `--clients` keep reporting the outstanding trial until there is evidence.
 

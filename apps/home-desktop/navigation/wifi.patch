@@ -5,7 +5,7 @@
      readonly property var settingsValues: [arrangement, choice, lightChoice, finish, climateChoice, nerdMode ? 1 : 0]
 +    readonly property int wifiRow: settingsRows.length
 +    readonly property int bluetoothRow: wifiRow+1
-+    readonly property int settingCount: bluetoothRow+1
++    readonly property int settingCount: systemAccess ? bluetoothRow+1 : settingsRows.length
      property bool settingsDetail: false
      property int detailIndex: 0
 @@ -98,6 +101,8 @@
@@ -13,28 +13,28 @@
              choose(choiceRow,index)
 -        } else if(index===settingsRows.length) playDemo()
 -        else if(index===settingsRows.length+1) {
-+        } else if(index===wifiRow) deviceOverlay.item.openWifi()
-+        else if(index===bluetoothRow) deviceOverlay.item.openBluetooth()
++        } else if(systemAccess && index===wifiRow) deviceOverlay.item?.openWifi()
++        else if(systemAccess && index===bluetoothRow) deviceOverlay.item?.openBluetooth()
 +        else if(index===settingCount) playDemo()
 +        else if(index===settingCount+1) {
              customizing=false
-             if(television) deviceOverlay.item.openMenu()
+             if(television) deviceOverlay.item?.openMenu()
 @@ -190,6 +195,7 @@
          } else if (customizing) {
              if(settingsDetail) { if(step<0) settingsDetail=false; else openSetting(detailIndex); return }
 -            if(choiceRow>=settingsRows.length) {
--                choiceRow=settingsRows.length+(step<0 && (linked || !frozen) ? 0 : 1)
-+            if(choiceRow===wifiRow || choiceRow===bluetoothRow) { if(step>0) openSetting(choiceRow); return }
+-                choiceRow=settingsRows.length+(television && !systemAccess || step<0 && (linked || !frozen) ? 0 : 1)
++            if(systemAccess && (choiceRow===wifiRow || choiceRow===bluetoothRow)) { if(step>0) openSetting(choiceRow); return }
 +            if(choiceRow>=settingCount) {
-+                choiceRow=settingCount+(step<0 && (linked || !frozen) ? 0 : 1)
++                choiceRow=settingCount+(television && !systemAccess || step<0 && (linked || !frozen) ? 0 : 1)
                  return
              }
 @@ -386,6 +392,6 @@
              if(settingsDetail) detailIndex=Math.max(0,Math.min(settingsRows[choiceRow].length-1,detailIndex+step))
              else {
--                choiceRow=Math.max(0,Math.min(settingsRows.length+1,choiceRow+step))
+-                choiceRow=Math.max(0,Math.min(settingsRows.length+(television && !systemAccess ? 0 : 1),choiceRow+step))
 -                if(choiceRow===settingsRows.length && !linked && frozen) choiceRow+=step
-+                choiceRow=Math.max(0,Math.min(settingCount+1,choiceRow+step))
++                choiceRow=Math.max(0,Math.min(settingCount+(television && !systemAccess ? 0 : 1),choiceRow+step))
 +                if(choiceRow===settingCount && !linked && frozen) choiceRow+=step
              }
          }
@@ -46,7 +46,7 @@
          color: win.fieldTint; radius: win.sky.sheetRadius
          border.color: win.rule
 -        readonly property var names: ["Layout","Display","Light","Icons","Weather","Navigation"]
-+        readonly property var names: ["Layout","Display","Light","Icons","Weather","Navigation","Wi-Fi","Bluetooth"]
++        readonly property var names: ["Layout","Display","Light","Icons","Weather","Navigation"].concat(win.systemAccess ? ["Wi-Fi","Bluetooth"] : [])
          readonly property var marks: win.icons.settings
          readonly property color secondary: win.quietInk
 @@ -1531,12 +1537,12 @@

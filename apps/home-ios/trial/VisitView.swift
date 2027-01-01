@@ -413,8 +413,9 @@ private struct VisitPage: UIViewRepresentable {
           return
         }
         Task { @MainActor [weak self] in
-          let (status, output) = await VisitArchive.shared.handle(input)
-          guard let self, self.current, UIApplication.shared.applicationState == .active,
+          guard let self, self.current else { replyHandler(nil, "Unavailable"); return }
+          let (status, output) = await self.owner.visits.archive.handle(input)
+          guard self.current, UIApplication.shared.applicationState == .active,
             let result = try? JSONSerialization.jsonObject(with: output)
           else {
             replyHandler(nil, "Unavailable")

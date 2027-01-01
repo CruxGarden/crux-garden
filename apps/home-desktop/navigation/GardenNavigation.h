@@ -531,6 +531,13 @@ public:
         }
         return fields;
     }
+    // Conversation scopes are resource identities. A Gate, Graft or
+    // version context must not become a recipient or an alternate scope.
+    Q_INVOKABLE QString locationId(const QString &address) const {
+        if (!connected || privateBrowsing || !message.isEmpty() || address.isEmpty()) return {};
+        const auto place=parseAddress(address);
+        return place.value("cruxId",place.value("gardenId")).toString();
+    }
     Q_INVOKABLE QString addressFor(const QString &id, const QString &parent, const QVariantMap &context) const {
         if (shortcuts.isEmpty() || id.isEmpty()) return {};
         const bool root=id==shortcuts[0].toString();
@@ -573,13 +580,13 @@ public:
     }
     Q_INVOKABLE bool inviteProject(const QString &id,const QString &revision,int pane) {
         if (pane<0 || pane>=int(atlas.size()) || id.isEmpty() || revision.isEmpty() ||
-            busy() || !session.personalBrowserAvailable()) return false;
+            busy() || !session.allowExternal || !session.personalBrowserAvailable()) return false;
         if (!sendBuilder({{"action","invite"},{"id",id}},revision)) return false;
         invitePane=pane;
         return true;
     }
     Q_INVOKABLE bool livePattern(QString action,QString body,int voice) {
-        if (!connected || privateBrowsing || !message.isEmpty()) return false;
+        if (!session.allowExternal || !connected || privateBrowsing || !message.isEmpty()) return false;
         if (action=="join") bridgeId=QUuid::createUuid().toString(QUuid::WithoutBraces);
         if (bridgeId.isEmpty() || (duet && action=="poll")) return false;
         const bool leave=action=="leave";

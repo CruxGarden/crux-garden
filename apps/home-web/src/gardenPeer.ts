@@ -38,6 +38,7 @@ function description(
   until: number;
   description: RTCSessionDescriptionInit;
   voiceOnly: boolean;
+  callReady: boolean;
   receipts: boolean;
   jam: boolean;
   project: boolean;
@@ -64,6 +65,7 @@ function description(
     until: data.until,
     description: { type, sdp: data.sdp },
     voiceOnly: data.voiceOnly === true,
+    callReady: data.callReady === true,
     receipts: data.receipts === true,
     jam: data.jam === 1,
     project: data.project === 1,
@@ -222,6 +224,7 @@ export class GardenPeer {
     private discovery = '',
     private relayOnly = false,
     collaboration = false,
+    private callReady = false,
   ) {
     this.emit = emit;
     this.music = collaboration && typeof AudioContext !== 'undefined';
@@ -333,6 +336,9 @@ export class GardenPeer {
   get supportsVoiceOnly() {
     return this.voiceOnly;
   }
+  get supportsCallReady() {
+    return this.callReady;
+  }
   private remoteProof?: string;
   private signed = false;
   private verifying = false;
@@ -408,6 +414,7 @@ export class GardenPeer {
     if (remote.until < this.expires) this.setDeadline(remote.until);
     this.contactEnabled = !!this.contacts && !!remote.contact;
     this.voiceOnly = remote.voiceOnly;
+    this.callReady &&= remote.callReady;
     this.receipts = remote.receipts;
     this.music &&= remote.jam;
     this.projects &&= remote.project;
@@ -488,6 +495,7 @@ export class GardenPeer {
           until: this.expires,
           meeting: this.contacts?.meeting,
           voiceOnly: true,
+          ...(this.callReady ? { callReady: true } : {}),
           ...(this.music ? { jam: 1 } : {}),
           ...(this.projects ? { project: 1 } : {}),
           contact:

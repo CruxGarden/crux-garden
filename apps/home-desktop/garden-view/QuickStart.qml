@@ -11,6 +11,20 @@ C.Popup {
     required property bool device
     required property bool aiEnabled
     signal chosen(string route)
+    readonly property var lesson:lessons.item
+    property Component walkthrough
+    property bool walking:false
+    function top() { view.contentY=0 }
+    function reveal(control) {
+        const y=control.mapToItem(body,0,0).y
+        if (y<view.contentY) view.contentY=y
+        else if (y+control.height>view.contentY+view.height) view.contentY=y+control.height-view.height
+    }
+    function shortcuts() {
+        walking=false
+        view.contentY=0
+        Qt.callLater(()=>focusAt(0))
+    }
     property string pending: ""
     readonly property var steps: [
         {route:"home",title:"Explore Home",detail:"The globe opens Atlas."},
@@ -23,7 +37,7 @@ C.Popup {
     .concat(aiEnabled ? [{route:"gyro",title:"Meet Gyro",detail:device ?
         "Set up a local model or connect a provider." :
         "Connect a local or cloud model."}] : [])
-    .concat(device ? [{route:"wifi",title:"Wi-Fi",detail:"Connect for downloads and updates."}] : [])
+    .concat(device && host.systemAccess!==false ? [{route:"wifi",title:"Wi-Fi",detail:"Connect for downloads and updates."}] : [])
     .concat(host.frozen || systemStill ? [] : [{route:"tour",title:"Play demo",detail:"Take a tour with sample content."}])
     function choose(route) {
         if (!opened || pending) return
@@ -46,10 +60,12 @@ C.Popup {
     padding:(width/unit<410 || parent.height/unit<600 ? 16 : 24)*unit
     focus:true; modal:true; clip:true
     closePolicy:C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
-    onOpened: { view.contentY=0; focusAt(0) }
+    onAboutToShow: walking=!!walkthrough
+    onOpened: { view.contentY=0; if (walking) lessons.item.start(); else focusAt(0) }
     onClosed: {
         const route=pending
         pending=""
+        walking=false
         if (route) chosen(route)
     }
     enter:RouteTransition { entering:true }
@@ -75,7 +91,15 @@ C.Popup {
             id:body
             width:view.width
             spacing:6*guide.unit
+            Loader {
+                id:lessons
+                width:parent.width
+                active:guide.walking
+                visible:active
+                sourceComponent:guide.walkthrough
+            }
             Line {
+                visible:!guide.walking
                 width:parent.width
                 leftPadding:12*guide.unit; rightPadding:12*guide.unit
                 font.pixelSize:guide.host.sky.topicTitle*guide.unit
@@ -85,11 +109,12 @@ C.Popup {
                 width:parent.width
                 leftPadding:12*guide.unit; rightPadding:12*guide.unit; bottomPadding:8*guide.unit
                 color:guide.host.quietInk
-                text:"Anyone using this profile can see its files and saved chats."
+                visible:!guide.walking
+                text:"Choose a shortcut."
             }
             Repeater {
                 id:choices
-                model:guide.steps
+                model:guide.walking ? [] : guide.steps
                 delegate:C.Button {
                     id:button
                     required property int index

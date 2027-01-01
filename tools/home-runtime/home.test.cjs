@@ -1741,6 +1741,60 @@ test('Atlas accepts a reachable Gate Crux, never an edge ID or an unrelated Crux
   assert.equal(await resolve({ ...path, cruxId: gateId, gateId: cruxId }), null);
 });
 
+test('Atlas resolves mixed-case identities through one placement, Gate, Graft and Growth', async t => {
+  const first = await session(t);
+  const state = await first.get();
+  const gardenId = state.items[0].id;
+  const note = await first.home.request({
+    op: 'create', revision: state.revision, id: gardenId,
+    value: { title: 'First light', description: 'A note' },
+  });
+  const cruxId = note.focus;
+  await first.home.navigate({ v: 1, op: 'hello', id: 1 });
+  const { result: { snapshotId: growthId } } = await first.home.navigate({
+    v: 1, op: 'mark', id: 2, revision: note.revision, cruxId, title: 'Morning',
+  });
+  const { randomUUID } = require('node:crypto');
+  const gateId = randomUUID(), graftId = randomUUID();
+  const profile = await first.restart(async db => {
+    const { home_id: homeId, author_id: authorId } = await db.get(
+      'SELECT home_id,author_id FROM cruxes WHERE id=?', [gardenId],
+    );
+    for (const id of [gateId, graftId])
+      await db.createCrux({ id, homeId, authorId, title: 'Other', slug: id, gardenId, kind: 'page' });
+    await db.createDimension({ sourceId: cruxId, targetId: gateId, type: 'gate', homeId });
+    await db.createDimension({ sourceId: graftId, targetId: cruxId, type: 'graft', homeId });
+  });
+  const address = { gardenId, cruxId, gateId, graftId, growthId };
+  const mixed = Object.fromEntries(Object.entries(address).map(([key, value]) => [key, value.toUpperCase()]));
+  const raw = '/garden/' + mixed.gardenId + '/crux/' + cruxId +
+    '?growth=' + mixed.growthId + '&graft=' + mixed.graftId + '&gate=' + mixed.gateId;
+  const canonical = '/garden/' + gardenId + '/crux/' + cruxId +
+    '?gate=' + gateId + '&graft=' + graftId + '&growth=' + growthId;
+  const revision = (await profile.get()).revision;
+  const map = async (fields, serial) => (await profile.home.navigate({
+    op: 'map', id: serial, v: 1, address: fields, revision,
+  })).result.resolved;
+  assert.equal(await map(address, 1), growthId);
+  assert.equal(await map(mixed, 2), growthId);
+  const read = path => fetch(new URL(path, profile.url), { headers: profile.headers });
+  const targets = await read('/api/note-targets?query=' + encodeURIComponent(raw));
+  assert.equal((await targets.json()).items[0].path, canonical);
+  for (const compact of [0, 1]) {
+    const open = route => read('/api/atlas?place=1&compact=' + compact + '&address=' + encodeURIComponent(route));
+    const result = await open(raw);
+    assert.equal(result.status, 200);
+    const page = await result.json();
+    assert.equal((compact ? page : page.window).focus, growthId);
+    assert.equal(page.place.exact, true);
+    assert.equal(page.place.address, canonical);
+    for (const bad of [raw.replace('graft=', 'gate='), raw.replace('gate=', 'Gate='),
+      raw.replace(mixed.gateId, graftId), raw.replace(mixed.graftId, gateId),
+      raw.replace(mixed.growthId, cruxId), raw.replace(mixed.gardenId, gateId)])
+      assert.equal((await open(bad)).status, 404);
+  }
+});
+
 test('Atlas inspects one reachable item without opening, mutating or disclosing source paths', async (t) => {
   const { home, get, changes } = await session(t);
   const initial = await get();
@@ -2960,6 +3014,48 @@ test('Atlas inspects current device grants only in local Settings without changi
   assert.equal(changes, 4);
   assert.deepEqual(await inspect(), empty);
 });
+test('Paired device labels use the private panel and never grant access or carry credentials', async (t) => {
+  const session = await phoneSession(t);
+  const grant = await session.call('/api/pair', session.code, {});
+  assert.equal(grant.status, 200);
+  const { locations } = await session.home.navigate({ v: 1, id: 1, op: 'hello' });
+  const parent = locations.devices.split('/').at(-1);
+  const path = join(session.dir, 'paired-devices.json');
+  const saved = () => JSON.parse(fs.readFileSync(path, 'utf8'));
+  const initial = saved();
+  const [{ record, ...transport }] = initial.devices;
+  const { readPortableContent } = require('./content.cjs');
+  const { garden } = require('../../apps/home-desktop/garden-view/portable-content.cjs');
+  const item = readPortableContent(garden(parent), record, 'paired-device');
+  assert.equal(item.id, transport.id);
+  assert.deepEqual(item.value, { name: 'Phone' });
+  assert.equal(record.address, '/garden/' + parent + '/crux/' + item.id);
+  assert.equal(record.dimension.type, 'garden');
+  assert.equal(transport.name, undefined);
+  assert.equal((await session.call('/api/devices', grant.token)).status, 403);
+
+  // Simulate the earlier file. Adoption keeps the ID, scope and original
+  // credentials. No new invitation is needed and no extra right is granted.
+  const old = { ...initial, devices: [{ ...transport, name: 'Phone' }] };
+  fs.writeFileSync(path, JSON.stringify(old));
+  await session.restart();
+  assert.deepEqual(saved(), initial);
+  const roster = await session.devices();
+  assert.equal(roster.devices[0].id, item.id);
+  assert.equal(roster.devices[0].name, 'Phone');
+  assert.equal((await session.call('/api/agenda', grant.token, { op: 'list' })).status, 403);
+  await session.devices({ op: 'calendar', id: item.id, enabled: true });
+  assert.equal((await session.call('/api/agenda', grant.token, { op: 'list' })).status, 200);
+  assert.deepEqual(saved().devices[0].record, record);
+
+  const foreign = saved();
+  foreign.devices[0].record.dimension.sourceId = require('node:crypto').randomUUID();
+  fs.writeFileSync(path, JSON.stringify(foreign));
+  await session.restart();
+  assert.deepEqual((await session.devices()).devices, []);
+  assert.deepEqual(saved(), foreign);
+});
+
 test('a restored phone grant belongs to the issuing Home and owner', async (t) => {
   const first = await phoneSession(t);
   const second = await phoneSession(t);
@@ -6216,8 +6312,13 @@ test('source review interrupted during a Dropbox list survives a process exit wi
 test('Atlas preparation refuses a different installation before changing any tables', async (t) => {
   const { Worker } = require('node:worker_threads');
   const { once } = require('node:events');
-  const { dir, home } = await session(t);
-  const { ids } = await home.navigate({ op: 'hello', id: 1, v: 1 });
+  const dir = fs.mkdtempSync(join(tmpdir(), 'worker-scope-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(runtime, dir);
+  // data_version counts every connection. Stop the valid owner's background
+  // indexing and note migration before isolating the mismatched worker.
+  const { ids } = await home.navigate({ op: 'hello', id: 1, v: 1 })
+    .finally(() => home.close());
   const filename = join(dir, 'files.db');
   const SQLite = require('node:module').createRequire(
     join(runtime, 'index.js'),
@@ -8583,4 +8684,66 @@ test('Original readers isolate phone grants and stream long media with seek and 
     assert.equal((await play(invalid)).status, 416);
   assert.equal((await play('bytes=0-1', 'DELETE')).status, 204);
   assert.equal((await play('bytes=0-1')).status, 404);
+});
+
+test('private panel addresses survive restarts, stay out of Atlas and do not bypass HTTP grants', async t=>{
+ let profile=await session(t);
+ const devices=async (headers)=>fetch(profile.url.origin+'/api/devices',{headers});
+ const first=await devices(profile.headers);
+ assert.equal(first.status,200);
+ const location=first.headers.get('X-Home-Location');
+ assert.match(location,/^\/garden\/[a-f0-9-]{36}\/crux\/[a-f0-9-]{36}$/);
+ const [, , parent, , id]=location.split('/');
+ const denied=await devices({});
+ assert.notEqual(denied.status,200);
+ assert.equal(denied.headers.get('X-Home-Location'),null);
+ const map=await profile.home.navigate({op:'map',v:1,id:1});
+ assert.equal(JSON.stringify(map).includes(id),false);
+ profile=await profile.restart(async db=>{
+   const row=await db.get(`SELECT c.kind FROM cruxes c JOIN dimensions d ON c.id=d.target_id
+     WHERE d.type='garden' AND d.kind='private-content' AND d.source_id=? AND d.target_id=?
+     AND d.deleted IS NULL AND c.deleted IS NULL`,[parent,id]);
+   assert.equal(row.kind,'panel');
+   assert.equal((await db.navigateGarden({cruxId:id})).status,'unavailable');
+ });
+ assert.equal((await devices(profile.headers)).headers.get('X-Home-Location'),location);
+});
+
+test('saved locations adopt bookmarks and collection order once without reviving missing targets', async (t) => {
+  let profile = await session(t);
+  const { ids } = await profile.home.navigate({ v: 1, id: 1, op: 'hello' });
+  const collection = require('node:crypto').randomUUID();
+  let key;
+  profile = await profile.restart(async (db) => {
+    const { home_id, author_id } = await db.get(
+      'SELECT home_id,author_id FROM cruxes WHERE id=?',
+      [ids.apps],
+    );
+    key = 'atlas:saved:' + home_id + ':' + author_id;
+    await db.putSetting(key, JSON.stringify([ids.apps, collection, ids.library, ids.apps]));
+    await db.run('CREATE TABLE home_atlas_collections(id TEXT PRIMARY KEY,home_id TEXT,author_id TEXT,title TEXT,folded TEXT,deleted TEXT)');
+    await db.run('CREATE TABLE home_atlas_members(seq INTEGER PRIMARY KEY,collection_id TEXT,crux_id TEXT,deleted TEXT)');
+    await db.run('INSERT INTO home_atlas_collections VALUES(?,?,?,?,?,NULL)', [
+      collection, home_id, author_id, 'Trip', 'trip',
+    ]);
+    for (const id of [ids.library, ids.apps]) {
+      await db.run('INSERT INTO home_atlas_members(collection_id,crux_id) VALUES(?,?)', [collection, id]);
+    }
+  });
+  let serial = 1;
+  async function read(fields) {
+    const { revision } = await profile.get();
+    const { result } = await profile.home.navigate({
+      v: 1, id: ++serial, op: 'atlasSaved', revision, ...fields,
+    });
+    return result.items.map((item) => item.id);
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    assert.deepEqual(await read({}), [ids.apps, ids.library]);
+    assert.deepEqual(await read({ collection: { id: collection } }), [ids.library, ids.apps]);
+    profile = await profile.restart(async (db) => {
+      assert.ok(!(await db.get('SELECT 1 FROM settings WHERE key=?', [key])));
+      assert.equal((await db.get("SELECT count(*) AS n FROM dimensions WHERE kind IN ('bookmark','collection-item') AND deleted IS NULL")).n, 4);
+    });
+  }
 });

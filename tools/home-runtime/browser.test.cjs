@@ -4322,11 +4322,12 @@ test('Home vault browser reviews a plan and manages billing only after an explic
   const { homeAccount } = require(join(process.env.HOME_RUNTIME, 'home.cjs'));
   const directory = fs.mkdtempSync(join(tmpdir(), 'home-plan-ui-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const posts = [];
+  const posts = [], flows = [];
   let subscribed = false,
     pending = false;
   const account = homeAccount(async ({ path, method, body }) => {
     if (method === 'POST' && path.startsWith('/billing/')) posts.push(path);
+    if (path === '/billing/portal') flows.push(JSON.parse(body).flow ?? 'manage');
     if (path === '/billing/checkout') {
       assert.deepEqual(JSON.parse(body), {
         planId: 'gardener',
@@ -4386,6 +4387,8 @@ test('Home vault browser reviews a plan and manages billing only after an explic
           },
         ],
       },
+      '/billing/invoices': [{ date:'2026-12-01T10:00:00Z', totalCents:7000, currency:'usd',
+        status:'paid', id:'private-invoice', hostedInvoiceUrl:'https://example.invalid/private-invoice' }],
       '/billing/checkout': { url: 'https://checkout.stripe.com/c/pay/fixture' },
       '/billing/portal': {
         url: 'https://billing.stripe.com/p/session/fixture',
@@ -4459,11 +4462,21 @@ test('Home vault browser reviews a plan and manages billing only after an explic
   assert.equal(await dialog.getByRole('button', { name: price }).count(), 0);
   await click('Check for changes');
   await dialog.getByText('Current plan · Gardener').waitFor();
+  await dialog.getByRole('button',{name:'Payment methods'}).waitFor();
+  await click('Invoices');
+  await dialog.getByText(/70\.00 · paid/).waitFor();
+  assert.doesNotMatch(await dialog.innerHTML(),/private-invoice/);
+  await click('Plans');
   const manage = await openBilling('Manage billing', 'billing.stripe.com');
+  for (const action of ['Upgrade or change plan','Payment methods','Cancel subscription']) {
+    await click('Plans');
+    await openBilling(action,'billing.stripe.com');
+  }
+  assert.deepEqual(flows,['manage','update','payment','cancel']);
   assert.deepEqual(posts, [
     '/billing/checkout',
     '/billing/sync',
-    '/billing/portal',
+    ...Array(4).fill('/billing/portal'),
   ]);
   await click('Sign out');
   await dialog.getByRole('button', { name: 'Sign in' }).waitFor();
@@ -4481,7 +4494,7 @@ test('Home vault browser reviews a plan and manages billing only after an explic
   );
   t.diagnostic(
     'ACCOUNT_UI ' +
-      JSON.stringify({ 'plan-actions': [checkout, manage, posts.length] }),
+      JSON.stringify({ 'plan-actions': [checkout, manage, posts.length], subscription: flows }),
   );
 });
 
@@ -4650,4 +4663,64 @@ test('Atlas saves, compares and restores a note through the local Home browser',
   await page.getByRole('heading', { name: 'Evening', exact: true }).waitFor();
   const after = await home.request({ op: 'read' });
   assert.equal(after.rows.find(row => row.id === note.focus).description, 'Earlier');
+});
+
+test('Home vault browser lets a member use one linked plan without billing access', async (t) => {
+  const { Readable } = require('node:stream');
+  const { homeAccount } = require(join(process.env.HOME_RUNTIME, 'home.cjs'));
+  const { openPeople } = require('../../apps/home-desktop/garden-view/people.cjs');
+  const root = fs.mkdtempSync(join(tmpdir(), 'home-member-plan-'));
+  const index = openPeople(root);
+  let owner, browser;
+  t.after(async () => {
+    await browser?.close();
+    await owner?.close();
+    index.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const admin = index.control({ op: 'create', name: 'Owner', pin: '357914' });
+  const id = require('node:crypto').randomUUID();
+  assert.ok(index.session(admin.directory, admin.ticket).bindAccount(id));
+  const member = index.control({
+    op: 'create', name: 'Aster', pin: '914872', authorizer: admin.id,
+    role: 'member', pinForCurrent: '357914',
+  });
+  fs.mkdirSync(member.directory, { mode: 0o700 });
+  const person = index.session(member.directory, member.ticket);
+  const requests = [];
+  const account = homeAccount(async ({ path }) => {
+    requests.push(path);
+    const data = {
+      '/auth/code': {},
+      '/auth/login': { accessToken: 'synthetic', refreshToken: 'local', expiresIn: 3600 },
+      '/account': { id },
+    }[path];
+    assert.ok(data);
+    return Object.assign(Readable.from([Buffer.from(JSON.stringify(data))]), { statusCode: 200 });
+  }, Date.now, person.bindAccount);
+  owner = await startHome(process.env.HOME_RUNTIME, member.directory, {
+    account, person, personalOpenAI: true, access: () => 'drafts',
+  });
+  browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ ...interactive, viewport: { width: 390, height: 750 } });
+  page.setDefaultTimeout(12000);
+  await page.route('**/*', route => new URL(route.request().url()).origin === new URL(owner.url).origin
+    ? route.continue() : route.abort());
+  await page.goto(owner.url);
+  await page.getByRole('button', { name: 'Backups', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Backups', exact: true });
+  const click = name => dialog.getByRole('button', { name, exact: true }).click();
+  await click('Use Home plan');
+  await dialog.getByLabel('Email', { exact: true }).fill('owner@example.test');
+  await click('Send code');
+  await dialog.getByLabel(/Code sent to/).fill('fixture-code');
+  await click('Verify code');
+  await dialog.getByText('Disconnect Home plan').waitFor();
+  assert.ok(account.identity());
+  assert.doesNotMatch(await dialog.innerText(), /Invoices|Manage billing|Plans|owner@example/);
+  await click('Disconnect Home plan');
+  await dialog.getByText('Use Home plan').waitFor();
+  assert.equal(account.identity(), undefined);
+  assert.deepEqual(requests, ['/auth/code', '/auth/login', '/account']);
+  t.diagnostic('ACCOUNT_UI ' + JSON.stringify({ 'linked-plan': true }));
 });

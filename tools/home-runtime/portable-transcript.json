@@ -1,0 +1,127 @@
+{
+  "garden": {
+    "id": "5fa8c208-6274-48cc-ab51-7be15681710a",
+    "kind": "garden",
+    "title": "Saved visits",
+    "visibility": "private",
+    "discoverable": false
+  },
+  "record": {
+    "crux": {
+      "id": "79c2371e-705f-43ff-83ec-138784973414",
+      "kind": "saved-visit",
+      "visibility": "private",
+      "discoverable": false
+    },
+    "dimension": {
+      "id": "6afe0364-f62e-424a-9318-dd2b62718083",
+      "sourceId": "5fa8c208-6274-48cc-ab51-7be15681710a",
+      "targetId": "79c2371e-705f-43ff-83ec-138784973414",
+      "type": "garden",
+      "kind": "private-content"
+    },
+    "address": "/garden/5fa8c208-6274-48cc-ab51-7be15681710a/crux/79c2371e-705f-43ff-83ec-138784973414",
+    "value": {
+      "name": "Seed exchange",
+      "saved": 1798761600000,
+      "snapshot": {
+        "participants": [
+          {
+            "crux": {
+              "id": "fc9c681a-9f7a-8f59-bf10-1d0fa97bd25d",
+              "kind": "visit-participant",
+              "visibility": "private",
+              "discoverable": false
+            },
+            "dimension": {
+              "id": "3956c26c-1dc2-8034-86b3-1a9b8b19b591",
+              "sourceId": "79c2371e-705f-43ff-83ec-138784973414",
+              "targetId": "fc9c681a-9f7a-8f59-bf10-1d0fa97bd25d",
+              "type": "garden",
+              "kind": "private-content"
+            },
+            "address": "/garden/79c2371e-705f-43ff-83ec-138784973414/crux/fc9c681a-9f7a-8f59-bf10-1d0fa97bd25d",
+            "value": {
+              "mine": true
+            }
+          },
+          {
+            "crux": {
+              "id": "dea49503-fd6d-88e6-b27e-0f38563bdafc",
+              "kind": "visit-participant",
+              "visibility": "private",
+              "discoverable": false
+            },
+            "dimension": {
+              "id": "fc1718cf-5168-88de-83f4-0bfb1a5afe02",
+              "sourceId": "79c2371e-705f-43ff-83ec-138784973414",
+              "targetId": "dea49503-fd6d-88e6-b27e-0f38563bdafc",
+              "type": "garden",
+              "kind": "private-content"
+            },
+            "address": "/garden/79c2371e-705f-43ff-83ec-138784973414/crux/dea49503-fd6d-88e6-b27e-0f38563bdafc",
+            "value": {
+              "mine": false
+            }
+          }
+        ],
+        "messages": [
+          {
+            "crux": {
+              "id": "721a4476-2436-8136-b29c-553561c7186d",
+              "kind": "visit-message",
+              "visibility": "private",
+              "discoverable": false
+            },
+            "dimension": {
+              "id": "1db75ae7-9853-8fc2-8214-0d35aa09d7ee",
+              "sourceId": "79c2371e-705f-43ff-83ec-138784973414",
+              "targetId": "721a4476-2436-8136-b29c-553561c7186d",
+              "type": "garden",
+              "kind": "private-content"
+            },
+            "address": "/garden/79c2371e-705f-43ff-83ec-138784973414/crux/721a4476-2436-8136-b29c-553561c7186d",
+            "value": {
+              "text": "Could we trade seeds on Saturday?"
+            }
+          },
+          {
+            "crux": {
+              "id": "2446c0cb-862f-85ba-bddc-849a8b364c8d",
+              "kind": "visit-message",
+              "visibility": "private",
+              "discoverable": false
+            },
+            "dimension": {
+              "id": "63321f4b-c43e-8beb-9a99-39e53ef15687",
+              "sourceId": "79c2371e-705f-43ff-83ec-138784973414",
+              "targetId": "2446c0cb-862f-85ba-bddc-849a8b364c8d",
+              "type": "garden",
+              "kind": "private-content"
+            },
+            "address": "/garden/79c2371e-705f-43ff-83ec-138784973414/crux/2446c0cb-862f-85ba-bddc-849a8b364c8d",
+            "value": {
+              "text": "Yes, I'll bring the peas."
+            }
+          }
+        ],
+        "senders": [
+          {
+            "id": "fb1c2221-b748-8a45-9d89-84c594aac64b",
+            "sourceId": "721a4476-2436-8136-b29c-553561c7186d",
+            "targetId": "fc9c681a-9f7a-8f59-bf10-1d0fa97bd25d",
+            "type": "gate",
+            "kind": "sender"
+          },
+          {
+            "id": "c510d201-7170-8b43-b85e-75b220c24454",
+            "sourceId": "2446c0cb-862f-85ba-bddc-849a8b364c8d",
+            "targetId": "dea49503-fd6d-88e6-b27e-0f38563bdafc",
+            "type": "gate",
+            "kind": "sender"
+          }
+        ]
+      }
+    }
+  }
+}

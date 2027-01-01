@@ -92,7 +92,7 @@ function capture(input, person, transfer) {
   );
   if (op !== 'list' && op !== 'open')
     check(typeof revision === 'string' && uuid.test(revision));
-  const command = { op, id, revision, by };
+  const command = { op, id, revision, by, writer: person.id };
   if (
     op === 'folder' ||
     op === 'note' ||
@@ -162,6 +162,108 @@ function prepare(directory) {
   return { dir: directory, state, create: !names.includes('files.db') };
 }
 
+// The byline is a snapshot on the Gate. A writer has one private identity
+// within Shared. Never store a profile ID here or identify anyone by name.
+function attribution({ crux, dimension, lifecycle }, root, scope) {
+  const { homeId, authorId } = scope;
+  const kind = 'shared-writer';
+  async function read(item) {
+    const rows = await dimension
+      .findBySourceIdAndTypeQuery(item, 'gate', false, false)
+      .join('cruxes as w', 'w.id', 'dimensions.target_id')
+      .join('dimensions as p', 'p.target_id', 'w.id')
+      .where({
+        'dimensions.kind': kind,
+        'dimensions.home_id': homeId,
+        'dimensions.author_id': authorId,
+        'w.kind': kind,
+        'w.home_id': homeId,
+        'w.author_id': authorId,
+        'w.visibility': 'private',
+        'w.discoverable': 0,
+        'p.source_id': root,
+        'p.type': 'garden',
+        'p.kind': 'private-content',
+        'p.home_id': homeId,
+        'p.author_id': authorId,
+      })
+      .whereNull('w.deleted')
+      .whereNull('p.deleted')
+      .limit(2);
+    check(rows.length === 1);
+    const gate = dimension.asDimension(rows[0]);
+    return {
+      id: gate.id,
+      writer: gate.targetId,
+      by: displayName(gate.meta.by),
+    };
+  }
+  async function write(item, by, person, previous) {
+    // Old bylines have no trustworthy author ID. Preserve each separately.
+    const slug = person
+      ? 'writer-' +
+        createHash('sha256').update(root).update(person).digest('hex')
+      : 'unknown-' + item;
+    const existing = await crux
+      .findAllByAuthorQuery(authorId)
+      .where({ home_id: homeId, slug })
+      .first();
+    let targetId = existing?.id;
+    if (!targetId) {
+      targetId = await lifecycle.create({ ...scope, slug, kind });
+      await dimension.create({
+        ...scope,
+        sourceId: root,
+        targetId,
+        type: 'garden',
+        kind: 'private-content',
+      });
+    } else check(existing.kind === kind);
+    if (previous?.writer === targetId) {
+      if (previous.by !== by)
+        await dimension.update(previous.id, { meta: { by } });
+      return;
+    }
+    if (previous) await dimension.delete(previous.id);
+    await dimension.create({
+      ...scope,
+      sourceId: item,
+      targetId,
+      type: 'gate',
+      kind,
+      meta: { by },
+    });
+  }
+  return { read, write };
+}
+
+async function adoptBylines(ops, root) {
+  const { crux } = ops;
+  const { authorId, homeId, meta } = await crux.findById(root);
+  if (meta.sharedWriters === 1) return;
+  check(meta.sharedWriters === undefined);
+  const writers = attribution(ops, root, { authorId, homeId });
+  let after = '';
+  for (;;) {
+    const items = await crux
+      .findAllByAuthorQuery(authorId)
+      .where('home_id', homeId)
+      .whereRaw("json_extract(meta, '$.shared.root') = ?", [root])
+      .where('id', '>', after)
+      .clearOrder()
+      .orderBy('id')
+      .limit(100);
+    for (const item of crux.asCruxes(items)) {
+      const { by, ...shared } = item.meta.shared;
+      await writers.write(item.id, displayName(by));
+      await crux.update(item.id, { meta: { ...item.meta, shared } });
+      after = item.id;
+    }
+    if (items.length < 100) break;
+  }
+  await crux.update(root, { meta: { ...meta, sharedWriters: 1 } });
+}
+
 async function openSharedFolder({ runtime, directory }) {
   let db, store, root;
   try {
@@ -191,6 +293,7 @@ async function openSharedFolder({ runtime, directory }) {
         ?.value;
       check(typeof root === 'string' && uuid.test(root));
     }
+    await db.execute((ops) => adoptBylines(ops, root));
     store = blobStore(runtime, dir, state);
     if (state === 'creating') mark(dir);
   } catch {
@@ -199,11 +302,13 @@ async function openSharedFolder({ runtime, directory }) {
     throw Error(unavailable);
   }
 
-  async function execute({ crux, garden, fileContent, lifecycle }, command) {
+  async function execute(ops, command) {
+    const { crux, garden, fileContent, lifecycle } = ops;
     const { op, id = root, by, bytes } = command;
     const home = await crux.findById(root);
     const { authorId, homeId } = home;
     const scope = { authorId, homeId };
+    const writers = attribution(ops, root, scope);
     let revision = home.meta.sharedRevision;
     check(home.kind === 'garden' && !home.deleted && uuid.test(revision));
     if (command.revision && command.revision !== revision)
@@ -216,7 +321,8 @@ async function openSharedFolder({ runtime, directory }) {
           item.homeId === homeId &&
           item.meta.shared?.root === root,
       );
-      const { kind, by, size } = item.meta.shared;
+      const { kind, size } = item.meta.shared;
+      const writer = await writers.read(key);
       check(
         kind === 'folder'
           ? item.kind === 'garden'
@@ -228,13 +334,13 @@ async function openSharedFolder({ runtime, directory }) {
         id: key,
         title: titleOf(item.title, kind === 'file'),
         kind,
-        by: displayName(by),
+        by: writer.by,
       };
       if (kind === 'file') {
         check(Number.isSafeInteger(size) && size > 0 && size <= maxBytes);
         row.size = size;
       }
-      return { row, parent: parents[0].id };
+      return { row, parent: parents[0].id, gate: writer };
     }
     // Resolve the complete placement, including hidden or ambiguous parents.
     const top = {
@@ -276,7 +382,7 @@ async function openSharedFolder({ runtime, directory }) {
       const kind =
         op === 'folder' ? 'folder' : op === 'import' ? 'file' : 'note';
       const title = command.title ?? target.row.title;
-      const meta = { shared: { root, kind, by, size: bytes?.length } };
+      const meta = { shared: { root, kind, size: bytes?.length } };
       if (creating) {
         if (depth >= maxDepth)
           return { error: 'Choose a folder closer to Shared.' };
@@ -294,6 +400,12 @@ async function openSharedFolder({ runtime, directory }) {
         });
         await garden.add({ ...scope, gardenId: parent, memberId: key });
       } else await crux.update(key, { title, meta });
+      await writers.write(
+        key,
+        by,
+        command.writer,
+        editing ? target.gate : undefined,
+      );
       if (bytes) {
         const path = kind === 'file' ? 'original' : 'note.txt';
         const before = editing ? await read(key, path) : null;

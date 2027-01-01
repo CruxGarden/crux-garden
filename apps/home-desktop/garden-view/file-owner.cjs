@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const { Worker } = require('node:worker_threads');
 const path = require('node:path');
+const { atlasPath, parseAtlasAddress } = require('./atlas-address.cjs');
 const { fileURLToPath, pathToFileURL } = require('node:url');
 const { randomUUID, createHash } = require('node:crypto');
 const { createInterface } = require('node:readline');
@@ -374,9 +375,11 @@ async function openFiles(
       return { action: 'draft', token, garden, title };
     }
     let prefs = JSON.parse(settings['files:layout'] || '{}');
-    const collections = atlasCollections(db, scope);
-    const savedKey = `atlas:saved:${scope.homeId}:${scope.authorId}`;
-    let savedIds;
+    const calendar = require('./agenda-content.cjs').agendaContent(db, scope);
+    const location = shell ? await require('./home-places.cjs').homePlaces(db, scope, shell) : () => undefined;
+    const tagGraph = await require('./tag-graph.cjs').tagGraph(db, scope, homeId);
+    const collections = atlasCollections(db, scope, homeId);
+
     const playback = profile && mediaResume(db, profile, settings);
 
     const undo = [],
@@ -524,7 +527,12 @@ async function openFiles(
     const loadAtlas = (reuseOnly = false) =>
       atlasPages(db, scope, shell, contentIndex, paged, !!service, reuseOnly);
     async function projection() {
-      if (indexed) return indexed;
+      if (indexed) {
+        // During a transfer only the pre-transfer membership is visible.
+        // Apply any deferred note links before serving the next Atlas read.
+        await indexed.refreshLinks();
+        return indexed;
+      }
 
       try {
         if (paged) building?.(true);
@@ -543,6 +551,7 @@ async function openFiles(
     const canFind = () =>
       access() !== 'off' && !pending && !staged && visibleUntil === undefined;
     const notes = new Map();
+    const grafts = shell && require('./note-grafts.cjs').noteGrafts(db, scope, projection, settings);
     function dropModel() {
       rowIds = undefined;
       rows = [];
@@ -892,9 +901,21 @@ async function openFiles(
       );
       const topLevel = new Set(roots);
       const created = roots.map((i) => ids.get(i));
+      const tagCopies = new Map();
+      for (const i of order)
+        if (rows[i].tags?.length)
+          tagCopies.set(i, await tagGraph.plan(ids.get(i), rows[i].tags, true));
+      const links = new Map();
+      if (grafts) for (const i of order) {
+        const row = rows[i];
+        if (row.file !== 'note.txt' || row.builder || row.fromConnect) continue;
+        const note = notes.get(row.id);
+        const apply = await grafts.plan(ids.get(i), note.text, false);
+        if (apply) links.set(i, apply);
+      }
       // A single owner transaction covers identities, memberships and file
       // heads. Only immutable, unreferenced blob data can outlive a rollback.
-      await db.execute(async ({ lifecycle, garden, fileContent }) => {
+      await db.execute(async ({ lifecycle, garden, fileContent, dimension }) => {
         guard?.();
         for (const i of order) {
           const r = rows[i],
@@ -947,6 +968,8 @@ async function openFiles(
             memberId: id,
             gardenId: top ? destination : ids.get(r.parent),
           });
+          await links.get(i)?.(dimension);
+          await tagCopies.get(i)?.(dimension);
         }
         guard?.();
       });
@@ -979,7 +1002,7 @@ async function openFiles(
         "SELECT json_type(meta,'$.importTags') AS kind FROM cruxes WHERE id=?",
         [id],
       );
-      await db.mergeCruxMeta(id, {
+      await tagGraph.update(id, {
         tags,
         ...(decision?.kind ? { importTags: { done: true } } : {}),
       });
@@ -1049,21 +1072,19 @@ async function openFiles(
           : { art: 12, type: 'Note', file: 'note.txt', size: bytes.length };
         if (!garden && value[projectKind]) info.builder = value[projectKind];
         if (info.builder && value[fromConnect]) info.fromConnect = true;
-        await db.createCrux(
-          {
-            ...scope,
-            id: uuid,
-            gardenId: id,
-            title,
-            description,
-            kind: garden ? 'garden' : 'page',
-            slug: uuid,
-            meta: { files: info },
-            ...(garden ? {} : { initialFiles: [put('note.txt', bytes)] }),
-          },
-          undefined,
-          store,
-        );
+        const input = {
+          ...scope,
+          id: uuid,
+          gardenId: id,
+          title,
+          description,
+          kind: garden ? 'garden' : 'page',
+          slug: uuid,
+          meta: { files: info },
+          ...(garden ? {} : { initialFiles: [put('note.txt', bytes)] }),
+        };
+        if (grafts) await grafts.create(input, store);
+        else await db.createCrux(input, undefined, store);
         focus = uuid;
         inverse = { op: 'trash', id: uuid };
       } else if (op === 'edit') {
@@ -1074,10 +1095,9 @@ async function openFiles(
         );
         const change = put(r.file, Buffer.from(value));
         change.put.id = prior.entry.id;
-        await db.editFileContent(
-          { cruxId: id, expected: prior.expected, changes: [change] },
-          store,
-        );
+        const input = { cruxId: id, expected: prior.expected, changes: [change] };
+        if (grafts && !r.builder && !r.fromConnect) await grafts.edit(input, value, store);
+        else await db.editFileContent(input, store);
         notes.delete(id);
         inverse = { op, id, value: prior.text };
       } else if (op === 'export') {
@@ -1321,6 +1341,7 @@ async function openFiles(
           action,
           draft,
           canOrganize,
+          tagGraph,
         );
         if (action !== 'skip') {
           // A prior manual undo must not replace later additions silently.
@@ -2712,27 +2733,10 @@ async function openFiles(
           return unavailable();
         if (packet.collection !== undefined) {
           if (editing) return unavailable();
-          const data = await collections(packet);
+          const data = await collections.access(packet);
           return data ? reply({ revision, ...data }) : unavailable();
         }
-        if (!savedIds) {
-          const stored = JSON.parse(settings[savedKey] ?? '[]');
-          if (
-            !Array.isArray(stored) ||
-            stored.some((id) => typeof id !== 'string')
-          )
-            return unavailable();
-          savedIds = [...new Set(stored)];
-        }
-        // Explicit save/remove makes retries harmless. The setting contains
-        // no names, previews, queries, file paths or authority to read them.
-        if (editing && savedIds.includes(cruxId) !== packet.saved) {
-          const next = packet.saved
-            ? [cruxId, ...savedIds]
-            : savedIds.filter((id) => id !== cruxId);
-          await db.putSetting(savedKey, JSON.stringify(next));
-          savedIds = next;
-        }
+        const savedIds = await collections.bookmarks(cruxId, packet.saved);
         return reply({
           revision,
           current: savedIds.includes(cruxId),
@@ -2996,13 +3000,13 @@ async function openFiles(
         // The API verifies the immutable Growth edge and both content heads,
         // retaining the current workspace in the same transaction as the restore.
         if (current.expected.root === expected.root) return unavailable();
-        await db.restoreGrowthContent(
-          {
-            safety: { cruxId, expected: current.expected },
-            target: { cruxId: snapshotId, expected },
-          },
-          store,
-        );
+        const restore = {
+          safety: { cruxId, expected: current.expected },
+          target: { cruxId: snapshotId, expected },
+        };
+        const row = rows[byId(cruxId)];
+        if (grafts && !row.builder && !row.fromConnect) await grafts.restore(restore, text, store);
+        else await db.restoreGrowthContent(restore, store);
         proposal = undefined;
         notes.delete(cruxId);
         recordUndo([{ op: 'edit', id: cruxId, value: current.text }]);
@@ -3190,7 +3194,9 @@ async function openFiles(
       // Pairing follows the identities in the open database, never the
       // directory name or an identity supplied by an HTTP client.
       profile,
-      agenda: profile && require('./agenda.cjs').createAgenda({ db, profile }),
+      homeIdentity: shell?.ids.home,
+      location,
+      agenda: profile && require('./agenda.cjs').createAgenda({ db, profile, graph: calendar, parentId: shell.ids.calendar }),
       conversations:
         profile &&
         require('./gyro-chat.cjs').conversationStore(
@@ -3489,18 +3495,30 @@ async function openFiles(
           );
         }
       },
-      pairingScope: Object.freeze({ ...scope }),
+      pairingScope: Object.freeze({
+        ...scope,
+        deviceParent: shell ? parseAtlasAddress(location('devices'), homeId).cruxId : homeId,
+      }),
       openDuringBuild,
       currentRevision: () => revision,
       async noteLinks(text, inline = false) {
         if (!shell || !text?.includes('/garden/')) return {};
         return (await projection()).noteLinks(text, inline);
       },
-      indexSlice: async () => !!indexed && indexed.indexSlice(),
+      async indexSlice() {
+        if (indexed && await indexed.indexSlice()) return true;
+        if (!grafts || pending || staged || visibleUntil !== undefined) return false;
+        return grafts.backfill(store, async id => {
+          memoryMap = listFiles = undefined;
+          if (indexed && !(await indexed.update([{ op: 'edit', id }], id).catch(() => false)))
+            indexed = undefined;
+        });
+      },
       // The loopback client may inspect one reachable branch. Never accept
       // an arbitrary navigation packet, destination role or a filesystem path.
-      async conversationTitles(ids) {
-        return (await projection()).conversationTitles(ids);
+      async conversationTitles(ids, allowed = () => false) {
+        const titles = await (await projection()).conversationTitles(ids);
+        return shell ? location.addTitles(ids, titles, allowed) : titles;
       },
       async atlasPage(id, start, context) {
         const atlas = await projection();
@@ -3532,10 +3550,10 @@ async function openFiles(
         // Use the same membership and version checks as the desktop address bar.
         // A stale shortcut can never turn into permission to launch another item.
         if (!address.gardenId || await atlas.resolveAddress(address) !== focus) return result;
-        const path = focus === home ? '/garden/' + home : '/garden/' + parent + '/crux/' + subject;
+        const path = atlasPath(address);
         const place = {
           home, library, apps,
-          address: target?.path ?? path + (node.version ? '?growth=' + focus : ''),
+          address: target?.path ?? path,
           ...(exact && { exact: true }),
           shortcuts: focus === apps ? branch.nodes.filter(n => n.pinned).map(n => n.id) : [],
         };
@@ -3558,7 +3576,7 @@ async function openFiles(
             }
             if (via && (place.app || place.repair)) {
               place.graft = apps;
-              if (!exact) place.address += '?graft=' + apps;
+              if (!exact) place.address = atlasPath({ ...address, graftId: apps });
             }
           }
         }

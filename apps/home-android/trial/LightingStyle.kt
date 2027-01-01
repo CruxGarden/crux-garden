@@ -227,3 +227,15 @@ internal fun TextView.asToolbarIcon(name: String, glyph: String) {
     minWidth = size
     minHeight = size
 }
+
+internal fun TextView.asToolbarIcon(name: String, resource: Int) {
+    asToolbarIcon(name, "")
+    val icon = context.getDrawable(resource)?.mutate() ?: return
+    val size = (20 * resources.displayMetrics.density).roundToInt()
+    val inset = (minWidth - size) / 2
+    icon.setBounds(0, 0, size, size)
+    setCompoundDrawablesRelative(icon, null, null, null)
+    compoundDrawableTintList = textColors
+    compoundDrawablePadding = 0
+    setPadding(inset, 0, inset, 0)
+}

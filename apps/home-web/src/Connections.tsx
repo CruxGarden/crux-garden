@@ -1,3 +1,5 @@
+import { headerLocation } from './homeLocations';
+import { GyroButton } from './GyroButton';
 import { ToolIcon } from './ToolIcon';
 import { expiredMessage, useHomeRead } from './useHomeRead';
 import { ApplianceReview } from './ApplianceReview';
@@ -51,6 +53,7 @@ export function Connections({
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const [state, set] = useState<Devices>();
+  const [place, locate] = useState<string | null>();
   const polling = useRef<AbortController | null>(null);
   const [error, report] = useState('');
   const [busy, wait] = useState(false);
@@ -102,6 +105,7 @@ export function Connections({
           current.code = state.code;
         if (JSON.stringify(current.devices) !== JSON.stringify(state?.devices))
           setReview(undefined);
+        locate(headerLocation(response));
         set(current);
       } catch {
         if (control.signal.aborted || !panel.current?.open) return;
@@ -160,6 +164,7 @@ export function Connections({
         )
           throw Error();
       }
+      locate(headerLocation(res));
       set(data);
       choose(data.host || data.hosts[0] || '');
     } catch {
@@ -193,6 +198,7 @@ export function Connections({
       >
         <div className="actions">
           <h2>Paired devices</h2>
+          {state && <GyroButton title="Devices" area="devices" location={place} />}
           <button onClick={() => panel.current?.close()}>Done</button>
         </div>
         {error && (

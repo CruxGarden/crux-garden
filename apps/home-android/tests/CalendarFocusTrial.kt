@@ -14,7 +14,7 @@ class GardenTrial : Activity() {
         val data = JSONObject(assets.open("lighting.json").bufferedReader().use { it.readText() })
         val stops = listOf(SolarStop(0.0, "night"), SolarStop(24.0, "night"))
         val style = LightingStyle(data, GardenWeather.CLEAR, SolarBlend(stops, 1.0))
-        panel = if (intent.hasExtra("smart")) SmartHomePanel(this, HomeLink(this), style) { finish() }
+        panel = if (intent.hasExtra("smart")) SmartHomePanel(this, HomeLink(this), style, { finish() })
                 else CalendarPanel(this, HomeLink(this), style, { finish() }, FilesDueCount())
         setContentView(panel)
     }
@@ -24,6 +24,11 @@ class GardenTrial : Activity() {
 }
 
 class HomeLink(private val host: GardenTrial) {
+    internal val profile: PhoneProfile? = null
+    val profileName: String? = null
+    val edit = false
+    internal fun open(path: String, head: Boolean = false): javax.net.ssl.HttpsURLConnection =
+        error("Unexpected network request in the isolated Calendar fixture")
     class Failure(val status: Int) : Exception()
     internal fun preview(id: String, revision: String, recheck: Boolean): JSONObject =
         error("Unexpected file preview in the isolated Calendar fixture")

@@ -1,0 +1,22 @@
+{
+  "title": "Keep conversations at the current location",
+  "goal": "Use the authorized panel identity. Do not carry the underlying Library item into a conversation.",
+  "criteria": [
+    {
+      "id": "AC-conversation-locations-1",
+      "test": "panel-addresses",
+      "level": "logic",
+      "require": ["desktop", "ios", "android"],
+      "expect": "Resolve the same four destinations from the native owner and paired panel parsers. Check context, creator, message placement and sender Dimensions on Home. Reject unavailable or malformed scopes.",
+      "expected": ["Calendar", "Smart Home", "Shared", "Offline Wikipedia"]
+    },
+    {
+      "id": "AC-conversation-locations-2",
+      "test": "panel-sends",
+      "level": "ui",
+      "require": ["web"],
+      "expect": "Send from four distinct panels in Chromium. Reject a malformed address and never send the underlying note as context.",
+      "expected": [4, 4]
+    }
+  ]
+}

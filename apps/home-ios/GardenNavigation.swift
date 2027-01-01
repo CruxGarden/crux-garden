@@ -292,6 +292,12 @@ struct HomeVisit: Equatable {
 struct AtlasTarget {
     let id: String
     let address, graft: String?
+    // Filter local transport only. Home checks the full path and permissions.
+    static func canRequest(_ path: String) -> Bool {
+        path.hasPrefix("/garden/") && (9...256).contains(path.utf8.count) &&
+            path.range(of: "[^a-zA-F0-9/?=&-]", options: .regularExpression) == nil
+    }
+
     static func dimensions(_ path: String) -> String {
         let keys = path.split { $0 == "?" || $0 == "&" }.dropFirst()
             .map { String($0.prefix { $0 != "=" }) }

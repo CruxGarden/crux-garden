@@ -73,7 +73,68 @@ class GardenTrial : Activity() {
         }
         scene?.layoutScene(hero, stage.paddingTop, orbit)
     }
-    private val familyVisits by lazy { PhoneVisits(this) { style } }
+    private var familyVisits: PhoneVisits? = null
+    private var policyTicket = 0
+    private var profileSource: JSONObject? = null
+
+    private fun bindVisits(allow: Boolean) {
+        val scope = link?.visitScope
+        if (!allow || familyVisits?.scope != scope) {
+            familyVisits?.destroy()
+            familyVisits = null
+        }
+        if (allow && familyVisits == null) familyVisits = PhoneVisits(this, scope) { style }
+        if (resumed) familyVisits?.resume()
+    }
+
+    private fun applyProfile(profile: PhoneProfile?) {
+        val owner = link ?: return
+        owner.profile = profile
+        if (owner.profileName != null || profile != null) {
+            lighting = GardenLighting.entries.firstOrNull { it.key == profile?.light } ?: GardenLighting.NIGHT
+            weather = GardenWeather.entries.firstOrNull { it.name.lowercase() == profile?.weather } ?: GardenWeather.CLEAR
+        }
+        bindVisits(snapshot != null && interruption == null && (profile?.visits ?: (owner.profileName == null)))
+    }
+
+    private fun resumeVisits() {
+        val owner = link
+        if (owner != null && (snapshot == null || interruption != null)) return bindVisits(false)
+        if (owner == null || owner.profileName == null && owner.profile == null) {
+            if (familyVisits == null) bindVisits(true) else familyVisits?.resume()
+            return
+        }
+        val ticket = ++policyTicket
+        Thread {
+            val reply = runCatching { owner.call("/api/shelf?view=files").optJSONObject("profileSettings") }
+            val profile = PhoneProfile.read(reply.getOrNull())
+            runOnUiThread {
+                if (owner !== link || !resumed || ticket != policyTicket || isDestroyed) return@runOnUiThread
+                if (profile == null || profile.id != owner.profile?.id) {
+                    bindVisits(false)
+                    val status = (reply.exceptionOrNull() as? HomeLink.Failure)?.status
+                    if (!pending && (status == 401 || status == 403 || profile != null)) {
+                        household?.clear()
+                        household = null
+                        owner.history.clear()
+                        interruptHome(revoked = true)
+                        showLive()
+                    }
+                    return@runOnUiThread
+                }
+                val changed = profile != owner.profile
+                applyProfile(profile)
+                if (!changed) return@runOnUiThread
+                if (household == null && !pending && exploring && originalReader == null && filePreview == null && builderDialog == null && versionDialog == null) return@runOnUiThread showLive(retheme = true)
+                val old = style
+                val next = resolve(lighting, weather)
+                pairedStyle = next
+                household?.style = next
+                next.replace(old, stage)
+                scene?.light(next, weather) ?: stage.rootView.invalidate()
+            }
+        }.start()
+    }
     private var resumed = false
     private var returnToPlayer: (() -> Unit)? = null
     private var playerTitle: String? = null
@@ -95,7 +156,7 @@ class GardenTrial : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
-        familyVisits.resume()
+        resumeVisits()
         registerReceiver(clock, IntentFilter().apply {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
@@ -112,7 +173,8 @@ class GardenTrial : Activity() {
         playerTitle = null
         motion.clear()
         closePreview()
-        familyVisits.pause()
+        policyTicket++
+        familyVisits?.pause()
         hideDueCount()
         unregisterReceiver(clock)
         household?.clear()
@@ -120,13 +182,14 @@ class GardenTrial : Activity() {
         super.onPause()
     }
     override fun onStop() {
-        familyVisits.stop()
+        invitationField?.text?.clear()
+        familyVisits?.stop()
         super.onStop()
     }
     override fun onDestroy() {
         motion.clear()
         builderDialog?.dismiss()
-        familyVisits.destroy()
+        familyVisits?.destroy()
         super.onDestroy()
     }
     private var importing: PhoneImport? = null
@@ -184,7 +247,7 @@ class GardenTrial : Activity() {
             val copy = noteCopy ?: return
             noteCopy = null
             if (uri != null) writeNoteCopy(copy, uri)
-        } else familyVisits.document(requestCode, uri)
+        } else familyVisits?.document(requestCode, uri)
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -231,12 +294,16 @@ class GardenTrial : Activity() {
         val savedWeather=getPreferences(MODE_PRIVATE).getString("weather",null)
         weather=GardenWeather.entries.firstOrNull{it.name==savedWeather} ?: GardenWeather.CLEAR
         link=HomeLink.load(this)
+        if (link?.profileName != null) {
+            lighting = GardenLighting.NIGHT
+            weather = GardenWeather.CLEAR
+        }
         if(link!=null)connect() else render()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        familyVisits.permission(requestCode, grantResults.singleOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        familyVisits?.permission(requestCode, grantResults.singleOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
         // A permission dialog may pause the app. Never start a microphone from a late grant.
         if (requestCode == PhoneSpeech.PERMISSION && household != null) {
             val allowed = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -255,16 +322,16 @@ class GardenTrial : Activity() {
     private fun openCalendar(ask: Boolean = false) = openPanel { host, owner, colors, close ->
         CalendarPanel(host, owner, colors, close, filesDue, ask)
     }
-    private fun switchGyro(local: Boolean, scope: String?) {
+    private fun switchGyro(local: Boolean, scope: String?, panel: PanelLocation? = null) {
         household?.clear()
         household = null
-        if (local) openProfile(false, scope) else openReader(false, scope)
+        if (local) openProfile(false, scope, panel) else openReader(false, scope, panel)
     }
 
     private fun visitFromGyro() {
         // The isolated Visit dialog takes focus. HouseholdPanel clears private
         // content, then revalidates its own grant on return.
-        familyVisits.open()
+        familyVisits?.open()
     }
 
     private fun openGyro() {
@@ -273,16 +340,16 @@ class GardenTrial : Activity() {
 
     private val focusTitle get() = playerTitle ?: shelfRow(liveId)?.optString("title")
 
-    private fun openProfile(shared: Boolean, scope: String? = null) = openPanel(
+    private fun openProfile(shared: Boolean, scope: String? = null, panel: PanelLocation? = null) = openPanel(
         if (shared) "shared" else if (scope != null) "conversations" else "people"
     ) { host, owner, colors, close ->
-        ProfilePanel(host, owner, colors, close, shared, focusTitle, scope,
-            { switchGyro(false, scope) }, ::visitFromGyro)
+        ProfilePanel(host, owner, colors, returnFromChat(panel, close), shared, panel?.title ?: focusTitle, scope,
+            { switchGyro(false, scope, panel) }, ::visitFromGyro)
     }
 
-    private fun openReader(wiki: Boolean, scope: String? = null) = openPanel(if (wiki) "wiki" else "agent") { host, owner, colors, close ->
-        CompanionPanel(host, owner, colors, close, wiki, focusTitle, scope,
-            { switchGyro(true, scope) }, ::visitFromGyro) { id ->
+    private fun openReader(wiki: Boolean, scope: String? = null, panel: PanelLocation? = null) = openPanel(if (wiki) "wiki" else "agent") { host, owner, colors, close ->
+        CompanionPanel(host, owner, colors, returnFromChat(panel, close), wiki, panel?.title ?: focusTitle, scope,
+            { switchGyro(true, scope, panel) }, ::visitFromGyro) { id ->
             returnToPlayer = null
             playerTitle = null
             motion.clear()
@@ -291,6 +358,22 @@ class GardenTrial : Activity() {
             exchange { readLive(id,mode="Meta",follow=true) }
         }
     }
+    // Reopen through the original grant check. Never replay a submitted command.
+    private fun returnFromChat(panel: PanelLocation?, close: () -> Unit): () -> Unit {
+        if (panel == null) return close
+        return {
+            household?.clear()
+            household = null
+            when (panel.path) {
+                "/api/agenda" -> openCalendar()
+                "/api/lights" -> openDevices()
+                "/api/shared" -> openProfile(true)
+                "/api/offline" -> openReader(true)
+                else -> close()
+            }
+        }
+    }
+
     private fun openDevices(ask: Boolean = false) = openPanel { host, owner, colors, close ->
         SmartHomePanel(host, owner, colors, close, ask)
     }
@@ -303,6 +386,11 @@ class GardenTrial : Activity() {
         hero = false
         layoutForest()
         household = factory(this,owner,style,::closePanel).also {
+            val current = it
+            it.discuss = { panel ->
+                if (resumed && household === current && link === owner && !pending)
+                    switchGyro(true, panel.id, panel)
+            }
             motion.mount(it, PageRoute(route, null, snapshot?.optString("revision")), resumed)
             it.resume()
         }
@@ -321,7 +409,7 @@ class GardenTrial : Activity() {
     }
 
     private fun back() {
-        if(household!=null){closePanel();return}
+        household?.let { it.close(); return }
         if(connected){
             if(!pending)when{
                 interruption!=null -> finish()
@@ -378,11 +466,7 @@ class GardenTrial : Activity() {
         pill(name, run=run).apply { asToolbarIcon(name, glyph) }
 
     private fun toolbarIcon(name: String, resource: Int, run: () -> Unit) =
-        toolbarIcon(name, "", run).apply {
-            leadingIcon(resource)
-            compoundDrawablePadding = 0
-            setPadding(dp(14), 0, dp(14), 0)
-        }
+        pill(name, run=run).apply { asToolbarIcon(name, resource) }
 
     private fun pearl(item: GardenItem, radius: Float) = object : View(this) {
         override fun onDraw(canvas: Canvas) {
@@ -445,8 +529,8 @@ class GardenTrial : Activity() {
         val destinations = items.filter { nav.propose("move", nav.selection, it.id) != null }
         style.choices(anchor) {
             item("Connect to Home") { connect() }
-            item("Visit family") { familyVisits.open() }
-            item(familyVisits.assistedLabel) { familyVisits.chooseMeeting() }
+            item("Visit family") { familyVisits?.open() }
+            familyVisits?.let { item(it.assistedLabel) { familyVisits?.chooseMeeting() } }
             item("Search Files") {
                 val query = EditText(this@GardenTrial).apply { hint = "Title, text or #tag"; setSingleLine() }
                 android.app.AlertDialog.Builder(this@GardenTrial).setTitle("Search Files").setView(query)
@@ -482,9 +566,9 @@ class GardenTrial : Activity() {
         val gyro = toolbarIcon("Open Gyro", android.R.drawable.ic_dialog_email) {}
         gyro.setOnClickListener {
             style.choices(gyro) {
-                item("Agent") { connect { openReader(false) } }
+                item("Agent") { connect { if (link?.profile?.ai == false) openProfile(false) else openReader(false) } }
                 item(ChatChoice.nearby.title) { connect { openProfile(false) } }
-                item(ChatChoice.connected.title) { familyVisits.open() }
+                item(ChatChoice.connected.title) { familyVisits?.open() }
             }
         }
         header.addView(gyro, dp(48), dp(48))
@@ -711,13 +795,34 @@ class GardenTrial : Activity() {
         countBadge = null
         homeOptions = null
         link?.history?.clear()
+        guideHelp = false
         HomeLink.forget(this)
         visits.clear();front=null;group=0;liveId="";liveMode="Files";at=0
         link=null;snapshot=null;connected=false;lastFile="";filter=""
+        policyTicket++
+        profileSource = null
+        lighting = GardenLighting.NIGHT
+        weather = GardenWeather.CLEAR
+        bindVisits(true)
         directory=null;bin=null;interruption=null;retryVisit=null
         render()
     }
     private var group=0
+
+    private fun interruptHome(revoked: Boolean) {
+        motion.clear()
+        // Keep only enough state to retry the last read. Never replay a write.
+        interruption = if (revoked) Interruption.REVOKED else Interruption.OFFLINE
+        if (revoked) {
+            guideHelp = false
+            HomeLink.saveGuide(this, "")
+            playbackPositions.clear()
+            retryVisit = null
+            filesDue.forget()
+            visits.clear(); group = 0; liveId = ""; liveMode = "Files"; at = 0; lastFile = ""; filter = ""
+        } else if (snapshot != null) retryVisit = location()
+        snapshot = null; bin = null; directory = null
+    }
 
     private fun exchange(warning:TextView?=null, ready: (() -> Unit)? = null, task:()->Unit) {
         if(pending)return
@@ -740,7 +845,6 @@ class GardenTrial : Activity() {
                     }
                     link?.history?.clear()
                     val revoked=status==401 || status==403
-                    if (revoked) playbackPositions.clear()
                     val interrupted=link!=null && (revoked || error is java.io.IOException)
                     val message=when(status){
                         401,403->"Access expired or revoked. Pair again from Home."
@@ -748,24 +852,14 @@ class GardenTrial : Activity() {
                         422->"Check your changes and try again."
                         else->"Couldn’t reach Home. Check the code, Wi-Fi and desktop app."
                     }
-                    if(interrupted){
-                        motion.clear()
-                        // Keep only enough state to retry the last read. Never replay a write.
-                        interruption=if(revoked)Interruption.REVOKED else Interruption.OFFLINE
-                        if (revoked) retryVisit = null
-                        else if (snapshot != null) retryVisit = location()
-                        snapshot=null;bin=null;directory=null
-                        if(revoked){
-                            filesDue.forget()
-                            visits.clear();group=0;liveId="";liveMode="Files";at=0;lastFile="";filter=""
-                        }
-                    }
+                    if (interrupted) interruptHome(revoked)
                     if(warning!=null && warning.isAttachedToWindow){
                         warning.text=if(interrupted)"Save unconfirmed. Copy your draft and check Home before trying again." else message
                         warning.visibility=View.VISIBLE
                         if(interrupted)warning.rootView.findViewById<Button>(android.R.id.button1)?.isEnabled=false
                     }else if(!interrupted)Toast.makeText(this,message,Toast.LENGTH_LONG).show()
                     if(snapshot==null && link!=null)showLive()
+                    if (link == null) bindVisits(true)
                 }else {
                     interruption=null
                     showLive()
@@ -1147,7 +1241,7 @@ class GardenTrial : Activity() {
             showing != null -> "/api/shelf?view=files&reveal=" + android.net.Uri.encode(showing)
             mode == "Files" || query.isNotEmpty() -> "/api/shelf?view=files"
             exact != null -> {
-                if (exact.length > 256 || !exact.matches(Regex("/garden/[a-z0-9/?=&-]+"))) throw UnavailableAddress()
+                if (!AtlasTarget.canRequest(exact)) throw UnavailableAddress()
                 "/api/atlas?compact=1&place=1&address=" + android.net.Uri.encode(exact)
             }
             else -> "/api/atlas?compact=1&place=1"+(via?.let{"&graft="+android.net.Uri.encode(it)} ?: "")
@@ -1287,19 +1381,34 @@ class GardenTrial : Activity() {
             if(created)visits.follow(previous,location())
         }
     }
+    private var invitationField: EditText? = null
+    private var guideHelp = false
     private fun connect(ready: (() -> Unit)? = null) {
         if(link!=null){connected=true;exchange(ready=ready){readLive()};return}
         val code=EditText(this).apply {
             hint="Pairing code"
             inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             isSaveEnabled=false
+            importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
         }
-        android.app.AlertDialog.Builder(this).setTitle("Connect to Home")
-            .setMessage("On the same Wi-Fi, open Home in your desktop browser. Choose Devices and paste your private code here.")
-            .setView(code).setNegativeButton("Cancel",null)
+        invitationField = code
+        val cue = "On the same Wi-Fi, open Devices in Home and paste your private pairing code here."
+        val help = "Check which profile and access you chose in Devices. Keep your PIN on Home. These tips work with AI off."
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("I’m Gyro. Let’s set up your Home.")
+            .setMessage(cue)
+            .setView(code).setNegativeButton("Cancel",null).setNeutralButton("Learn more", null)
+            .setOnDismissListener { code.text.clear(); if (invitationField === code) invitationField = null }
             .setPositiveButton("Pair device"){_,_->val value=code.text.toString()
+                bindVisits(false)
                 exchange(ready=ready) { link=HomeLink.pair(this,value);connected=true;readLive() }
             }.showStyled(style)
+        var explaining = false
+        val more = dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL)
+        more.setOnClickListener {
+            explaining = !explaining
+            dialog.setMessage(if (explaining) help else cue)
+            more.text = if (explaining) "Back" else "Learn more"
+        }
     }
     private fun TextView.leadingIcon(resource: Int) {
         val icon = getDrawable(resource)?.mutate() ?: return
@@ -1539,13 +1648,131 @@ class GardenTrial : Activity() {
         }
     }
     private val exploring get() = interruption == null && directory == null && bin == null
+    private fun changeHomeName() {
+        val profile = link?.profile ?: return
+        val input = EditText(this).apply {
+            isSaveEnabled = false
+            setSingleLine()
+            filters = arrayOf(android.text.InputFilter.LengthFilter(40))
+            setText(profile.homeName)
+            selectAll()
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Home name").setView(input)
+            .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
+                PhoneProfile.name(input.text.toString())?.let(::savePreferences)
+                    ?: Toast.makeText(this, "Enter a Home name.", Toast.LENGTH_SHORT).show()
+            }.showStyled(style)
+    }
+
+    private fun savePreferences(packet: JSONObject) {
+        val owner = link ?: return
+        val profile = owner.profile ?: return
+        if (pending || !owner.edit) return
+        pending = true
+        homeOptions?.isEnabled = false
+        policyTicket++
+        Thread {
+            val reply = runCatching { owner.call("/api/people", packet) }
+            runOnUiThread {
+                if (isDestroyed || owner !== link) return@runOnUiThread
+                pending = false
+                homeOptions?.isEnabled = true
+                val saved = PhoneProfile.read(reply.getOrNull()?.optJSONObject("profile"))
+                if (saved?.id == profile.id) {
+                    applyProfile(saved)
+                    showLive(retheme = true)
+                } else {
+                    val status = (reply.exceptionOrNull() as? HomeLink.Failure)?.status
+                    val message = if (status == 401 || status == 403) "Ask Home for Edit and Conversations access." else "Check Home and try again."
+                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
+    // Run only explicit actions against the still-visible authenticated selection.
+    private fun guidePanel(step: PhoneGuide, item: GardenItem, home: HomeLink, data: JSONObject): View {
+        val cursor = HomeLink.guide(this)
+        val mode = liveMode
+        val create = mode == "Files" && home.edit && item.canCreate
+        fun current() = resumed && !pending && exploring && home === link && data === snapshot &&
+            liveMode == mode && liveId == item.id && filter.isEmpty() && cursor == HomeLink.guide(this)
+        fun move(next: String, action: PhoneGuide.Action = PhoneGuide.Action.STAY) {
+            if (!current()) return
+            guideHelp = false
+            when (action) {
+                PhoneGuide.Action.STAY, PhoneGuide.Action.WRITE -> {
+                    HomeLink.saveGuide(this, next)
+                    showLive()
+                    if (action == PhoneGuide.Action.WRITE) editLive(item, "create")
+                }
+                PhoneGuide.Action.MAP, PhoneGuide.Action.HOME -> exchange {
+                    if (action == PhoneGuide.Action.MAP) readLive(item.id, mode="Graph", follow=true)
+                    else readLive(follow=true)
+                    // A failed or interrupted read must not silently finish the step.
+                    if (!isDestroyed && home === link && cursor == HomeLink.guide(this))
+                        HomeLink.saveGuide(this, next)
+                }
+            }
+        }
+        fun advance(skip: Boolean) {
+            val (next, action) = step.advance(create, skip)
+            move(next, action)
+        }
+        val cue = when (step) {
+            PhoneGuide.ACCESS -> when {
+                home.manage -> "You can manage files on this phone."
+                home.edit -> "You can view and edit files."
+                else -> "You can view files on this phone."
+            }
+            PhoneGuide.NOTE -> "Next opens a blank note in this folder."
+            PhoneGuide.ATLAS -> "Next opens this item in Atlas."
+            PhoneGuide.AUDIENCE -> "Open Gyro to choose who gets a message."
+        }
+        fun slot() = LinearLayout.LayoutParams(0, dp(48), 1f)
+        val previous = step.back(create)
+        return column().apply {
+            addView(row().apply {
+                addView(label("Gyro · " + step.title, 17), LinearLayout.LayoutParams(0, wrap, 1f))
+                addView(toolbarIcon(if (guideHelp) "Close help" else "Learn more", "?") {
+                    if (current()) { guideHelp = !guideHelp; showLive() }
+                }, dp(48), dp(48))
+                addView(toolbarIcon("Continue later", "×") { move(step.paused) }, dp(48), dp(48))
+            })
+            addView(label(if (guideHelp) step.help else cue, 15).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                setPadding(0, dp(4), 0, dp(8))
+            })
+            addView(row().apply {
+                addView(pill("‹ Back") { previous?.let { move(it.name) } }.apply {
+                    isEnabled = previous != null
+                    contentDescription = "Back one step"
+                }, slot())
+                addView(if (step.optional) pill("Skip") { advance(true) } else Space(context), slot())
+                val done = step == PhoneGuide.AUDIENCE
+                addView(pill(if (done) "Done" else "Next ›", true) { advance(false) }.apply {
+                    contentDescription = if (done) "Finish guide" else "Next step"
+                }, slot())
+            })
+        }
+    }
+
     private fun showLive(retheme: Boolean = false) {
         if(!retheme)builderDialog?.dismiss()
+        // A local layout change is not a fresh grant. A failed foreground
+        // check stays in effect until a new, authenticated directory arrives.
+        if (snapshot !== profileSource) {
+            policyTicket++
+            profileSource = snapshot
+            applyProfile(PhoneProfile.read(snapshot?.optJSONObject("profileSettings")))
+        }
         closePreview()
         if (!exploring) hideDueCount()
         countBadge = null
         homeOptions = null
         pairedStyle = resolve(lighting, weather)
+        val guideKey = HomeLink.guide(this)
+        var guide: PhoneGuide? = null
         val map = exploring && liveMode in listOf("Graph","Orbit","Browse")
         hero = exploring && !map && resources.configuration.screenHeightDp > 610 && scene!=null
         scene?.light(style,weather) ?: stage.rootView.invalidate()
@@ -1558,7 +1785,10 @@ class GardenTrial : Activity() {
             setPadding(dp(15),0,dp(15),0)
             if(exploring){
                 if(visits.back==null && visits.forward==null){
-                    addView(label("Home",19).apply {
+                    addView(label(link?.profile?.homeName ?: "Home",19).apply {
+                        maxLines = 1
+                        maxWidth = dp((resources.configuration.screenWidthDp - 210).coerceIn(72, 176))
+                        ellipsize = android.text.TextUtils.TruncateAt.END
                         setPadding(dp(14),0,dp(14),0)
                         background=Plasma.fill(style.panel,dp(24).toFloat())
                     },wrap,dp(48))
@@ -1606,21 +1836,34 @@ class GardenTrial : Activity() {
                         }
                         item("Find in Atlas") { findInAtlas() }
                         item("Calendar") { openCalendar() }
-                        item("Visit family") { familyVisits.open() }
-                        item(familyVisits.assistedLabel) { familyVisits.chooseMeeting() }
+                        if (link?.profile != null) {
+                            item("People") { openProfile(false) }
+                            if (link?.edit == true) item("Home name") { changeHomeName() }
+                        }
+                        if (familyVisits != null) item("Visit family") { familyVisits?.open() }
+                        familyVisits?.let { item(it.assistedLabel) { familyVisits?.chooseMeeting() } }
                         item("Smart Home") { openDevices() }
-                        item("Lighting") {
+                        val canChangeMood = if (link?.profile != null) link?.edit == true else link?.profileName == null
+                        if (canChangeMood) item("Lighting") {
                             style.choices(options) {
-                                for (choice in GardenLighting.entries) item(choice.label, choice == lighting) {
+                                for (choice in GardenLighting.entries) item(choice.label, choice == lighting) change@{
+                                    if (link?.profile != null) {
+                                        savePreferences(PhoneProfile.mood(light = choice.key))
+                                        return@change
+                                    }
                                     lighting = choice
                                     getPreferences(MODE_PRIVATE).edit().putString("light",choice.key).apply()
                                     showLive(retheme = true)
                                 }
                             }
                         }
-                        item("Weather · "+weather.label) {
+                        if (canChangeMood) item("Weather · "+weather.label) {
                             style.choices(options) {
-                                for (choice in GardenWeather.entries) item(choice.label, choice == weather) {
+                                for (choice in GardenWeather.entries) item(choice.label, choice == weather) change@{
+                                    if (link?.profile != null) {
+                                        savePreferences(PhoneProfile.mood(weather = choice.name.lowercase()))
+                                        return@change
+                                    }
                                     weather = choice
                                     getPreferences(MODE_PRIVATE).edit().putString("weather",choice.name).apply()
                                     showLive(retheme = true)
@@ -1630,6 +1873,16 @@ class GardenTrial : Activity() {
                         item("Refresh") { refreshVisit() }
                         if (link?.manage == true) item("Trash") { trash() }
                         item("Forget on this phone") { if (!pending) forget() }
+                        if (snapshot != null && liveMode == "Files" && filter.isEmpty()) {
+                            item(if (guide != null) "Continue later" else PhoneGuide.menu(guideKey)) {
+                                if (!pending && options.isAttachedToWindow && guideKey == HomeLink.guide(this@GardenTrial)) {
+                                    guideHelp = false
+                                    val next = guide?.paused ?: PhoneGuide.resume(guideKey).name
+                                    HomeLink.saveGuide(this@GardenTrial, next)
+                                    showLive()
+                                }
+                            }
+                        }
                     }
                 }
                 addView(options,dp(48),dp(48))
@@ -1650,7 +1903,7 @@ class GardenTrial : Activity() {
                 if(exploring)addView(header,full,dp(52))
                 val scroll=ScrollView(context).apply {
                     val area=column().apply {
-                        setPadding(dp(14),dp(if(hero)162 else 16),dp(14),dp(28))
+                        setPadding(dp(14),dp(if(hero && guide == null)162 else 16),dp(14),dp(28))
                         addView(page,full,wrap)
                     }
                     addView(area,full,wrap)
@@ -1667,6 +1920,7 @@ class GardenTrial : Activity() {
                 val screen = when {
                     bin != null -> "trash"
                     directory != null -> "move-" + directory?.optString("id")
+                    guide != null -> "guide-" + guideKey
                     else -> "library"
                 }
                 PageRoute(screen, location(), snapshot?.optString("revision"))
@@ -1751,6 +2005,12 @@ class GardenTrial : Activity() {
                 mount();return
             }
             val detail=data.optJSONObject("detail")
+            val home = link
+            if (home != null && filter.isEmpty() && (liveMode == "Files" ||
+                    liveMode == "Graph" && guideKey == PhoneGuide.AUDIENCE.name)) {
+                guide = PhoneGuide.current(guideKey, liveMode == "Files" && home.edit && item.canCreate)
+                guide?.let { page.addView(guidePanel(it, item, home, data)); gap() }
+            }
             val results=data.optJSONObject("shelf")?.getJSONArray("ids")
             val byId=all.associateBy{it.id}
             val children=when{
@@ -1772,7 +2032,7 @@ class GardenTrial : Activity() {
                 maxLines=2
                 ellipsize=android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0,wrap,1f))
-            if (liveMode == "Files" && item.garden && item.parent == null && filter.isEmpty()) {
+            if (liveMode == "Files" && item.garden && item.parent == null && filter.isEmpty() && link?.profile?.shared != false) {
                 heading.addView(pill("Shared") { openProfile(true) }.apply {
                     leadingIcon(android.R.drawable.ic_menu_share)
                 }, wrap, dp(48))
@@ -1812,7 +2072,7 @@ class GardenTrial : Activity() {
                         choice(section, title) { exchange { readLive(id, mode=liveMode, follow=true) } }
                     }
                     for (name in listOf("Home","Library","Apps"))
-                        destination(1, name, place.getString(name.lowercase()))
+                        destination(1, if (name == "Home") link?.profile?.homeName ?: name else name, place.getString(name.lowercase()))
                     if (data.optBoolean("supportsFavorites")) choice(1, "Favorites") {
                         exchange { readLive(place.getString("library"), 0, "is:favorite",
                             if (liveMode == "Graph") "Graph" else "Files", follow=true) }
@@ -1980,14 +2240,14 @@ class GardenTrial : Activity() {
                             control("Browse Apps") { exchange { readLive(place.getString("apps"), mode="Browse", follow=true) } }
                         }
                         "gyro" -> {
-                            control("Talk to Gyro") { openReader(false) }
+                            if (link?.profile?.ai != false) control("Talk to Gyro") { openReader(false) }
                             control("Offline Wikipedia") { openReader(true) }
-                            control("Ask about a timer") { openCalendar(ask = true) }
-                            control("Ask about Smart Home") { openDevices(ask = true) }
+                            if (link?.profile?.ai != false) control("Ask about a timer") { openCalendar(ask = true) }
+                            if (link?.profile?.ai != false) control("Ask about Smart Home") { openDevices(ask = true) }
                         }
                         "calendar" -> control("Open Calendar") { openCalendar() }
                         "smartHome" -> control("Open Smart Home") { openDevices() }
-                        "visit" -> control("Visit family") { familyVisits.open() }
+                        "visit" -> if (familyVisits != null) control("Visit family") { familyVisits?.open() }
                         "settings" -> control("Phone settings") { homeOptions?.performClick() }
                         "mood" -> control("Lighting and weather") { homeOptions?.performClick() }
                     }

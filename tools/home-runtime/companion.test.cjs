@@ -6,7 +6,12 @@ const { kiwix, shores } = require('./kiwix-fixture.cjs');
 test('A locked profile ends browser access and cannot grant a pending invitation', async (t) => {
   let active = true;
   const { home, pair } = await fixture(t, {
-    person: { active: () => active, me: { name: 'Lee' }, confirm() {} },
+    person: {
+      active: () => active,
+      me: { name: 'Lee' },
+      profile: () => active ? { role: 'member', ai: false, homeName: 'Home', mood: {} } : undefined,
+      confirm() {},
+    },
     access: () => 'off',
   });
   const root = new URL(home.url);
@@ -262,10 +267,18 @@ test('Offline Wikipedia binds selections to one client and shows inert text from
   const active = () => true;
   const result = await read({ op: 'search', text: 'Lake' }, 'phone', active);
   assert.equal(result.hits.length, 1);
-  const article = { op: 'article', token: result.hits[0].token };
+  assert.equal(
+    result.hits[0].address,
+    '/garden/01234567-89ab-cdef-0123-456789abcdef/crux/a4dac01f-91cc-8eab-86bf-2cdf3f2d9cce',
+  );
+  const { address, token } = result.hits[0];
+  const article = { op: 'article', address, token };
+  assert.ok((await read({ ...article, address: address + 'x' }, 'phone', active)).error);
+  assert.ok((await read({ op: 'article', address }, 'phone', active)).error);
   assert.ok((await read(article, 'other', active)).error);
   assert.deepEqual((await read(article, 'phone', active)).article, {
     title: 'Lake',
+    address: result.hits[0].address,
     text: 'Sky & water',
   });
   const previous = edition;
@@ -475,6 +488,12 @@ test(
       .getByRole('dialog')
       .getByRole('button', { name: 'Search', exact: true })
       .click();
+    const addresses = [];
+    page.on('request', (request) => {
+      if (!request.url().endsWith('/api/offline') || request.method() !== 'POST') return;
+      const packet = request.postDataJSON();
+      if (packet.op === 'article') addresses.push(packet.address);
+    });
     await button('Lake').click();
     await page.getByText('First shore', { exact: true }).waitFor();
     // An interrupted turn should let readers retry from the same place.
@@ -494,6 +513,9 @@ test(
     await page.getByText('Second shore', { exact: true }).waitFor();
     await button('Previous page').click();
     await page.getByText('Page 1 of 2', { exact: true }).waitFor();
+    assert.ok(addresses.length >= 3);
+    assert.match(addresses[0], /^\/garden\/[0-9a-f-]{36}\/crux\/[0-9a-f-]{36}$/);
+    assert.equal(new Set(addresses).size, 1, 'Page turns keep the article address');
     await button('Back to results').click();
     await button('Lake').waitFor();
     assert.equal(

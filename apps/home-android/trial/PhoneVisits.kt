@@ -21,8 +21,8 @@ import org.json.JSONObject
 
 /** Each saved key is local to this installation. While the app is visible,
  * listen only for explicitly enabled, mutually authenticated contacts. */
-internal class PhoneVisits(private val owner: Activity, private val style: () -> LightingStyle) {
-    private val contacts = VisitContacts(owner)
+internal class PhoneVisits(private val owner: Activity, val scope: String?, private val style: () -> LightingStyle) {
+    private val contacts = VisitContacts(owner, scope)
     private val handler = Handler(Looper.getMainLooper())
     private val listeners = mutableSetOf<VisitAttempt>()
     private var pool = Executors.newCachedThreadPool()
@@ -254,6 +254,7 @@ internal class PhoneVisits(private val owner: Activity, private val style: () ->
     }
 
     fun resume() {
+        if (active) return
         active = true
         wait?.let { return it.showIncoming() }
         val requested = permissionWait
@@ -433,7 +434,7 @@ private class VisitPage(private val owner: Activity, contacts: VisitContacts, in
                         if (action == "visit-archive") {
                             if (!approval.foreground || pending != null || documents.choosing || !dialog.isShowing)
                                 answer(409, JSONObject())
-                            else VisitArchive.post(owner.noBackupFilesDir, body, ::answer)
+                            else VisitArchive.post(contacts.archive, body, ::answer)
                         } else if (action.startsWith("save-")) {
                             if (action == "save-open" && (!approval.foreground || pending != null))
                                 answer(409, JSONObject())

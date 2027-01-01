@@ -31,6 +31,36 @@ class ParityBaseline(unittest.TestCase):
         self.report['rows'] = [dict(r, status='pass') for r in self.plan['rows'][3:]]
         audit(self.plan, self.report, True)
 
+    def test_disjoint_paired_reports_need_the_same_clean_revision_and_all_passes(self):
+        left, right = [dict(self.report, filtered=True, rows=[dict(row, status='pass')])
+                       for row in self.plan['rows'][3:]]
+        audit(self.plan, left, True, additional=[right])
+        for change in (dict(dirty=True), dict(base='stale'), dict(action='plan'),
+                       dict(gate=False), dict(rows=[]), dict(rows=left['rows']),
+                       dict(rows=self.report['rows']),
+                       dict(rows=[dict(right['rows'][0], status='fail')])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                audit(self.plan, left, True, additional=[dict(right, **change)])
+        with self.assertRaises(ValueError):
+            audit(self.plan, left, True, additional=[right, left])
+        with self.assertRaises(ValueError):
+            audit(self.plan, left, True)
+        with self.assertRaises(ValueError):
+            audit(self.plan, self.report, False, additional=[right])
+
+    def test_split_pairs_may_omit_only_unassigned_proposals(self):
+        left, right = [dict(self.report, filtered=True, rows=[dict(row, status='pass')])
+                       for row in self.plan['rows'][3:]]
+        proposal = dict(left['rows'][0], target='web->ios', required=False, status='planned')
+        self.plan['rows'].append(proposal)
+        audit(self.plan, left, True, additional=[right])
+        with self.assertRaises(ValueError):
+            audit(self.plan, dict(left, rows=left['rows'] + right['rows']), True)
+        for patch in (dict(status='fail'), dict(required=True, status='pass')):
+            extra = dict(left, rows=[dict(proposal, **patch)])
+            with self.assertRaises(ValueError):
+                audit(self.plan, left, True, additional=[right, extra])
+
     def test_dropping_a_paired_runner_or_adding_an_unverified_device_fails(self):
         runners = self.plan['rows'][:]
         check_runners(self.plan, runners)

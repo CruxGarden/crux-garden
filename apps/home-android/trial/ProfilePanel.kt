@@ -59,14 +59,15 @@ internal class ProfilePanel(
             gravity = android.view.Gravity.CENTER_VERTICAL
             toolbarButton(back)
             addView(identity, weight())
-            toolbarButton(icon("Agent", "✦", agent))
-            addView(icon(ChatChoice.connected.title, "☏", connected), dp(48), dp(48))
+            if (owner.profile?.ai != false) toolbarButton(icon("Agent", "✦", agent))
+            if (owner.profile?.visits ?: (owner.profileName == null)) addView(icon(ChatChoice.connected.title, "☏", connected), dp(48), dp(48))
         })
         panel.addView(notice)
         panel.addView(scroll, LayoutParams(full, 0, 1f))
     }
 
     override fun clearData() {
+        bindLocation()
         drafts.clear()
         resetPage()
     }
@@ -117,6 +118,12 @@ internal class ProfilePanel(
         notice.text = if (shared) "Ask Home for Shared access." else "Ask Home for local chat access."
     }
 
+    private fun bindSharedLocation(reply: JSONObject?) {
+        if (!shared) return
+        val folder = page?.optJSONObject("folder")?.opt("id") as? String
+        bindLocation(sharedPanelReply(reply, folder, editing, owner.edit))
+    }
+
     private fun observeProfile() {
         val read = visibleProfile() ?: return
         Thread {
@@ -127,7 +134,11 @@ internal class ProfilePanel(
                 try {
                     when (read.action(status, result.getOrNull())) {
                         ProfilePoll.Action.CLEAR -> return@runOnUiThread denied()
-                        ProfilePoll.Action.KEEP -> return@runOnUiThread
+                        ProfilePoll.Action.KEEP -> {
+                            // Keep the editor, never the previous grant's location.
+                            bindSharedLocation(result.getOrNull())
+                            return@runOnUiThread
+                        }
                         ProfilePoll.Action.UPDATE -> Unit
                     }
                     val reply = result.getOrThrow()
@@ -249,7 +260,7 @@ internal class ProfilePanel(
                     submit(remaining.first(), target, remaining.drop(1))
                     return@runOnUiThread
                 }
-                try { draw(); watchProfile() } catch (_: org.json.JSONException) {
+                try { draw(reply); watchProfile() } catch (_: org.json.JSONException) {
                     clearData()
                     notice.text = "Check Home and refresh."
                 }
@@ -453,7 +464,8 @@ internal class ProfilePanel(
             body.addView(this)
         }
 
-    private fun draw() {
+    private fun draw(reply: JSONObject? = null) {
+        bindSharedLocation(reply)
         body.removeAllViews()
         scroll.scrollTo(0, 0)
         val current = page ?: return
@@ -466,7 +478,7 @@ internal class ProfilePanel(
         (if (message.optBoolean("agent")) "Agent · " else "") + message.getString("name")
 
     private fun agentAction(chat: Conversation, names: String, row: LinearLayout) {
-        if (chat.route is Conversation.Route.Draft ||
+        if (owner.profile?.ai == false || chat.route is Conversation.Route.Draft ||
             (0 until messages.length()).none { messages.getJSONObject(it).getString("text").isNotBlank() }) return
         val ticket = generation
         val action = icon("Ask agents", "@") {}.apply { visibility = View.GONE }
@@ -599,7 +611,7 @@ internal class ProfilePanel(
                 })
             }
             line("New chat", 19)
-            button("Everyone at Home") { open(Conversation.start(LocalAudience.home, scope)) }
+            if (owner.profile?.homeChat != false) button("Everyone at Home") { open(Conversation.start(LocalAudience.home, scope)) }
             val open = control("New chat") {
                 LocalAudience.selected(selected, people, meId)?.let { open(Conversation.start(it, scope)) }
             }.apply { isEnabled = selected.isNotEmpty() }

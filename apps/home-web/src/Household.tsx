@@ -1,3 +1,5 @@
+import { headerLocation } from './homeLocations';
+import { GyroButton } from './GyroButton';
 import { ToolIcon } from './ToolIcon';
 import { useTimerBell, watchCalendar } from './TimerBell';
 import { CalendarMonth, sameDay } from './CalendarMonth';
@@ -31,6 +33,7 @@ export type Thermostat = Lamp & {
   adjustable: boolean;
 };
 type Lights = {
+  locations?: Record<string, string>;
   revision: number;
   connected: boolean;
   lights: Lamp[];
@@ -341,6 +344,7 @@ export function Household({ token, launcher }: {
   const panel = useRef<HTMLDialogElement>(null);
   const [visible, setVisible] = useState(false);
   const [area, show] = useState<Area>('agenda');
+  const [place, locate] = useState<{area:Area; id?:string | null}>();
   const [agenda, setAgenda] = useState<Agenda>();
   const [editing, edit] = useState<Entry>();
   const [view, setView] = useState<
@@ -451,7 +455,13 @@ export function Household({ token, launcher }: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(
-          target === 'lights' ? { ...data, revision: lights?.revision } : data,
+          target === 'lights'
+            ? {
+                ...data,
+                revision: lights?.revision,
+                address: typeof data.id === 'string' ? lights?.locations?.[data.id] : undefined,
+              }
+            : data,
         ),
         // Leave room for one retry within the 15-second chime window.
         signal: AbortSignal.timeout(quiet ? 5000 : 20000),
@@ -499,6 +509,7 @@ export function Household({ token, launcher }: {
         if (!quiet) report(result.error || 'Check your entry and try again.');
         return;
       }
+      if (data.op !== 'tick' && !quiet) locate({area:target,id:headerLocation(res)});
       if (data.op !== 'tick')
         setRefused((old) =>
           old[target] ? { ...old, [target]: undefined } : old,
@@ -692,6 +703,7 @@ export function Household({ token, launcher }: {
   function open(target: Area, ask = false) {
     askOnOpen.current = ask;
     setVisible(true);
+    locate(undefined);
     show(target);
     focusMonth.current = false;
     setView('agenda');
@@ -796,6 +808,8 @@ export function Household({ token, launcher }: {
           <h2 id="household-title">
             {area === 'agenda' ? 'Calendar' : 'Smart Home'}
           </h2>
+          {visible && place?.area === area && !refused[area] &&
+            <GyroButton title={area === 'agenda' ? 'Calendar' : 'Smart Home'} area={area} location={place.id} />}
           <button onClick={() => panel.current?.close()}>Back</button>
         </div>
         {(refused[area] || error) && <p role="alert">{refused[area] || error}</p>}

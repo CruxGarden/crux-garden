@@ -21,12 +21,15 @@ import org.json.JSONObject
 private fun PhoneContact.summary() = JSONObject().put("id", id).put("label", label).put("ringing", ringing)
         .put("suggestion", if (hosted) "wait" else "call")
 
-internal class VisitContacts(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFIX, 0)
+internal class VisitContacts(context: Context, scope: String? = null) {
+    private val index = VisitContactIndex()
+    private val namespace = scope?.let { "$PREFIX.$it" } ?: PREFIX
+    private val prefs = context.applicationContext.getSharedPreferences(namespace, 0)
+    val archive = scope?.let { java.io.File(context.noBackupFilesDir, "paired-$it") } ?: context.noBackupFilesDir
     private val store by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
     private val key by lazy {
-        (store.getKey(PREFIX, null) as? SecretKey) ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder(PREFIX, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        (store.getKey(namespace, null) as? SecretKey) ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(namespace, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
@@ -39,7 +42,7 @@ internal class VisitContacts(context: Context) {
 
     fun identity(id: String, fresh: Boolean): VisitWire.Identity = synchronized(lock) {
         require(idFormat.matches(id))
-        val alias = "$PREFIX.$id"
+        val alias = "$namespace.$id"
         if (fresh) {
             check(!store.containsAlias(alias))
             KeyPairGenerator.getInstance("EC", "AndroidKeyStore").apply {
@@ -53,7 +56,7 @@ internal class VisitContacts(context: Context) {
     }
 
     fun discard(id: String) = synchronized(lock) {
-        if (idFormat.matches(id) && all().none { it.id == id }) store.deleteEntry("$PREFIX.$id")
+        if (idFormat.matches(id) && all().none { it.id == id }) store.deleteEntry("$namespace.$id")
     }
 
     fun all(): List<PhoneContact> = synchronized(lock) {
@@ -61,14 +64,17 @@ internal class VisitContacts(context: Context) {
         val bytes = Base64.getDecoder().decode(saved)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12))
-        val array = JSONArray(String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
+        val (array, legacy) = index.decode(String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
         require(array.length() <= VisitDirectory.MAX)
-        List(array.length()) {
+        val rows = List(array.length()) {
             val item = array.getJSONObject(it)
             val end = VisitWire.decode(item.getString("address"))
             PhoneContact(item.getString("id"), end.peer, end.port, item.getString("pin"), item.getBoolean("hosted"),
                 item.getString("label"), item.getBoolean("ringing"))
         }
+        require(rows.map { it.id }.distinct().size == rows.size)
+        if (legacy) write(rows)
+        rows
     }
 
     private fun write(rows: List<PhoneContact>) {
@@ -77,7 +83,7 @@ internal class VisitContacts(context: Context) {
             .put("pin", row.pin).put("hosted", row.hosted))
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
-        val bytes = cipher.iv + cipher.doFinal(array.toString().toByteArray())
+        val bytes = cipher.iv + cipher.doFinal(index.encode(array).toByteArray())
         check(prefs.edit().putString("contacts", Base64.getEncoder().encodeToString(bytes)).commit())
     }
 

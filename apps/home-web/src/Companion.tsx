@@ -1,3 +1,5 @@
+import { headerLocation } from './homeLocations';
+import { GyroButton } from './GyroButton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IncludeTitle } from './LocalHome';
 import { ToolIcon } from './ToolIcon';
@@ -21,8 +23,9 @@ type Reply = {
   edition?: string;
   editionChanged?: boolean;
   editions?: { id: string; title: string }[];
-  hits?: { title: string; detail: string; token: string }[];
+  hits?: { title: string; detail: string; address: string; token: string }[];
   article?: {
+    address: string;
     title: string;
     text: string;
     token?: string;
@@ -76,6 +79,7 @@ export function Reader({
   const [pending, review] = useState<Reply>({});
   const [results, list] = useState<Reply>({});
   const [edition, select] = useState('');
+  const [place, locate] = useState<string | null>();
   const [article, display] = useState<Reply['article']>();
   const [share, consent] = useState(false);
   const page = article?.page ?? 1;
@@ -83,7 +87,7 @@ export function Reader({
   const [forward, setForward] = useState(false);
   const turnPage = (number: number) => {
     setForward(number > page);
-    void request('article', { token: article?.token, page: number });
+    void request('article', { address: article?.address, token: article?.token, page: number });
   };
   // Put a failed turn beside its retry button, even on a long page.
   const atEnd = !!article && forward && (busy || !!notice);
@@ -112,6 +116,7 @@ export function Reader({
       });
       if (controller.signal.aborted) return;
       if (res.status === 401 || res.status === 403) {
+        if (wiki) locate(null);
         drafts?.clear();
         display(undefined);
         list({});
@@ -128,6 +133,7 @@ export function Reader({
       if (!res.ok) throw Error();
       const reply: Reply = await res.json();
       if (controller.signal.aborted) return;
+      if (wiki) locate(headerLocation(res));
       if (wiki && reply.editionChanged) {
         display(undefined);
         list({});
@@ -219,6 +225,7 @@ export function Reader({
     <>
       {wiki ? <div className="companion-heading">
         <h2>Offline Wikipedia</h2>
+        <GyroButton title="Offline Wikipedia" area="offline" location={place} />
         <button onClick={close}>Close</button>
       </div> : topic && !topic.turns[0]?.startsWith(topic.name) && <h3>{topic.name}</h3>}
       {!atEnd && status}
@@ -305,7 +312,7 @@ export function Reader({
               {results.hits?.map((h) => (
                 <section key={h.token}>
                   <button
-                    onClick={() => request('article', { token: h.token })}
+                    onClick={() => request('article', { address: h.address, token: h.token })}
                   >
                     {h.title}
                   </button>

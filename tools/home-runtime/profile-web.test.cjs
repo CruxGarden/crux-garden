@@ -56,8 +56,8 @@ test(
       authorizer: anna.id,
       pinForCurrent: pin,
     });
-    const jo = control({ op: 'create', name: 'Jo', pin, authorizer: sam.id, pinForCurrent: pin });
-    assert.ok(jo.id && sam.id && anna.id);
+    assert.ok(sam.id && anna.id);
+    const joPin='172948';
     const unlock = (id) => control({ op: 'unlock', id, pin });
     assert.ok(control({ op: 'unlock', id: anna.id, pin: '999999' }).error);
 
@@ -158,6 +158,46 @@ test(
     const shared = (page) => page.getByRole('dialog', { name: 'Shared' });
     const read = (panel) => panel.getByRole('log');
     const first = await open(unlock(anna.id));
+    await click(first, 'Home profile');
+    const profile = first.getByRole('dialog', { name: 'Home profile' });
+    await profile.getByLabel('Home name').fill('Willow Grove');
+    await click(profile, 'Save name');
+    await profile.getByText('Name saved.').waitFor();
+    await click(profile,'Add profile');
+    await profile.getByLabel('Profile name').fill('Jo');
+    await profile.getByLabel('Role').selectOption('member');
+    await profile.getByLabel('New PIN').fill(joPin);
+    await profile.getByLabel('Confirm PIN').fill('000000');
+    await profile.getByLabel('Admin PIN').fill(pin);
+    await click(profile,'Create profile');
+    await profile.getByText('The new PINs don’t match.').waitFor();
+    await profile.getByLabel('New PIN').fill(joPin);
+    await profile.getByLabel('Confirm PIN').fill(joPin);
+    await profile.getByLabel('Admin PIN').fill(pin);
+    await click(profile,'Create profile');
+    await profile.getByText('Profile created.').waitFor();
+    assert.equal(await profile.getByLabel('Admin PIN').inputValue(),'');
+    await profile.getByLabel('Admin PIN').fill(pin);
+    await click(profile, 'Manage profiles');
+    const member = profile.getByRole('combobox', { name: 'Profile', exact: true });
+    await member.selectOption({label:'Jo'});
+    const jo = {id:await member.inputValue()};
+    assert.ok(jo.id && jo.id !== sam.id && jo.id !== anna.id);
+    await profile.getByLabel('Role').selectOption('child');
+    await profile.getByLabel('Shared').uncheck();
+    await profile.getByLabel('Home conversations').uncheck();
+    await profile.getByLabel('AI').uncheck();
+    await profile.getByLabel('Admin PIN').fill(pin);
+    await click(profile, 'Save access');
+    await profile.getByText('Access saved.').waitFor();
+    await click(profile, 'Close');
+    await first.getByLabel('Lighting', {exact:true}).selectOption('Dawn');
+    await first.getByLabel('Weather', {exact:true}).selectOption('Rain');
+    await first.waitForFunction(() => document.querySelector('main')?.dataset.weather==='Rain');
+    await first.reload();
+    await button(first, 'Home profile').filter({hasText:'Willow Grove'}).waitFor();
+    assert.equal(await first.getByLabel('Lighting', {exact:true}).inputValue(), 'Dawn');
+    assert.equal(await first.getByLabel('Weather', {exact:true}).inputValue(), 'Rain');
     await click(first, 'Open Conversations');
     const panel = drawer(first);
     await click(panel,'Connected people');
@@ -337,6 +377,9 @@ test(
     requireUnlock(join(root, 'Home-v1'));
 
     const second = await open(unlock(sam.id));
+    await button(second,'Home profile').waitFor();
+    assert.equal(await button(second,'Home profile').filter({hasText:'Willow Grove'}).count(),0);
+    assert.equal(await second.getByLabel('Weather',{exact:true}).inputValue(),'Clear');
     await click(second, 'Open Conversations');
     const replies = drawer(second);
     await button(replies,'Open conversation with Anna').filter({hasText:'Bring the map'}).click();
@@ -384,15 +427,30 @@ test(
     const sharedNote =
       (await shared(second).getByRole('textbox', { name: 'Note', exact: true }).inputValue()) ===
       'A picnic blanket';
-    const launch = unlock(jo.id);
+    const launch = control({op:'unlock',id:jo.id,pin:joPin});
     await second.getByRole('alert').filter({ hasText: 'Reopen from Files on Home.' }).waitFor();
     await stop();
     await second.close();
     requireUnlock(join(root, 'Profiles-v1', sam.id, 'Home-v1'));
     const third = await open(launch);
+    await click(third,'Home profile');
+    const childProfile = third.getByRole('dialog',{name:'Home profile'});
+    assert.equal(await childProfile.getByLabel('Admin PIN').count(),0);
+    assert.equal(await button(childProfile,'Add profile').count(),0);
+    await click(childProfile,'Close');
+    assert.equal(await button(third,'Shared').count(),0);
     await click(third, 'Open Conversations');
     const groupChat = drawer(third);
     await groupChat.getByText('1 unread').waitFor();
+    assert.equal(await button(groupChat,'Home').count(),0);
+    assert.equal(await button(groupChat,'Agent').count(),0);
+    await click(groupChat,'Connected people');
+    const restricted = groupChat.getByRole('dialog',{name:'Visit'});
+    await button(restricted,'Saved contacts').waitFor();
+    assert.equal(await button(restricted,'Groups').count(),0);
+    assert.equal(await button(restricted,'Create invitation').count(),0);
+    const profiles = await button(third,'Account').count() === 0 && await button(third,'Backups').count() === 1;
+    await click(restricted,'Close');
     assert.equal(await button(groupChat, 'Open conversation with Anna').count(), 0);
     await click(
       groupChat,
@@ -405,7 +463,7 @@ test(
     await third.close();
     await stop();
     assert.deepEqual(errors, []);
-    const results = { compose, rejection, shared: sharedNote, group, scope, independent, media };
+    const results = { compose, rejection, shared: sharedNote, group, scope, independent, media, profiles };
     assert.ok(Object.values(results).every(Boolean));
     console.log('PROFILE_UI ' + JSON.stringify(results));
   },
@@ -436,6 +494,10 @@ test('A paired Conversations grant must stay current throughout media upload and
       offset:0,upload:randomUUID()};
     await send(put,403);
     await grant(true);
+    await send({op:'preferences',homeName:'No edit grant'},403);
+    await send({op:'manage',pin:'312843'},403);
+    await send({op:'addProfile',name:'New',role:'member',pin:'999999',pinForCurrent:'312843'},403);
+    await send({op:'approveContact',authorizer:launch.id,pin:'312843',approved:true,contact:'1'.repeat(32)},403);
     assert.equal((await send(put)).offset,photo.length);
     const post={op:'send',to:'home',attachment:put.upload,text:'',requestId:randomUUID()};
     const {messages}=await send(post);
@@ -604,4 +666,143 @@ test('The bundled drawer sends only explicitly selected lines to two local agent
   assert.equal(calls.length,3);
   assert.deepEqual(errors,[]);
   console.log('PROFILE_UI '+JSON.stringify({addressed:true}));
+});
+
+test('Two profiles exchange cards, require admin approval and compare a fresh personal Visit', {timeout:60000}, async t => {
+  const runtime=process.env.HOME_RUNTIME;
+  assert.ok(runtime && isAbsolute(runtime));
+  const {startHome}=require(join(runtime,'home.cjs'));
+  const {openPeople}=require('../../apps/home-desktop/garden-view/people.cjs');
+  const {launchSimulatedBrowser,limitRequests,closeVisitBrowser}=require('./visit-fixtures.cjs');
+  const browser=await launchSimulatedBrowser({args:['--disable-webgl','--use-fake-ui-for-media-stream',
+    '--disable-features=WebRtcHideLocalIpsWithMdns']});
+  const errors=[], homes=[];
+  t.after(async()=>{
+    await closeVisitBrowser(browser);
+    for (const {service,index,root} of homes) {
+      await service.close();
+      index.close();
+      fs.rmSync(root,{recursive:true,force:true});
+    }
+  });
+  const pin='312843';
+  const button=(view,name)=>view.getByRole('button',{name,exact:true});
+  const click=(view,name)=>button(view,name).click();
+  async function open(child) {
+    const root=fs.mkdtempSync(join(tmpdir(),'garden-card-web-'));
+    const index=openPeople(root);
+    const owner=index.control({op:'create',name:'Brook',pin});
+    const profile=child ? index.control({op:'create',name:'Lee',role:'child',pin:'621487',
+      authorizer:owner.id,pinForCurrent:pin}) : owner;
+    assert.ok(profile.ticket && profile.directory.startsWith(root));
+    fs.mkdirSync(profile.directory,{recursive:true,mode:0o700});
+    const person=index.session(profile.directory,profile.ticket);
+    const service=await startHome(runtime,profile.directory,{person,access:()=> 'off'});
+    homes.push({service,index,root});
+    const url=new URL(service.url);
+    assert.equal(url.hostname,'127.0.0.1');
+    const page=await browser.newPage({reducedMotion:'reduce',deviceScaleFactor:0.35,
+      viewport:{width:child ? 1330 : 360,height:820}});
+    page.setDefaultTimeout(9000);
+    await limitRequests(page,url.origin,false,errors);
+    page.on('pageerror',()=>errors.push('browser error'));
+    if (!child) url.hash='visit-pane:'+url.hash.slice(1);
+    await page.goto(url.href);
+    if (child) {
+      await click(page,'Open Conversations');
+      await click(page,'Connected people');
+    }
+    const visit=page.getByRole('dialog',{name:'Visit'});
+    await click(visit,'Saved contacts');
+    await click(visit,'Add person');
+    await visit.getByLabel('Person’s name').fill(child ? 'Brook' : 'Lee');
+    await click(visit,'Create card');
+    const card=await visit.getByLabel('Your card').inputValue();
+    assert.ok(/^[a-zA-Z0-9_-]{43}$/.test(card));
+    return {page,visit,card};
+  }
+  const {page,visit:a,card:one}=await open(true);
+  const {visit:b,card:two}=await open(false);
+  for (const [view,card] of [[a,two],[b,one]]) {
+    await view.getByLabel('Their card').fill(card);
+    await click(view,'Save person');
+  }
+  await button(a,'Approve Brook').waitFor();
+  assert.ok(await button(a,'Brook').isDisabled());
+  await click(a,'Approve Brook');
+  assert.ok((await a.getByLabel('Their saved card').inputValue())===two);
+  await a.getByLabel('Admin PIN').fill('621487');
+  await click(a,'Allow visits');
+  await a.getByRole('alert').filter({hasText:'admin PIN'}).waitFor();
+  assert.equal(await a.getByLabel('Admin PIN').inputValue(),'');
+  await a.getByLabel('Admin PIN').fill(pin);
+  await click(a,'Allow visits');
+  await button(a,'Revoke Brook').waitFor();
+  await click(a,'Close');
+  const drawer=page.getByRole('dialog',{name:'Conversations'});
+  await click(drawer,'People');
+  await click(drawer,'Visit Brook');
+  await click(b,'Lee');
+  await click(a,'Create invitation');
+  await b.getByPlaceholder('Paste invitation').fill(await a.getByLabel('Your invitation').inputValue());
+  await click(b,'Join visit');
+  await a.getByPlaceholder('Paste reply').fill(await b.getByLabel('Your reply').inputValue());
+  await click(a,'Connect');
+  for(const view of [a,b]) {
+    await button(view,'Numbers match').waitFor({timeout:32000});
+    assert.equal(await view.getByLabel('Visit message',{exact:true}).count(),0);
+  }
+  assert.ok((await a.locator('.visit-number').innerText()) === (await b.locator('.visit-number').innerText()));
+  for(const view of [a,b]) await click(view,'Numbers match');
+  const input=a.getByLabel('Visit message',{exact:true});
+  assert.equal(await button(a,'Use a TV').count(),0);
+  assert.equal(await button(a,'Ask agents').count(),0);
+  await input.fill('Walk by the creek');
+  await input.press('Enter');
+  await b.getByText('Walk by the creek',{exact:true}).waitFor();
+  await click(a,'Leave visit');
+  await click(drawer,'Back');
+  await click(drawer,'Connected people');
+  await click(a,'Saved contacts');
+  await click(a,'Revoke Brook');
+  await a.getByLabel('Admin PIN').fill(pin);
+  await click(a,'Stop visits');
+  await button(a,'Approve Brook').waitFor();
+  const people=await button(a,'Brook').isDisabled() && !(await button(a,'Create invitation').count());
+  assert.ok(people);
+  assert.deepEqual(errors,[]);
+  console.log('PROFILE_UI '+JSON.stringify({people}));
+});
+
+test('Embedded Visit requires a profile session even when a normal owner can visit', {timeout:30000}, async t => {
+  const runtime=process.env.HOME_RUNTIME;
+  assert.ok(runtime && isAbsolute(runtime));
+  const root=fs.mkdtempSync(join(tmpdir(),'garden-visit-pane-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const home=await require(join(runtime,'home.cjs')).startHome(runtime,root,{access:()=> 'off'});
+  t.after(()=>home.close());
+  const browser=await chromium.launch({args:['--disable-webgl']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({reducedMotion:'reduce'});
+  page.setDefaultTimeout(9000);
+  const origin=new URL(home.url).origin;
+  assert.equal(new URL(origin).hostname,'127.0.0.1');
+  let offline=false;
+  await page.route('**/*',route=>{
+    const target=new URL(route.request().url());
+    if(target.origin!==origin || (target.pathname==='/api/session' && offline)) return route.abort();
+    return route.continue();
+  });
+  for (const interrupted of [false,true]) {
+    offline=interrupted;
+    await page.goto(home.url.replace('#','#visit-pane:'));
+    await page.getByText('Unlock your profile and reopen Visit.').waitFor();
+    assert.equal(await page.getByRole('dialog',{name:'Visit'}).count(),0);
+    assert.ok(await page.evaluate(()=>!location.hash && !sessionStorage.getItem('home')));
+    await page.getByRole('button',{name:'Close'}).click();
+    await page.goto('about:blank');
+  }
+  offline=false;
+  await page.goto(home.url.replace('#','#visit:'));
+  await page.getByRole('dialog',{name:'Visit'}).getByRole('button',{name:'Create invitation'}).waitFor();
 });

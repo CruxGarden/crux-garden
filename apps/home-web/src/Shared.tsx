@@ -15,6 +15,7 @@ type Draft = Entry & { op: 'save' | 'note' | 'folder'; text: string; revision: s
 export function Shared({ token, close }: { token: string; close: () => void }) {
   const panel = useRef<HTMLDialogElement>(null);
   const active = useRef<AbortController | undefined>(undefined);
+  const [place, locate] = useState<string | null>();
   const [state, show] = useState<SharedView>();
   const [busy, wait] = useState(false);
   const [error, report] = useState('');
@@ -53,7 +54,7 @@ export function Shared({ token, close }: { token: string; close: () => void }) {
               ...(input.op !== 'folder' && { text: input.text }),
             }
           : input,
-        controller.signal,
+        controller.signal, locate,
       );
       if (controller.signal.aborted) return;
       if (input.op === 'open' && (!result.note || result.note.id !== input.id))
@@ -110,7 +111,8 @@ export function Shared({ token, close }: { token: string; close: () => void }) {
     >
       <div className="companion-heading">
         <h2>{state?.folder.title || 'Shared'}</h2>
-        <GyroButton title={draft ? draft.title : state?.folder.title ?? ''} />
+        <GyroButton title={draft ? draft.title : state?.folder.title ?? ''} area="shared"
+          location={state ? place : null} place="Shared" disabled={!state} />
         <button
           disabled={busy}
           onClick={() => {

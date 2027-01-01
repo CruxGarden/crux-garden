@@ -8,7 +8,7 @@ const { firstMarker } = require('./first-start.cjs');
 const { syncDirectory } = require('./object-store.cjs');
 const { check, stat } = require('./home-backup-profile.cjs');
 
-function visitGroups({ root, profile, read, idOk, nameOk }) {
+function visitGroups({ root, profile, read, idOk, nameOk, book }) {
   const suffix = '.group';
   function validName(name) {
     return (
@@ -27,34 +27,62 @@ function visitGroups({ root, profile, read, idOk, nameOk }) {
       new Set(ids).size === ids.length
     );
   }
-  function lookup(id) {
-    const item = read(id, suffix);
-    if (!item) return;
+  function validated(item) {
     check(
-      Object.keys(item).length === 4 &&
+      idOk(item.id) &&
         validName(item.name) &&
         item.name === item.name.trim().normalize('NFC') &&
         validMembers(item.members),
     );
     return item;
   }
-  function records({ skipDamaged = false } = {}) {
+  function savedFile(id) {
+    const item = read(id, suffix);
+    if (!item) return;
+    check(Object.keys(item).length === 4);
+    return validated(item);
+  }
+  function removeFile(id) {
+    fs.unlinkSync(join(root, id + suffix));
+    syncDirectory(root);
+  }
+  // Promote a pre-graph group only after every credential resolves in
+  // this profile. If interrupted after commit, keep the graph authoritative.
+  function promote(item, prior) {
+    if (!book || !item) return item;
+    if (!prior) {
+      if (!resolve(item.members)[1]) return;
+      book.saveGroup(item.id, item.name, item.members);
+    }
+    removeFile(item.id);
+    return prior ?? item;
+  }
+  function lookup(id) {
+    const prior = book?.groups().find((g) => g.id === id);
+    if (prior) validated(prior);
+    const file = savedFile(id);
+    return file ? promote(file, prior) : prior;
+  }
+  function records({ filesOnly = false } = {}) {
     if (!stat(root)) return [];
-    const groups = [];
-    for (const file of fs.readdirSync(root)) {
-      if (!file.endsWith(suffix)) continue;
-      const id = file.slice(0, -suffix.length);
+    const groups = new Map();
+    if (book && !filesOnly)
+      for (const item of book.groups()) groups.set(item.id, validated(item));
+    for (const filename of fs.readdirSync(root)) {
+      if (!filename.endsWith(suffix)) continue;
+      const id = filename.slice(0, -suffix.length);
       if (!idOk(id)) continue;
       try {
-        const item = lookup(id);
-        if (item) groups.push(item);
+        const file = savedFile(id);
+        const item = filesOnly ? file : promote(file, groups.get(id));
+        if (item) groups.set(id, item);
       } catch (error) {
         // Unreadable or linked records fail closed. During revocation they
         // must not prevent erasing other, valid groups for this contact.
-        if (!skipDamaged) throw error;
+        if (!filesOnly) throw error;
       }
     }
-    return groups;
+    return groups.values();
   }
   function resolve(ids, project = ({ id, name }) => ({ id, name })) {
     const members = [];
@@ -77,10 +105,6 @@ function visitGroups({ root, profile, read, idOk, nameOk }) {
     }
     return items.sort((a, b) => a.name.localeCompare(b.name));
   }
-  function remove(id) {
-    fs.unlinkSync(join(root, id + suffix));
-    syncDirectory(root);
-  }
   function command(input) {
     const { op, id, members: ids } = input;
     const fields = Object.keys(input).length;
@@ -89,7 +113,8 @@ function visitGroups({ root, profile, read, idOk, nameOk }) {
     if (op === 'removeGroup') {
       if (fields !== 2 || !idOk(id)) return [400];
       if (!lookup(id)) return [404];
-      remove(id);
+      if (book) book.removeGroup(id);
+      else removeFile(id);
       return [200, { ok: true }];
     }
     if (
@@ -106,15 +131,17 @@ function visitGroups({ root, profile, read, idOk, nameOk }) {
     if (list().some((g) => g.name.toLowerCase() === name.toLowerCase()))
       return [409];
     const key = randomBytes(16).toString('hex');
-    firstMarker(
-      join(root, key + suffix),
-      JSON.stringify({ id: key, profile, name, members: ids }),
-    );
+    if (book) book.saveGroup(key, name, ids);
+    else
+      firstMarker(
+        join(root, key + suffix),
+        JSON.stringify({ id: key, profile, name, members: ids }),
+      );
     return [200, { id: key, name, members }];
   }
   function forget(contact) {
-    for (const group of records({ skipDamaged: true }))
-      if (group.members.includes(contact)) remove(group.id);
+    for (const group of records({ filesOnly: true }))
+      if (group.members.includes(contact)) removeFile(group.id);
   }
   // Service-internal only. Resolve the exact saved order before signing
   // a review and again before counting any reply.

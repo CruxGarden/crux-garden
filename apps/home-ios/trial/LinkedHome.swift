@@ -10,6 +10,9 @@ private struct Link: Codable {
   let edit: Bool
   let manage: Bool?
   let profileName: String?
+  var visitScope: String {
+    SHA256.hash(data: Data(("visits:" + token).utf8)).map { String(format: "%02x", $0) }.joined()
+  }
 
   init(_ code: String) throws {
     let fields = code.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: ":")
@@ -58,10 +61,30 @@ private struct Link: Codable {
     values[kSecValueData as String] = try JSONEncoder().encode(self)
     guard SecItemAdd(values as CFDictionary, nil) == errSecSuccess else { throw LinkError.storage }
   }
-  func call<T: Decodable>(
+  @MainActor func call<T: Decodable & Sendable>(
     _ path: String, body: [String: Any]? = nil, historyTicket: String? = nil,
-    applianceExpiry: Date? = nil, namedLocation: Bool = false
+    applianceExpiry: Date? = nil, namedLocation: Bool = false, panel: PanelOwner? = nil
   ) async throws -> T {
+    try Task.checkCancellation()
+    let ticket = panel?.route.begin()
+    do {
+      let (reply, address): (T, String?) = try await response(
+        path, body: body, historyTicket: historyTicket, applianceExpiry: applianceExpiry,
+        namedLocation: namedLocation)
+      if let ticket, let panel, !Task.isCancelled {
+        panel.route.finish(ticket, path: path, address: panel.accepts(reply) ? address : nil)
+      }
+      return reply
+    } catch {
+      if let ticket, !Task.isCancelled { panel?.route.finish(ticket, path: path, address: nil) }
+      throw error
+    }
+  }
+
+  private func response<T: Decodable & Sendable>(
+    _ path: String, body: [String: Any]?, historyTicket: String?,
+    applianceExpiry: Date?, namedLocation: Bool
+  ) async throws -> (T, String?) {
     guard let url = URL(string: address + path) else { throw LinkError.code }
     var request = URLRequest(url: url, timeoutInterval: path == "/api/gyro" ? 150 : 18)
     request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
@@ -89,7 +112,9 @@ private struct Link: Codable {
         continue
       }
       switch (response as? HTTPURLResponse)?.statusCode {
-      case 200: return try JSONDecoder().decode(T.self, from: bytes)
+      case 200:
+        let value = try JSONDecoder().decode(T.self, from: bytes)
+        return (value, (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Home-Location"))
       case 422 where path == "/api/atlas-app": throw BuilderIssue.invalid
       case 409 where path == "/api/atlas-app": throw BuilderIssue.conflict
       case 403 where path == "/api/atlas-app": throw BuilderIssue.permission
@@ -283,6 +308,7 @@ private struct NoteChoices: Decodable {
 }
 
 private struct Shelf: Decodable {
+  let profileSettings: PhoneProfile?
   struct Page: Decodable {
     let start, total, limit: Int
     let ids: [String]
@@ -589,8 +615,16 @@ extension Link {
 struct LinkedHome: View {
   @EnvironmentObject private var visits: VisitExchange
   @Environment(\.accessibilityReduceMotion) private var reduced
-  @AppStorage("home.light") private var mood = "night"
-  @AppStorage("home.weather") private var weather = GardenWeather.clear
+  @AppStorage("home.light") private var storedMood = "night"
+  @AppStorage("home.weather") private var storedWeather = GardenWeather.clear
+  @AppStorage("home.guide") private var guide = ""
+  @State private var guideHelp = false
+  @Binding var profile: PhoneProfile?
+  private var mood: String { profile.map { $0.mood.light ?? "night" } ?? storedMood }
+  private var weather: GardenWeather {
+    guard let profile else { return storedWeather }
+    return GardenWeather.allCases.first { $0.rawValue.lowercased() == profile.mood.weather } ?? .clear
+  }
   @State private var localHour = LightingStyle.clockHour()
   private var style: LightingStyle { LightingStyle.resolve(mood, weather, localHour: localHour) }
   private var well: Color { style.color(\.field) }
@@ -610,6 +644,15 @@ struct LinkedHome: View {
       link != nil && data != nil && interruption == nil
   }
   private var browsing: Bool { !findingInAtlas && op.isEmpty && destination == nil && bin == nil }
+  private var canWriteNote: Bool {
+    mode == 0 && link?.edit == true && data?.current?.canCreate == true
+  }
+  private var guideStep: PhoneGuide? {
+    guard link != nil, data?.current != nil, interruption == nil, browsing, !searching, query.isEmpty,
+      mode == 0 || (mode == HomeView.graph.rawValue && guide == PhoneGuide.audience.rawValue)
+    else { return nil }
+    return PhoneGuide.current(guide, create: canWriteNote)
+  }
   private var route: String {
     if let interruption { return interruption.rawValue }
     if findingInAtlas { return "find-in-atlas" }
@@ -617,10 +660,11 @@ struct LinkedHome: View {
     if let destination { return "move-" + destination.id }
     if !op.isEmpty { return op }
     let destination = data?.place?.address ?? data?.focus ?? ""
-    return "view-\(mode)-\(destination)-\(query)-\(data?.shelf?.start ?? 0)-\(graphStart)"
+    return "view-\(mode)-\(destination)-\(query)-\(data?.shelf?.start ?? 0)-\(graphStart)-\(guideStep?.rawValue ?? "")"
   }
 
   static var paired: Bool { Link.load() != nil }
+  static var initialProfile: PhoneProfile? { Link.load()?.profileName == nil ? nil : .pending }
   var startChat: ChatChoice?
   let close: () -> Void
   @State private var link = Link.load()
@@ -721,6 +765,12 @@ struct LinkedHome: View {
         if link != nil && (error is URLError || error as? LinkError == .access) {
           let rejected = error as? LinkError == .access
           if rejected {
+            guide = ""
+            guideHelp = false
+            household = nil
+            renamingHome = false
+            homeName = ""
+            if profile != nil { profile = .pending }
             playbackPositions.clear()
             due.enabled = false
             history = HomeHistory()
@@ -742,6 +792,7 @@ struct LinkedHome: View {
           lookup = ""
           playerChat = false
           playing = false
+          visits.bind(scope: nil, permitted: false)
           interruption = rejected ? .revoked : .offline
           destination = nil
           bin = nil
@@ -768,8 +819,7 @@ struct LinkedHome: View {
     let graft = restoring == nil ? via : restoring?.graft
     let context: String
     if let exact, view != 0, filter.isEmpty {
-      guard exact.hasPrefix("/garden/"), exact.utf8.count <= 256,
-        exact.range(of: "[^a-z0-9/?=&-]", options: .regularExpression) == nil,
+      guard AtlasTarget.canRequest(exact),
         let escaped = exact.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
       else { throw LinkError.unavailableAddress }
       context = "&address=" + escaped
@@ -808,6 +858,7 @@ struct LinkedHome: View {
     if restoring == nil || !samePlace || data?.revision != next.revision || next.place?.app == nil {
       playing = false
     }
+    applyProfile(next.profileSettings, home: home)
     data = next
     graphStart =
       next.focus == id && (next.shelf?.start ?? 0) == start && group < next.results.count
@@ -823,13 +874,15 @@ struct LinkedHome: View {
   }
   private func browse(
     _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0, follow: Bool = false,
-    group: Int = 0, linkedAddress: String? = nil, reveal: String? = nil
+    group: Int = 0, linkedAddress: String? = nil, reveal: String? = nil,
+    onArrival: (() -> Void)? = nil
   ) {
     guard let link else { return }
     let previous = location
     perform {
       try await read(link, id, start, filter, view, group, linkedAddress: linkedAddress, reveal: reveal)
       if follow { history.follow(from: previous, to: location) }
+      onArrival?()
     }
   }
   private func folders(_ item: Shelf.Row, _ id: String, _ start: Int = 0) {
@@ -1124,20 +1177,74 @@ struct LinkedHome: View {
     }
   }
 
+  @State private var renamingHome = false
+  @State private var homeName = ""
+  @State private var policyTicket = 0
+
+  private func applyProfile(_ settings: PhoneProfile?, home: Link) {
+    guard home.token == link?.token else { return }
+    policyTicket += 1
+    profile = settings ?? (home.profileName == nil ? nil : .pending)
+    let permitted = settings?.visits ?? (home.profileName == nil)
+    visits.bind(scope: home.visitScope, permitted: permitted && phase != .background)
+  }
+
+  private func checkVisits() {
+    guard let home = link, let profile, !profile.id.isEmpty, interruption == nil else { return }
+    policyTicket += 1
+    let ticket = policyTicket
+    Task { @MainActor in
+      do {
+        let shelf: Shelf = try await home.call("/api/shelf?view=files")
+        guard policyTicket == ticket, home.token == link?.token, phase == .active, interruption == nil else { return }
+        guard let current = shelf.profileSettings, current.id == profile.id else { throw LinkError.access }
+        applyProfile(current, home: home)
+      } catch {
+        guard policyTicket == ticket, home.token == link?.token, phase == .active, interruption == nil else { return }
+        visits.bind(scope: nil, permitted: false)
+        // A temporary outage leaves the editor intact. A rejected Files
+        // grant takes the same recovery path as an explicit refresh.
+        if error as? LinkError == .access { perform { throw LinkError.access } }
+      }
+    }
+  }
+
+  private func savePreferences(_ packet: [String: Any]) {
+    guard let home = link, home.edit, !busy, let profile, !profile.id.isEmpty else { return }
+    busy = true
+    notice = ""
+    Task { @MainActor in
+      defer { busy = false }
+      do {
+        let result: ProfileReply = try await home.call("/api/people", body: packet)
+        guard let updated = result.profile, profile.id == updated.id else { throw LinkError.access }
+        applyProfile(updated, home: home)
+      } catch LinkError.access {
+        notice = "Ask Home for Edit and Conversations access."
+      } catch { notice = "Check Home and try again." }
+    }
+  }
+
   @ViewBuilder private var visitOptions: some View {
     if visits.waiting != nil {
       Button("Stop listening", systemImage: "bell.slash") { visits.close() }
-    } else {
+    } else if visits.permitted {
       Button("Visit family", systemImage: "video") { visits.open() }
       Button("Use a visit file…", systemImage: "doc.badge.plus") { visits.selectProfile() }
     }
+  }
+
+  private var canChangeMood: Bool {
+    if let profile { return !profile.id.isEmpty && link?.edit == true }
+    return link?.profileName == nil
   }
 
   @ViewBuilder private var moodOptions: some View {
     Menu("Lighting", systemImage: "sun.max") {
       Picker("Lighting", selection: Binding(get: { mood }, set: { next in
         if next == GardenLighting.local.key { localHour = LightingStyle.clockHour() }
-        mood = next
+        if profile != nil { savePreferences(PhoneProfile.appearance(light: next)) }
+        else if link?.profileName == nil { storedMood = next }
       })) {
         ForEach(GardenLighting.allCases, id: \.self) { mode in
           Text(mode.rawValue).tag(mode.key)
@@ -1145,7 +1252,10 @@ struct LinkedHome: View {
       }
     }
     Menu("Weather · " + weather.rawValue, systemImage: "cloud") {
-      Picker("Weather", selection: $weather) {
+      Picker("Weather", selection: Binding(get: { weather }, set: { next in
+        if profile != nil { savePreferences(PhoneProfile.appearance(weather: next.rawValue.lowercased())) }
+        else if link?.profileName == nil { storedWeather = next }
+      })) {
         ForEach(GardenWeather.allCases, id: \.self) { choice in
           Text(choice.rawValue).tag(choice)
         }
@@ -1155,14 +1265,26 @@ struct LinkedHome: View {
 
   @ViewBuilder private var phoneOptions: some View {
     if let name = link?.profileName { Label(name, systemImage: "person") }
+    if let profile {
+      Button("People", systemImage: "person.2") { household = .people }
+      if canChangeMood {
+        Button("Home name", systemImage: "pencil") { homeName = profile.homeName; renamingHome = true }
+      }
+    }
     Button("Find in Atlas", systemImage: "magnifyingglass") { showFinder(true) }
     visitOptions
     Button("Smart Home", systemImage: "house") { household = .appliances }
-    moodOptions
+    if canChangeMood { moodOptions }
     Button("Refresh", systemImage: "arrow.clockwise") {
       if let link, let visit = location { perform { try await readVisit(link, visit) } }
     }
     if link?.manage == true { Button("Trash", systemImage: "trash") { trash() } }
+    if data?.current != nil, mode == 0, !searching, query.isEmpty {
+      Button(guideStep == nil ? PhoneGuide.menu(guide) : "Continue later", systemImage: "questionmark.circle") {
+        guideHelp = false
+        guide = guideStep?.paused ?? PhoneGuide.resume(guide).rawValue
+      }
+    }
     Button("Forget on this phone", role: .destructive, action: forget)
   }
 
@@ -1190,10 +1312,12 @@ struct LinkedHome: View {
         Button("Browse Apps", systemImage: "square.grid.2x2") { browse(place.apps, 0, "", 4, follow: true) }
       }
     case "gyro":
-      Button("Talk to Gyro", systemImage: "bubble.left") { household = .gyro }
+      if profile?.ai != false {
+        Button("Talk to Gyro", systemImage: "bubble.left") { household = .gyro }
+        Button("Ask about a timer", systemImage: "timer") { household = .gyroTimer }
+        Button("Ask about Smart Home", systemImage: "house") { household = .gyroDevices }
+      }
       Button("Offline Wikipedia", systemImage: "book") { household = .wikipedia }
-      Button("Ask about a timer", systemImage: "timer") { household = .gyroTimer }
-      Button("Ask about Smart Home", systemImage: "house") { household = .gyroDevices }
     case "calendar":
       Button("Open Calendar", systemImage: "calendar") { household = .calendar }
     case "smartHome":
@@ -1203,7 +1327,7 @@ struct LinkedHome: View {
     case "settings":
       Menu("Phone settings", systemImage: "gearshape") { phoneOptions }
     case "mood":
-      moodOptions
+      if canChangeMood { moodOptions }
     default:
       EmptyView()
     }
@@ -1509,7 +1633,7 @@ struct LinkedHome: View {
 
   @ViewBuilder private func atlasTools(_ data: Shelf, _ place: AtlasPlace) -> some View {
     Menu {
-      Button("Home", systemImage: "house") { browse(place.home, 0, "", mode, follow: true) }
+      Button(profile?.homeName ?? "Home", systemImage: "house") { browse(place.home, 0, "", mode, follow: true) }
         .accessibilityIdentifier("atlas-home")
       Button("Library", systemImage: "folder") { browse(place.library, 0, "", mode, follow: true) }
         .accessibilityIdentifier("atlas-library")
@@ -1577,7 +1701,7 @@ struct LinkedHome: View {
               playerTitle = ""
               if playing, let visit = location { perform { try await readVisit(link, visit) } }
             }) {
-              PairedReader(link: link, style: style, wiki: false, shared: false,
+              PairedReader(link: link, style: style, allowAI: profile?.ai != false, wiki: false, shared: false,
                            local: link.profileName != nil, context: playerTitle, scope: nil) { id in
                 playing = false
                 playerChat = false
@@ -1589,6 +1713,65 @@ struct LinkedHome: View {
     }
   }
 
+  private func advance(_ step: PhoneGuide, _ id: String, skip: Bool = false) {
+    guard !busy, step == guideStep, data?.focus == id else { return }
+    let (next, action) = step.advance(create: canWriteNote, skip: skip)
+    guideHelp = false
+    switch action {
+    case .stay: guide = next
+    case .write:
+      guide = next
+      beginNote(nil)
+    case .map: browse(id, 0, "", HomeView.graph.rawValue, follow: true) { guide = next }
+    case .home: browse("", follow: true) { guide = next }
+    }
+  }
+
+  private func guideCue(_ step: PhoneGuide) -> String {
+    switch step {
+    case .access:
+      if link?.manage == true { return "You can manage files on this phone." }
+      return link?.edit == true ? "You can view and edit files." : "You can view files on this phone."
+    case .note: return "Next opens a blank note in this folder."
+    case .atlas: return "Next opens this item in Atlas."
+    case .audience: return "Open Gyro to choose who gets a message."
+    }
+  }
+
+  private func guidePanel(_ step: PhoneGuide, _ id: String) -> some View {
+    let previous = step.back(create: canWriteNote)
+    let done = step == .audience
+    return VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Text("Gyro · " + step.title).font(.headline)
+        Spacer()
+        Button { guideHelp.toggle() } label: {
+          ToolbarIcon(guideHelp ? "Close help" : "Learn more", "questionmark.circle")
+        }
+        Button { guideHelp = false; guide = step.paused } label: {
+          ToolbarIcon("Continue later", "xmark")
+        }
+      }
+      Text(guideHelp ? step.help : guideCue(step)).font(.subheadline)
+      HStack {
+        Button {
+          if let previous { guideHelp = false; guide = previous.rawValue }
+        } label: { Text("‹ Back").frame(maxWidth: .infinity) }
+          .disabled(previous == nil).accessibilityLabel("Back one step")
+        if step.optional {
+          Button { advance(step, id, skip: true) } label: { Text("Skip").frame(maxWidth: .infinity) }
+        } else {
+          Color.clear.frame(maxWidth: .infinity, maxHeight: 1).accessibilityHidden(true)
+        }
+        Button { advance(step, id) } label: {
+          Text(done ? "Done" : "Next ›").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(PlasmaButton(style: style, compact: true, chosen: true))
+        .accessibilityLabel(done ? "Finish guide" : "Next step")
+      }
+    }.buttonStyle(PlasmaButton(style: style, compact: true))
+  }
+
   @ViewBuilder private func files(_ data: Shelf, _ item: Shelf.Row) -> some View {
     if let bin {
       recovery(bin)
@@ -1597,6 +1780,7 @@ struct LinkedHome: View {
     } else if !op.isEmpty {
       editor(item, data.revision)
     } else {
+      if let guideStep { guidePanel(guideStep, item.id) }
       HStack {
         if let parent = item.parent {
           Button {
@@ -1609,7 +1793,7 @@ struct LinkedHome: View {
         Text(query.isEmpty ? item.title : (mediaTitle ?? query)).font(.title.weight(.medium)).lineLimit(2)
         Spacer()
         if mode == 0 {
-          if item.garden && item.parent == nil && query.isEmpty && !searching {
+          if item.garden && item.parent == nil && query.isEmpty && !searching && profile?.shared != false {
             Button { household = .shared } label: { ToolbarIcon("Shared", "folder.badge.person.crop") }
               .buttonStyle(PlasmaButton(style: style, compact: true))
           }
@@ -1714,7 +1898,11 @@ struct LinkedHome: View {
     openingAddress = false
     addressText = ""
     household = nil
+    guide = ""
+    guideHelp = false
     link = nil
+    profile = nil
+    visits.bind(scope: nil, permitted: false)
     data = nil
     notice = ""
     code = ""
@@ -1774,7 +1962,10 @@ struct LinkedHome: View {
 
   @ViewBuilder private var top: some View {
     HStack(spacing: 4) {
-      Button(action: close) { ToolbarIcon("Close", "xmark") }
+      Button {
+        policyTicket += 1
+        close()
+      } label: { ToolbarIcon("Close", "xmark") }
       .buttonStyle(PlasmaButton(style: style, compact: true))
       .disabled(!op.isEmpty || busy || findingInAtlas)
       if interruption == nil && browsing {
@@ -1789,6 +1980,7 @@ struct LinkedHome: View {
           }.buttonStyle(PlasmaButton(style: style, compact: true)).accessibilityIdentifier("linkedForward").disabled(busy)
         }
       }
+      if let profile, interruption == nil { Text(profile.homeName).font(.headline).lineLimit(1) }
       Spacer()
       if busy { ProgressView() }
       if interruption == nil && link != nil && browsing {
@@ -1838,20 +2030,31 @@ struct LinkedHome: View {
               if let interruption {
                 recovery(interruption)
               } else if link == nil {
-                Text(
-                  "In Home, open Files in your browser and choose Devices. Paste the private code on the same Wi-Fi network."
-                )
+                HStack {
+                  Text("I’m Gyro. Let’s set up your Home.").font(.headline)
+                  Spacer()
+                  Button { guideHelp.toggle() } label: {
+                    ToolbarIcon(guideHelp ? "Close help" : "Learn more", "questionmark.circle")
+                  }.buttonStyle(PlasmaButton(style: style, compact: true))
+                }
+                Text(guideHelp
+                  ? "Check which profile and access you chose in Devices. Keep your PIN on Home. These tips work with AI off."
+                  : "On the same Wi-Fi, open Devices in Home and paste your private pairing code here.")
                 PlasmaInput("Pairing code", text: $code, style: style, secure: true)
                   .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Pair device") {
+                  let input = code
+                  code = ""
                   perform {
-                    let invitation = try Link(code)
+                    let invitation = try Link(input)
                     let grant: Grant = try await invitation.call("/api/pair", body: [:])
                     let home = Link(invitation, grant)
                     try home.store()
                     playbackPositions = PlaybackPositions()
                     link = home
-                    code = ""
+                    if home.profileName != nil { profile = .pending }
+                    guideHelp = false
+                    guide = PhoneGuide.access.rawValue
                     try await read(home, "")
                   }
                 }.buttonStyle(PlasmaButton(style: style))
@@ -1869,7 +2072,7 @@ struct LinkedHome: View {
               style.color(\.panel),
               in: RoundedRectangle(cornerRadius: 30)
             )
-            .padding(.horizontal, 14).padding(.top, hero ? 164 : 12)
+            .padding(.horizontal, 14).padding(.top, hero && guideStep == nil && link != nil ? 164 : 12)
             .disabled(busy)
             .modifier(RouteMotion(page: route, authorized: link != nil && data != nil && interruption == nil))
           }.scrollDismissesKeyboard(.interactively)
@@ -1887,7 +2090,7 @@ struct LinkedHome: View {
       .onChange(of: data?.focus) {
         if initialChat, let startChat, data != nil {
           initialChat = false
-          household = startChat.party == .person ? .people : .gyro
+          household = startChat.party == .person || profile?.ai == false ? .people : .gyro
         }
       }
       .sheet(item: $household) { area in
@@ -1896,39 +2099,44 @@ struct LinkedHome: View {
           switch area {
           case .conversations:
             if let data, data.place != nil, data.detail?.version == false, let item = data.current {
-              PairedReader(link: link, style: style, wiki: false, shared: false,
+              PairedReader(link: link, style: style, allowAI: profile?.ai != false, wiki: false, shared: false,
                            local: true, context: item.title, scope: item.id) { _ in }
                 .id(item.id)
             }
-          case .gyro, .people, .wikipedia, .shared:
-            PairedReader(link: link, style: style, wiki: area == .wikipedia, shared: area == .shared,
-                         local: area == .people,
-                         context: data?.current?.title, scope: nil) { id in
+          case .gyro, .people:
+            PairedReader(link: link, style: style, allowAI: profile?.ai != false, wiki: false, shared: false,
+                         local: area == .people, context: data?.current?.title, scope: nil) { id in
               household = nil
               browse(id, 0, "", 2, follow: true)
             }
+          case .wikipedia, .shared:
+            PrivatePanel(area == .shared ? .shared : .offline, link: link, style: style, allowAI: profile?.ai != false) { panel in
+              PairedReader(link: link, style: style, allowAI: profile?.ai != false,
+                           wiki: area == .wikipedia, shared: area == .shared,
+                           local: false, context: nil, scope: nil, panel: panel) { _ in }
+            }.id(link.visitScope + area.rawValue)
           case .calendar, .gyroTimer:
-            PairedCalendar(style: style, filesDue: due, startWithGyro: area == .gyroTimer) { packet in
-              do {
-                let response: HomeAgenda = try await link.call("/api/agenda", body: packet)
-                return response
-              } catch LinkError.access { return nil }
-            } review: { text in
-              let packet = ["op": "reviewTimer", "text": text]
-              do {
-                let response: TimerReview = try await link.call("/api/agenda", body: packet)
-                return response
-              } catch LinkError.access { return nil }
-            }
+            PrivatePanel(.calendar, link: link, style: style, allowAI: profile?.ai != false) { panel in
+              PairedCalendar(style: style, panel: panel, filesDue: due, startWithGyro: area == .gyroTimer) { packet in
+                do { return try await link.call("/api/agenda", body: packet, panel: panel) }
+                catch LinkError.access { return nil }
+              } review: { text in
+                let packet = ["op": "reviewTimer", "text": text]
+                do { return try await link.call("/api/agenda", body: packet, panel: panel) }
+                catch LinkError.access { return nil }
+              }
+            }.id(link.visitScope + area.rawValue)
           case .appliances, .gyroDevices:
-            PairedSmartHome(style: style, startWithGyro: area == .gyroDevices) { packet, expiry in
-              do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry) }
-              catch LinkError.access { return nil }
-            } review: { text, revision, expiry in
-              let packet = ["op": "reviewAppliance", "text": text, "revision": revision]
-              do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry) }
-              catch LinkError.access { return nil }
-            }
+            PrivatePanel(.lights, link: link, style: style, allowAI: profile?.ai != false) { panel in
+              PairedSmartHome(style: style, panel: panel, startWithGyro: area == .gyroDevices) { packet, expiry in
+                do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry, panel: panel) }
+                catch LinkError.access { return nil }
+              } review: { text, revision, expiry in
+                let packet = ["op": "reviewAppliance", "text": text, "revision": revision]
+                do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry, panel: panel) }
+                catch LinkError.access { return nil }
+              }
+            }.id(link.visitScope + area.rawValue)
           }
         }
       }
@@ -1951,7 +2159,90 @@ struct LinkedHome: View {
         household = nil
         lastSave = nil
       }
-      .onAppear { if link != nil && data == nil && interruption == nil { browse("") } }
+      .onAppear {
+        if data == nil {
+          visits.bind(scope: nil, permitted: false)
+          if link?.profileName != nil { profile = .pending }
+          if link != nil && interruption == nil { browse("") }
+        }
+      }
+      .onChange(of: phase) {
+        if phase == .background { code = ""; guideHelp = false }
+        if phase == .background && profile != nil {
+          policyTicket += 1
+          visits.bind(scope: nil, permitted: false)
+        }
+        if phase == .active && !visits.permitted { checkVisits() }
+      }
+      .alert("Home name", isPresented: $renamingHome) {
+        TextField("Home name", text: $homeName)
+        Button("Cancel", role: .cancel) {}
+        Button("Save") { if let packet = PhoneProfile.name(homeName) { savePreferences(packet) } }
+          .disabled(PhoneProfile.name(homeName) == nil)
+      }
+  }
+}
+
+@MainActor final class PanelOwner: ObservableObject {
+  @Published var route: PanelRoute
+  init(_ area: PanelLocation.Area) { route = PanelRoute(area) }
+
+  // A decoded error or a partial response must not mint a destination.
+  func accepts(_ response: Any) -> Bool {
+    switch route.area {
+    case .shared:
+      guard let page = response as? ProfileReply else { return false }
+      return page.error == nil && page.folder != nil && page.rows != nil && page.revision != nil
+    case .offline:
+      guard let result = response as? CompanionReply else { return false }
+      return result.error == nil && (result.article != nil || (result.edition != nil && result.hits != nil))
+    case .calendar:
+      return response is HomeAgenda || (response as? TimerReview)?.valid == true
+    case .lights:
+      guard let status = response as? SharedDevices else { return response is ApplianceReview }
+      return status.connected && !status.revision.isEmpty && status.expiry > Date() && status.distinctDevices
+    }
+  }
+}
+
+struct PanelConversation: View {
+  @ObservedObject var panel: PanelOwner
+  @Environment(\.scenePhase) private var phase
+  var body: some View {
+    if phase == .active, let location = panel.route.current {
+      Button { panel.route.open(location) } label: { ToolbarIcon("Conversations", "text.bubble") }
+    }
+  }
+}
+
+private struct PrivatePanel<Content: View>: View {
+  let link: Link
+  let style: LightingStyle
+  let allowAI: Bool
+  @ViewBuilder let content: (PanelOwner) -> Content
+  @StateObject private var panel: PanelOwner
+  @Environment(\.scenePhase) private var phase
+
+  init(_ area: PanelLocation.Area, link: Link, style: LightingStyle, allowAI: Bool,
+       @ViewBuilder content: @escaping (PanelOwner) -> Content) {
+    self.link = link
+    self.style = style
+    self.allowAI = allowAI
+    self.content = content
+    _panel = StateObject(wrappedValue: PanelOwner(area))
+  }
+
+  var body: some View {
+    content(panel)
+      .onDisappear { panel.route.clear() }
+      .onChange(of: phase) { if phase != .active { panel.route.clear() } }
+      .sheet(item: $panel.route.selected) { location in
+        if phase == .active, panel.route.current == location {
+          PairedReader(link: link, style: style, allowAI: allowAI, wiki: false, shared: false,
+                       local: true, context: location.area.title, scope: location.id) { _ in }
+            .id(location.id)
+        }
+      }
   }
 }
 
@@ -1967,9 +2258,9 @@ private struct CompanionReply: Decodable {
     let options: [Option]
   }
   struct Edition: Decodable, Identifiable { let id, title: String }
-  struct Hit: Decodable { let title, token, detail: String }
+  struct Hit: Decodable { let title, token, detail, address: String }
   struct Article: Decodable {
-    let title, text: String
+    let title, text, address: String
     let token: String?
     let page, pages: Int?
   }
@@ -1987,9 +2278,10 @@ private struct CompanionReply: Decodable {
 private struct PairedReader: View {
   let link: Link
   let style: LightingStyle
-  let wiki, shared: Bool
+  let allowAI, wiki, shared: Bool
   @State var local: Bool
   let context, scope: String?
+  var panel: PanelOwner? = nil
   @EnvironmentObject private var visits: VisitExchange
   let visit: (String) -> Void
   @Environment(\.dismiss) private var dismiss
@@ -2032,7 +2324,8 @@ private struct PairedReader: View {
     pending = Task { @MainActor in
       defer { if !Task.isCancelled { pending = nil } }
       do {
-        let reply: CompanionReply = try await link.call(wiki ? "/api/offline" : "/api/gyro", body: packet)
+        let reply: CompanionReply = try await link.call(wiki ? "/api/offline" : "/api/gyro", body: packet,
+                                                      panel: wiki ? panel : nil)
         guard !Task.isCancelled else { return }
         if wiki {
           offline.receive(changed: reply.editionChanged == true, selected: reply.edition,
@@ -2069,12 +2362,12 @@ private struct PairedReader: View {
       if let token = article.token, let page = article.page, let pages = article.pages {
         Text("Page \(page) of \(pages)")
         if page > 1 {
-          Button("Previous page") { send("article", ["token": token, "page": page - 1]) }
+          Button("Previous page") { send("article", ["address": article.address, "token": token, "page": page - 1]) }
         }
       }
       Text(article.text).textSelection(.enabled)
       if let token = article.token, let page = article.page, let pages = article.pages, page < pages {
-        Button("Next page") { send("article", ["token": token, "page": page + 1]) }
+        Button("Next page") { send("article", ["address": article.address, "token": token, "page": page + 1]) }
       }
     } else {
       TextField("Search Wikipedia", text: $offline.query).textFieldStyle(.roundedBorder)
@@ -2088,7 +2381,7 @@ private struct PairedReader: View {
       if let hits = offline.hits {
         if hits.isEmpty { Text("No articles found.") }
         ForEach(hits, id: \.token) { hit in
-          Button(hit.title) { send("article", ["token": hit.token]) }
+          Button(hit.title) { send("article", ["address": hit.address, "token": hit.token]) }
           Text(hit.detail)
         }
       }
@@ -2174,20 +2467,28 @@ private struct PairedReader: View {
         if wiki || shared { Text(wiki ? "Offline Wikipedia" : "Shared").font(.title2) }
         else {
           Menu {
-            Button("Agent", systemImage: "sparkles") {
-              if local { local = false; send("list") }
+            if allowAI {
+              Button("Agent", systemImage: "sparkles") {
+                if local { local = false; send("list") }
+              }
             }
             Button(ChatChoice.nearby.title, systemImage: "person.2") {
               if !local { clear(); local = true }
             }
-            Button(ChatChoice.connected.title, systemImage: "video") { visits.open(inChat: true) }
-              .disabled(visits.waiting != nil)
+            if visits.permitted {
+              Button(ChatChoice.connected.title, systemImage: "video") { visits.open(inChat: true) }
+                .disabled(visits.waiting != nil)
+            }
           } label: {
             Label(local ? ChatChoice.nearby.title : ChatChoice.agent(cloud: model?.cloud).title,
                   systemImage: local ? "person.2" : "sparkles")
           }
         }
         Spacer()
+        if let panel, wiki || shared {
+          PanelConversation(panel: panel).buttonStyle(PlasmaButton(style: style, compact: true))
+            .disabled(pending != nil)
+        }
         Button { dismiss() } label: { ToolbarIcon("Done", "xmark") }
           .buttonStyle(PlasmaButton(style: style, compact: true))
           .accessibilityIdentifier("readerDone")
@@ -2196,8 +2497,10 @@ private struct PairedReader: View {
         Label(context, systemImage: "scope").lineLimit(1).font(.caption)
       }
       if shared || local {
-        ProfileSpace(shared: shared, edit: link.edit, profileName: link.profileName, context: context, scope: scope) { packet in
-          do { return try await link.call(shared ? "/api/shared" : "/api/people", body: packet) }
+        ProfileSpace(shared: shared, edit: link.edit, profileName: link.profileName, context: context, scope: scope,
+                     onDenied: { panel?.route.clear() }) { packet in
+          do { return try await link.call(shared ? "/api/shared" : "/api/people", body: packet,
+                                          panel: shared ? panel : nil) }
           catch LinkError.access { return nil }
         }
       } else {

@@ -16,9 +16,21 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.net.ssl.*
 import org.json.JSONObject
 
+// Keep transport metadata separate from user content. Only consume the
+// location after the live panel accepts this exact response.
+internal class PanelReply(json: String, val location: PanelLocation) : JSONObject(json)
+
 /** Requests are pinned before sending the device token. Home checks the grant for each route. */
 class HomeLink(private val address:String, private val pin:String, private val token:String, val edit:Boolean, val manage:Boolean=false,
                val profileName:String?=null) {
+    // A pairing has its own private device-side contact store. This local
+    // namespace never goes to the WebView, Home or the other participant.
+    internal val visitScope by lazy {
+        MessageDigest.getInstance("SHA-256").digest(("visits:" + token).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+    internal var profile: PhoneProfile? = null
+
     companion object {
         private const val alias="garden.crux.paired"
         private fun key(): SecretKey {
@@ -28,6 +40,10 @@ class HomeLink(private val address:String, private val pin:String, private val t
                 init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
             }.generateKey()
+        }
+        fun guide(context: Context) = context.getSharedPreferences(alias, 0).getString("guide", "").orEmpty()
+        fun saveGuide(context: Context, value: String) {
+            context.getSharedPreferences(alias, 0).edit().putString("guide", value).apply()
         }
         fun forget(context:Context) {
             context.getSharedPreferences(alias,0).edit().clear().apply()
@@ -54,7 +70,8 @@ class HomeLink(private val address:String, private val pin:String, private val t
             val cipher=Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE,key())
             val wire=cipher.iv+cipher.doFinal(info.toString().toByteArray())
-            check(context.getSharedPreferences(alias,0).edit().putString("home",Base64.encodeToString(wire,Base64.NO_WRAP)).commit())
+            check(context.getSharedPreferences(alias,0).edit().putString("home",Base64.encodeToString(wire,Base64.NO_WRAP))
+                .putString("guide", PhoneGuide.ACCESS.name).commit())
             return HomeLink(url,parts[3],reply.getString("token"),reply.getBoolean("edit"),reply.optBoolean("manage"),
                     reply.optString("profileName").takeIf { it.isNotBlank() })
         }
@@ -140,7 +157,9 @@ class HomeLink(private val address:String, private val pin:String, private val t
                 else upload.send(bytes) { conn.outputStream }
             }
             if(conn.responseCode!=200)throw Failure(conn.responseCode)
-            return JSONObject(conn.inputStream.bufferedReader().use{it.readText()})
+            val location = PanelLocation.read(path, conn.getHeaderField("X-Home-Location"))
+            val json = conn.inputStream.bufferedReader().use { it.readText() }
+            return if (location == null) JSONObject(json) else PanelReply(json, location)
         }finally{conn.disconnect()}
     }
 }

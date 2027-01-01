@@ -1,9 +1,15 @@
 // Per-topic Crux identity and lifecycle. This private extension belongs to the
-// installation's built-in Gyro, outside garden membership and search. The title
+// installation's built-in Gyro, outside public membership and search. The title
 // and transcript never enter generic Crux fields, indexes or navigation data.
 const { randomUUID } = require('node:crypto');
 
+const { privateGraph } = require('./content-graph.cjs');
+
 function topics(db, profile, { authorId, homeId }, gyroId, check) {
+  // The installation's profile ID never enters this private Library.
+  const speaker = require('./portable-content.cjs').privateId(
+    'gyro-speaker:' + profile,
+  );
   const bindings = [profile, gyroId, authorId, homeId];
   const scope = `FROM home_gyro_topics t JOIN cruxes c ON c.id=t.id
     WHERE t.profile=? AND t.gyro_id=? AND c.author_id=? AND c.home_id=?
@@ -31,23 +37,32 @@ function topics(db, profile, { authorId, homeId }, gyroId, check) {
       return result;
     });
   }
-  function identity(c, id, date) {
-    // No generic membership, public slug, prompt, account or bearer token.
-    check(
-      typeof id === 'string' &&
-        /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id),
-    );
-    check(
-      !c
-        .prepare(
-          'SELECT 1 FROM dimensions WHERE source_id=? OR target_id=? LIMIT 1',
-        )
-        .get(id, id),
-    );
-    c.prepare(
-      `INSERT INTO cruxes(id,kind,title,visibility,discoverable,author_id,home_id,created,updated)
-      VALUES(?,'gyro-topic','Conversation','private',0,?,?,?,?)`,
-    ).run(id, authorId, homeId, date, date);
+  const graph = (c) => privateGraph(c, { authorId, homeId });
+  // Gyro only commits complete question/answer pairs. Preserve explicit
+  // provenance even though the client receives a compact array of strings.
+  function provenance(turns, visit) {
+    check(turns.length % 2 === 0);
+    for (let i = 0; i < turns.length; i += 2) {
+      const prompt = turns[i].id,
+        answer = turns[i + 1].id;
+      visit(prompt, speaker, 'sender');
+      visit(answer, gyroId, 'sender');
+      visit(answer, prompt, 'reply-to');
+    }
+  }
+  function linkTurns(g, turns) {
+    provenance(turns, (from, to, kind) => g.link(from, to, 'gate', kind));
+  }
+  // Preserve each turn's UUID on append. The transcript stays protected.
+  function persist(g, id, name, turns) {
+    g.write(gyroId, 'gyro-topic', id, { name });
+    const prior = g.list(id, 'gyro-turn');
+    check(prior.every((turn, index) => turn.value === turns[index]));
+    const added = turns
+      .slice(prior.length)
+      .map((value) => ({ id: randomUUID(), value }));
+    g.replace(id, 'gyro-turn', [...prior, ...added], {});
+    linkTurns(g, added);
   }
   function prepare(c) {
     c.exec(`CREATE TABLE IF NOT EXISTS home_gyro_topics(
@@ -57,39 +72,97 @@ function topics(db, profile, { authorId, homeId }, gyroId, check) {
       turns TEXT NOT NULL, touched INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS home_gyro_topics_by_owner
       ON home_gyro_topics(profile,gyro_id,touched DESC);`);
+    const g = graph(c);
+    // Before sender Gates, position was the only record of authorship.
+    // Upgrade existing turns, including archived ones, without restoring a
+    // trashed topic or changing any of its timestamps, IDs or text.
+    if (!g.read(gyroId, 'gyro-speaker', speaker)) {
+      g.write(gyroId, 'gyro-speaker', speaker, {});
+      const turns = c.prepare(`SELECT d.target_id AS id FROM dimensions d
+        JOIN cruxes v ON v.id=d.target_id
+        WHERE d.source_id=? AND d.type='garden' AND d.kind='private-content'
+        AND d.deleted IS NULL AND v.kind='gyro-turn' AND v.deleted IS NULL
+        AND v.author_id=? AND v.home_id=? ORDER BY d.weight,d.rowid`);
+      for (const { id } of c
+        .prepare('SELECT t.id ' + scope + " AND t.turns=''")
+        .all(...bindings)) {
+        linkTurns(g, turns.all(id, authorId, homeId));
+      }
+    }
     if (
-      !c
+      c
         .prepare(
           "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='home_gyro_conversations'",
         )
         .get()
-    )
-      return;
-    // Keep other profiles untouched. A collision rolls back the entire move.
-    // A previous build cannot accidentally resurface topics moved to Trash.
-    const rows = c
+    ) {
+      for (const row of c
+        .prepare(
+          'SELECT * FROM home_gyro_conversations WHERE profile=? ORDER BY rowid',
+        )
+        .all(profile)) {
+        g.create(gyroId, 'gyro-topic', row.id);
+        c.prepare(
+          'INSERT INTO home_gyro_topics(id,gyro_id,profile,name,revision,turns,touched) VALUES(?,?,?,?,?,?,?)',
+        ).run(
+          row.id,
+          gyroId,
+          profile,
+          row.name,
+          row.revision,
+          row.turns,
+          row.touched,
+        );
+      }
+      c.prepare('DELETE FROM home_gyro_conversations WHERE profile=?').run(
+        profile,
+      );
+    }
+    // Empty text is the migrated sentinel. A legacy transcript is always a
+    // JSON array, even for an empty thread. Roll back the entire conversion on error.
+    for (const row of c
       .prepare(
-        'SELECT id,touched FROM home_gyro_conversations WHERE profile=? ORDER BY rowid',
+        'SELECT t.id,t.name,t.turns,c.deleted ' + scope + " AND t.turns<>''",
       )
-      .all(profile);
-    for (const row of rows)
-      identity(c, row.id, new Date(row.touched).toISOString());
-    c.prepare(
-      `INSERT INTO home_gyro_topics(id,gyro_id,profile,name,revision,turns,touched)
-      SELECT id,?,profile,name,revision,turns,touched FROM home_gyro_conversations
-      WHERE profile=? ORDER BY rowid`,
-    ).run(gyroId, profile);
-    c.prepare('DELETE FROM home_gyro_conversations WHERE profile=?').run(
-      profile,
-    );
+      .all(...bindings)) {
+      g.adopt(gyroId, 'gyro-topic', row.id);
+      if (row.deleted !== null) g.remove(gyroId, 'gyro-topic', row.id, true);
+      persist(g, row.id, row.name, JSON.parse(row.turns));
+      if (row.deleted !== null) g.remove(gyroId, 'gyro-topic', row.id);
+      c.prepare("UPDATE home_gyro_topics SET turns='' WHERE id=?").run(row.id);
+    }
   }
   function read(c, id, revision) {
     check(typeof id === 'string');
     const row = c
-      .prepare('SELECT t.id,t.name,t.revision,t.turns ' + live + ' AND t.id=?')
+      .prepare('SELECT t.id,t.revision ' + live + ' AND t.id=?')
       .get(...bindings, id);
     check(row && (revision === undefined || row.revision === revision));
-    return { ...row, turns: JSON.parse(row.turns) };
+    const g = graph(c);
+    const { name } = g.read(gyroId, 'gyro-topic', id);
+    const entries = g.list(id, 'gyro-turn');
+    const links = c
+      .prepare(
+        `SELECT source_id, target_id, kind FROM dimensions
+      WHERE source_id IN (SELECT value FROM json_each(?)) AND type='gate'
+      AND deleted IS NULL AND kind IN ('sender','reply-to') AND author_id=? AND home_id=?`,
+      )
+      .all(JSON.stringify(entries.map((t) => t.id)), authorId, homeId);
+    const targets = new Map(
+      links.map((edge) => [edge.source_id + ':' + edge.kind, edge.target_id]),
+    );
+    check(targets.size === links.length);
+    provenance(entries, (from, to, kind) => {
+      const key = from + ':' + kind;
+      check(targets.get(key) === to);
+      targets.delete(key);
+    });
+    check(!targets.size);
+    return {
+      ...row,
+      name,
+      turns: entries.map((turn) => turn.value),
+    };
   }
   function titles(c) {
     return c
@@ -118,23 +191,21 @@ function topics(db, profile, { authorId, homeId }, gyroId, check) {
       'This conversation is full. Start a new one.',
     );
     return run((c) => {
-      const now = Date.now(),
-        date = new Date(now).toISOString();
       const id = topic.id || randomUUID(),
         revision = randomUUID();
-      if (topic.id) {
-        read(c, id, topic.revision);
-        c.prepare(
-          'UPDATE home_gyro_topics SET name=?,revision=?,turns=?,touched=? WHERE id=?',
-        ).run(topic.name, revision, turns, now, id);
-        c.prepare('UPDATE cruxes SET updated=? WHERE id=?').run(date, id);
-      } else {
+      const g = graph(c);
+      if (topic.id) read(c, id, topic.revision);
+      else {
         capacity(c);
-        identity(c, id, date);
-        c.prepare(
-          'INSERT INTO home_gyro_topics(id,gyro_id,profile,name,revision,turns,touched) VALUES(?,?,?,?,?,?,?)',
-        ).run(id, gyroId, profile, topic.name, revision, turns, now);
+        g.create(gyroId, 'gyro-topic', id);
       }
+      persist(g, id, topic.name, topic.turns);
+      // Only the history list and concurrency token are indexed here.
+      c.prepare(
+        `INSERT INTO home_gyro_topics(id,gyro_id,profile,name,revision,turns,touched)
+        VALUES(?,?,?,?,?,'',?) ON CONFLICT(id) DO UPDATE SET
+        name=excluded.name,revision=excluded.revision,touched=excluded.touched`,
+      ).run(id, gyroId, profile, topic.name, revision, Date.now());
       return history(c, id);
     });
   }
@@ -158,13 +229,8 @@ function topics(db, profile, { authorId, homeId }, gyroId, check) {
         .get(...bindings, id, revision);
       check(row && (row.deleted !== null) === restore);
       if (restore) capacity(c);
-      const now = Date.now(),
-        date = new Date(now).toISOString();
-      c.prepare('UPDATE cruxes SET deleted=?,updated=? WHERE id=?').run(
-        restore ? null : date,
-        date,
-        id,
-      );
+      const now = Date.now();
+      graph(c).remove(gyroId, 'gyro-topic', id, restore);
       // A stale turn, action draft or cloud approval can never survive Trash.
       c.prepare(
         'UPDATE home_gyro_topics SET revision=?,touched=? WHERE id=?',

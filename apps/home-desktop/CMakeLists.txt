@@ -48,7 +48,7 @@ configure_file("${CMAKE_CURRENT_SOURCE_DIR}/ControlFrost.qml" "${scene}/ControlF
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/navigation/RouteMotion.qml" "${scene}/RouteMotion.qml" COPYONLY)
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/navigation/RouteLoader.qml" "${scene}/RouteLoader.qml" COPYONLY)
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/navigation/RouteTransition.qml" "${scene}/RouteTransition.qml" COPYONLY)
-foreach(asset IN ITEMS Home.qml Orb.qml Presence.qml Gestures.qml Gimbal.js Palettes.js
+foreach(asset IN ITEMS Orb.qml Presence.qml Gestures.qml Gimbal.js Palettes.js
                        persona.json mark.png gyro.frag silver.frag)
   configure_file("${KIT}/tv/${asset}" "${scene}/${asset}" COPYONLY)
 endforeach()
@@ -68,20 +68,7 @@ endif()
 if(HOME_LOCAL_API OR EXISTS "${KIT}/runtime/home.cjs")
   find_package(Git REQUIRED)
   target_sources(crux-home PRIVATE navigation/GardenNavigation.h)
-  set(navPatch "${CMAKE_CURRENT_SOURCE_DIR}/navigation/scene.patch")
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${navPatch}")
-  execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --whitespace=error "${navPatch}"
-    WORKING_DIRECTORY "${scene}" COMMAND_ERROR_IS_FATAL ANY)
 endif()
-# Apply scaling to the scene, preserving the TV session's original coordinate system.
-file(READ "${scene}/Home.qml" original)
-string(REPLACE "anchors.centerIn: parent\n        clip: true"
-  "anchors.centerIn: parent\n        scale: Math.min(win.width/width,win.height/height)\n        clip: true"
-  adjusted "${original}")
-if(adjusted STREQUAL original)
-  message(FATAL_ERROR "Check the Home scene's scaling contract")
-endif()
-file(WRITE "${scene}/Home.qml" "${adjusted}")
 configure_file("${KIT}/apps/home-desktop/Garden.qml" "${scene}/Garden.qml" COPYONLY)
 configure_file("${KIT}/apps/home-desktop/garden.frag" "${scene}/garden.frag" COPYONLY)
 foreach(weather IN ITEMS understory.wav storm.wav weather.json)
@@ -91,6 +78,7 @@ option(HOME_GARDEN_VIEW "Build the standalone Garden View experiment" OFF)
 if(EXISTS "${KIT}/runtime/home.cjs")
   set(HOME_SERVICE ON)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/garden-view/Household.qml" "${scene}/Household.qml" COPYONLY)
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/garden-view/GuideSteps.qml" "${scene}/GuideSteps.qml" COPYONLY)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/garden-view/QuickStart.qml" "${scene}/QuickStart.qml" COPYONLY)
   target_sources(crux-home PRIVATE garden-view/AppHandoff.h garden-view/KiwixSearch.h tests/BrowserCapture.h)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/garden-view/VisitLink.qml" "${scene}/VisitLink.qml" COPYONLY)
@@ -142,15 +130,6 @@ if(HOME_GARDEN_VIEW)
   endif()
   target_compile_definitions(crux-home PRIVATE HOME_GARDEN_VIEW=1)
   set(view "${CMAKE_CURRENT_SOURCE_DIR}/garden-view")
-  find_package(Git REQUIRED)
-  if(HOME_SERVICE)
-    set(filesPatch "${view}/live.patch" "${view}/conversations.patch")
-  else()
-    set(filesPatch "${view}/home.patch")
-  endif()
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${filesPatch})
-  execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --whitespace=error ${filesPatch}
-    WORKING_DIRECTORY "${scene}" COMMAND_ERROR_IS_FATAL ANY)
   target_sources(crux-home PRIVATE garden-view/ProfileGate.h garden-view/FileSession.h garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h garden-view/VisitPlayback.h garden-view/VisitMicrophone.h garden-view/VisitCamera.h garden-view/PearlField.h garden-view/AtlasSculpture.h garden-view/GraphWarmup.h)
   set(HOME_FILES_API "" CACHE PATH "Development Files local runtime")
   if(HOME_FILES_API)
@@ -159,7 +138,7 @@ if(HOME_GARDEN_VIEW)
       FILES_NODE="${FILES_NODE}" FILES_HOST="${view}/file-owner.cjs")
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
-    FILES "${view}/ProfileGate.qml" "${view}/ConversationDock.qml" "${view}/SharedFolder.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
+    FILES "${view}/ProfileGate.qml" "${view}/ProfilePad.qml" "${view}/ConversationDock.qml" "${view}/SharedFolder.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
           "${view}/WorkHome.qml" "${view}/MoodArt.qml" "${view}/ArtHome.qml" "${view}/MoodGallery.qml" "${view}/Classic.js" "${view}/ClassicDesktop.qml" "${view}/ClassicWindow.qml"
           "${view}/ClassicBevel.qml" "${view}/ClassicTile.qml" "${view}/ClassicButton.qml"
           "${view}/classic/monitor.png" "${view}/classic/weave.png"
@@ -173,13 +152,7 @@ if(HOME_GARDEN_VIEW)
   qt_add_shaders(crux-home garden_light PREFIX "/" BASE "${view}"
     FILES "${view}/bloom.frag" "${view}/thread.frag" "${view}/atmosphere.frag" "${view}/orbit-forest.frag")
 endif()
-if(HOME_DEVICE)
-  find_package(Git REQUIRED)
-  set(wifiPatch "${CMAKE_CURRENT_SOURCE_DIR}/navigation/wifi.patch")
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${wifiPatch}")
-  execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --whitespace=error "${wifiPatch}"
-    WORKING_DIRECTORY "${scene}" COMMAND_ERROR_IS_FATAL ANY)
-endif()
+include(navigation/assemble.cmake)
 file(GLOB assets "${scene}/*.qml" "${scene}/*.js" "${scene}/*.json" "${scene}/*.png" "${scene}/*.wav")
 qt_add_resources(crux-home scene PREFIX "/" BASE "${scene}" FILES ${assets})
 qt_add_shaders(crux-home glass PREFIX "/" BASE "${scene}"
@@ -473,7 +446,10 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
         "${scene}/ControlFrost.qml" "${scene}/Palettes.js"
         "${scene}/RouteMotion.qml" "${scene}/RouteLoader.qml"
         "${view}/Map.js" "${view}/GraphMode.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
-        "${view}/ConversationDock.qml" "${view}/HomeMedia.qml"
+        "${view}/ProfilePad.qml" "${view}/ConversationDock.qml" "${view}/HomeMedia.qml"
+        "${view}/ProfileGate.qml" "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_profilegate.qml"
+        "${scene}/RouteTransition.qml" "${view}/QuickStart.qml" "${view}/GuideSteps.qml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_guidesteps.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_conversationmedia.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_atlaslocations.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_routes.qml" "${routes}"

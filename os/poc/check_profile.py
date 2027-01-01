@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import socket
 import stat
 import subprocess
@@ -103,14 +104,29 @@ def check_gate(directory, usr):
                                     env={'HOME': scratch, 'PATH': '/usr/bin:/bin'}, check=True, timeout=20)
             return json.loads(result.stdout)
 
-        if control(op='list') != {'people': [], 'last': ''}:
+        def valid_ticket(ticket):
+            return isinstance(ticket, str) and re.fullmatch('[a-f0-9]{64}', ticket)
+
+        if control(op='list') != {'people': [], 'admins': [], 'last': ''}:
             raise ValueError('Expected an empty test profile picker')
         profile = control(op='create', name='TV', pin='314052')
-        if not profile.get('id') or profile.get('directory') != str(Path(scratch) / 'Home-v1'):
+        key = profile.get('id')
+        settings = profile.get('profile')
+        if (not isinstance(key, str) or not re.fullmatch('[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', key) or
+                profile.get('name') != 'TV' or profile.get('directory') != str(Path(scratch) / 'Home-v1') or
+                not isinstance(settings, dict) or settings.get('role') != 'admin' or
+                settings.get('id') != key or settings.get('name') != 'TV' or
+                not valid_ticket(profile.get('ticket'))):
             raise ValueError('Cannot create a console profile')
-        fresh = control(op='unlock', id=profile['id'], pin='314052')
-        if (fresh.get('directory') != profile['directory'] or fresh.get('id') != profile['id'] or
-                len(fresh.get('ticket','')) != 64 or fresh.get('ticket') == profile.get('ticket')):
+        # The first person is the only admin. Neither picker list can expose
+        # private settings or the ticket returned by the control channel.
+        person = {'id': key, 'name': 'TV'}
+        if control(op='list') != {'people': [person], 'admins': [person], 'last': key}:
+            raise ValueError('Unexpected console profile picker')
+        fresh = control(op='unlock', id=key, pin='314052')
+        ticket = fresh.get('ticket')
+        if (not valid_ticket(ticket) or ticket == profile['ticket'] or
+                fresh != {**profile, 'ticket': ticket}):
             raise ValueError('Cannot reopen the console profile')
 
 

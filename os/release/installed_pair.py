@@ -149,6 +149,8 @@ class Screen:
     def home(self, saved):
         if not saved:
             self.expect('Welcome', r'\bWelcome\b|Explore Home', timeout=180)
+            self.press('down', 'ret')
+            self.expect('Shortcuts', r'Import files[\s\S]*Visit family', timeout=45)
             self.press('down', 'down', 'down', 'ret')
         else:
             # The breadcrumb shows only Home at startup. Right moves

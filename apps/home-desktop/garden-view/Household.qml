@@ -10,6 +10,7 @@ C.Popup {
     objectName: "household"
     required property var host
     required property var session
+    property string ownerLocation: ""
     property bool calendar: true
     property bool history: false
     property bool month: false
@@ -102,6 +103,7 @@ C.Popup {
         GyroRequests.resolveLight(lightReview,lamps) : null
     readonly property bool linked:host.linked
     onLinkedChanged: if (!linked) {
+        ownerLocation=""
         calendarDirty=false
         retryChangeRead=false
         failedRead=false
@@ -324,6 +326,7 @@ C.Popup {
     }
     function present(role,initial,light) {
         if (visible) return
+        ownerLocation=""
         calendar=role==="calendar"
         history=false; month=false; adding=false; proposal=null
         lightReview=light || null
@@ -374,7 +377,10 @@ C.Popup {
         notice=""; action=value.op
         snoozing=month && action==="snooze" ? value : null
         request="household-"+(++serial)
+        if (!calendar && value.id && devices.locations)
+            value.address=devices.locations[value.id]
         if (!session.household(request,calendar?"agenda":"lights",value)) {
+            ownerLocation=""
             forgetTimer()
             request=""; lightReview=null; notice="Reconnect to Home and try again."
         } else {
@@ -508,6 +514,7 @@ C.Popup {
     Timer {
         id:deadline; objectName:"householdDeadline"; interval:22000
         onTriggered:{
+            panel.ownerLocation=""
             panel.request=""
             panel.lightReview=null
             if (panel.timerVisit && panel.action==="timer" && panel.timerRequest) {
@@ -569,6 +576,7 @@ C.Popup {
             const snoozed=panel.snoozing
             panel.snoozing=null
             panel.request=""
+            panel.ownerLocation=result.error || result.status==="error" ? "" : result.ownerLocation || ""
             if (result.error || result.status==="error") {
                 panel.forgetTimer()
                 panel.lightReview=null
@@ -649,7 +657,7 @@ C.Popup {
     modal:true; focus:true
     onOpened:{ back.forceActiveFocus(Qt.TabFocusReason); scroll.contentY=0 }
     onAboutToHide:{ lightReview=null; forgetTimer() }
-    onClosed:{ secret.clear(); panel.snoozing=null; panel.request=""; deadline.stop(); proposal=null; notice=""; devices={}; agenda={}; month=false; dueOnly=false; title.clear(); editing=null; needsRefresh=false; adding=false }
+    onClosed:{ ownerLocation=""; secret.clear(); panel.snoozing=null; panel.request=""; deadline.stop(); proposal=null; notice=""; devices={}; agenda={}; month=false; dueOnly=false; title.clear(); editing=null; needsRefresh=false; adding=false }
     enter:RouteTransition { entering:true }
     exit:RouteTransition { entering:false }
     background: Rectangle { radius:panel.host.sky.sheetRadius*panel.u; color:panel.host.finishColors.panel }

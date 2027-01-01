@@ -181,6 +181,7 @@ internal class CalendarPanel(
 
     // Destroy any cached row views and open pickers too, including on access loss mid-edit.
     private fun erase() {
+        bindLocation()
         gyro.cancel()
         removeCallbacks(countdown)
         dialogs.toList().forEach { it.dismiss() }
@@ -341,7 +342,9 @@ internal class CalendarPanel(
                 if (preview && (result.isSuccess || (result.exceptionOrNull() as? HomeLink.Failure)?.status == 400)) {
                     controls()
                     schedulePoll(requestStartedAt, interrupted = scheduledRead)
-                    val seconds = reviewedSeconds(result.getOrNull()?.opt("seconds"))
+                    val reply = result.getOrNull()
+                    val seconds = reviewedSeconds(reply?.opt("seconds"))
+                    bindLocation(reply?.takeIf { seconds != null })
                     if (seconds == null) notice.text = "Try a timer from 1 second to 24 hours, or use Timer."
                     else confirmTimer(seconds)
                     return@runOnUiThread
@@ -356,6 +359,7 @@ internal class CalendarPanel(
                     val sameMonth = background && timeline == Timeline.MONTH &&
                         drawnZone == ZoneId.systemDefault() && drawnDay == LocalDate.now() &&
                         agenda?.getJSONArray("items")?.toString() == it.getJSONArray("items").toString()
+                    bindLocation(it)
                     agenda = it
                     if (sameMonth) {
                         schedulePoll(requestStartedAt)

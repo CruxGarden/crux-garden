@@ -99,6 +99,31 @@ capture("BuilderAppSaved.png",55);
 if (!press("builderApps") || !wait([&]{return ready() && shortcut()>=0;},"add to Apps")) return 245;
 if (!press("builderShelf") || !wait([&]{return !studio->property("visible").toBool() &&
     view.property("appIndex").toInt()==shortcut();},"reveal shortcut in Apps")) return 246;
+// Qt can deliver a hover to the newly exposed shelf without a mouse move.
+// A remote user's selected app must survive that event, then yield to the mouse.
+auto *otherApp=item("shelfApp0");
+if (!otherApp || shortcut()<=0) return 246;
+const QPointF center(otherApp->width()/2,otherApp->height()/2);
+const auto hoverPoint=otherApp->mapToScene(center);
+QHoverEvent revealHover(QEvent::HoverMove,center,window->mapToGlobal(hoverPoint),center);
+QCoreApplication::sendEvent(otherApp,&revealHover);
+if (view.property("appIndex").toInt()!=shortcut()) {
+    qWarning()<<"Stationary pointer displaced the revealed app";
+    return 246;
+}
+const auto moveToApp=[&](int slot) {
+    auto *target=item("shelfApp"+QString::number(slot));
+    if (!target) return false;
+    const auto point=target->mapToScene({target->width()/2+1,target->height()/2});
+    QMouseEvent move(QEvent::MouseMove,point,point,window->mapToGlobal(point),
+                     Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+    QCoreApplication::sendEvent(window,&move);
+    return view.property("appIndex").toInt()==slot;
+};
+if (!moveToApp(0) || !moveToApp(shortcut())) {
+    qWarning()<<"Apps did not follow the moving pointer";
+    return 246;
+}
 capture("BuilderAppShelf.png",70);
 if (!call("openExample",{shortcut()+4}) || !wait(ready,"launch shortcut") ||
     address()!=nav.addressFor(appId,ids["library"].toString(),{{"graftId",ids["apps"]}})) return 247;

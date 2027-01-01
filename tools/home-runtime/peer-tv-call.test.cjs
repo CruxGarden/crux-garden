@@ -80,7 +80,7 @@ async function nativeFixture(
 }
 
 async function press(page, name) {
-  const button = page.getByRole('button', { name, exact: true });
+  const button = page.getByRole('button', { name, exact: true, disabled: false });
   await button.waitFor();
   for (let i = 0; i < 19; i++) {
     if (await button.evaluate((el) => el === document.activeElement)) {
@@ -804,15 +804,20 @@ for (const routeName of routes)
     },
   );
 
+// Remote menus and refusal checks open several fresh screens per test.
+// Keep the real controls, layout and key events without compiling Plasma
+// on each software GPU. Full calls and screenshot runs still render it.
+function launchRemoteMenu() {
+  return launchSimulatedBrowser({
+    args: process.env.CG_TV_CALL_SHOTS ? [] : ['--disable-webgl'],
+  });
+}
+
 test(
   'a cancelled or unanswered ring never starts a visit or captures media',
   { timeout: 75000 },
   async (t) => {
-    // These rejection checks open many fresh profiles. Avoid recompiling
-    // the Plasma shader on software GPUs. Full TV calls still render it.
-    const browser = await launchSimulatedBrowser({
-      args: process.env.CG_TV_CALL_SHOTS ? [] : ['--disable-webgl'],
-    });
+    const browser = await launchRemoteMenu();
     t.after(() => browser.close());
     for (const [cancel, choice] of [
       'Direct',
@@ -916,11 +921,7 @@ test(
   'stale, ambiguous or revoked approvals never start another route',
   { timeout: 75000 },
   async (t) => {
-    // These rejection checks open many fresh profiles. Avoid recompiling
-    // the Plasma shader on software GPUs. Full TV calls still render it.
-    const browser = await launchSimulatedBrowser({
-      args: process.env.CG_TV_CALL_SHOTS ? [] : ['--disable-webgl'],
-    });
+    const browser = await launchRemoteMenu();
     t.after(() => browser.close());
     const relay = 'turns:relay.example:5349';
     const discovery = 'stun:family.example:3478';
@@ -998,7 +999,7 @@ test(
   'Direct visit remote selects a specific TV and defaults to private choices',
   { timeout: 45000 },
   async (t) => {
-    const browser = await launchSimulatedBrowser({});
+    const browser = await launchRemoteMenu();
     t.after(() => browser.close());
     const origin = 'http://127.0.0.1:3020';
     let directory = Array.from({ length: 16 }, (_, i) => ({

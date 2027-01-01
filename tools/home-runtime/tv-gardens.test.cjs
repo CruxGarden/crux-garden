@@ -10,6 +10,9 @@ const {
   tvGardens,
 } = require('../../apps/home-desktop/garden-view/tv-gardens.cjs');
 
+const { readPortableContent } = require('./content.cjs');
+const file = (tv) => join(tv.home, '.crux-tv-gardens');
+const snapshot = (tv) => JSON.parse(fs.readFileSync(file(tv), 'utf8'));
 async function fixture(t) {
   const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'home-tv-pair-')));
   const grants = join(root, 'grants');
@@ -407,9 +410,7 @@ test('editing a saved TV changes only local presentation, even after restart', a
   await pair();
   const { id } = a.view.contacts[0];
   const count = requests.length;
-  const read = () =>
-    JSON.parse(fs.readFileSync(join(a.home, '.crux-tv-gardens'), 'utf8'))
-      .contacts[0];
+  const read = () => snapshot(a);
   const before = read();
   for (const change of [
     { id: 'missing' },
@@ -429,7 +430,24 @@ test('editing a saved TV changes only local presentation, even after restart', a
     peerKey: 'changed',
     last: 100,
   });
-  assert.deepEqual(read(), { ...before, name: 'Nana', avatar: 7 });
+  const after = read();
+  const entry = after.content.entries[0];
+  assert.deepEqual(
+    readPortableContent(after.content.garden, entry, 'tv-contact'),
+    {
+      id: before.content.entries[0].crux.id,
+      parent: before.content.garden.id,
+      value: { name: 'Nana', avatar: 7 },
+    },
+  );
+  const expected = structuredClone(before);
+  expected.content.entries[0].value = { name: 'Nana', avatar: 7 };
+  assert.deepEqual(after, expected);
+  assert.doesNotMatch(
+    JSON.stringify(after.content),
+    /ticket|signingKey|peerKey|silenced|room|relay/,
+  );
+  assert.doesNotMatch(JSON.stringify(after.transport), /Nana|avatar/);
   a.close();
   const other = client('a');
   assert.deepEqual(other.view.contacts, [
@@ -1603,6 +1621,163 @@ test('only the current TV attempt can finish a saved group after redial', async 
     for (const guest of [b, c]) await guest.act('finished', { ok: true });
     await settle();
   }
+});
+
+test('only private anonymous seats belong to a saved group, never another relationship', async (t) => {
+  const { all, client, pair } = await savedTrio(t);
+  const [a] = all;
+  await pair(a, client('d'));
+  const { content, transport } = snapshot(a);
+  assert.equal(content.entries.length, 2);
+  const group = readPortableContent(
+    content.garden,
+    content.entries[0],
+    'tv-group',
+  );
+  assert.deepEqual(group.value, { name: 'Family group', avatar: 3 });
+  assert.equal(content.seats.length, 3);
+  assert.equal(content.memberships.length, 3);
+  const ids = new Set();
+  for (const [i, member] of content.seats.entries()) {
+    const seat = readPortableContent(content.garden, member, 'tv-seat');
+    ids.add(seat.id);
+    assert.deepEqual(seat.value, {
+      seat: i + 1,
+      mine: i + 1 === a.view.contacts[0].seat,
+    });
+    const edge = content.memberships[i];
+    assert.deepEqual(edge, {
+      id: edge.id,
+      sourceId: group.id,
+      targetId: seat.id,
+      type: 'graft',
+      kind: 'tv-member',
+    });
+  }
+  assert.equal(ids.size, 3);
+  assert.doesNotMatch(
+    JSON.stringify(content),
+    /ticket|signingKey|groupKeys|lastBySeat|[a-f0-9]{64}/,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(transport),
+    /Family group|River House|avatar/,
+  );
+  await a.act('forget', savedId(a));
+  const retained = snapshot(a);
+  assert.deepEqual(retained.content.entries, [content.entries[1]]);
+  assert.deepEqual(retained.transport.contacts, [transport.contacts[1]]);
+  assert.deepEqual(retained.content.memberships, []);
+  assert.deepEqual(retained.content.seats, []);
+});
+
+test('a failed TV adoption leaves the private file intact and no listener, then retries once', async (t) => {
+  const { all, client, requests } = await savedTrio(t);
+  const [a] = all;
+  const original = snapshot(a);
+  const { profile, transport, content } = original;
+  const old = {
+    profile,
+    ...transport,
+    contacts: [
+      {
+        ...transport.contacts[0],
+        ...content.entries[0].value,
+        silenced: true,
+        lastBySeat: [12, 23, 34],
+      },
+    ],
+  };
+  a.close();
+  const path = file(a);
+  fs.writeFileSync(path, JSON.stringify(old));
+  const count = requests.length;
+  const rename = fs.renameSync;
+  const interruption = t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === path) throw Error('storage unavailable');
+    rename(from, to);
+  });
+  const interrupted = client('a');
+  assert.equal(interrupted.view.state, 'error');
+  assert.equal(interrupted.delay, undefined);
+  assert.deepEqual(snapshot(a), old);
+  assert.deepEqual(fs.readdirSync(a.home), ['.crux-tv-gardens']);
+  interruption.mock.restore();
+  const adopted = client('a');
+  assert.equal(adopted.view.contacts[0].silenced, true);
+  assert.equal(adopted.view.contacts[0].seat, a.view.contacts[0].seat);
+  const updated = snapshot(a);
+  assert.deepEqual(updated.content, content);
+  assert.deepEqual(updated.transport.contacts[0], {
+    ...transport.contacts[0],
+    silenced: true,
+    lastBySeat: [12, 23, 34],
+  });
+  assert.equal(fs.statSync(path).mode & 0o777, 0o600);
+  const ino = fs.statSync(path).ino;
+  adopted.close();
+  assert.deepEqual(client('a').view.contacts, adopted.view.contacts);
+  assert.equal(fs.statSync(path).ino, ino);
+  assert.equal(requests.length, count);
+});
+
+test('all 32 saved trios fit after adoption and a restart', async (t) => {
+  const { all, client, requests } = await savedTrio(t);
+  const [a] = all;
+  a.close();
+  const { profile, transport } = snapshot(a);
+  const count = requests.length;
+  const contacts = Array.from({ length: 32 }, (_, index) => ({
+    ...transport.contacts[0],
+    id: randomBytes(32).toString('base64url'),
+    name: '家'.repeat(30) + String(index).padStart(2, '0'),
+    avatar: 7,
+    silenced: true,
+  }));
+  fs.writeFileSync(
+    file(a),
+    JSON.stringify({ profile, ...transport, contacts }),
+  );
+  const adopted = client('a');
+  assert.equal(adopted.view.contacts.length, 32);
+  adopted.close();
+  const { content } = snapshot(a);
+  assert.equal(content.seats.length, 96);
+  assert.equal(content.memberships.length, 96);
+  assert.equal(new Set(content.entries.map((item) => item.crux.id)).size, 32);
+  assert.deepEqual(client('a').view.contacts, adopted.view.contacts);
+  assert.equal(requests.length, count);
+});
+
+test('a damaged TV graph cannot poll, launch, or rewrite its private file', async (t) => {
+  const { all, client, requests } = await savedTrio(t);
+  const [a, b] = all;
+  const original = snapshot(a);
+  a.close();
+  const count = requests.length;
+  for (const damage of [
+    (s) => (s.content = snapshot(b).content),
+    (s) => (s.content.entries[0].dimension.type = 'graft'),
+    (s) => (s.content.entries[0].value.signingKey = 'injected'),
+    (s) => (s.content.seats[0].value.mine = !s.content.seats[0].value.mine),
+    (s) => s.content.memberships.pop(),
+    (s) =>
+      (s.content.memberships[0].targetId = s.content.memberships[1].targetId),
+    (s) => (s.transport.contacts[0].id = 'x'.repeat(43)),
+    (s) => (s.transport.contacts[0].name = 'Conflicting name'),
+    (s) => (s.transport.contacts[0].lastBySeat = [-1, 0, 0]),
+  ]) {
+    const altered = structuredClone(original);
+    damage(altered);
+    fs.writeFileSync(file(a), JSON.stringify(altered));
+    const locked = client('a');
+    assert.equal(locked.view.state, 'error');
+    await locked.act('call-group', savedId(a));
+    assert.equal(locked.delay, undefined);
+    assert.deepEqual(locked.launches, []);
+    assert.deepEqual(snapshot(a), altered);
+  }
+  assert.equal(requests.length, count);
 });
 
 test('a saved group survives restarts and can ring from any seat, only with two explicit answers', async (t) => {

@@ -23,6 +23,65 @@ function scratch(t) {
   return { root, mkdir, directory: mkdir('Home-v1'), drive: mkdir('external') };
 }
 
+test('recover a Calendar before and after migration to private placements', { skip: !runtime }, async (t) => {
+  const { startHome } = require('./home.cjs');
+  const { createAgenda } = require('./agenda.cjs');
+  const { LocalGraphRuntime } = require(runtime);
+  const { directory, drive, root } = scratch(t);
+  const initial = await startHome(runtime, directory);
+  const { profile } = initial;
+  await initial.close();
+
+  // Seed a prior release's setting without starting a second owner.
+  const db = await LocalGraphRuntime.open(join(directory, 'files.db'));
+  const timer = { op: 'timer', seconds: 3600, nonce: '1234-3' };
+  let expected;
+  try {
+    const { run } = createAgenda({ db, profile });
+    const [task] = (await run({
+      op: 'add', title: 'Synthetic task', kind: 'task', at: Date.now() + 60000,
+    })).items;
+    await run({ op: 'complete', id: task.id });
+    expected = await run(timer);
+  } finally {
+    await db.close();
+  }
+
+  const store = await driveStore(drive);
+  let source = directory;
+  for (const stage of ['setting', 'graph']) {
+    const job = { directory: source, passphrase, store };
+    const { id } = await backup(job);
+    source = join(root, stage);
+    await restore({ ...job, id, directory: source });
+    const restored = await startHome(runtime, source);
+    try {
+      const result = await restored.navigate({
+        v: 1, op: 'household', id: 'household-1', area: 'agenda', value: { op: 'list' },
+      });
+      assert.deepEqual(result.result, expected);
+    } finally {
+      await restored.close();
+    }
+
+    const snapshot = new DatabaseSync(join(source, 'files.db'), { readOnly: true });
+    try {
+      const setting = snapshot.prepare('SELECT value FROM settings WHERE key=?');
+      assert.equal(setting.get('home:agenda:1:' + profile), undefined);
+      const { ids } = JSON.parse(setting.get('home:destinations:1').value);
+      const placements = snapshot.prepare(
+        `SELECT c.id FROM cruxes c JOIN dimensions d ON c.id=d.target_id
+          WHERE d.source_id=? AND d.type='garden' AND d.kind='private-content'
+          AND c.kind='agenda' AND c.visibility='private' AND c.discoverable=0
+          AND c.deleted IS NULL AND d.deleted IS NULL`,
+      ).all(ids.calendar);
+      assert.deepEqual(placements.map((row) => row.id), [expected.items[0].id]);
+    } finally {
+      snapshot.close();
+    }
+  }
+});
+
 test(
   'recover a populated Home without its original import, devices, grants or visit identities',
   { skip: !runtime || !fs.existsSync(join(runtime, 'home.cjs')) },

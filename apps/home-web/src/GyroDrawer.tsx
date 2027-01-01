@@ -1,4 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { HomeProfile } from './HomeProfile';
+import { loadContacts, type Contact } from './VisitContacts';
 import { GyroControl } from './GyroButton';
 import { createPortal } from 'react-dom';
 import { Reader } from './Companion';
@@ -50,7 +52,7 @@ function draftKey(me: string, to: Recipient, room?: string, scope?: string, star
 export type Mode = 'choose' | 'agent' | 'home' | 'people' | 'thread' | 'visit';
 
 function Messages({
-  token,
+  token, ai,
   me,
   to,
   title,
@@ -63,6 +65,7 @@ function Messages({
   locked,
 }: {
   token: string;
+  ai: boolean;
   me: Person;
   to: Recipient;
   title?: string;
@@ -183,7 +186,7 @@ function Messages({
     const list = log.current;
     if (list) list.scrollTop = list.scrollHeight;
   }, [lines?.at(-1)?.id,asking]);
-  const captions = lines?.filter(line => line.text.trim()).map(({id,from,name,text,at,agent}) => ({id,from,name,text,at,agent}));
+  const captions = ai ? lines?.filter(line => line.text.trim()).map(({id,from,name,text,at,agent}) => ({id,from,name,text,at,agent})) : undefined;
   if(asking && captions) return <AskAgents token={token} thread={{to,room:activeRoom.current,messages:captions}}
     updated={display} close={()=>ask(false)} locked={locked}/>;
   return (
@@ -249,7 +252,7 @@ function Messages({
 }
 
 export function GyroDrawer({
-  token,
+  token, profile,
   scope,
   mode,
   choose,
@@ -262,11 +265,12 @@ export function GyroDrawer({
   visit,
 }: {
   token: string;
+  profile?: HomeProfile;
   mode?: Mode;
   scope?: { id: string; title: string };
   choose: (mode?: Mode) => void;
   title?: string;
-  connected: () => void;
+  connected?: (person?: Contact) => void;
   visitSlot: (el: HTMLDivElement | null) => void;
   editor?: HTMLDialogElement;
   atItem?: () => void;
@@ -293,6 +297,15 @@ export function GyroDrawer({
   const [opened, setOpened] = useState<Recent>();
   const [error, report] = useState('');
   const [peers, select] = useState<string[]>([]);
+  const [contacts, listContacts] = useState<Contact[]>([]);
+  useEffect(() => {
+    if (mode !== 'people' || scope || !profile || !connected) return;
+    const request = new AbortController();
+    void loadContacts(token,request.signal).then(people => {
+      if (!request.signal.aborted) listContacts(people.filter(p => profile.external || p.approved));
+    }).catch(() => { if (!request.signal.aborted) listContacts([]); });
+    return () => { request.abort(); listContacts([]); };
+  },[token,mode,scope,profile,!!connected]);
   const agentKey = scope?.id ?? '';
   const open = !!mode;
   const control = useContext(GyroControl);
@@ -376,7 +389,7 @@ export function GyroDrawer({
   const local = house?.people.filter((p) => p.id !== house.me.id) ?? [];
   const chosen = local.filter((p) => peers.includes(p.id));
   const to =
-    mode === 'home'
+    mode === 'home' && profile?.homeChat !== false
       ? 'home'
       : mode === 'thread' && chosen.length && chosen.length === peers.length
         ? chosen.length === 1
@@ -469,12 +482,12 @@ export function GyroDrawer({
             )}
             <h3 className="conversation-label" aria-label="New conversation">New</h3>
             <div className="conversation-audience" role="group" aria-label="Conversation">
-              <button onClick={() => choose('agent')}>
+              {profile?.ai !== false && <button onClick={() => choose('agent')}>
                 <ToolIcon name="orbit" label="Agent" /><span aria-hidden="true">Agent</span>
-              </button>
-              <button onClick={() => choose('home')}>
+              </button>}
+              {profile?.homeChat !== false && <button onClick={() => choose('home')}>
                 <ToolIcon name="home" label="Home" /><span aria-hidden="true">Home</span>
-              </button>
+              </button>}
               <button
                 onClick={() => {
                   select([]);
@@ -483,7 +496,7 @@ export function GyroDrawer({
               >
                 <ToolIcon name="account" label="People" /><span aria-hidden="true">People</span>
               </button>
-              {!scope && <button onClick={connected}>
+              {!scope && connected && <button onClick={()=>connected()}>
                 <ToolIcon name="visit" label="Connected people" /><span aria-hidden="true">Visit</span>
               </button>}
             </div></>
@@ -532,7 +545,7 @@ export function GyroDrawer({
           </>}
           {/* Only text drafts survive leaving Agent. A fresh list checks the
               current provider and session before restoring any draft. */}
-          {mode === 'agent' && (
+          {mode === 'agent' && profile?.ai !== false && (
             <Reader
               key={agentKey}
               token={token}
@@ -544,7 +557,7 @@ export function GyroDrawer({
               visit={scope ? undefined : visit}
             />
           )}
-          {mode === 'home' && <small>Everyone on this Home</small>}
+          {mode === 'home' && <small>Everyone on <bdi>{profile?.homeName || 'this Home'}</bdi></small>}
           {mode === 'people' && house && (
             <fieldset className="local-people">
               <legend>
@@ -578,10 +591,22 @@ export function GyroDrawer({
               )}
             </fieldset>
           )}
+          {mode === 'people' && !scope && profile && connected && !peers.length && (
+            <fieldset className="local-people">
+              <legend>Connected people</legend>
+              {contacts.map(contact => (
+                <button key={contact.id} className="row" onClick={() => connected(contact)}>
+                  <ToolIcon name="visit" label="Visit"/> <bdi>{contact.name}</bdi>
+                </button>
+              ))}
+              <button onClick={()=>connected()}>Manage contacts</button>
+            </fieldset>
+          )}
           {mode === 'thread' && chosen.length > 1 && <small>Group · On this Home</small>}
           {house && to && (
             <Messages
               key={key}
+              ai={profile?.ai !== false}
               conversation={key}
               subject={opened?.subject}
               start={!opened}

@@ -151,7 +151,14 @@ async function waitForContacts(people, disconnected) {
   return [200, { ...first.result, id: first.item.id }];
 }
 
-function visitContacts(directory, profile, meeting, displays) {
+function visitContacts(
+  directory,
+  profile,
+  meeting,
+  displays,
+  supervised = false,
+  book,
+) {
   const reviews = visitReviews({ idOk, validProof, signProof, checkProof });
   // Unanswered offers expire in memory. Restart discards them too.
   const pending = new Map();
@@ -162,8 +169,20 @@ function visitContacts(directory, profile, meeting, displays) {
     pending.delete(id);
   }
   return function command(input, disconnected) {
+    if (book && !book.active()) return [403];
     const { op, id } = input;
-    if (['tvLink', 'tvGroupVisit', 'tvRequest', 'tvGroupRequest', 'tvControl', 'tvGroup', 'tvPlayback', 'tvGroupPlayback'].includes(op))
+    if (
+      [
+        'tvLink',
+        'tvGroupVisit',
+        'tvRequest',
+        'tvGroupRequest',
+        'tvControl',
+        'tvGroup',
+        'tvPlayback',
+        'tvGroupPlayback',
+      ].includes(op)
+    )
       return displays?.screen ? displays.screen(input) : [403];
     if ((op === 'display' || op === 'tvVisit') && displays)
       return displays.owner(input);
@@ -192,18 +211,26 @@ function visitContacts(directory, profile, meeting, displays) {
         (fd, size) => {
           const entry = JSON.parse(readAt(fd, size).toString('utf8'));
           if (entry.profile !== profile) return;
+          check(entry.id === key);
+          if (book && !suffix) {
+            const name = book.label(key);
+            if (name !== undefined) entry.name = name;
+            // An older saved credential carried its local label. Adopt only
+            // that string. A fresh key without a committed label is inert.
+            else if (nameOk(entry.name)) book.save(key, entry.name);
+            else return;
+          }
           check(
-            entry.id === key &&
-              (suffix === '.meeting' || suffix === '.relay'
-                ? idOk(entry.setup)
-                : nameOk(entry.name)),
+            suffix === '.meeting' || suffix === '.relay'
+              ? idOk(entry.setup)
+              : nameOk(entry.name),
           );
           return entry;
         },
         4096,
       );
     }
-    const groups = visitGroups({ root, profile, read, idOk, nameOk });
+    const groups = visitGroups({ root, profile, read, idOk, nameOk, book });
     if (op === 'listGroups' || op === 'createGroup' || op === 'removeGroup') {
       const result = groups.command(input);
       if (op === 'listGroups' && displays?.native && result[0] === 200)
@@ -214,7 +241,9 @@ function visitContacts(directory, profile, meeting, displays) {
     const review = reviews.command(input, groups, read);
     if (review) return review;
     if (!exists && op !== 'offer')
-      return op === 'list' ? [200, { items: [], ...(displays?.native && { nativeDisplay: true }) }] : [404];
+      return op === 'list'
+        ? [200, { items: [], ...(displays?.native && { nativeDisplay: true }) }]
+        : [404];
     function connection(key) {
       if (meeting) return; // A launcher-managed Home uses its fixed server.
       if (configured.has(key)) return configured.get(key);
@@ -247,6 +276,11 @@ function visitContacts(directory, profile, meeting, displays) {
         items.push({
           id: key,
           name: item.name,
+          // The local label is chosen by the child. Let the approving adult
+          // compare the actual remote public card over a trusted channel.
+          ...(supervised && {
+            peerCard: publicKey(item.peer).export({ format: 'jwk' }).x,
+          }),
           ...(relay && {
             relay: {
               setup: relay.setup,
@@ -336,10 +370,13 @@ function visitContacts(directory, profile, meeting, displays) {
         list().some((item) => item.name.toLowerCase() === name.toLowerCase())
       )
         return [409];
-      firstMarker(
-        join(root, id),
-        JSON.stringify({ id, name, profile, own, peer }),
-      );
+      const writeCredential = () =>
+        firstMarker(
+          join(root, id),
+          JSON.stringify({ id, profile, own, peer, ...(!book && { name }) }),
+        );
+      if (book) book.save(id, name, writeCredential);
+      else writeCredential();
       return [200, { ok: true }];
     }
     if (op === 'cancel' && fields === 2) {
@@ -426,8 +463,12 @@ function visitContacts(directory, profile, meeting, displays) {
       meeting?.cancel(id);
       removeConnection(id);
       removeRelay();
-      fs.unlinkSync(join(root, id));
-      syncDirectory(root);
+      const removeCredential = () => {
+        fs.unlinkSync(join(root, id));
+        syncDirectory(root);
+      };
+      if (book) book.forget(id, removeCredential);
+      else removeCredential();
       reviews.revoke(id);
       groups.forget(id);
       return [200, { ok: true }];

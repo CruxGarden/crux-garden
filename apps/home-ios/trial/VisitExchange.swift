@@ -30,7 +30,11 @@ final class VisitExchange: ObservableObject {
   private var meeting: VisitMeeting?
   private var introduction: Task<Void, Never>?
   private let meetingPost: VisitMeeting.Post?
-  private var active = false
+  private var front = false
+  @Published private(set) var permitted = true
+  private var scope: String?
+  private(set) var archive = VisitArchive.shared
+  private var active: Bool { front && permitted }
   private var watchers: [String: NWListener] = [:]
   private var listener: NWListener?
   private var wire: NWConnection?
@@ -41,24 +45,43 @@ final class VisitExchange: ObservableObject {
   private var ownerPin: String?
   private var sendAnswer: ((String, @escaping Reply) throws -> Void)?
   private var polling = false
-  private let read: () throws -> [VisitContact]
-  private let write: ([VisitContact]) throws -> Void
+  private var read: () throws -> [VisitContact]
+  private var write: ([VisitContact]) throws -> Void
   private let route: (Bool, VisitAddress?) throws -> VisitAddress
 
   init(
-    read: @escaping () throws -> [VisitContact] = VisitContacts.read,
-    write: @escaping ([VisitContact]) throws -> Void = VisitContacts.write,
+    read: (() throws -> [VisitContact])? = nil,
+    write: (([VisitContact]) throws -> Void)? = nil,
+    permitted: Bool = true,
     meetingPost: VisitMeeting.Post? = nil,
     route: @escaping (Bool, VisitAddress?) throws -> VisitAddress = VisitAddress.local
   ) {
-    self.read = read
-    self.write = write
+    self.permitted = permitted
+    let contacts = VisitContacts()
+    self.read = read ?? contacts.read
+    self.write = write ?? contacts.write
     self.route = route
     self.meetingPost = meetingPost
   }
 
+  // Stop listeners and invalidate any old WebView before switching stores.
+  func bind(scope: String?, permitted: Bool) {
+    guard scope != self.scope || permitted != self.permitted else { return }
+    self.permitted = false
+    close()
+    self.scope = scope
+    let contacts = VisitContacts(scope: scope)
+    read = contacts.read
+    write = contacts.write
+    archive = scope.map {
+      VisitArchive(folder: URL.applicationSupportDirectory.appending(path: "paired-" + $0, directoryHint: .isDirectory))
+    } ?? .shared
+    self.permitted = permitted
+    monitor()
+  }
+
   func foreground(_ enabled: Bool) {
-    active = enabled
+    front = enabled
     if enabled { monitor() } else { close() }
   }
   func selectProfile() {
@@ -576,6 +599,8 @@ final class VisitExchange: ObservableObject {
 // Keep those copies out of iCloud, pairing state and all network handlers.
 actor VisitArchive {
   static let shared = VisitArchive(folder: URL.applicationSupportDirectory)
+  // Distinct actors may briefly point to the same scope while resuming.
+  private static let access = NSLock()
   private let directory: URL
   init(folder: URL) {
     directory = folder.appending(path: "saved-visits", directoryHint: .isDirectory)
@@ -586,13 +611,26 @@ actor VisitArchive {
     catch { return (409, Data("{}".utf8)) }
   }
 
-  private func validSnapshot(_ value: [String: Any]) -> Bool {
+  private typealias Row = VisitGarden.Row
+  // The reviewed payload still fits 64 KB. Its private envelope may contain
+  // 200 messages, their participants, placements and 200 sender Gates.
+  private let maxRecord = 384 * 1024
+  private func validSnapshot(_ value: Row) -> Bool {
     guard value.count == 1 else { return false }
     if let lines = value["messages"] as? [[String: Any]] {
       return (1...200).contains(lines.count) && lines.allSatisfy { line in
-        guard line.count == 2, let mine = line["mine"] as? NSNumber,
+        let count = 2 + (line["alias"] == nil ? 0 : 1) + (line["at"] == nil ? 0 : 1)
+        guard line.count == count, let mine = line["mine"] as? NSNumber,
           CFGetTypeID(mine) == CFBooleanGetTypeID(), let text = line["text"] as? String
         else { return false }
+        if let name = line["alias"] {
+          guard let alias = name as? String, !alias.hasSuffix(" "),
+            alias.wholeMatch(of: #/[a-zA-Z0-9][a-zA-Z0-9 _-]{0,23}/#) != nil else { return false }
+        }
+        if let at = line["at"] {
+          guard let time = at as? NSNumber, CFGetTypeID(time) != CFBooleanGetTypeID(),
+            let ms = Int64(exactly: time), (0...8640000000000000).contains(ms) else { return false }
+        }
         return (1...2000).contains(text.utf16.count)
       }
     }
@@ -608,7 +646,90 @@ actor VisitArchive {
     }
   }
 
+  private struct Speaker: Hashable {
+    let mine: Bool
+    let alias: String?
+  }
+
+  // Speakers are local to the reviewed visit. Never consult the active
+  // pairing, private contacts or other visits to identify them.
+  private func graph(_ visit: String, _ snapshot: Row) throws -> Row {
+    if let draft = snapshot["creation"] as? Row {
+      let parent = VisitGarden(visit: visit, kind: "visit-creation")
+      return ["creation": try parent.record(VisitGarden.uuid(), draft)]
+    }
+    guard let lines = snapshot["messages"] as? [Row] else { throw VisitFailure.denied }
+    let people = VisitGarden(visit: visit, kind: "visit-participant")
+    let messages = VisitGarden(visit: visit, kind: "visit-message")
+    var participants = [Row](), entries = [Row](), senders = [Row]()
+    var speakers = [Speaker: String]()
+    for line in lines {
+      guard let mine = line["mine"] as? Bool, let text = line["text"] as? String
+      else { throw VisitFailure.denied }
+      let key = Speaker(mine: mine, alias: line["alias"] as? String)
+      let speaker = speakers[key] ?? VisitGarden.uuid()
+      if speakers[key] == nil {
+        var value: Row = ["mine": mine]
+        value["alias"] = key.alias
+        participants.append(try people.record(speaker, value))
+        speakers[key] = speaker
+      }
+      let id = VisitGarden.uuid()
+      var value: Row = ["text": text]
+      value["at"] = line["at"]
+      entries.append(try messages.record(id, value))
+      senders.append(["id": VisitGarden.uuid(), "sourceId": id, "targetId": speaker,
+                      "type": "gate", "kind": "sender"])
+    }
+    return ["participants": participants, "messages": entries, "senders": senders]
+  }
+
+  private func project(_ visit: String, _ graph: Row, occupied: Set<String>) throws -> Row {
+    var ids = occupied
+    func child(_ record: Row, _ kind: String) throws -> (String, Row) {
+      guard let id = (record["crux"] as? Row)?["id"] as? String,
+        let edge = (record["dimension"] as? Row)?["id"] as? String,
+        ids.insert(id).inserted, ids.insert(edge).inserted else { throw VisitFailure.denied }
+      return (id, try VisitGarden(visit: visit, kind: kind).value(record, id))
+    }
+    if let draft = graph["creation"] as? Row, graph.count == 1 {
+      return ["creation": try child(draft, "visit-creation").1]
+    }
+    guard graph.count == 3, let people = graph["participants"] as? [Row],
+      let messages = graph["messages"] as? [Row], let senders = graph["senders"] as? [[String: String]],
+      (1...200).contains(messages.count), senders.count == messages.count,
+      (1...messages.count).contains(people.count) else { throw VisitFailure.denied }
+    var speakers = [String: Row](), sources = [String: String]()
+    for record in people {
+      let (id, speaker) = try child(record, "visit-participant")
+      guard speaker.count == (speaker["alias"] == nil ? 1 : 2), speaker["mine"] != nil
+      else { throw VisitFailure.denied }
+      speakers[id] = speaker
+    }
+    for edge in senders {
+      guard edge.count == 5, edge["type"] == "gate", edge["kind"] == "sender",
+        let id = edge["id"], VisitGarden.valid(id), ids.insert(id).inserted,
+        let source = edge["sourceId"], let target = edge["targetId"],
+        speakers[target] != nil, sources[source] == nil else { throw VisitFailure.denied }
+      sources[source] = target
+    }
+    guard Set(sources.values) == Set(speakers.keys) else { throw VisitFailure.denied }
+    var lines = [Row]()
+    for record in messages {
+      let (id, value) = try child(record, "visit-message")
+      guard let target = sources[id], var line = speakers[target],
+        value.count == (value["at"] == nil ? 1 : 2), let text = value["text"] as? String
+      else { throw VisitFailure.denied }
+      line["text"] = text
+      line["at"] = value["at"]
+      lines.append(line)
+    }
+    return ["messages": lines]
+  }
+
   private func apply(_ input: Data) throws -> (Int, Data) {
+    Self.access.lock()
+    defer { Self.access.unlock() }
     typealias Object = [String: Any]
     let empty = Data("{}".utf8)
     guard input.count <= 64000, let request = try JSONSerialization.jsonObject(with: input) as? Object,
@@ -620,18 +741,78 @@ actor VisitArchive {
     var attributes = URLResourceValues()
     attributes.isExcludedFromBackup = true
     try folder.setResourceValues(attributes)
-    func valid(_ id: String) -> Bool { UUID(uuidString: id)?.uuidString.lowercased() == id }
     func files() throws -> [URL] {
       try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter {
-        valid($0.lastPathComponent)
+        VisitGarden.valid($0.lastPathComponent)
       }
+    }
+    func write(_ row: Object, _ url: URL) throws {
+      let data = try JSONSerialization.data(withJSONObject: row, options: .withoutEscapingSlashes)
+      guard data.count <= maxRecord else { throw VisitFailure.denied }
+      #if os(iOS) && !targetEnvironment(simulator)
+        try data.write(to: url, options: [.atomic, .completeFileProtection])
+      #else
+        try data.write(to: url, options: .atomic)
+      #endif
+    }
+    let root = folder.appendingPathComponent(".garden.json")
+    var loaded: VisitGarden?
+    func garden(create: Bool) throws -> VisitGarden {
+      if let loaded { return loaded }
+      let result: VisitGarden
+      if fm.fileExists(atPath: root.path) {
+        let bytes = try Data(contentsOf: root)
+        guard bytes.count <= 1024, let row = try JSONSerialization.jsonObject(with: bytes) as? Object
+        else { throw VisitFailure.denied }
+        result = try VisitGarden.archive(row)
+      } else {
+        guard create else { throw VisitFailure.denied }
+        result = try VisitGarden.archive()
+        try write(result.root, root)
+      }
+      loaded = result
+      return result
     }
     func read(_ url: URL) throws -> Object {
       let data = try Data(contentsOf: url)
-      guard data.count <= 64000, let item = try JSONSerialization.jsonObject(with: data) as? Object,
-        item["id"] as? String == url.lastPathComponent
+      guard data.count <= maxRecord, var row = try JSONSerialization.jsonObject(with: data) as? Object
       else { throw VisitFailure.denied }
-      return item
+      let id = url.lastPathComponent
+      let legacy = row["id"] != nil
+      let edge = (row["dimension"] as? Row)?["id"] as? String
+      if legacy {
+        guard data.count <= 64000, row.removeValue(forKey: "id") as? String == id
+        else { throw VisitFailure.denied }
+      } else {
+        // Never adopt a foreign placement, including one with a missing root.
+        row = try garden(create: false).value(row, id)
+      }
+      guard row.count == 3, let name = row["name"] as? String, name.utf16.count <= 80,
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        let saved = row["saved"] as? NSNumber, CFGetTypeID(saved) != CFBooleanGetTypeID(),
+        let time = Int64(exactly: saved), time >= 0,
+        let stored = row["snapshot"] as? Object
+      else { throw VisitFailure.denied }
+      let migrate = stored.count == 1 &&
+        (stored["messages"] != nil || (stored["creation"] as? Row)?["kind"] != nil)
+      let snapshot: Row
+      if migrate {
+        guard data.count <= 65536 else { throw VisitFailure.denied }
+        snapshot = stored
+      } else {
+        guard let edge else { throw VisitFailure.denied }
+        snapshot = try project(id, stored, occupied: [id, garden(create: false).id, edge])
+      }
+      guard validSnapshot(snapshot) else { throw VisitFailure.denied }
+      row["snapshot"] = snapshot
+      row["id"] = id
+      let payload = try JSONSerialization.data(withJSONObject: row, options: .withoutEscapingSlashes)
+      guard payload.count <= 64000 else { throw VisitFailure.denied }
+      if migrate {
+        let value: Row = ["name": name, "saved": saved, "snapshot": try graph(id, snapshot)]
+        try write(garden(create: true).record(id, value, edge: edge ?? VisitGarden.uuid()), url)
+      }
+      return row
     }
     if op == "list" || op == "drafts" {
       let entries = try files().compactMap { url -> Object? in
@@ -642,7 +823,7 @@ actor VisitArchive {
       }
       return (200, try JSONSerialization.data(withJSONObject: ["items": entries]))
     }
-    guard let id = request["id"] as? String, valid(id) else { throw VisitFailure.denied }
+    guard let id = request["id"] as? String, VisitGarden.valid(id) else { throw VisitFailure.denied }
     let url = folder.appending(path: id)
     switch op {
     case "open": return (200, try JSONSerialization.data(withJSONObject: read(url)))
@@ -660,18 +841,15 @@ actor VisitArchive {
         return (200, empty)
       }
       guard try files().count < 50 else { return (507, empty) }
-      let item: Object = [
+      var item: Object = [
         "id": id, "name": name, "saved": Int(Date().timeIntervalSince1970 * 1000),
         "snapshot": snapshot
       ]
       let data = try JSONSerialization.data(withJSONObject: item, options: .withoutEscapingSlashes)
       guard data.count <= 64000 else { throw VisitFailure.denied }
-      #if os(iOS) && !targetEnvironment(simulator)
-        try data.write(to: url, options: [.atomic, .completeFileProtection])
-      #else
-        // Host-side fixtures lack the iOS Data Protection entitlement.
-        try data.write(to: url, options: .atomic)
-      #endif
+      item.removeValue(forKey: "id")
+      item["snapshot"] = try graph(id, snapshot)
+      try write(garden(create: true).record(id, item), url)
     default: throw VisitFailure.denied
     }
     return (200, empty)

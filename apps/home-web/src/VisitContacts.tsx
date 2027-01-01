@@ -1,3 +1,5 @@
+import { AdminPin, type HomeProfile } from './HomeProfile';
+import { localError, localHome } from './LocalHome';
 import { releaseTV, waitForTV, type WaitingTV } from './waitingTV';
 import { VisitLink } from './VisitLink';
 import { VisitScreen, openScreen, isOpen, type Display } from './CallScreen';
@@ -6,6 +8,8 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 export type Contact = {
   id: string;
   name: string;
+  approved?: boolean;
+  peerCard?: string;
   nativeDisplay?: boolean;
   meeting?: string;
   setup?: string;
@@ -1264,16 +1268,112 @@ export function VisitInbox({
   );
 }
 
+// The two profiles exchange only the same public cards used by Save contact.
+// Selecting a saved person later still requires a new, verified Visit.
+function AddPerson({token, done}: {token:string; done: (saved:boolean)=>void}) {
+  const [name, rename] = useState('');
+  const [card, show] = useState('');
+  const [other, enter] = useState('');
+  const validCard = /^[a-zA-Z0-9_-]{43}$/.test(other.trim()) && other.trim() !== card;
+  const [state, status] = useState<ContactState>();
+  const [saving, wait] = useState(false);
+  const session = useRef<ContactSession | null>(null);
+  useEffect(() => () => session.current?.close(), []);
+  function offer() {
+    if (!name.trim() || state === 'pending') return;
+    const active = new ContactSession(token, undefined, result => {
+      status(result);
+      if (result === 'saved') done(true);
+      if (result !== 'pending') { show(''); enter(''); wait(false); }
+    });
+    session.current = active;
+    void active.offer(name.trim(), packet => show(packet.slice(2)));
+  }
+  return <form onSubmit={e => {
+    e.preventDefault();
+    if (!card) return offer();
+    if (!saving && validCard) {
+      wait(true);
+      session.current?.receive(other.trim());
+    }
+  }}>
+    <p>Exchange cards privately with someone you trust. Both people must save within five minutes.</p>
+    {card ? <>
+      <p>For <bdi>{name}</bdi></p>
+      <label>Your card<input readOnly value={card} onFocus={e=>e.currentTarget.select()}/></label>
+      <label>Their card<input autoComplete="off" spellCheck={false} autoCapitalize="off" required
+        value={other} onChange={e=>enter(e.currentTarget.value)}/></label>
+      {other.trim() && !validCard && <small role="status">Paste the other person’s complete card.</small>}
+      <button disabled={saving || !validCard}>Save person</button>
+    </> : <>
+      <label>Person’s name<input autoComplete="off" required maxLength={64} value={name}
+        onChange={e=>rename(e.currentTarget.value)}/></label>
+      <button disabled={!name.trim() || state==='pending'}>Create card</button>
+    </>}
+    {state==='duplicate' && <p role="alert">Choose another name.</p>}
+    {(state==='expired'||state==='failed') && <p role="alert">Exchange new cards to try again.</p>}
+    <button type="button" disabled={saving} onClick={()=>done(false)}>Cancel</button>
+  </form>;
+}
+
+function ApprovePerson({token, profile, person, done}: {
+  token:string; profile:HomeProfile; person:Contact; done:(changed:boolean)=>void;
+}) {
+  const [error, report] = useState('');
+  const [busy, wait] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  async function approve(form:HTMLFormElement) {
+    if (active.current || (!person.approved && !person.peerCard)) return;
+    const controller = (active.current = new AbortController());
+    wait(true);
+    report('');
+    const fields = new FormData(form);
+    (form.elements.namedItem('pin') as HTMLInputElement).value = '';
+    try {
+      const result = await localHome<{ok:true}>(token, 'people', {
+        op:'approveContact', authorizer:fields.get('admin'), pin:fields.get('pin'),
+        contact:person.id, approved:!person.approved,
+      }, controller.signal);
+      if (!result.ok) throw new Error('Check the saved person.');
+      if (!controller.signal.aborted) done(true);
+    } catch (reason) {
+      if (!controller.signal.aborted) report(localError(reason));
+    } finally {
+      active.current = null;
+      if (!controller.signal.aborted) wait(false);
+    }
+  }
+  return <form onSubmit={e=>{e.preventDefault();void approve(e.currentTarget);}}>
+    <p>Ask an admin on this Home to {person.approved ? 'stop' : 'allow'} visits between <bdi>{profile.name}</bdi> and <bdi>{person.name}</bdi>.</p>
+    {!person.approved && <>
+      <p>Check this card with the person you trust before allowing visits. Names can be chosen by anyone.</p>
+      <label>Their saved card<textarea readOnly rows={3} value={person.peerCard ?? ''} /></label>
+    </>}
+    <label>Admin<select name="admin" required>
+      {profile.admins?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </select></label>
+    <AdminPin/>
+    {error && <p role="alert">{error}</p>}
+    <button disabled={busy || (!person.approved && !person.peerCard)}>{person.approved ? 'Stop visits' : 'Allow visits'}</button>
+    <button type="button" disabled={busy} onClick={()=>done(false)}>Cancel</button>
+  </form>;
+}
+
 export function VisitContacts({
-  inbox,
+  inbox, profile,
   token,
   select,
 }: {
   token: string;
   select: (c?: Contact) => void;
   inbox?: (people: Contact[]) => void;
+  profile?: HomeProfile;
 }) {
   const [items, setItems] = useState<Contact[]>();
+  const [adding, add] = useState(false);
+  const [review, selectReview] = useState<Contact>();
+  const restricted = profile?.external === false;
   const available = items?.filter((person) => person.meeting);
   const [busy, wait] = useState(false);
   const [error, report] = useState(false);
@@ -1301,27 +1401,39 @@ export function VisitContacts({
   }
   return (
     <>
-      {!items ? (
+      {adding ? <AddPerson token={token} done={saved => {
+        add(false);
+        if (saved) void load();
+      }}/> : review && profile ? <ApprovePerson token={token} profile={profile} person={review} done={changed => {
+        selectReview(undefined);
+        if (changed) { setItems(undefined); void load(); }
+      }}/> : !items ? (
         <button disabled={busy} onClick={() => void load()}>
           Saved contacts
         </button>
       ) : (
         <>
+          {profile && <button disabled={busy} onClick={()=>add(true)}>Add person</button>}
           <p>
-            {items.length
+            {profile ? restricted ? 'An admin must approve each person.' : 'Choose a person or exchange cards.'
+              : items.length
               ? 'Choose the person you want to visit. Ask them to choose you too.'
               : 'To add a contact, connect first and choose Save contact on both Homes.'}
           </p>
-          {inbox && available && available.length >= 2 && (
+          {!restricted && inbox && available && available.length >= 2 && (
             <button disabled={busy} onClick={() => inbox(available)}>
               Listen for several people
             </button>
           )}
           {items.map((item) => (
             <div key={item.id}>
-              <button disabled={busy} onClick={() => select(item)}>
-                {item.name}
+              <button disabled={busy || (restricted && !item.approved)} onClick={() => select(item)}>
+                <bdi>{item.name}</bdi>
               </button>{' '}
+              {restricted && <button disabled={busy} onClick={()=>selectReview(item)}
+                aria-label={(item.approved ? 'Revoke ' : 'Approve ') + item.name}>
+                {item.approved ? 'Revoke' : 'Approve'}
+              </button>}
               <button
                 aria-label={'Forget ' + item.name}
                 disabled={busy}

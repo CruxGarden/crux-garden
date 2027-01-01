@@ -23,7 +23,7 @@ const modules = join(import.meta.dirname, 'node_modules');
 const api = join(modules, '@cruxgarden/local-api');
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const provenance = readJson(join(api, 'provenance.json'));
-if (provenance.sourceRevision !== '849c39af01b04428a0acd228a2161b18a749ded5')
+if (provenance.sourceRevision !== 'e87d11bc89b38d5231ece236154d48337e9c7dce')
   throw Error('Unexpected local API revision');
 mkdirSync(web, { recursive: true });
 await writeReaderSamples(kit);

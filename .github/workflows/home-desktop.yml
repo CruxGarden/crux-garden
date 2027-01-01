@@ -188,6 +188,10 @@ jobs:
               CG_TV_RELAY_BIN="$RUNNER_TEMP/tv-relay" node --test tools/home-runtime/peer-tv-call.test.cjs
               CG_TV_RELAY_BIN="$RUNNER_TEMP/tv-relay" node --test tools/home-runtime/peer-tv-group.test.cjs
               # Keep the panel palette and the separate TV call bundle from this kit.
+              # The network-free Fedora fixture needs the same portable API
+              # validators as Home. Bundle only the TV contact owner and its imports.
+              node_modules/.bin/esbuild apps/home-desktop/garden-view/tv-gardens.cjs \
+                --bundle --platform=node --target=node22 --outfile="$RUNNER_TEMP/visit-tv/tv-gardens.cjs"
               mkdir "$RUNNER_TEMP/visit-tv/tv"
               cp "$RUNNER_TEMP/kit/src/tv/Palettes.js" "$RUNNER_TEMP/visit-tv/tv/"
               cp -R "$RUNNER_TEMP/tv-call" "$RUNNER_TEMP/visit-tv/"
@@ -234,8 +238,8 @@ jobs:
           git archive HEAD os/poc/visit apps/home-desktop/ControlFrost.qml \
             apps/home-desktop/navigation/{LinuxGamepad.h,RouteMotion.qml,RouteTransition.qml} \
             apps/home-desktop/garden-view/{QuickStart.qml,VisitLink.qml,RouteBar.qml,LocationUrl.qml,VisitLinkSession.h,VisitCamera.h,VisitMicrophone.h,VisitPlayback.h,VisitEcho.h,TvCall.h,TvSession.h} \
-            apps/home-desktop/garden-view/{tv-gardens,object-store,atlas-text,atlas-image,home-backup-profile}.cjs \
             tools/home-runtime/{tv-connect-server,visit-meeting}.cjs | tar xf - -C "$context"
+          cp "$RUNNER_TEMP/visit-tv/tv-gardens.cjs" "$context/apps/home-desktop/garden-view/"
           cp -R "$RUNNER_TEMP/visit-tv/tv" "$context/"
           docker build -f "$context/os/poc/visit/Containerfile.test" -t visit-fixture "$context"
           docker run --rm --network none --cap-drop ALL --entrypoint node \

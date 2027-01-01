@@ -27,6 +27,8 @@ function protection({
   directory,
   runtime,
   ai,
+  member = false,
+  linked,
   now = Date.now,
   monotonic = () => performance.now(),
   setTimer = setTimeout,
@@ -45,7 +47,9 @@ function protection({
   }
   function status() {
     return {
-      email: account.email(),
+      ...(member
+        ? { planAccess: !!ai && !!linked?.(), usingPlan: !!account.identity() }
+        : { email: account.email() }),
       drive: !!drive,
       restoreFolder:
         restoreDrive && require('node:path').basename(restoreDrive.target),
@@ -271,6 +275,16 @@ function protection({
     async command(input) {
       const { op, destination } = input;
       if (op === 'status') return status();
+      if (member) {
+        // The code holder may enable Included AI for the current session.
+        // No customer data, cloud archives or payment controls follow it.
+        const signIn =
+          ['code', 'login', 'logout'].includes(op) && ai && linked?.();
+        const local =
+          ['list', 'backup', 'restore', 'syncNow'].includes(op) &&
+          destination === 'drive';
+        rejectUnless(signIn || local || op === 'stopDaily' || op === 'cancel');
+      }
       rejectUnless(
         !closed && input.revision === revision,
         'Account or folder changed. Reopen Account.',
@@ -291,6 +305,7 @@ function protection({
         }
       } else if (
         [
+          'invoices',
           'plans',
           'syncPlan',
           'checkout',

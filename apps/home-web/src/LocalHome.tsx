@@ -1,3 +1,4 @@
+import { headerLocation } from './homeLocations';
 import {ToolIcon} from './ToolIcon';
 // Use the owner session only. People and Shared have independent phone grants.
 export async function localHome<T>(
@@ -5,6 +6,7 @@ export async function localHome<T>(
   area: 'people' | 'shared',
   body: object,
   signal: AbortSignal,
+  locate?: (id?:string | null) => void,
 ) {
   const response = await fetch('/api/' + area, {
     method: 'POST',
@@ -26,6 +28,7 @@ export async function localHome<T>(
   const reply: T & { error?: string } = await response.json();
   if (reply.error) throw new Error(reply.error);
   if (!response.ok) throw new Error('Check your connection to Home.');
+  if (!signal.aborted) locate?.(headerLocation(response));
   return reply;
 }
 

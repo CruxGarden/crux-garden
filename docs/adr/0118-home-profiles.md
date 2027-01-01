@@ -4,7 +4,7 @@ Accepted for the Home feature branch. Extends [local storage](0105-home-storage.
 
 ## Identity and ownership
 
-One person unlocks Home at a time. Remember the last selection and ask for a PIN on every launch. Claim the existing Library when creating the first profile. Adding another requires the last profile's PIN. A paired phone acts for its owner, within the device grants. It cannot pick a different profile.
+One person unlocks Home at a time. Remember the last selection and ask for a PIN on every launch. Claim the existing Library when creating the first profile. [Admin approval](0119-profile-connections.md) is required to add another profile. A paired phone acts for its owner, within the device grants. It cannot pick a different profile.
 
 The picker runs before any personal service. It passes PINs over a private process pipe. The local profile index keeps salted PIN verifiers, failure counters, the last selected person, a short-lived session digest and each Library's expected identity. A new login replaces the previous ticket. On switch, stop the old service and discard its entire UI before showing the picker. The PIN controls application access. The operating system account still owns the files. Disk encryption and protection from an administrator are separate concerns.
 
@@ -12,7 +12,7 @@ The first person keeps Home-v1. Other people get independent Home API directorie
 
 ## Sharing
 
-Shared has a separate local graph. A transfer to or from it makes a reviewed copy. Revoking permission does not recall an already accepted copy. Home and Shared belong to everyone with a local profile, including future profiles. A direct or group thread belongs only to its resolved membership. Build membership from the unlocked sender and locally issued person IDs. A name is display text. Keep per-person read positions and deduplicate retries by sender and request ID.
+Shared has a separate local graph. A transfer to or from it makes a reviewed copy. Revoking permission does not recall an already accepted copy. Home and Shared include local Admins and Members, including future profiles. Children need the corresponding grants. A direct or group thread belongs only to its resolved membership. Build membership from the unlocked sender and locally issued person IDs. A name is display text. Keep per-person read positions and deduplicate retries by sender and request ID.
 
 Phone access to conversations and Shared requires separate grants. Editing Shared also requires edit access. Recheck permissions when the request completes. A remote peer has no access through those grants. Continue to use an invitation to a particular Visit, then review individual file transfers there.
 

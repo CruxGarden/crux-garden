@@ -93,19 +93,13 @@ function openPeople(location, now = Date.now) {
  CREATE TABLE seen(reader TEXT NOT NULL REFERENCES person,thread TEXT NOT NULL,seq INTEGER NOT NULL,PRIMARY KEY(reader,thread));
  PRAGMA user_version=1; COMMIT;`);
   if (
-    db.prepare("PRAGMA user_version").get().user_version !== 1 ||
+    ![1, 2, 3, 4].includes(db.prepare("PRAGMA user_version").get().user_version) ||
     db.prepare("SELECT id FROM person WHERE original=1").get()?.id !==
       (saved ? fs.readFileSync(binding, "utf8") : undefined)
   ) {
     db.close();
     throw Error("Restore the profile index.");
   }
-  db.exec(`CREATE TABLE IF NOT EXISTS attachment(
-    message TEXT PRIMARY KEY REFERENCES message(id),owner TEXT NOT NULL REFERENCES person,
-    upload TEXT NOT NULL,mime TEXT NOT NULL,label TEXT NOT NULL,bytes INTEGER NOT NULL,UNIQUE(owner,upload));
-    CREATE TABLE IF NOT EXISTS attachment_part(
-      message TEXT NOT NULL REFERENCES attachment(message),offset INTEGER NOT NULL,
-      part BLOB NOT NULL,PRIMARY KEY(message,offset)) WITHOUT ROWID`);
   function transaction(action) {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -117,14 +111,50 @@ function openPeople(location, now = Date.now) {
       throw error;
     }
   }
+  let policy, content, graph;
+  try {
+    transaction(() => {
+      graph = require("./content-graph.cjs").installationGraph(db);
+      content = require("./installation-content.cjs").installationContent(
+        db,
+        graph,
+        digest,
+      );
+      policy = require("./profile-policy.cjs").profilePolicy(
+        db,
+        checkPin,
+        content,
+      );
+      if (db.prepare("PRAGMA user_version").get().user_version === 2) {
+        db.exec(`CREATE TABLE IF NOT EXISTS attachment(
+    message TEXT PRIMARY KEY REFERENCES message(id),owner TEXT NOT NULL REFERENCES person,
+    upload TEXT NOT NULL,mime TEXT NOT NULL,label TEXT NOT NULL,bytes INTEGER NOT NULL,UNIQUE(owner,upload));
+    CREATE TABLE IF NOT EXISTS attachment_part(
+      message TEXT NOT NULL REFERENCES attachment(message),offset INTEGER NOT NULL,
+      part BLOB NOT NULL,PRIMARY KEY(message,offset)) WITHOUT ROWID`);
+        content.migrate();
+      }
+      if (db.prepare("PRAGMA user_version").get().user_version === 3)
+        content.migrateCreators();
+      for (const { id } of db.prepare("SELECT id FROM person").iterate())
+        content.person(id);
+    });
+  } catch (error) {
+    db.close();
+    throw error;
+  }
   const people = () =>
     db
-      .prepare("SELECT id,name FROM person ORDER BY rowid")
+      .prepare("SELECT id FROM person ORDER BY rowid")
       .all()
-      .map((p) => ({ ...p }));
+      .map(({ id }) => ({ id, name: content.person(id).name }));
   const current = () =>
     db.prepare("SELECT id,session FROM active WHERE singleton=1").get();
-  const list = () => ({ people: people(), last: current()?.id || "" });
+  const list = () => ({
+    people: people(),
+    admins: policy.admins(),
+    last: current()?.id || "",
+  });
   function directory(p) {
     if (!uuid.test(p.id)) throw Error("Invalid profile.");
     return p.original ? join(location, "Home-v1") : join(root, p.id, "Home-v1");
@@ -147,46 +177,62 @@ function openPeople(location, now = Date.now) {
       return;
     }
     db.prepare("UPDATE person SET attempts=0,until=0 WHERE id=?").run(id);
+    return { ...p, name: content.person(id).name };
+  }
+  function create(input) {
+    const all = people();
+    const name =
+      typeof input.name === "string" ? input.name.trim().normalize("NFC") : "";
+    if (
+      !name ||
+      name.length > 40 ||
+      /[\p{Cc}\p{Cf}]/u.test(name) ||
+      !validPin(input.pin)
+    )
+      return { error: "Choose a name and a 6–12 digit PIN." };
+    if (all.length && !policy.admin(input.authorizer, input.pinForCurrent))
+      return failure;
+    const settings = policy.settings(
+      input,
+      all.length ? (input.role ?? "member") : "admin",
+    );
+    if (!settings) return { error: "Choose a role." };
+    const label = digest(name.normalize("NFKC").toLowerCase());
+    if (db.prepare("SELECT id FROM person WHERE label=?").get(label))
+      return { error: "Choose another name." };
+    const p = { id: randomUUID(), name, original: all.length ? 0 : 1 };
+    if (!p.original) privateDirectory(join(root, p.id));
+    const salt = randomBytes(16);
+    db.prepare(
+      "INSERT INTO person(id,label,salt,proof,original) VALUES(?,?,?,?,?)",
+    ).run(p.id, label, salt, derive(input.pin, salt), p.original);
+    content.saveProfile(p.id, { name, homeName: "Home", mood: {}, desktopGuide: "welcome" });
+    policy.create(p.id, settings);
+    if (p.original)
+      fs.writeFileSync(binding, p.id, {
+        flag: "wx",
+        mode: 0o600,
+        flush: true,
+      });
     return p;
   }
   function control(input) {
     if (input?.op === "list") return list();
     return transaction(() => {
-      let p;
-      if (input?.op === "create") {
-        const all = people();
-        const name =
-          typeof input.name === "string"
-            ? input.name.trim().normalize("NFC")
-            : "";
+      if (["preferences", "manage", "profile"].includes(input?.op)) {
+        const owner = current();
         if (
-          !name ||
-          name.length > 40 ||
-          /[\p{Cc}\p{Cf}]/u.test(name) ||
-          !validPin(input.pin)
-        )
-          return { error: "Choose a name and a 6–12 digit PIN." };
-        if (
-          all.length &&
-          (current()?.id !== input.authorizer ||
-            !checkPin(input.authorizer, input.pinForCurrent))
+          typeof input.ticket !== "string" ||
+          !owner ||
+          owner.session !== digest(input.ticket)
         )
           return failure;
-        const label = name.normalize("NFKC").toLowerCase();
-        if (db.prepare("SELECT id FROM person WHERE label=?").get(label))
-          return { error: "Choose another name." };
-        p = { id: randomUUID(), name, original: all.length ? 0 : 1 };
-        if (!p.original) privateDirectory(join(root, p.id));
-        const salt = randomBytes(16);
-        db.prepare(
-          "INSERT INTO person(id,name,label,salt,proof,original) VALUES(?,?,?,?,?,?)",
-        ).run(p.id, name, label, salt, derive(input.pin, salt), p.original);
-        if (p.original)
-          fs.writeFileSync(binding, p.id, {
-            flag: "wx",
-            mode: 0o600,
-            flush: true,
-          });
+        return policy.command(owner.id, input);
+      }
+      let p;
+      if (input?.op === "create") {
+        p = create(input);
+        if (p.error) return p;
       } else if (input?.op === "unlock") p = checkPin(input.id, input.pin);
       if (!p) return failure;
       const ticket = randomBytes(32).toString("hex");
@@ -194,7 +240,13 @@ function openPeople(location, now = Date.now) {
         p.id,
         digest(ticket),
       );
-      return { id: p.id, name: p.name, ticket, directory: directory(p) };
+      return {
+        id: p.id,
+        name: p.name,
+        ticket,
+        profile: policy.profile(p.id),
+        directory: directory(p),
+      };
     });
   }
   function session(dir, ticket) {
@@ -203,26 +255,32 @@ function openPeople(location, now = Date.now) {
     const key = digest(ticket);
     const p = db
       .prepare(
-        "SELECT p.id,p.name,p.original,p.identity FROM person p JOIN active a ON a.id=p.id WHERE a.session=?",
+        "SELECT p.id,p.original,p.identity FROM person p JOIN active a ON a.id=p.id WHERE a.session=?",
       )
       .get(key);
     if (!p || directory(p) !== dir) throw Error("Locked");
     if (!p.original) privateDirectory(join(root, p.id));
-    const me = { id: p.id, name: p.name };
+    const me = { id: p.id, name: content.person(p.id).name };
     const active = () => current()?.session === key;
-    function confirm(identity) {
-      if (
-        !active() ||
-        typeof identity !== "string" ||
-        !/^[a-f0-9]{64}$/.test(identity)
-      )
-        throw Error("Invalid profile.");
-      const row = db
-        .prepare(
-          "UPDATE person SET identity=? WHERE id=? AND (identity IS NULL OR identity=?)",
+    // Roles are changed by another signed-in admin. That switch invalidates this ticket.
+    const rights = policy.profile(p.id);
+    const profile = () => (active() ? policy.profile(p.id) : undefined);
+    function confirm(identity, homeId) {
+      return transaction(() => {
+        if (
+          !active() ||
+          typeof identity !== "string" ||
+          !/^[a-f0-9]{64}$/.test(identity)
         )
-        .run(identity, p.id, identity);
-      if (row.changes !== 1) throw Error("Different library.");
+          throw Error("Invalid profile.");
+        const row = db
+          .prepare(
+            "UPDATE person SET identity=? WHERE id=? AND (identity IS NULL OR identity=?)",
+          )
+          .run(identity, p.id, identity);
+        if (row.changes !== 1) throw Error("Different library.");
+        if (homeId !== undefined) content.bindHome(p.id, homeId);
+      });
     }
     // A location is a private index into a conversation. A recipient only
     // receives its opaque room ID. Neither the title nor the Atlas ID travels.
@@ -230,6 +288,8 @@ function openPeople(location, now = Date.now) {
       db,
       p.id,
       uuid,
+      rights.homeChat,
+      content,
     );
     const desktop = { id: "desktop", valid: active };
     const pageSize = 100;
@@ -240,12 +300,12 @@ function openPeople(location, now = Date.now) {
     // Limit after membership and scope checks. Use the same page for local
     // title resolution so an older room never loses its location.
     const recent = `WITH recent AS (
-    SELECT m.thread,max(m.seq) AS lastSeq,
+    SELECT m.thread,min(m.seq) AS firstSeq,max(m.seq) AS lastSeq,
      sum(CASE WHEN m.seq>coalesce(s.seq,0) AND m.sender<>? THEN 1 ELSE 0 END) AS unread
     FROM message m LEFT JOIN seen s ON m.thread=s.thread AND s.reader=?
     LEFT JOIN room r ON m.thread='@'||r.id
     WHERE (? IS NULL OR (r.author=? AND r.scope=?)) AND
-     (coalesce(r.audience,m.thread)='home' OR instr('/'||coalesce(r.audience,m.thread)||'/','/'||?||'/')>0)
+     ((?=1 AND coalesce(r.audience,m.thread)='home') OR instr('/'||coalesce(r.audience,m.thread)||'/','/'||?||'/')>0)
     GROUP BY m.thread
     ORDER BY lastSeq DESC LIMIT ? OFFSET ?)`;
     const params = (scope, page, count) => [
@@ -254,6 +314,7 @@ function openPeople(location, now = Date.now) {
       scope ?? null,
       p.id,
       scope ?? null,
+      Number(rights.homeChat),
       p.id,
       count,
       pageSize * page,
@@ -262,34 +323,41 @@ function openPeople(location, now = Date.now) {
       const rows = db
         .prepare(
           `${recent}
-    SELECT coalesce(r.audience,recent.thread) thread,r.id room,r.author,r.scope,unread,coalesce(nullif(m.text,''),a.label) text,at,
-      (SELECT substr(coalesce(nullif(first.text,''),f.label),1,72) FROM message first
-        LEFT JOIN attachment f ON f.message=first.id WHERE first.thread=recent.thread ORDER BY first.seq LIMIT 1) subject
-    FROM recent JOIN message m ON lastSeq=m.seq LEFT JOIN attachment a ON a.message=m.id LEFT JOIN room r ON recent.thread='@'||r.id
+    SELECT recent.thread address,coalesce(r.audience,recent.thread) thread,
+      r.id room,r.author,r.scope,unread,first.id first,m.id last
+    FROM recent JOIN message m ON lastSeq=m.seq JOIN message first ON firstSeq=first.seq
+    LEFT JOIN room r ON recent.thread='@'||r.id
     ORDER BY lastSeq DESC`,
         )
         .all(...params(scope, page, pageSize + 1));
       const items = rows
         .slice(0, pageSize)
-        .map(({ thread, room, author, scope: location, ...item }) => {
-          if (room) {
-            item.room = room;
-            if (p.id === author && titles?.has(location))
-              item.scopeTitle = titles.get(location);
-          }
-          const others = thread.split("/").filter((id) => id !== p.id);
-          const name =
-            thread === "home"
-              ? "Home"
-              : others
-                  .map((id) => local.find((o) => o.id === id)?.name)
-                  .join(", ");
-          return {
-            ...item,
-            name,
-            to: others.length === 1 ? others[0] : others,
-          };
-        });
+        .map(
+          ({ address, thread, room, author, scope, unread, first, last }) => {
+            const id = content.roomId(address, thread);
+            const item = { unread, ...content.preview(id, first, last) };
+            if (room) {
+              item.room = room;
+              if (p.id === author && scope && titles) {
+                const location = content.location(p.id, scope);
+                if (titles.has(location))
+                  item.scopeTitle = titles.get(location);
+              }
+            }
+            const others = thread.split("/").filter((id) => id !== p.id);
+            const name =
+              thread === "home"
+                ? "Home"
+                : others
+                    .map((id) => local.find((o) => o.id === id)?.name)
+                    .join(", ");
+            return {
+              ...item,
+              name,
+              to: others.length === 1 ? others[0] : others,
+            };
+          },
+        );
       return { threads: items, ...(rows.length > pageSize && { more: true }) };
     }
     function locations(page = 0) {
@@ -301,7 +369,7 @@ function openPeople(location, now = Date.now) {
         WHERE author=? AND scope<>'' GROUP BY scope ORDER BY max(lastSeq) DESC`,
         )
         .all(...params(undefined, page, pageSize), p.id)
-        .map((row) => row.scope);
+        .map((row) => content.location(p.id, row.scope));
     }
     function chat(input, titles, reply, source = desktop) {
       if (!active() || !source.valid()) return failure;
@@ -319,7 +387,13 @@ function openPeople(location, now = Date.now) {
         (start !== true || input.op !== "send" || room !== undefined)
       )
         return invalid;
-      if (scope !== undefined && (room !== undefined || !titles?.has(scope)))
+      if (
+        scope !== undefined &&
+        (typeof scope !== "string" ||
+          !scope ||
+          room !== undefined ||
+          !titles?.has(scope))
+      )
         return invalid;
       if (
         room !== undefined &&
@@ -328,7 +402,16 @@ function openPeople(location, now = Date.now) {
         return invalid;
       if (input?.op === "list") {
         const local = people();
-        return { me, people: local, ...threads(local, scope, titles, page) };
+        const key =
+          scope === undefined ? undefined : content.scopeId(p.id, scope);
+        return {
+          me,
+          profile: profile(),
+          people: local,
+          ...(scope !== undefined && !key
+            ? { threads: [] }
+            : threads(local, key, titles, page)),
+        };
       }
       if (!["read", "send"].includes(input?.op)) return invalid;
       const { to, text, requestId, attachment } = input;
@@ -340,6 +423,7 @@ function openPeople(location, now = Date.now) {
           !uuid.test(attachment))
       )
         return invalid;
+      if (to === "home" && !rights.homeChat) return invalid;
       const recipients = Array.isArray(to) ? to : [to];
       if (!recipients.length || new Set(recipients).size !== recipients.length)
         return invalid;
@@ -381,6 +465,8 @@ function openPeople(location, now = Date.now) {
         // location match. Replaying its first send must recover the same ID.
         const creation = start ? requestId : "";
         let roomId = room;
+        let location = "";
+        let createRoom = false;
         if (roomId) {
           if (
             !db
@@ -389,38 +475,38 @@ function openPeople(location, now = Date.now) {
           )
             return invalid;
         } else if (scope !== undefined || start) {
-          roomId = db
-            .prepare(
-              "SELECT id FROM room WHERE author=? AND scope=? AND audience=? AND creation=?",
-            )
-            .get(p.id, scope || "", audience, creation)?.id;
+          if (scope !== undefined) location = content.scopeId(p.id, scope);
+          roomId =
+            location === undefined
+              ? undefined
+              : db
+                  .prepare(
+                    "SELECT id FROM room WHERE author=? AND scope=? AND audience=? AND creation=?",
+                  )
+                  .get(p.id, location, audience, creation)?.id;
           if (!roomId && input.op === "read") return { to, messages: [] };
-          roomId ??= randomUUID();
+          if (!roomId) {
+            roomId = randomUUID();
+            createRoom = true;
+          }
         }
         const thread = roomId ? "@" + roomId : audience;
         if (input.op === "send") {
           const duplicate = db
             .prepare(
-              "SELECT thread,text,a.upload FROM message m LEFT JOIN attachment a ON a.message=m.id WHERE sender=? AND request=?",
+              "SELECT thread,m.id,a.upload FROM message m LEFT JOIN attachment a ON a.message=m.id WHERE sender=? AND request=?",
             )
             .get(p.id, requestId);
           if (
             duplicate &&
             (duplicate.thread !== thread ||
-              duplicate.text !== text ||
+              content.message(content.roomId(thread, audience), duplicate.id)
+                .text !== text ||
               (duplicate.upload ?? undefined) !== attachment)
           )
             return invalid;
           if (attachment && !duplicate && !media.ready(attachment, source))
             return invalid;
-          if (scope !== undefined || start)
-            db.prepare("INSERT OR IGNORE INTO room VALUES(?,?,?,?,?)").run(
-              roomId,
-              p.id,
-              scope || "",
-              audience,
-              creation,
-            );
           if (
             !reply &&
             db
@@ -429,32 +515,62 @@ function openPeople(location, now = Date.now) {
           )
             return invalid;
           if (!duplicate) {
-            const id = randomUUID();
-            db.prepare(
-              "INSERT INTO message(thread,id,sender,request,text,at) VALUES(?,?,?,?,?,?)",
-            ).run(thread, id, p.id, requestId, text, now());
-            if (attachment) media.save(attachment, id);
-            if (reply)
-              db.prepare("INSERT INTO response VALUES(?,?,?)").run(
-                id,
-                reply.id,
-                reply.name,
+            if (createRoom) {
+              location ??= content.scopeId(p.id, scope, true);
+              db.prepare("INSERT INTO room VALUES(?,?,?,?,?)").run(
+                roomId,
+                p.id,
+                location,
+                audience,
+                creation,
               );
+              content.createRoom(roomId, p.id, audience, location);
+            }
+            const id = randomUUID();
+            const record = db
+              .prepare(
+                "INSERT INTO message(thread,id,sender,request) VALUES(?,?,?,?)",
+              )
+              .run(thread, id, p.id, requestId);
+            content.writeMessage(content.roomId(thread, audience, true), {
+              id,
+              sender: p.id,
+              text,
+              at: now(),
+              seq: record.lastInsertRowid,
+              agent: reply?.id,
+              selected: reply?.selected,
+              name: reply?.name,
+              ...(attachment && media.save(attachment, id)),
+            });
           }
         }
+        const conversation = content.roomId(thread, audience);
+        if (!conversation) return { to, messages: [] };
         const messages = db
           .prepare(
-            `SELECT m.id,coalesce(r.agent,m.sender) AS "from",coalesce(r.name,p.name) name,m.text,m.at,r.agent,a.mime,a.bytes
-     FROM message m JOIN person p ON p.id=m.sender LEFT JOIN response r ON r.message=m.id LEFT JOIN attachment a ON a.message=m.id
-     WHERE thread=? ORDER BY m.seq DESC LIMIT 200`,
+            "SELECT id,sender FROM message WHERE thread=? ORDER BY seq DESC LIMIT 200",
           )
           .all(thread)
           .reverse()
-          .map(({ agent, mime, bytes, ...m }) => ({
-            ...m,
-            ...(agent && { agent: true }),
-            ...(mime && { attachment: { mime, bytes } }),
-          }));
+          .map(({ id, sender }) => {
+            const m = content.message(conversation, id);
+            if (m.sender !== sender) throw Error("Invalid sender.");
+            return {
+              id,
+              from: m.agent?.id ?? sender,
+              name: m.agent?.name ?? local.find((o) => o.id === sender).name,
+              text: m.text,
+              at: m.at,
+              ...(m.agent && { agent: true }),
+              ...(m.attachment && {
+                attachment: {
+                  mime: m.attachment.mime,
+                  bytes: m.attachment.bytes,
+                },
+              }),
+            };
+          });
         db.prepare(
           "INSERT OR REPLACE INTO seen SELECT ?,?,max(seq) FROM message WHERE thread=? HAVING count(*)>0",
         ).run(p.id, thread, thread);
@@ -487,6 +603,7 @@ function openPeople(location, now = Date.now) {
     // The private owner UI sends one reviewed excerpt. No names, room,
     // agent answer or excerpt are retained here or delivered to the peer.
     async function askVisit(input, engine, valid) {
+      if (!rights.ai || !rights.external) return failure;
       const invalid = { error: "Review the messages and agent again." };
       const { agent, requestId, text, confirm } = input;
       if (
@@ -511,6 +628,7 @@ function openPeople(location, now = Date.now) {
         : invalid;
     }
     async function ask(input, engine, valid) {
+      if (!rights.ai) return failure;
       const invalid = { error: "Review the selected messages and agent." };
       if (
         !valid() ||
@@ -566,34 +684,49 @@ function openPeople(location, now = Date.now) {
       return chat(
         { op: "send", to, room, requestId, text: result.answer },
         undefined,
-        chosen,
+        { ...chosen, selected: selected.map((m) => m.id) },
       );
     }
     return {
       me,
       active,
+      profile,
+      settings: (input) =>
+        transaction(() => {
+          if (!active()) return failure;
+          if (input.op !== "addProfile") return policy.command(p.id, input);
+          if (rights.role !== "admin") return failure;
+          // Owner web creates another person without switching the running
+          // Library or issuing a second ticket to the browser.
+          const person = create({ ...input, authorizer: p.id });
+          return person.error
+            ? person
+            : { ok: true, id: person.id, name: person.name };
+        }),
+      visitContacts: require("./visit-contact-graph.cjs").visitContacts(
+        graph,
+        transaction,
+        active,
+        p.id,
+        db,
+      ),
+      approved: (contact) => active() && policy.approved(p.id, contact),
+      linked: () => active() && policy.linked(),
+      bindAccount: (account) =>
+        transaction(() => active() && policy.bind(p.id, account)),
       chat: (input, titles, source) => chat(input, titles, undefined, source),
       ask,
       askVisit,
       locations,
       topicsAt(scope) {
         if (!active()) throw Error("Locked");
-        return new Set(
-          db
-            .prepare(
-              "SELECT topic FROM agent_location WHERE author=? AND scope=?",
-            )
-            .all(p.id, scope)
-            .map((row) => row.topic),
-        );
+        return content.topicsAt(p.id, scope);
       },
       linkTopic(topic, scope) {
-        if (!active() || !topic) throw Error("Locked");
-        db.prepare("INSERT INTO agent_location VALUES(?,?,?)").run(
-          p.id,
-          topic,
-          scope,
-        );
+        transaction(() => {
+          if (!active() || !topic || !scope) throw Error("Locked");
+          content.linkTopic(p.id, topic, scope);
+        });
       },
       confirm,
       expected: p.identity ?? undefined,

@@ -1,10 +1,13 @@
 import { changeRoute } from './routeMotion';
+import { QuickStart, type GuideStep } from './QuickStart';
+import { useHomeLocations } from './homeLocations';
 import { GyroDrawer, type Mode } from './GyroDrawer';
 import { GyroButton, GyroControl, type Editor } from './GyroButton';
+import { ProfileButton, useProfile, presets } from './HomeProfile';
 import { Shared } from './Shared';
 import { ToolIcon } from './ToolIcon';
 import { NoteEditor, LinkName, type Link } from './NoteLinks';
-import { GardenVisit, Visit } from './GardenVisit';
+import { GardenVisit, Visit, type VisitLauncher } from './GardenVisit';
 import { PersonalVisit } from './AskAgents';
 import { OriginalPreview } from './OriginalPreview';
 import { useWeather } from './Weather';
@@ -308,7 +311,7 @@ function SaveNoteCopy({
 
 function App() {
   const [gyro, talk] = useState<Mode>();
-  const [scope, setScope] = useState<{ id: string; title: string }>();
+  const [scope, setScope] = useState<{ id: string; title: string; panel?: HTMLDialogElement }>();
   function globalChat(mode?: Mode) {
     setScope(undefined);
     talk(mode);
@@ -316,12 +319,12 @@ function App() {
   const [editor, setEditor] = useState<Editor>();
   const [shared, showShared] = useState(false);
   const [atlasItem, setAtlasItem] = useState<{id:string;title:string}>();
-  function scopedChat(id:string,title:string) {
-    if (scope?.id === id) return globalChat();
-    setScope({id,title});
+  function scopedChat(id:string,title:string,panel?:HTMLDialogElement) {
+    if (scope?.id === id && scope.panel === panel) return globalChat();
+    setScope({id,title,panel});
     talk('choose');
   }
-  const launchVisit = useRef<((action?: 'panel' | 'close') => void) | null>(null);
+  const launchVisit = useRef<VisitLauncher | null>(null);
   const [visitHost, setVisitHost] = useState<HTMLDivElement | null>(null);
   const [visiting, setVisiting] = useState(false);
   const launchHousehold = useRef<((area: 'agenda' | 'lights', ask?: boolean) => void) | null>(null);
@@ -332,7 +335,23 @@ function App() {
   const [uploading, setUploading] = useState(false);
   const pickerInput = useRef<HTMLInputElement>(null);
   const [reload, bump] = useState(0);
-  const [mode, setMode] = useState<Lighting>('Local time');
+  const profileButton = useRef<HTMLButtonElement>(null);
+  const [guiding, setGuiding] = useState(false);
+  // Keep the saved item only for this live session. The profile persists
+  // the step name alone. After unlocking, explicitly choose a note again.
+  const [guideNote, rememberNote] = useState<string>();
+  const [localMode, setMode] = useState<Lighting>('Local time');
+  const preferences = useProfile(key,watching);
+  const locations = useHomeLocations(key, watching);
+  const {profile} = preferences;
+  useEffect(() => {
+    setGuiding(false);
+    rememberNote(undefined);
+  }, [profile?.id]);
+  const mode = watching ? preferences.light ?? 'Local time' : localMode;
+  const ready = !watching || !!profile;
+  const sharedAllowed = ready && profile?.shared !== false;
+  const aiAllowed = ready && profile?.ai !== false;
   const [trail, setTrail] = useState<HTMLElement | null>(null);
   const [neighbors, setNeighbors] = useState<HTMLDivElement | null>(null);
   const [snapshot, setGarden] = useState<Garden>();
@@ -381,7 +400,10 @@ function App() {
   const [error, report] = useState('');
   const expired = error === expiredMessage;
 
-  const { weather, picker } = useWeather();
+  const { weather, picker } = useWeather(watching ? {
+    weather: preferences.weather, busy: preferences.busy || !ready,
+    save: name => void preferences.update({mood:{weather:name.toLowerCase()}}),
+  } : undefined);
   const [hour, tick] = useState(localHour);
   const light = useMemo(() => lightingAt(skyHour(mode, hour)), [mode, hour]);
   useEffect(() => {
@@ -473,9 +495,24 @@ function App() {
   const folder = current?.garden
     ? current
     : items.find((i) => i.id === current?.parent);
-  const contextTitle = editor ? editor.title : draft ? draft.title.trim() : atlas ? atlasItem?.title : current?.title;
-  const contextId = editor ? editor.id : draft?.op==='create' ? undefined :
-    atlas ? atlasItem?.id : current && (!selected || current.id===selected) ? current.id : undefined;
+  const item = atlas ? atlasItem : current && (!selected || current.id === selected) ? current : undefined;
+  const contextTitle = editor ? editor.title : draft ? draft.title.trim() : item?.title;
+  const contextId = editor ? editor.id : draft ? (draft.op === 'create' ? undefined : draft.id) : item?.id;
+  const place = editor?.place ?? contextTitle;
+  const atItem = contextId && place ? () => scopedChat(contextId,place,editor?.dialog) : undefined;
+  // The active thread never moves to a different destination. Closing or
+  // losing its panel closes its scoped view while retaining separate drafts.
+  useLayoutEffect(() => {
+    if (scope && (scope.panel !== editor?.dialog || (editor && editor.id !== scope.id)))
+      globalChat();
+  }, [scope, editor]);
+  const openHere = !visiting && !!gyro && (!scope || !!editor && scope.panel === editor.dialog);
+  function toggleConversations() {
+    if (visiting) return visitHost?.querySelector('button')?.focus();
+    if (openHere) return globalChat();
+    if (editor?.area && atItem) return atItem();
+    globalChat('choose');
+  }
   const byId = new Map(items.map((i) => [i.id, i]));
   function ancestry(item: Item) {
     const parts = [];
@@ -559,6 +596,10 @@ function App() {
             : undefined,
         );
         select(next.focus, false);
+        if (guiding && profile?.webGuide === 'note' && command.op === 'create' && !command.garden) {
+          rememberNote(next.focus);
+          void preferences.update({webGuide:'find'});
+        }
         report('');
         edit(undefined);
       }
@@ -574,6 +615,28 @@ function App() {
     } finally {
       save(false);
     }
+  }
+  const guideHome = locations.home;
+  const library = items[0];
+  const inLibrary = !atlas && !term && !!library && current?.id === library.id;
+  const guideAvailable = !!(profile && guideHome && library && !visiting && !gyro && !appEditing && !uploading);
+  function chooseLighting() {
+    const select = lightingControl.current?.querySelector('select');
+    select?.focus();
+    try { select?.showPicker?.(); } catch { /* Keyboard controls retain focus. */ }
+  }
+  async function advanceGuide(webGuide: GuideStep) {
+    if (!guideHome || saving || holdingDraft) return;
+    if (webGuide === 'done') followLink(guideHome);
+    if (await preferences.update({webGuide})) {
+      if (webGuide === 'done') rememberNote(undefined);
+      setGuiding(webGuide !== 'done');
+    }
+  }
+  function startGuide(replay: boolean) {
+    if (replay) rememberNote(undefined);
+    if (replay || !profile?.webGuide) void advanceGuide('welcome');
+    else setGuiding(true);
   }
   const history = !atlas && !draft ? garden?.history : undefined;
   // Bind the shortcut in the same commit as its button. A fast Redo
@@ -650,9 +713,10 @@ function App() {
   }
   return (
     <GyroControl value={{
-      open: !visiting && !!gyro && !scope,
+      locations,
+      open: openHere,
       label: watching ? 'Conversations' : 'Gyro',
-      toggle: () => visiting ? visitHost?.querySelector('button')?.focus() : globalChat(gyro && !scope ? undefined : 'choose'),
+      toggle: toggleConversations,
       setEditor,
     }}>
     <main
@@ -688,16 +752,16 @@ function App() {
             : 'Open a writable folder in Files to import'}
         </div>
       )}
-      {snapshot && <>
-        <GyroDrawer key={key} token={key} mode={visiting?'visit':gyro}
+      {snapshot && ready && <>
+        <GyroDrawer profile={profile} key={key} token={key} mode={visiting?'visit':gyro}
           choose={mode => visiting ? launchVisit.current?.('close') : mode ? talk(mode) : globalChat()}
           visitSlot={setVisitHost}
-          atItem={contextId && contextTitle ? () => scopedChat(contextId,contextTitle) : undefined}
+          atItem={atItem}
           all={() => globalChat('choose')}
           scope={scope} title={scope ? undefined : contextTitle} editor={editor?.dialog}
           visit={editor || holdingDraft || saving ? undefined : id => followLink(id)}
-          connected={() => launchVisit.current?.('panel')} />
-        {shared && <Shared token={key} close={() => showShared(false)} />}
+          connected={editor?.area === 'visits' ? undefined : contact => launchVisit.current?.('panel',contact)} />
+        {sharedAllowed && shared && <Shared token={key} close={() => showShared(false)} />}
       </>}
       <div className="workspace-bar">
         {folder && current && garden && (
@@ -722,16 +786,19 @@ function App() {
           </nav>
         )}
         <header>
+          {snapshot && watching && <ProfileButton token={key} {...preferences} trigger={profileButton}
+            guide={guideAvailable && !holdingDraft && !saving ? startGuide : undefined} />}
           <div ref={lightingControl} className="atmosphere">
             <div className="scene-picker">
               <ToolIcon name="lighting" label={mode} />
               <LightingPicker
-                mode={mode}
+                mode={mode} disabled={!ready || preferences.busy}
                 onChange={(next) => {
                   // Commit the clock and mode together so Plasma never starts
                   // a transition to the hour when the last preset was chosen.
                   if (next === 'Local time') tick(localHour());
-                  setMode(next);
+                  if (watching) void preferences.update({mood:{light:presets[next]}});
+                  else setMode(next);
                 }}
               />
             </div>
@@ -740,10 +807,10 @@ function App() {
               {picker}
             </div>
           </div>
-          {snapshot && (
-            <PersonalVisit.Provider value={watching}>
+          {snapshot && ready && (
+            <PersonalVisit.Provider value={watching && aiAllowed}>
             <GardenVisit
-              launcher={launchVisit} host={visitHost} dock={setVisiting}
+              profile={profile} launcher={launchVisit} host={visitHost} dock={setVisiting}
               token={key}
               initial={!!visitLink || returnToGroups}
               inviteId={visitLink?.[1]}
@@ -810,8 +877,8 @@ function App() {
             />
             </PersonalVisit.Provider>
           )}
-          {snapshot && <GyroButton />}
-          {snapshot && <Account token={key} visit={!!accountLink} />}
+          {snapshot && ready && <GyroButton />}
+          {snapshot && ready && <Account cloud={!profile || profile.role === 'admin'} token={key} visit={!!accountLink} />}
           {snapshot && <Household token={key} launcher={launchHousehold} />}
           {snapshot && (
             <Connections
@@ -822,6 +889,25 @@ function App() {
           )}
         </header>
       </div>
+      {guideAvailable && guideHome && profile && library && (guiding ||
+        (!visitLink && !accountLink && !devicesLink && !returnToGroups && !atlas && !editing)) && (
+        <QuickStart profile={profile} busy={saving || preferences.busy} active={guiding}
+          writing={holdingDraft} advance={advanceGuide} pause={() => {
+            setGuiding(false);
+            if (!profile.webGuide) void preferences.update({webGuide:'welcome'});
+          }}
+          devices={profile.role === 'admin' && locations.devices ? () => setVisitDevices(true) : undefined}
+          personalize={() => profileButton.current?.click()} lighting={chooseLighting}
+          library={inLibrary ? undefined : () => select(library.id, false)} readOnly={!library.canCreate}
+          read={id => { select(id, false); void advanceGuide('talk'); }}
+          create={inLibrary && library.canCreate ? () => create(false) : undefined}
+          home={() => followLink(guideHome)} atHome={atlas && atlasItem?.id === guideHome}
+          note={guideNote} remember={rememberNote}
+          selectedNote={!atlas && current?.id === selected && !current.garden && current.text !== undefined ? selected : undefined}
+          visit={followLink} atlasId={atlas ? atlasItem?.id : undefined} talk={atItem}
+        />
+      )}
+      {preferences.error && <p className="notice" role="alert">{preferences.error}</p>}
       {dropStatus && (
         <p className="notice" role="status">
           {dropStatus}{' '}
@@ -881,7 +967,7 @@ function App() {
                         </button>
                       </>
                     )}
-                    {!atlas && folder.id === items[0]?.id &&
+                    {sharedAllowed && !atlas && folder.id === items[0]?.id &&
                       <button onClick={() => showShared(true)}>Shared</button>}
                     <Trash
                       token={key}
@@ -1001,7 +1087,7 @@ function App() {
                   contextItem={setAtlasItem}
                   conversationScope={scope?.id}
                   conversations={scopedChat}
-                  shared={() => showShared(true)}
+                  shared={sharedAllowed ? () => showShared(true) : undefined}
                   key={JSON.stringify([
                     current.id,
                     term,
@@ -1021,20 +1107,19 @@ function App() {
                   library={items[0]!.id}
                   browseMedia={browseMedia}
                   tools={{
-                    gyro: [
+                    gyro: aiAllowed ? [
                       { label: 'Talk to Gyro', open: () => globalChat('agent') },
                       { label: 'Ask about a timer', open: () => launchHousehold.current?.('agenda', true) },
                       { label: 'Ask about Smart Home', open: () => launchHousehold.current?.('lights', true) },
-                    ],
+                    ] : [],
                     calendar: [{ label: 'Open Calendar', open: () => launchHousehold.current?.('agenda') }],
                     smartHome: [{ label: 'Open Smart Home', open: () => launchHousehold.current?.('lights') }],
                     visit: [{ label: 'Visit family', open: () => launchVisit.current?.() }],
-                    settings: [{ label: 'Manage devices', open: () => setVisitDevices(true) }],
-                    mood: [{ label: 'Choose lighting', open: () => {
-                      const select = lightingControl.current?.querySelector('select');
-                      select?.focus();
-                      try { select?.showPicker?.(); } catch { /* Keyboard controls retain focus. */ }
-                    } }],
+                    settings: [
+                      { label: 'Manage devices', open: () => setVisitDevices(true) },
+                      ...(guideAvailable ? [{ label: 'Profile settings', open: () => profileButton.current?.click() }] : []),
+                    ],
+                    mood: [{ label: 'Choose lighting', open: chooseLighting }],
                   }}
                   trail={exploring ? trail : null}
                   neighbors={exploring ? neighbors : null}
@@ -1293,7 +1378,8 @@ function App() {
 }
 function VisitPane() {
   const [ended, finish] = useState(false);
-  const [personal,enable] = useState(false);
+  const [personal,enable] = useState<boolean>();
+  const preferences = useProfile(visitLink?.[2] ?? '', personal === true && !ended);
   const sent=useRef(false);
   useEffect(()=>{bridge?.postMessage('ready')},[]);
   useEffect(()=>{
@@ -1302,13 +1388,14 @@ function VisitPane() {
     const controller=new AbortController();
     void fetch('/api/session', {
       method:'HEAD', cache:'no-store', redirect:'error',
-      headers:{Authorization:'Bearer '+owner}, signal:controller.signal,
+      headers:{Authorization:'Bearer '+owner},
+      signal:AbortSignal.any([controller.signal,AbortSignal.timeout(3500)]),
     }).then(response=>{
       if(response.status===204 && !controller.signal.aborted) {
         watchProfile(owner);
         enable(true);
-      }
-    }).catch(()=>{ /* Without an authenticated profile, keep agents unavailable. */ });
+      } else if (!controller.signal.aborted) enable(false);
+    }).catch(()=>{ if (!controller.signal.aborted) enable(false); });
     return ()=>controller.abort();
   },[ended]);
   function leave(action:'close'|'browser') {
@@ -1317,10 +1404,16 @@ function VisitPane() {
     finish(true);
     bridge?.postMessage(action);
   }
-  return <main className="visit-pane" style={surfaceStyle(lightingAt(localHour()), 'Clear')}>
+  const hour = skyHour(preferences.light ?? 'Local time', localHour());
+  return <main className="visit-pane" style={surfaceStyle(lightingAt(hour), preferences.weather ?? 'Clear')}>
     {visitLink && !ended ?
-      <PersonalVisit.Provider value={personal}>
-        <Visit token={visitLink[2]} inviteId={visitLink[1]} leave={()=>leave('close')}
+      !personal || !preferences.profile ?
+        <>
+          <p role="status">{personal === false ? 'Unlock your profile and reopen Visit.' : preferences.error || 'Opening Visit…'}</p>
+          <button onClick={()=>leave('close')}>Close</button>
+        </> :
+      <PersonalVisit.Provider value={preferences.profile.ai}>
+        <Visit profile={preferences.profile} token={visitLink[2]} inviteId={visitLink[1]} leave={()=>leave('close')}
           browser={bridge?()=>leave('browser'):undefined}/>
       </PersonalVisit.Provider> :
       <p role="status">Open Visit from Home.</p>}

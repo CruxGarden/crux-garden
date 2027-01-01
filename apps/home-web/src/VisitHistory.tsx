@@ -1,9 +1,11 @@
+import { headerLocation } from './homeLocations';
+import { GyroButton } from './GyroButton';
 import { useRef, useState } from 'react';
 
 export type Line = { mine: boolean; body: string; at: number; alias?: string };
 type Saved = { id: string; title: string; at: number; count: number };
 
-async function request(token: string, input: object) {
+async function request(token: string, input: object, locate?: (id?:string|null)=>void) {
   const response = await fetch('/api/visits', {
     method: 'POST',
     headers: {
@@ -13,6 +15,7 @@ async function request(token: string, input: object) {
     body: JSON.stringify(input),
   });
   if (!response.ok) throw Error();
+  locate?.(headerLocation(response));
   return response.json();
 }
 
@@ -104,12 +107,15 @@ export function SaveVisit({ token, lines }: { token: string; lines: Line[] }) {
 }
 
 export function VisitHistory({
+  embedded,
   token,
   back,
 }: {
   token: string;
   back: () => void;
+  embedded?: boolean;
 }) {
+  const [place, locate] = useState<string | null>();
   const [items, list] = useState<Saved[]>([]);
   const [selection, select] = useState<{ item: Saved; lines: Line[] }>();
   const [busy, wait] = useState(false);
@@ -127,7 +133,7 @@ export function VisitHistory({
     }
   }
   async function refresh() {
-    const result = await request(token, { op: 'list' });
+    const result = await request(token, { op: 'list' }, locate);
     list(result.items);
     setLoaded(true);
   }
@@ -135,6 +141,7 @@ export function VisitHistory({
     <>
       <button onClick={back}>Back to visit</button>
       <h3>Saved conversations</h3>
+      {!embedded && loaded && !error && <GyroButton title="Saved conversations" area="visits" location={place} />}
       {!loaded ? (
         <>
           <p>Only open these local messages on a private screen.</p>

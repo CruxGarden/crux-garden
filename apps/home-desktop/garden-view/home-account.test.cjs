@@ -691,3 +691,200 @@ test('a missing backup route is visible before purchase and an old quote cannot 
   await assert.rejects(account.billing({ op: 'plans' }), /plan changed/);
   assert.equal(calls.filter((c) => c.path === '/billing/checkout').length, 0);
 });
+
+test('one Home binds one verified account across logouts and exposes only invoice summaries', async (t) => {
+  const fs = require('node:fs');
+  const root = fs.mkdtempSync(
+    require('node:path').join(require('node:os').tmpdir(), 'one-plan-'),
+  );
+  const index = require('./people.cjs').openPeople(root);
+  t.after(() => {
+    index.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const admin = index.control({ op: 'create', name: 'Ana', pin: '892347' });
+  const session = index.session(admin.directory, admin.ticket);
+  const linked = require('node:crypto').randomUUID();
+  let accountId = linked;
+  const account = homeAccount(
+    async ({ path, headers }) => {
+      if (path === '/auth/login') return reply(credentials);
+      assert.equal(headers.authorization, 'Bearer fixture-access');
+      if (path === '/account') return reply({ id: accountId });
+      assert.equal(path, '/billing/invoices');
+      return reply([
+        {
+          date: '2026-10-01T00:00:00.000Z',
+          totalCents: 499,
+          currency: 'usd',
+          hostedUrl: 'private',
+          pdfUrl: 'private',
+          id: 'private',
+          status: 'paid',
+        },
+      ]);
+    },
+    Date.now,
+    session.bindAccount,
+  );
+  await account.authenticate(login);
+  assert.deepEqual(await account.billing({ op: 'invoices' }), {
+    invoices: [
+      {
+        id: '0',
+        created: '2026-10-01T00:00:00.000Z',
+        amount: 499,
+        currency: 'USD',
+        status: 'paid',
+      },
+    ],
+  });
+  account.signOut();
+  accountId = require('node:crypto').randomUUID();
+  await assert.rejects(account.authenticate(login), /linked/);
+  assert.equal(account.identity(), undefined);
+  accountId = linked;
+  await account.authenticate({ ...login, email: 'changed@example.test' });
+  assert.ok(account.identity());
+  const other = index.control({
+    op: 'create',
+    name: 'Ada',
+    pin: '162874',
+    role: 'admin',
+    authorizer: admin.id,
+    pinForCurrent: '892347',
+  });
+  const another = index.session(other.directory, other.ticket);
+  assert.equal(another.bindAccount(require('node:crypto').randomUUID()), false);
+  assert.equal(another.bindAccount(linked), true);
+  assert.equal(session.bindAccount(linked), false);
+});
+
+test('billing changes and cancellation are targeted portal reviews for the live plan only', async () => {
+  const active = {
+    plan: { id: 'gardener' },
+    status: 'active',
+    provider: 'stripe',
+    canManage: true,
+  };
+  for (const flow of ['payment', 'update', 'cancel']) {
+    const { account, calls, login } = fixture(
+      reply(credentials),
+      reply(active),
+      reply({ url: 'https://billing.stripe.com/review' }),
+    );
+    await login();
+    assert.equal(
+      (
+        await account.billing({
+          op: 'portal',
+          flow,
+          confirm: true,
+          customer: 'ignore',
+        })
+      ).billingUrl,
+      'https://billing.stripe.com/review',
+    );
+    assert.equal(calls[2].path, '/billing/portal');
+    assert.deepEqual(JSON.parse(calls[2].body), { flow });
+  }
+  const { account, login, calls } = fixture(
+    reply(credentials),
+    reply({ ...active, cancelAtPeriodEnd: true }),
+    reply(active),
+  );
+  await login();
+  for (const flow of ['cancel', 'unknown'])
+    await assert.rejects(
+      account.billing({ op: 'portal', flow, confirm: true }),
+      /Refresh/,
+    );
+  assert.ok(!calls.some((req) => req.path === '/billing/portal'));
+});
+
+test('a profile can use the linked plan for a session without getting cloud archives, billing or an account email', async (t) => {
+  const fs = require('node:fs');
+  const root = fs.mkdtempSync(
+    require('node:path').join(require('node:os').tmpdir(), 'home-benefits-'),
+  );
+  const index = require('./people.cjs').openPeople(root);
+  t.after(() => {
+    index.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const owner = index.control({ op: 'create', name: 'Parent', pin: '843129' });
+  const user = index.control({
+    op: 'create',
+    name: 'Member',
+    pin: '649381',
+    authorizer: owner.id,
+    pinForCurrent: '843129',
+  });
+  const linked = require('node:crypto').randomUUID();
+  const first = index.session(user.directory, user.ticket);
+  assert.equal(first.bindAccount(linked), false);
+  assert.equal(first.linked(), false);
+  const p = index.control({ op: 'unlock', id: owner.id, pin: '843129' });
+  assert.ok(index.session(p.directory, p.ticket).bindAccount(linked));
+  const unlocked = index.control({ op: 'unlock', id: user.id, pin: '649381' });
+  const me = index.session(unlocked.directory, unlocked.ticket);
+  let id = require('node:crypto').randomUUID();
+  const account = homeAccount(
+    async ({ path }) => {
+      if (path === '/auth/login') return reply(credentials);
+      if (path === '/inference/v1/messages') return reply({ answer: 'test' });
+      assert.equal(path, '/account');
+      return reply({ id });
+    },
+    Date.now,
+    me.bindAccount,
+  );
+  const vault = require('./home-protection.cjs').protection({
+    account,
+    ai: true,
+    member: true,
+    linked: me.linked,
+  });
+  t.after(() => vault.close());
+  const initial = await vault.command({ op: 'status' });
+  assert.equal(initial.planAccess, true);
+  await assert.rejects(
+    vault.command({ ...login, revision: initial.revision }),
+    /linked/,
+  );
+  assert.equal(account.identity(), undefined);
+  id = linked;
+  const authorized = await vault.command({
+    ...login,
+    revision: initial.revision,
+  });
+  const { revision } = authorized;
+  assert.ok(authorized.usingPlan);
+  assert.equal(authorized.email, undefined);
+  const replyStream = await account.inference({
+    ...turn,
+    identity: account.identity(),
+  });
+  assert.equal(replyStream.statusCode, 200);
+  replyStream.destroy();
+  for (const op of [
+    'plans',
+    'portal',
+    'checkout',
+    'invoices',
+    'usage',
+    'backup',
+    'list',
+    'restore',
+    'syncNow',
+  ])
+    await assert.rejects(
+      vault.command({ op, destination: 'cloud', revision }),
+      AccountError,
+    );
+  assert.equal(
+    (await vault.command({ op: 'logout', revision })).usingPlan,
+    false,
+  );
+  assert.equal(account.identity(), undefined);
+});

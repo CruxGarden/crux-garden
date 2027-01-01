@@ -56,6 +56,8 @@ Rectangle {
     function revealInGarden() { files.revealInGarden() }
     function openDestination(id) { files.openDestination(id) }
     function openRequest(text) { files.openRequest(text) }
+    function startGuideNote() { files.guideRequested=true; Qt.callLater(files.offerGuideNote) }
+    function endGuideNote() { files.guideRequested=false; files.guideWriting=false }
     readonly property var sw: Palette.swatches[1]
     // Reuse Home's blended light and weather. The isolated viewer starts at Night.
     readonly property var finishColors: embedded ? homeScene.finishColors :
@@ -1414,6 +1416,8 @@ Rectangle {
         }
     }
     readonly property string fileAddress: files.locationAddress
+    readonly property var conversationItem: files.conversationItem
+    readonly property bool conversationReady: !files.offline && !files.externalChange
     GardenFiles {
         id:files
         visible:fileMode && !win.navigator

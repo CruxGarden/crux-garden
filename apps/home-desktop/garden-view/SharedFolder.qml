@@ -8,7 +8,10 @@ FocusScope {
     required property var host
     signal dismissed()
     readonly property real u: television ? Math.max(1, Math.min(width/760, height/440)) : 1
-    readonly property bool active: ready && visible && enabled && host.linked
+    // A narrow conversation pane can temporarily cover this workspace.
+    // Retain the editor, including unsaved text, until the panel actually closes.
+    readonly property bool active: ready && visible && (enabled || !!host.conversations?.covering) && host.linked
+    property string ownerLocation: ""
     property bool ready: false
     property int serial: 710000
     property string pending: ""
@@ -36,6 +39,7 @@ FocusScope {
             refresh()
             backButton.forceActiveFocus(Qt.TabFocusReason)
         } else {
+            ownerLocation=""
             deadline.stop()
             pending=""
             page={}
@@ -90,6 +94,7 @@ FocusScope {
         if (!fileSession?.household(pending,"shared",value)) failed()
     }
     function failed(message) {
+        ownerLocation=""
         deadline.stop()
         pending=""
         notice=message || "Check your connection and refresh."
@@ -153,6 +158,7 @@ FocusScope {
                 panel.failed(result.error)
                 return
             }
+            panel.ownerLocation=result.ownerLocation || ""
             if (panel.action==="originals" && result.privateRevision) {
                 panel.picker=result
                 panel.mode="originals"

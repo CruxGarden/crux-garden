@@ -1,5 +1,8 @@
 // The loopback browser owns invitations. Phones never receive the browser grant.
 const fs = require('node:fs');
+const { isDeepStrictEqual } = require('node:util');
+const { garden, portable } = require('./portable-content.cjs');
+const { readPortableContent } = require('./content-graph.cjs');
 const os = require('node:os');
 const https = require('node:https');
 const { join } = require('node:path');
@@ -65,7 +68,7 @@ async function identity(host) {
 async function devices(
   directory,
   handle,
-  { homeId, authorId },
+  { homeId, authorId, deviceParent },
   localOnly = false,
   devicesChanged = () => {},
   appliances,
@@ -77,6 +80,26 @@ async function devices(
   const grants = new WeakMap();
   const file = join(directory, 'paired-devices.json');
   const hosts = () => (localOnly ? ['127.0.0.1'] : addresses());
+  // Only the owner-visible label is content. Keep every grant and all
+  // transport material outside the record and out of general discovery.
+  function encode({ name, ...grant }) {
+    return { ...grant, record: portable(deviceParent, 'paired-device', grant.id, { name }) };
+  }
+  function decode({ record, ...grant }) {
+    const { id, value } = readPortableContent(garden(deviceParent), record, 'paired-device');
+    const item = { ...grant, name: value.name };
+    if (Object.hasOwn(grant, 'name') || id !== grant.id ||
+        !isDeepStrictEqual(record, encode(item).record)) throw Error('Invalid paired device.');
+    return item;
+  }
+  function store(next) {
+    const data = JSON.stringify({ ...next, devices: next.devices.map(encode) });
+    if (Buffer.byteLength(data) >= 65536) throw Error('Pairing limit reached.');
+    const tmp = file + '.' + randomUUID();
+    fs.writeFileSync(tmp, data, { flag: 'wx', mode: 0o600, flush: true });
+    try { fs.renameSync(tmp, file); }
+    finally { fs.rmSync(tmp, { force: true }); }
+  }
   // A damaged pairing file must never keep the local library from opening.
   let state = null;
   let pairAgain = false;
@@ -93,48 +116,49 @@ async function devices(
         saved.authorId !== authorId
       ) {
         pairAgain = true;
-      } else if (
-        Array.isArray(saved.devices) &&
-        saved.devices.length > 0 &&
-        saved.devices.length <= 16 &&
-        saved.devices.every(
-          (d) =>
-            d &&
-            typeof d.id === 'string' && d.id.length > 0 &&
-            typeof d.name === 'string' &&
-            typeof d.edit === 'boolean' &&
-            (d.manage === undefined || typeof d.manage === 'boolean') &&
-            (d.fileImports === undefined || typeof d.fileImports === 'boolean') &&
-            (d.people === undefined || typeof d.people === 'boolean') &&
-            (d.shared === undefined || typeof d.shared === 'boolean') &&
-            (d.gyroChat === undefined || typeof d.gyroChat === 'boolean') &&
-            (d.offlineBooks === undefined || typeof d.offlineBooks === 'boolean') &&
-            (d.buildApps === undefined || typeof d.buildApps === 'boolean') &&
-            (d.noteVersions === undefined || typeof d.noteVersions === 'boolean') &&
-            (d.originals === undefined || typeof d.originals === 'boolean') &&
-            (d.previews === undefined || typeof d.previews === 'boolean') &&
-            (d.calendar === undefined || typeof d.calendar === 'boolean') &&
-            /^[a-f0-9]{64}$/.test(d.hash),
-        ) &&
-        new Set(saved.devices.map((d) => d.id)).size === saved.devices.length &&
-        new Set(saved.devices.map((d) => d.hash)).size === saved.devices.length &&
-        typeof saved.host === 'string' &&
-        Number.isInteger(saved.port) &&
-        saved.port > 0 &&
-        saved.port <= 65535
-      )
-        state = saved;
+      } else if (Array.isArray(saved.devices) && saved.devices.length <= 16) {
+        const migrate = saved.devices.every(d => d && !Object.hasOwn(d, 'record'));
+        if (!migrate) saved.devices = saved.devices.map(decode);
+        if (
+          saved.devices.length > 0 &&
+          saved.devices.every(
+            (d) =>
+              d &&
+              typeof d.id === 'string' && d.id.length > 0 &&
+              typeof d.name === 'string' &&
+              typeof d.edit === 'boolean' &&
+              (d.manage === undefined || typeof d.manage === 'boolean') &&
+              (d.fileImports === undefined || typeof d.fileImports === 'boolean') &&
+              (d.people === undefined || typeof d.people === 'boolean') &&
+              (d.shared === undefined || typeof d.shared === 'boolean') &&
+              (d.gyroChat === undefined || typeof d.gyroChat === 'boolean') &&
+              (d.offlineBooks === undefined || typeof d.offlineBooks === 'boolean') &&
+              (d.buildApps === undefined || typeof d.buildApps === 'boolean') &&
+              (d.noteVersions === undefined || typeof d.noteVersions === 'boolean') &&
+              (d.originals === undefined || typeof d.originals === 'boolean') &&
+              (d.previews === undefined || typeof d.previews === 'boolean') &&
+              (d.calendar === undefined || typeof d.calendar === 'boolean') &&
+              /^[a-f0-9]{64}$/.test(d.hash),
+          ) &&
+          new Set(saved.devices.map((d) => d.id)).size === saved.devices.length &&
+          new Set(saved.devices.map((d) => d.hash)).size === saved.devices.length &&
+          typeof saved.host === 'string' &&
+          Number.isInteger(saved.port) &&
+          saved.port > 0 &&
+          saved.port <= 65535
+        ) {
+          if (migrate) store(saved);
+          state = saved;
+        }
+      }
     }
   } catch {
     /* Missing or invalid grants leave mobile access off. */
   }
   let live, invite, expiry;
   function persist(next) {
-    if (next) {
-      const tmp = file + '.' + randomUUID();
-      fs.writeFileSync(tmp, JSON.stringify(next), { flag: 'wx', mode: 0o600 });
-      fs.renameSync(tmp, file);
-    } else fs.rmSync(file, { force: true });
+    if (next) store(next);
+    else fs.rmSync(file, { force: true });
     state = next;
     pairAgain = false;
     devicesChanged();

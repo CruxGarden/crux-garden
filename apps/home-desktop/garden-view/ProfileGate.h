@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLockFile>
+#include <QNetworkInterface>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -25,6 +26,8 @@ class ProfileGate final : public QObject {
     Q_PROPERTY(QString name READ name CONSTANT)
     Q_PROPERTY(bool remote READ remote CONSTANT)
     Q_PROPERTY(QString settingsSuffix READ settingsSuffix CONSTANT)
+    Q_PROPERTY(QVariantMap profile READ profile NOTIFY profileChanged)
+    QVariantMap current;
     QString base, selected, ticket, label;
     std::unique_ptr<QLockFile> lock;
     QEventLoop gate;
@@ -66,6 +69,19 @@ public:
         return false;
 #endif
     }
+    // Inspect the local link only. No scan, internet probe or extra grant.
+    Q_INVOKABLE bool connected() const {
+        if (!remote() || current.value("role").toString()!="admin") return false;
+        for (const auto &link:QNetworkInterface::allInterfaces()) {
+            const auto flags=link.flags();
+            if (!(flags & QNetworkInterface::IsRunning) || (flags & QNetworkInterface::IsLoopBack)) continue;
+            for (const auto &entry:link.addressEntries())
+                if (entry.ip().isGlobal()) return true;
+        }
+        return false;
+    }
+    Q_SIGNAL void profileChanged();
+    QVariantMap profile() const { return current; }
     QString name() const { return label; }
     QString directory() const { return selected; }
     void authorize(QProcessEnvironment &env) const {
@@ -76,7 +92,14 @@ public:
     }
     Q_INVOKABLE QVariantMap transact(const QVariantMap &request) {
         const QVariantMap failed{{"error","Profiles unavailable"}};
-        if (!lock || !lock->isLocked() || !ticket.isEmpty()) return failed;
+        if (!lock || !lock->isLocked()) return failed;
+        const QString op=request.value("op").toString();
+        QVariantMap input=request;
+        if (request.contains("ticket")) return failed;
+        if (!ticket.isEmpty()) {
+            if (op!="preferences" && op!="manage") return failed;
+            input.insert("ticket",ticket);
+        } else if (op!="list" && op!="unlock" && op!="create") return failed;
         QProcess control;
         auto env=QProcessEnvironment::systemEnvironment();
         for (const auto &key:env.keys())
@@ -84,13 +107,29 @@ public:
         control.setProcessEnvironment(env);
         control.start(node(),{"--jitless",runtime()+"/home.cjs","--profiles",base});
         if (!control.waitForStarted(5000)) return failed;
-        control.write(QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact));
+        control.write(QJsonDocument::fromVariant(input).toJson(QJsonDocument::Compact));
         control.closeWriteChannel();
         if (!control.waitForFinished(10000) || control.exitStatus()!=QProcess::NormalExit || control.exitCode()) return failed;
         const auto reply=QJsonDocument::fromJson(control.readAllStandardOutput()).object();
-        if (reply.value("people").isArray() && !reply.contains("error")) rosterReady=true;
-        if (reply.contains("error") || reply.contains("people")) return reply.toVariantMap();
+        // The capability and private directory never cross into QML.
+        if (reply.contains("error")) return {{"error",reply["error"].toString()}};
+        if (op=="list" && reply["people"].isArray()) {
+            rosterReady=true;
+            return {{"people",reply["people"].toVariant()},{"admins",reply["admins"].toVariant()},
+                    {"last",reply["last"].toString()}};
+        }
+        if (op=="manage" && reply["profiles"].isArray())
+            return {{"profiles",reply["profiles"].toVariant()}};
+        const auto person=reply["profile"].toObject().toVariantMap();
+        if (person.value("id").toString().isEmpty()) return failed;
+        if (!ticket.isEmpty()) {
+            if (op!="preferences" || current.value("id")!=person.value("id")) return failed;
+            current=person;
+            emit profileChanged();
+            return {{"profile",current}};
+        }
         if (reply["ticket"].toString().size()!=64 || reply["directory"].toString().isEmpty()) return failed;
+        current=person;
         selected=reply["directory"].toString();
         ticket=reply["ticket"].toString();
         label=reply["name"].toString();

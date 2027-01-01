@@ -90,7 +90,42 @@ function persisted(topic, deleted) {
     assert.ok(!JSON.stringify(crux).includes(topic.name));
     assert.equal(crux.deleted !== null, deleted);
     assert.equal(savedRevision, topic.revision);
-    assert.deepEqual(JSON.parse(savedTurns), topic.turns);
+    assert.equal(savedTurns, '');
+    const edges = await db.all(
+      `SELECT d.source_id AS parent FROM dimensions d
+      WHERE d.target_id=? AND d.deleted IS NULL AND d.type='garden' AND d.kind='private-content'`,
+      [topic.id],
+    );
+    assert.deepEqual(edges, [{ parent: gyroId }]);
+    const rowsByTurn = await db.all(
+      `SELECT c.id,s.value FROM dimensions d JOIN cruxes c ON c.id=d.target_id
+      JOIN store s ON s.crux_id=c.id AND s.visitor_id=c.author_id AND s.key='private:content'
+      WHERE d.source_id=? AND d.deleted IS NULL AND d.type='garden' AND c.kind='gyro-turn'
+      AND c.deleted IS NULL AND s.mode='protected' ORDER BY d.weight`,
+      [topic.id],
+    );
+    assert.deepEqual(
+      rowsByTurn.map((r) => JSON.parse(r.value)),
+      topic.turns,
+    );
+    for (const [i, turn] of rowsByTurn.entries()) {
+      const links = await db.all(
+        `SELECT d.kind,c.id,c.kind AS role FROM dimensions d JOIN cruxes c ON c.id=d.target_id
+         WHERE d.source_id=? AND d.deleted IS NULL AND d.type='gate' AND c.deleted IS NULL
+         ORDER BY d.kind`,
+        [turn.id],
+      );
+      if (i % 2) {
+        assert.deepEqual(links, [
+          { kind: 'reply-to', id: rowsByTurn[i - 1].id, role: 'gyro-turn' },
+          { kind: 'sender', id: gyroId, role: 'page' },
+        ]);
+      } else {
+        assert.equal(links.length, 1);
+        assert.equal(links[0].kind, 'sender');
+        assert.equal(links[0].role, 'gyro-speaker');
+      }
+    }
     for (const turn of topic.turns)
       assert.ok(!JSON.stringify(crux).includes(turn));
   };
@@ -318,4 +353,55 @@ test('Gyro Trash survives restart, hides turns and requires a current confirmed 
   assert.deepEqual(await f.chat(history), only(restored));
   await privateSurfaces(f.home, restored);
   assert.equal(f.localInference.streamChat.mock.callCount(), 1);
+});
+
+test('existing Gyro turns adopt sender and reply Gates once without changing identities', async (t) => {
+  const f = await fixture(t);
+  const { ids } = await f.home.navigate({ v: 1, id: 1, op: 'hello' });
+  const topic = { id: randomUUID(), name, turns, revision: randomUUID() };
+  const entries = turns.map((value) => ({ id: randomUUID(), value }));
+  await f.restart(async (db, profile) => {
+    const { authorId, homeId } = await db.execute(({ crux }) =>
+      crux.findById(ids.gyro),
+    );
+    await db.installation((c) => {
+      const g = require('./content-graph.cjs').privateGraph(c, {
+        authorId,
+        homeId,
+      });
+      g.write(ids.gyro, 'gyro-topic', topic.id, { name });
+      g.replace(topic.id, 'gyro-turn', entries, {});
+      c.exec(`CREATE TABLE IF NOT EXISTS home_gyro_topics(
+        id TEXT PRIMARY KEY,gyro_id TEXT,profile TEXT,name TEXT,revision TEXT,turns TEXT,touched INTEGER)`);
+      c.prepare("INSERT INTO home_gyro_topics VALUES(?,?,?,?,?,'',?)").run(
+        topic.id,
+        ids.gyro,
+        profile,
+        name,
+        topic.revision,
+        Date.now(),
+      );
+    });
+  });
+  assert.deepEqual(await f.chat(history), only(topic));
+  await f.restart(async (db, profile) => {
+    await persisted(topic, false)(db, profile);
+    const prior = await db.all(
+      "SELECT target_id AS id FROM dimensions WHERE source_id=? AND type='garden' AND deleted IS NULL ORDER BY weight",
+      [topic.id],
+    );
+    assert.deepEqual(
+      prior,
+      entries.map(({ id }) => ({ id })),
+    );
+    const [gate] = await db.all(
+      "SELECT id FROM dimensions WHERE source_id=? AND kind='reply-to' AND deleted IS NULL",
+      [entries[1].id],
+    );
+    await db.deleteDimension(gate.id);
+  });
+  // After adoption, a broken graph cannot be silently reconstructed from
+  // array positions, sent to an agent or exposed as valid history.
+  assert.deepEqual(Object.keys(await f.chat(history)), ['error']);
+  assert.equal(f.localInference.streamChat.mock.callCount(), 0);
 });

@@ -1,6 +1,6 @@
 --- a/Home.qml
 +++ b/Home.qml
-@@ -9,4 +9,52 @@
+@@ -9,4 +9,46 @@
  Window {
      id: win
 +    // The work surface stays mounted while the second pane moves.
@@ -29,15 +29,9 @@
 +        host: win
 +        agent: localChat
 +        identity: profiles
-+        active: !!profiles && win.linked && (!win.menuOpen || modalTool)
-+        location: !win.linked || gardenNav.privateAtlas || shared.visible ? "" :
-+            studio.visible ? studio.place?.id || "" : win.mapOpen ? atlas.item?.currentPane?.selected?.id || "" :
-+            win.filesOpen ? filesPane.item?.currentId || "" : gardenNav.page?.item?.id || ""
-+        place: gardenNav?.privateAtlas ? "" : studio.visible ? studio.place?.title || studio.heading :
-+            household.visible ? (household.calendar ? "Calendar" : "Smart Home") :
-+            shared.visible ? shared.page.note?.title || "Shared" : win.mapOpen ? atlas.item?.currentPane?.selected?.title || "Atlas" :
-+            win.filesOpen ? filesPane.item?.rows?.[filesPane.item.current]?.title || "Library" :
-+            win.engaged ? "Gyro" : gardenNav?.page?.title || win.tabs[win.shownTab] || "Home"
++        active: !!profiles && win.linked && !gardenNav.privateAtlas && !gardenNav.error && (!win.menuOpen || modalTool)
++        location: win.conversationPlace.id || ""
++        place: win.conversationPlace.title || ""
 +        canLock: !localChat.busy && !studio.visible && !filesPane.item?.editing && !shared.dirty && !shared.busy
 +        onShowShared: shared.visible=true
 +        onChooseAgent: if (!win.engaged) win.visitView("gyro")
@@ -53,14 +47,86 @@
 +    }
      width: 960
      height: 540
-@@ -148,5 +196,5 @@
+@@ -16,5 +58,6 @@
+     maximumHeight: controlled ? 540 : 16384
+     visible: !television
+-    title: "Home"
++    readonly property string homeName: profiles?.profile.homeName || "Home"
++    title: homeName
+     readonly property var tokens: catalog.mood
+     readonly property var sw: Palette.swatches[1]
+@@ -28,5 +71,24 @@
+     readonly property int corner:classic ? 0 : art ? ({office:10,research:16,boardroom:3,pop:38,chart:26,radio:4,pocket:6,journal:2,cathedral:18})[art.layout] || 0 : Palette.daylight.sheetRadius
+     readonly property var sky:custom ? Object.assign({},Palette.daylight,{sheetRadius:corner,chatRadius:corner}) : Palette.daylight
++    readonly property bool systemAccess: !profiles || profiles.profile.role==="admin"
++    readonly property bool projectVisits: !profiles || profiles.profile.external
++    readonly property var lightIds: ["local","dawn","day","twilight","night","midnight"]
++    readonly property var weatherIds: ["local","clear","rain","storm","snow"]
++    function saveMood(change) {
++        if (!rememberMode || !profiles) return true
++        const result=profiles.transact({op:"preferences",mood:change})
++        if (!result.error) return true
++        moodWarning.open()
++        return false
++    }
++    Controls.Popup {
++        id:moodWarning; parent:Controls.Overlay.overlay
++        anchors.centerIn:parent
++        contentItem:Controls.Label { text:qsTr("Couldn’t save Mood"); color:win.ink }
++        background:Rectangle { color:win.fieldTint; radius:win.sky.sheetRadius }
++        Timer { interval:3000; running:moodWarning.visible; onTriggered:moodWarning.close() }
++    }
+     function setInterface(key) {
++        if (!saveMood({theme:key})) return
+         interfaceId=key
+         if (rememberMode) {
+@@ -129,5 +191,5 @@
+         else if(index===settingsRows.length+1) {
+             customizing=false
+-            if(television) deviceOverlay.item.openMenu()
++            if(television) deviceOverlay.item?.openMenu()
+             else if(visibility===Window.FullScreen) showNormal()
+             else showFullScreen()
+@@ -148,5 +210,5 @@
      Settings {
          id: memory
 -        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-home-study.ini"
 +        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-home-study"+(profiles?.settingsSuffix || "")+".ini"
      }
      Component.onCompleted: {
-@@ -372,11 +420,11 @@
+@@ -164,5 +226,14 @@
+         if (rememberMode) {
+             nerdMode=String(memory.value("nerdMode",false))==="true"
+-            interfaceId=memory.value("interfaceMood","Plasma")
++            const saved=profiles?.profile.mood || {}
++            const theme=saved.theme || memory.value("interfaceMood","Plasma")
++            if (theme==="Classic" || theme==="Plasma" || localMoodGallery.some(item=>item.id===theme))
++                interfaceId=theme
++            const light=lightIds.indexOf(saved.light)
++            if (light>=0 && !lightIds.some(id=>args.includes("--"+id)) && !args.includes("--local-time"))
++                lightChoice=light
++            const weather=weatherIds.indexOf(saved.weather)
++            if (weather>=0 && !noWeather && !weatherIds.some(id=>args.includes("--"+id)))
++                climateChoice=weather
+         }
+         if (storeEnabled) {
+@@ -201,6 +272,6 @@
+             return
+         }
+-        if(row===4) { climateChoice=value; return }
+-        if(row===2) { lightChoice=value; return }
++        if(row===4) { if (saveMood({weather:weatherIds[value]})) climateChoice=value; return }
++        if(row===2) { if (saveMood({light:lightIds[value]})) lightChoice=value; return }
+         showSection(0)
+         if(row===0) arrangement=value
+@@ -231,5 +302,5 @@
+             if(settingsDetail) { if(step<0) settingsDetail=false; else openSetting(detailIndex); return }
+             if(choiceRow>=settingsRows.length) {
+-                choiceRow=settingsRows.length+(step<0 && (linked || !frozen) ? 0 : 1)
++                choiceRow=settingsRows.length+(television && !systemAccess || step<0 && (linked || !frozen) ? 0 : 1)
+                 return
+             }
+@@ -372,11 +443,11 @@
      readonly property real columnOffset: 224
      readonly property real contentWidth: 380
 -    readonly property real contentX: (960-contentWidth)/2-direction*columnOffset
@@ -75,52 +141,145 @@
 +    readonly property real homeY: .53+(headerCenter/homeStage.height-.53)*dock
      readonly property real homeScale: .68+(sky.headerScale-.68)*dock
      readonly property real tabAlpha: ease(tabVisibility)
-@@ -453,5 +501,5 @@
+@@ -453,5 +524,5 @@
      Controls.ToolTip {
          id: visitError
 -        x: (win.width-width)/2
 +        x: (workPane.width-width)/2
          y: win.height-height-16
          timeout: 4000
-@@ -749,4 +797,5 @@
+@@ -509,10 +580,10 @@
+         appIndex=-1
+     }
+-    Shortcut { sequence: "D"; autoRepeat: false; enabled: !studio.visible && !win.filesOpen && !win.mapOpen && (win.headerEnabled || (win.customizing && !win.menuOpen)); onActivated: win.lightChoice=win.dawn>.5 ? 4 : 2 }
++    Shortcut { sequence: "D"; autoRepeat: false; enabled: !studio.visible && !win.filesOpen && !win.mapOpen && (win.headerEnabled || (win.customizing && !win.menuOpen)); onActivated: win.choose(2,win.dawn>.5 ? 4 : 2) }
+     function vertical(step) {
+         if(customizing) {
+             if(settingsDetail) detailIndex=Math.max(0,Math.min(settingsRows[choiceRow].length-1,detailIndex+step))
+             else {
+-                choiceRow=Math.max(0,Math.min(settingsRows.length+1,choiceRow+step))
++                choiceRow=Math.max(0,Math.min(settingsRows.length+(television && !systemAccess ? 0 : 1),choiceRow+step))
+                 if(choiceRow===settingsRows.length && !linked && frozen) choiceRow+=step
+             }
+@@ -749,4 +820,5 @@
          !engaged && !customizing && preview<0 && !deviceOverlay.item?.opened && !measuring
      RouteLoader {
 +        parent: workPane
          id:interfaceShell
          anchors.fill:parent; z:50
-@@ -762,4 +811,5 @@
+@@ -762,4 +834,5 @@
      }
      MoodArt {
 +        parent: workPane
          anchors.fill:parent
          z:-2
-@@ -1069,5 +1119,5 @@
+@@ -778,5 +851,9 @@
+     // The API owns both the identity and the parent. Back uncovers the
+     // original presentation, while Up follows the owning Garden.
+-    readonly property var places: linked && !gardenNav.privateAtlas ? gardenNav.destinations.places || ({}) : ({})
++    readonly property var places: {
++        const source=linked && !gardenNav.privateAtlas ? gardenNav.destinations.places : null
++        if (!source?.home || !profiles) return source || ({})
++        return Object.assign({},source,{home:Object.assign({},source.home,{title:homeName})})
++    }
+     function addressOf(id,parentId) {
+         if (!linked || gardenNav.privateAtlas) return ""
+@@ -798,12 +875,49 @@
+         companions.visible ? companions.role :
+         customizing ? "settings" : engaged ? "gyro" : ""
++    // Private panels do not push ordinary Atlas history or expose a
++    // clipboard route. Only the unlocked owner's catalog can name one.
++    readonly property string panelArea: chatRail.visitVisible ? "visit" :
++        chatRail.expanded && (chatRail.mode==="lock" || (chatRail.mode==="new" && !chatRail.scope)) ? "people" :
++        shared.visible ? "shared" : localChat.offlineOpen ? "offline" :
++        studio.visible ? "" : household.visible ? (household.calendar ? "agenda" : "lights") :
++        toolRole ? toolRole : mapOpen && atlas.item?.currentPane?.inspectingDevices ? "devices" : ""
+     readonly property string atlasAddress: {
+-        if (!linked || gardenNav.privateAtlas) return ""
++        if (!linked || gardenNav.privateAtlas || gardenNav.error) return ""
++        if (panelArea) {
++            const address=gardenNav.destinations.locations?.[panelArea] || ""
++            if (panelArea==="shared" && (!profiles?.profile.shared || shared.ownerLocation!==address)) return ""
++            if ((panelArea==="agenda" || panelArea==="lights") && household.ownerLocation!==address) return ""
++            return address
++        }
+         if (studio.visible) return studio.address
+-        if (toolRole) return placeFor(toolRole)?.address || ""
+         if (mapOpen) return atlas.item?.currentPane.address || ""
+         if (filesOpen) return filesPane.item?.fileAddress || ""
+         return gardenNav.route
+     }
++    readonly property var conversationPlace: {
++        if (!linked || gardenNav.privateAtlas || gardenNav.error || !atlasAddress) return {}
++        const id=gardenNav.locationId(atlasAddress)
++        if (!id) return {}
++        if (panelArea) {
++            const label=({people:"People",shared:"Shared",offline:"Offline Wikipedia",devices:"Devices",
++                          agenda:"Calendar",lights:"Smart Home"})[panelArea]
++            return {id,title:label || places[panelArea]?.title || ""}
++        }
++        if (studio.visible) return {id,title:studio.place?.title || studio.heading}
++        if (mapOpen) {
++            const pane=atlas.item?.currentPane
++            if (!pane?.available || pane.inTopic || pane.selected?.version || pane.selected?.id!==id) return {}
++            return {id,title:pane.selected.title}
++        }
++        if (filesOpen) {
++            const files=filesPane.item
++            if (!files?.conversationReady) return {}
++            const item=files.conversationItem
++            if (item && id!==places.migrate?.id) return {id:item.id,title:item.title}
++            const place=Object.values(places).find(item=>item.id===id)
++            return place ? {id,title:place.title} : {}
++        }
++        return {id,title:gardenNav.page?.item?.title || gardenNav.page?.title || ""}
++    }
+-
++
+     // A full-screen tool covers Atlas. Keep both panes mounted, including
+@@ -955,5 +1069,5 @@
+         else if(menuOpen) deviceOverlay.item.cancel()
+         else if (customizing) customizing=false
+-        else if (television) deviceOverlay.item.openMenu()
++        else if (television) deviceOverlay.item?.openMenu()
+         else Qt.quit()
+     }
+@@ -1069,5 +1183,5 @@
      property real chatTime: chatPreview ? 1 : 0
      readonly property real paper: ease(chatTime)
 -    readonly property bool editingText: studio.visible || guide.visible || household.visible || inCompanions || localChat.choosing || naming.visible || composer.activeFocus || titleField.activeFocus || finder.activeFocus
 +    readonly property bool editingText: chatRail.typing || shared.visible || studio.visible || guide.visible || household.visible || inCompanions || localChat.choosing || naming.visible || composer.activeFocus || titleField.activeFocus || finder.activeFocus
      property bool renaming: false
      property var positions: ({})
-@@ -1076,5 +1126,5 @@
+@@ -1076,5 +1190,5 @@
      Settings {
          id: notebook
 -        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-chat-study.ini"
 +        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-chat-study"+(profiles?.settingsSuffix || "")+".ini"
      }
      function saveTopics() {
-@@ -1522,4 +1572,5 @@
+@@ -1426,5 +1540,7 @@
+     }
+     readonly property real tabStart: railInset+(linked ? railHeight+14 : 0)
+-    readonly property var tabs: linked && gardenNav.destinations.tabs ? gardenNav.destinations.tabs : ["Home","Library","Apps"]
++    readonly property var tabs: linked && gardenNav.destinations.tabs ?
++        Array.from(gardenNav.destinations.tabs,(name,index)=>index===0 && profiles ? homeName : name) :
++        [homeName,"Library","Apps"]
+     readonly property bool headerEnabled: !studio.visible && !filesOpen && !mapOpen && preview<0 && !customizing && !menuOpen && !engaged && !quiet && homeLevel>.8 && panelReveal>.85
+     property int activeTab: startTab
+@@ -1522,4 +1638,5 @@
      }
      RouteLoader {
 +        parent: workPane
          id: atlas
          anchors.fill:parent; z:201
-@@ -1611,4 +1662,5 @@
+@@ -1611,4 +1728,5 @@
      }
      RouteLoader {
 +        parent: workPane
          id: filesPane
          anchors.fill: parent
-@@ -1652,12 +1704,17 @@
+@@ -1652,12 +1770,17 @@
          return filesOpen ? "waiting" : "Find from Gyro failed"
      }
 -    // Preserve the TV composition on other aspect ratios.
@@ -142,7 +301,14 @@
 +        height: Math.max(1,workPane.height/scale)
          clip: true
      // Use the same scaled stage as the settings icon and the rest of Home.
-@@ -1750,6 +1807,7 @@
+@@ -1667,5 +1790,5 @@
+         z: 100
+         Component.onCompleted: {
+-            if (television) setSource("OsPanel.qml", { home: win })
++            if (television && win.systemAccess) setSource("OsPanel.qml", { home: win })
+         }
+     }
+@@ -1750,6 +1873,7 @@
          smooth: true
          live: !win.custom
 -        readonly property int pixels: Math.round(Math.min(maxGardenWidth, width * Screen.devicePixelRatio * parent.scale))
@@ -152,7 +318,7 @@
 +        textureSize: Qt.size(Math.max(4,Math.round(width*density)), Math.max(4,Math.round(height*density)))
          anchors.fill: parent
      }
-@@ -1760,5 +1818,7 @@
+@@ -1760,5 +1884,7 @@
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
 -        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
@@ -161,7 +327,14 @@
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale*(1-win.dock*(1-headerFit))*(1-win.shot)+win.speakerSize*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -2719,5 +2779,5 @@
+@@ -1917,5 +2043,5 @@
+         }
+         Repeater {
+-            model: win.settingsDetail ? 0 : 2
++            model: win.settingsDetail ? 0 : television && !win.systemAccess ? 1 : 2
+             delegate: ControlFrost {
+                 id: action
+@@ -2719,5 +2845,5 @@
      MouseArea {
          enabled: win.headerEnabled
 -        width: Math.max(48,376*win.homeScale); height: width

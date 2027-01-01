@@ -60,12 +60,10 @@ jobs:
           source "$RUNNER_TEMP/sdk/bin/activate"
           python -m pip install aqtinstall==3.3.0 numpy==2.2.6 ninja
           aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
-      - name: Check paired Atlas addresses, history and removal of shortcuts
+      - name: Check iPhone Atlas addresses, history and removal of shortcuts
         run: |
           swiftc apps/home-ios/GardenNavigation.swift apps/home-ios/tests/AtlasNavigationCheck.swift -o "$RUNNER_TEMP/ios-atlas"
           "$RUNNER_TEMP/ios-atlas"
-          kotlinc apps/home-android/GardenNavigation.kt apps/home-android/tests/AtlasNavigationCheck.kt -include-runtime -d "$RUNNER_TEMP/android-atlas.jar"
-          java -jar "$RUNNER_TEMP/android-atlas.jar"
       - name: Check paired light and thermostat receipts without devices
         run: |
           npm run --silent parity -- check --feature household-controls --target ios --level logic --strict
@@ -76,10 +74,8 @@ jobs:
           "$RUNNER_TEMP/ios-review"
           kotlinc apps/home-android/trial/ReviewUpload.kt apps/home-android/tests/ReviewUploadCheck.kt -include-runtime -d "$RUNNER_TEMP/android-review.jar"
           java -jar "$RUNNER_TEMP/android-review.jar"
-      - name: Check profile conversations and Shared on both phones
+      - name: Check Android profile conversations, Shared and saved visits
         run: |
-          swiftc apps/home-ios/trial/ProfileSpace.swift apps/home-ios/tests/ProfileSpaceCheck.swift -o "$RUNNER_TEMP/ios-profiles"
-          "$RUNNER_TEMP/ios-profiles"
           # The SDK's android.jar has stubs. Use Android's JSON implementation on the host only.
           json="$RUNNER_TEMP/android-json.jar"
           curl --fail --silent --show-error --proto '=https' --max-time 60 --retry 2 \
@@ -87,8 +83,10 @@ jobs:
             -o "$json"
           echo "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79  $json" | shasum -a 256 -c -
           kotlinc apps/home-android/trial/ProfileSpace.kt apps/home-android/tests/ProfileSpaceCheck.kt \
+            apps/home-android/trial/VisitArchive.kt apps/home-android/tests/VisitArchiveCheck.kt \
             -cp "$json" -include-runtime -d "$RUNNER_TEMP/android-profiles.jar"
           java -cp "$json:$RUNNER_TEMP/android-profiles.jar" garden.crux.home.ProfileSpaceCheckKt
+          java -cp "$json:$RUNNER_TEMP/android-profiles.jar" garden.crux.home.VisitArchiveCheckKt
       - name: Check offline reader recovery and revocation without devices
         run: |
           swiftc apps/home-ios/trial/OfflineReader.swift apps/home-ios/tests/OfflineReaderCheck.swift -o "$RUNNER_TEMP/ios-reader"
@@ -108,6 +106,7 @@ jobs:
           kotlinc apps/home-android/trial/NoteCopy.kt apps/home-android/tests/NoteCopyCheck.kt -include-runtime -d "$RUNNER_TEMP/android-copy.jar"
           java -jar "$RUNNER_TEMP/android-copy.jar"
       - name: Prepare the packaged browser client test
+        id: packaged
         run: |
           node tools/home-runtime/install-locked.mjs
           node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
@@ -121,19 +120,41 @@ jobs:
           mkdir "$RUNNER_TEMP/android-visit"
           node apps/home-android/trial/build-visits.mjs "$RUNNER_TEMP/android-visit"
           node apps/home-android/tests/VisitScreenCheck.mjs "$RUNNER_TEMP/android-visit"
+      # Each check still fails the job independently. A failed pairing must
+      # not suppress the single-client report or the owner graph checks.
+      - name: Check the Swift phone and Qt TV visit
+        if: "!cancelled() && steps.packaged.outcome == 'success'"
+        run: |
+          source "$RUNNER_TEMP/sdk/bin/activate"
+          export QT_HOST="$RUNNER_TEMP/Qt/6.9.3/macos"
+          export OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+          export PATH="$QT_HOST/bin:$PATH"
+          npm run --silent parity -- check --feature assisted-visits --level pair --target 'ios->desktop' --strict
       - name: Run single-client checks and retain planned gaps
+        if: "!cancelled() && steps.packaged.outcome == 'success'"
         run: |
           source "$RUNNER_TEMP/sdk/bin/activate"
           export QT_HOST="$RUNNER_TEMP/Qt/6.9.3/macos"
           export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home)}"
           export OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
           export PATH="$QT_HOST/bin:$PATH"
-          npm run --silent parity -- check --feature assisted-visits --level pair --target 'ios->desktop' --strict
           # The Visit checks need two owners running the same bundled Home.
           apps/home-desktop/source-kit "$RUNNER_TEMP/visits"
           node tools/home-runtime/build.mjs "$RUNNER_TEMP/visits/src"
           export HOME_VISIT_KIT="$RUNNER_TEMP/visits/src"
           export HOME_RUNTIME="$HOME_VISIT_KIT/runtime"
+          # Check actual owner writes and grants alongside the native readers.
+          # These are contract checks, not evidence from a physical device.
+          (
+            export FILES_API="$HOME_RUNTIME"
+            view=apps/home-desktop/garden-view
+            node --test "$view"/{atlas-address,note-grafts,people-graph,visit-contact-graph,visit-history,agenda,gyro-recovery,shared-folder}.test.cjs \
+              tools/home-runtime/tv-gardens.test.cjs
+            node --test --test-name-pattern='^(Every installed Atlas destination|private panel addresses|saved locations adopt|Paired device labels|Two Homes connect only the selected profiles)' \
+              tools/home-runtime/home.test.cjs "$view/household.test.cjs"
+          )
+          # conversation-locations drives the owner, Chromium, Swift profile and
+          # Kotlin Atlas checks here. Their observations are required baseline rows.
           # Paired UI trials need the local iPhone runtime and an accelerated
           # Android emulator. Keep untested directions visible on the dashboard.
           # Parity exits 1 for the outstanding physical TV visit. Keep its raw

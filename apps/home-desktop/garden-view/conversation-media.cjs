@@ -40,7 +40,7 @@ function matches(bytes, mime) {
       return false;
   }
 }
-function mediaSession(db, person, uuid) {
+function mediaSession(db, person, uuid, homeChat, content) {
   const pending = new Map();
   const validId = (id) => typeof id === "string" && uuid.test(id);
   function discard(id) {
@@ -118,14 +118,15 @@ function mediaSession(db, person, uuid) {
   function save(id, message) {
     const item = pending.get(id);
     db.prepare(
-      "INSERT INTO attachment(message,owner,upload,mime,label,bytes) VALUES(?,?,?,?,?,?)",
-    ).run(message, person, id, item.mime, kind[item.mime], item.bytes);
+      "INSERT INTO attachment(message,owner,upload) VALUES(?,?,?)",
+    ).run(message, person, id);
     // Persist in transfer-sized pieces. Seeking a block never has to load
     // a whole clip, including when a grant is revoked mid-transfer.
     const insert = db.prepare(
       "INSERT INTO attachment_part(message,offset,part) VALUES(?,?,?)",
     );
     item.parts.forEach((part, i) => insert.run(message, i * chunk, part));
+    return { mime: item.mime, bytes: item.bytes };
   }
   function download(input) {
     const { message, offset } = input;
@@ -142,18 +143,25 @@ function mediaSession(db, person, uuid) {
       return invalid;
     const row = db
       .prepare(
-        `SELECT a.part FROM attachment_part a
+        `SELECT m.thread,coalesce(r.audience,m.thread) audience FROM attachment a
       JOIN message m ON a.message=m.id LEFT JOIN room r ON m.thread='@'||r.id
-      WHERE a.message=? AND a.offset=? AND (coalesce(r.audience,m.thread)='home'
+      WHERE a.message=? AND ((?=1 AND coalesce(r.audience,m.thread)='home')
         OR instr('/'||coalesce(r.audience,m.thread)||'/','/'||?||'/')>0)`,
       )
-      .get(message, offset, person);
-    if (!row?.part?.length) return invalid;
+      .get(message, Number(homeChat), person);
+    if (!row) return invalid;
+    const room = content.roomId(row.thread, row.audience);
+    const media = content.message(room, message).attachment;
+    if (!media || offset >= media.bytes) return invalid;
+    const part = db
+      .prepare("SELECT part FROM attachment_part WHERE message=? AND offset=?")
+      .get(media.blob, offset)?.part;
+    if (part?.length !== Math.min(chunk, media.bytes - offset)) return invalid;
     return {
-      offset: offset + row.part.length,
-      data: Buffer.from(row.part).toString("base64"),
+      offset: offset + part.length,
+      data: Buffer.from(part).toString("base64"),
     };
   }
   return { upload, download, ready, save, discard };
 }
-module.exports = { mediaSession };
+module.exports = { mediaSession, kind };

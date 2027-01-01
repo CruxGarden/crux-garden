@@ -3,6 +3,9 @@
 // key, invitation, ticket and call metadata. Names and portraits stay here.
 'use strict';
 const fs = require('node:fs');
+const { isDeepStrictEqual } = require('node:util');
+const { privateId, garden, portable } = require('./portable-content.cjs');
+const { readPortableContent } = require('./content-graph.cjs');
 const { join } = require('node:path');
 const { request } = require('node:https');
 const {
@@ -109,6 +112,82 @@ function validRing(item, ring, now) {
   );
 }
 
+// Keep the graph and its transport bindings in one owner-only atomic
+// replacement. Nothing in content can authorize or dial a call. Local IDs
+// survive renaming and moving a contact in the list, independently of keys.
+const localFields = [
+  'id',
+  'name',
+  'avatar',
+  'silenced',
+  'signingKey',
+  'key',
+  'ticket',
+  'last',
+  'room',
+];
+const directFields = new Set([...localFields, 'peerKey']);
+const groupFields = new Set([...localFields, 'groupKeys', 'lastBySeat']);
+const maxSavedBytes = 192 * 1024; // 32 named groups with three seats each.
+function snapshot({ profile, enabled, available, relay, contacts }) {
+  const parent = privateId('tv-garden:' + profile);
+  const content = {
+    garden: garden(parent),
+    entries: [],
+    seats: [],
+    memberships: [],
+  };
+  const transport = { enabled, available, relay, contacts: [] };
+  for (const { name, avatar, ...binding } of contacts) {
+    const id = privateId('tv-entry:' + parent + ':' + binding.id);
+    const group = !!binding.groupKeys;
+    content.entries.push(
+      portable(parent, group ? 'tv-group' : 'tv-contact', id, { name, avatar }),
+    );
+    transport.contacts.push(binding);
+    // A trio pairs independently. Its numbered seats are not known contacts.
+    // Never match them to a different call by name, portrait or public key.
+    if (!group) continue;
+    for (const [index, key] of binding.groupKeys.entries()) {
+      const seat = index + 1;
+      const targetId = privateId('tv-seat:' + id + ':' + seat);
+      content.seats.push(
+        portable(parent, 'tv-seat', targetId, {
+          seat,
+          mine: key === binding.key,
+        }),
+      );
+      content.memberships.push({
+        id: privateId('tv-member:' + id + ':' + targetId),
+        sourceId: id,
+        targetId,
+        type: 'graft',
+        kind: 'tv-member',
+      });
+    }
+  }
+  return { version: 2, profile, content, transport };
+}
+
+function savedContacts({ content, transport }) {
+  const { entries, seats, memberships } = content;
+  check(
+    Array.isArray(transport.contacts) &&
+      transport.contacts.length <= 32 &&
+      Array.isArray(entries) &&
+      entries.length === transport.contacts.length &&
+      Array.isArray(seats) &&
+      seats.length <= 96 &&
+      Array.isArray(memberships) &&
+      memberships.length === seats.length,
+  );
+  return transport.contacts.map((binding, i) => {
+    const kind = binding.groupKeys ? 'tv-group' : 'tv-contact';
+    const { value } = readPortableContent(content.garden, entries[i], kind);
+    return { ...binding, name: value.name, avatar: value.avatar };
+  });
+}
+
 function settings(home, profile) {
   const path = join(home, '.crux-tv-gardens');
   const defaults = {
@@ -138,9 +217,19 @@ function settings(home, profile) {
           info.uid === process.getuid() &&
           info.nlink === 1 &&
           !(info.mode & 0o077) &&
-          info.size <= 65536,
+          info.size <= maxSavedBytes,
       );
-      const data = JSON.parse(fs.readFileSync(fd, 'utf8'));
+      const stored = JSON.parse(fs.readFileSync(fd, 'utf8'));
+      check(stored.profile === profile);
+      const adopt = !Object.hasOwn(stored, 'version');
+      check(adopt ? info.size <= 65536 : stored.version === 2);
+      const data = adopt
+        ? stored
+        : {
+            profile,
+            ...stored.transport,
+            contacts: savedContacts(stored),
+          };
       check(
         data.profile === profile &&
           ['enabled', 'available', 'relay'].every(
@@ -150,8 +239,10 @@ function settings(home, profile) {
       check(Array.isArray(data.contacts) && data.contacts.length <= 32);
       const ids = new Set();
       for (const c of data.contacts) {
+        const allowed = c.groupKeys === undefined ? directFields : groupFields;
         check(
-          chars(c.id, 43) &&
+          Object.keys(c).every((k) => allowed.has(k)) &&
+            chars(c.id, 43) &&
             !ids.has(c.id) &&
             labelOk(c.name) &&
             portraitOk(c.avatar) &&
@@ -178,20 +269,38 @@ function settings(home, profile) {
         );
         ids.add(c.id);
       }
+      // Rebuild the complete graph from the validated bindings. Reject
+      // swapped contacts, substituted placements, forged seats, extra fields
+      // or a membership that points at another relationship.
+      if (adopt) {
+        check(Object.keys(data).length === 5);
+        write(data, info);
+      } else check(isDeepStrictEqual(snapshot(data), stored));
       return data;
     } finally {
       fs.closeSync(fd);
     }
   }
-  function write(data) {
+  function write(data, source) {
+    const json = JSON.stringify(snapshot(data));
+    check(Buffer.byteLength(json) <= maxSavedBytes);
     const tmp = path + '.' + nonce();
     const fd = fs.openSync(tmp, 'wx', 0o600);
     try {
       try {
-        fs.writeFileSync(fd, JSON.stringify(data));
+        fs.writeFileSync(fd, json);
         fs.fsyncSync(fd);
       } finally {
         fs.closeSync(fd);
+      }
+      if (source) {
+        const current = fs.lstatSync(path);
+        check(
+          current.dev === source.dev &&
+            current.ino === source.ino &&
+            current.ctimeMs === source.ctimeMs &&
+            current.size === source.size,
+        );
       }
       fs.renameSync(tmp, path);
       syncDirectory(home);

@@ -1,8 +1,8 @@
 const { timerRequest } = require('./GyroRequests.js');
 const { createHash, randomUUID } = require('node:crypto');
 
-// Run through Home's storage owner. A single bounded setting commits an
-// occurrence transition and its receipt together, including across restart.
+// Calendar commits active schedules and their bounded receipts together.
+// Clients never receive owner-only clock anchors or retry tokens.
 // No timer or side effects live here. A host tick only exposes items to show.
 const maxItems = 256;
 const maxHistory = 200;
@@ -367,11 +367,28 @@ function change(state, input, now) {
   return true;
 }
 
-function createAgenda({ db, profile, now = Date.now }) {
+const unreadable = 'The saved schedule could not be read.';
+
+// The Calendar parent keeps the history even when its last item is removed.
+// A populated graph always wins over a setting, including an empty schedule.
+function fromGraph(snapshot) {
+  check(Array.isArray(snapshot?.items) && snapshot.items.length <= maxItems, unreadable);
+  return {
+    ...snapshot.state,
+    items: snapshot.items.map((row) => {
+      check(row?.id && row.id === row.value?.id, unreadable);
+      return row.value;
+    }),
+  };
+}
+
+function createAgenda({ db, profile, graph, parentId, now = Date.now }) {
   check(
     db &&
       typeof profile === 'string' &&
       profile.length > 0 &&
+      ((graph === undefined && parentId === undefined) ||
+        (graph && typeof parentId === 'string' && parentId.length > 0)) &&
       typeof now === 'function',
     'Home profile unavailable.',
   );
@@ -423,18 +440,24 @@ function createAgenda({ db, profile, now = Date.now }) {
     }
     const started = sampleClock();
     check(time(started), 'Invalid clock.');
-    let row, observed;
+    let snapshot, row, observed;
     try {
-      row = await db.get('SELECT value FROM settings WHERE key=?', [key]);
+      if (graph) snapshot = await graph.read(parentId, 'agenda');
+      if (snapshot === undefined) {
+        if (graph) check(allowed(), 'Calendar access ended.');
+        row = await db.get('SELECT value FROM settings WHERE key=?', [key]);
+      }
     } finally {
       observed = sampleClock();
     }
     // Revocation runs independently while the storage owner is busy.
     // No asynchronous work between this check and submitting the write.
     check(allowed(), 'Calendar access ended.');
-    const state = row
-      ? JSON.parse(row.value)
-      : { profile, items: [], history: [] };
+    const state = snapshot !== undefined
+      ? fromGraph(snapshot)
+      : row
+        ? JSON.parse(row.value)
+        : { profile, items: [], history: [] };
     check(
       state?.profile === profile &&
         Array.isArray(state.items) &&
@@ -448,7 +471,7 @@ function createAgenda({ db, profile, now = Date.now }) {
           (Array.isArray(state.earlierSnoozes) &&
             state.earlierSnoozes.length <= maxHistory &&
             state.earlierSnoozes.every(time))),
-      'The saved schedule could not be read.',
+      unreadable,
     );
     // Storage can stall across a deadline, even on the first edit while
     // the old OS schedule can still alert. Remember the read time before
@@ -622,7 +645,18 @@ function createAgenda({ db, profile, now = Date.now }) {
     } else if (!poll) changed = change(state, input, stamp) || changed;
     let completed;
     try {
-      if (changed) await db.putSetting(key, JSON.stringify(state));
+      if (graph && (changed || row || snapshot?.migrate)) {
+        // Retire the old setting in the same transaction as the first
+        // validated import. A failed write leaves the old copy retryable.
+        const { items, ...receipts } = state;
+        await graph.replace(
+          parentId, 'agenda', items.map((value) => ({ id: value.id, value })),
+          receipts, row ? key : undefined,
+        );
+      } else if (changed) {
+        // Standalone scheduler fixtures do not have a Calendar parent.
+        await db.putSetting(key, JSON.stringify(state));
+      }
     } finally {
       completed = sampleClock();
     }

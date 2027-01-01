@@ -5,7 +5,52 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // Host check using Android's org.json implementation.
+private fun checkGuide() {
+    val access = PhoneGuide.ACCESS
+    val note = PhoneGuide.NOTE
+    val atlas = PhoneGuide.ATLAS
+    val audience = PhoneGuide.AUDIENCE
+    for (unknown in listOf("", "broken", "later-unknown")) {
+        check(PhoneGuide.current(unknown, true) == null && PhoneGuide.resume(unknown) == access)
+        check(PhoneGuide.menu(unknown) == "Start guide")
+    }
+    for (step in PhoneGuide.entries) {
+        check(PhoneGuide.current(step.name, true) == step)
+        check(PhoneGuide.current(step.paused, true) == null && PhoneGuide.resume(step.paused) == step)
+        check(PhoneGuide.menu(step.paused) == "Resume guide")
+        if (step.optional) check(step.advance(true, skip = true).second == PhoneGuide.Action.STAY)
+    }
+    check(!access.optional && access.back(true) == null && !audience.optional)
+    check(access.advance(true) == (note.name to PhoneGuide.Action.STAY))
+    check(note.back(true) == access && note.advance(true) == (atlas.name to PhoneGuide.Action.WRITE))
+    check(PhoneGuide.current(PhoneGuide.resume(note.paused).name, false) == atlas)
+    check(access.advance(false).first == atlas.name && note.advance(false).second == PhoneGuide.Action.STAY)
+    check(atlas.back(false) == access && atlas.back(true) == note)
+    check(atlas.advance(false) == (audience.name to PhoneGuide.Action.MAP))
+    check(audience.back(false) == atlas)
+    val (done, action) = audience.advance(false)
+    check(action == PhoneGuide.Action.HOME && PhoneGuide.current(done, true) == null)
+    check(PhoneGuide.menu(done) == "Replay guide" && PhoneGuide.resume(done) == access)
+}
+
 fun main() {
+    checkGuide()
+    val settings = JSONObject("""{"id":"a","homeName":"Nest","role":"member","mood":{"light":"dawn"},
+        "shared":true,"homeChat":false,"ai":false,"external":true}""")
+    val adult = checkNotNull(PhoneProfile.read(settings))
+    check(adult.homeName == "Nest" && adult.light == "dawn" && adult.weather == "clear")
+    check(adult.visits && adult.shared && !adult.homeChat && !adult.ai)
+    for (role in listOf("child", "unknown")) check(PhoneProfile.read(settings.put("role", role))?.visits == false)
+    check(PhoneProfile.read(settings.put("role", "admin").put("external", false))?.visits == false)
+    check(PhoneProfile.read(null) == null && PhoneProfile.read(JSONObject()) == null)
+    val renamed = checkNotNull(PhoneProfile.name("  Nest  "))
+    check(renamed.length() == 2 && renamed.getString("homeName") == "Nest" && renamed.getString("op") == "preferences")
+    check(PhoneProfile.name(" ") == null && PhoneProfile.name("a".repeat(41)) == null && PhoneProfile.name("a\u202Eb") == null)
+    val light = PhoneProfile.mood(light = "day")
+    check(light.length() == 2 && light.getString("op") == "preferences")
+    check(light.getJSONObject("mood").toString() == """{"light":"day"}""")
+    check(PhoneProfile.mood(weather = "rain").getJSONObject("mood").toString() == """{"weather":"rain"}""")
+
     check(ChatChoice.nearby.party == ChatChoice.Party.PERSON && ChatChoice.nearby.location == ChatChoice.Location.LOCAL)
     check(ChatChoice.connected.party == ChatChoice.Party.PERSON && ChatChoice.connected.location == ChatChoice.Location.REMOTE)
     check(ChatChoice.agent(false).location == ChatChoice.Location.LOCAL)
@@ -169,6 +214,20 @@ fun main() {
         check(view.action(503, null) == ProfilePoll.Action.KEEP)
         check(view.action(null, JSONObject().put("error", "Busy")) == ProfilePoll.Action.KEEP)
     }
+    // A matching poll can keep a draft but only its own response may
+    // supply a location. A transport error must not revive the last one.
+    val latest = JSONObject(page.toString()).put("rows", JSONArray())
+    check(editing.action(null, latest) == ProfilePoll.Action.KEEP)
+    check(sharedPanelReply(latest, "f", "", true) === latest)
+    check(sharedPanelReply(latest, "f", "save", false) === latest)
+    for (mode in listOf("note", "folder", "save")) {
+        check(sharedPanelReply(latest, "f", mode, true) == null)
+    }
+    check(sharedPanelReply(null, "f", "", true) == null)
+    check(sharedPanelReply(page, "f", "", true) == null)
+    check(sharedPanelReply(latest, "other", "", true) == null)
+    check(sharedPanelReply(latest, null, "", true) == null)
+    check(sharedPanelReply(latest.put("error", "Busy"), "f", "", true) == null)
     val save = checkNotNull(sharedWrite(page, "save", "A", "two"))
     check(save.getString("id") == "n" && save.getString("revision") == "r")
     check(save.keys().asSequence().toSet() == setOf("op", "id", "title", "text", "revision"))
@@ -178,5 +237,6 @@ fun main() {
     check(sharedWrite(page, "import", "A", "") == null)
     check(sharedWrite(page, "save", "", "") == null)
     check(sharedWrite(page, "note", "A", "x".repeat(16001)) == null)
+    println("GUIDE_PASSED")
     println("Android profile message and Shared requests passed")
 }

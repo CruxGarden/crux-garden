@@ -30,7 +30,7 @@ test('Parity preserves the visit failure category and omits private data', (t) =
       t.diagnostic('VISIT_CLOSE Enter open timeout');
       const error = Error('replysecret 1234 5678');
       error.name = 'TimeoutError';
-      error.stack = 'TimeoutError: replysecret\\n    at async /private/peer-contacts.test.cjs:42:19';
+      error.stack = 'TimeoutError: replysecret\\n    at async /private/peer-contacts.test.cjs:42:19\\n    at answer (/secret/peer-contacts.test.cjs:200:21)\\n    at async /private/peer-contacts.test.cjs:3456:8';
       throw error;
     });`,
   );
@@ -51,7 +51,7 @@ test('Parity preserves the visit failure category and omits private data', (t) =
     },
   );
   assert.equal(result.status, 1);
-  assert.ok(result.stderr.includes('TimeoutError peer-contacts.test.cjs:42:19'));
+  assert.ok(result.stderr.includes('TimeoutError peer-contacts.test.cjs:42:19 peer-contacts.test.cjs:200:21 peer-contacts.test.cjs:3456:8'));
   assert.ok(result.stderr.includes(states.join(' ') + ' invalid'));
   assert.ok(result.stderr.includes('meet 7 route/1/stable/failed/failed unavailable'));
   assert.ok(result.stderr.includes('Enter open timeout'));

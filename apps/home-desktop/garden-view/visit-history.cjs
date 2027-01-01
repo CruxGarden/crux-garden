@@ -1,7 +1,10 @@
-// Explicit personal saves only. Like device grants these live outside the
-// graph, object store, search index and Home backup snapshots.
+// Explicit personal saves use the API's portable private graph. Their files
+// stay outside Library search and backup snapshots, just like phone archives.
 'use strict';
 const { createHash, randomBytes } = require('node:crypto');
+const { transcript, localLines } = require('./visit-transcript.cjs');
+const { readPortableContent } = require('./content-graph.cjs');
+const { privateId, garden, portable } = require('./portable-content.cjs');
 const { isDeepStrictEqual } = require('node:util');
 const fs = require('node:fs');
 const { join } = require('node:path');
@@ -13,6 +16,7 @@ const {
   hex,
   readAt,
   stat,
+  same,
   withInput,
 } = require('./home-backup-profile.cjs');
 
@@ -63,18 +67,43 @@ function valid(input) {
   }
 }
 
+// Keep original file handles and nonce receipts stable, including older
+// saves. The private owner, never a supplied address, selects the root.
+function visitGarden(profile) {
+  return garden(privateId('visits:' + profile));
+}
+function record(profile, handle, summary) {
+  return portable(
+    visitGarden(profile).id,
+    'saved-visit',
+    privateId('saved-visit:' + profile + ':' + handle),
+    summary,
+  );
+}
+
 // The first JSON line is a bounded summary. Listing needs no transcript
 // parsing and the summary and lines are published in a single file.
 function readVisit(file, id, profile, open) {
   finishLink(file);
-  return withInput(
+  let upgrade;
+  const visit = withInput(
     file,
     (fd, size) => {
-      const prefix = readAt(fd, Math.min(size, 1024));
+      const prefix = readAt(fd, Math.min(size, 2048));
       const end = prefix.indexOf(10);
       check(end > 0);
-      const meta = JSON.parse(prefix.toString('utf8', 0, end));
-      if (meta.profile !== profile) return;
+      const header = JSON.parse(prefix.toString('utf8', 0, end));
+      if (header.profile !== profile) return;
+      const stored = Object.hasOwn(header, 'record')
+        ? header.record
+        : record(profile, id, header);
+      const item = readPortableContent(
+        visitGarden(profile),
+        stored,
+        'saved-visit',
+      );
+      check(item.id === privateId('saved-visit:' + profile + ':' + id));
+      const meta = item.value;
       check(
         meta.id === id &&
           text(meta.title, 80) &&
@@ -83,14 +112,44 @@ function readVisit(file, id, profile, open) {
       );
       if (!open)
         return { id, title: meta.title, at: meta.at, count: meta.count };
-      const lines = JSON.parse(
+      const snapshot = JSON.parse(
         readAt(fd, size - end - 1, end + 1).toString('utf8'),
       );
+      const legacy = Array.isArray(snapshot);
+      const lines = legacy ? snapshot : localLines(item.id, snapshot);
       check(validLines(lines) && lines.length === meta.count);
+      if (legacy) {
+        const summary = { id, title: meta.title, at: meta.at, count: meta.count };
+        upgrade = { original: fs.fstatSync(fd, { bigint: true }), summary };
+      }
       return { title: meta.title, lines };
     },
     maxVisitBytes,
   );
+  if (upgrade) {
+    // Publish only a complete graph, after the verified read has closed.
+    // Never change an entry just because it appeared in a directory listing.
+    const staged = file + '.upgrade-' + randomBytes(16).toString('hex');
+    const original = upgrade.original;
+    firstMarker(staged, encode(profile, id, upgrade.summary, visit.lines));
+    try {
+      const current = stat(file);
+      check(same(original, current) && current.nlink === 1n &&
+        current.ctimeNs === original.ctimeNs && current.size === original.size);
+      fs.renameSync(staged, file);
+      syncDirectory(require('node:path').dirname(file));
+    } finally {
+      if (stat(staged)) fs.unlinkSync(staged);
+    }
+  }
+  return visit;
+}
+function encode(profile, id, summary, lines) {
+  const saved = record(profile, id, summary);
+  const data = JSON.stringify({ profile, record: saved }) + '\n' +
+    JSON.stringify(transcript(saved.crux.id, lines));
+  check(Buffer.byteLength(data) <= maxVisitBytes);
+  return data;
 }
 
 function visitHistory(directory, profile, input) {
@@ -128,16 +187,12 @@ function visitHistory(directory, profile, input) {
         : [409];
     }
     const summary = {
-      profile,
       id,
       title: input.title,
       at: Date.now(),
       count: input.lines.length,
     };
-    firstMarker(
-      file,
-      JSON.stringify(summary) + '\n' + JSON.stringify(input.lines),
-    );
+    firstMarker(file, encode(profile, id, summary, input.lines));
     return [200, { id }];
   }
   if (input.op === 'list') {

@@ -4,17 +4,17 @@ This table records **required checks**. See the [run guide](README.md) for evide
 A dash means there is no assignment here. A phone-to-Home test runs separately from a phone-only check.
 Unassigned proposals are listed for review. They contribute no passes.
 
-## 258 required checks
+## 270 required checks
 
 | Client or connection | Required |
 | --- | ---: |
-| Android | 22 |
+| Android | 24 |
 | Android → Desktop | 29 |
-| Desktop | 74 |
-| iOS | 22 |
+| Desktop | 76 |
+| iOS | 24 |
 | iOS → Android | 1 |
 | iOS → Desktop | 29 |
-| Web | 81 |
+| Web | 87 |
 
 ## [Join a TV visit from a phone](../../parity/features/assisted-visits.json)
 
@@ -84,6 +84,13 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-calendar-owner-20 · retry-save | ui | yes | yes | – | – | – |
 | AC-calendar-owner-4 · schedule | ui | yes | yes | – | – | – |
 
+## [Keep conversations at the current location](../../parity/features/conversation-locations.json)
+
+| Check | Level | Desktop | Web | iOS | Android | Paired checks |
+| --- | --- | --- | --- | --- | --- | --- |
+| AC-conversation-locations-1 · panel-addresses | logic | yes | – | yes | yes | – |
+| AC-conversation-locations-2 · panel-sends | ui | – | yes | – | – | – |
+
 ## [Withdraw a paired phone’s Files access](../../parity/features/files-access.json)
 
 | Check | Level | Desktop | Web | iOS | Android | Paired checks |
@@ -141,12 +148,21 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-garden-visits-8 · chat | ui | – | yes | – | – | – |
 | AC-garden-visits-9 · calls | ui | – | yes | – | – | – |
 
+## [Guide first use on web and paired phones](../../parity/features/guided-setup.json)
+
+| Check | Level | Desktop | Web | iOS | Android | Paired checks |
+| --- | --- | --- | --- | --- | --- | --- |
+| AC-guided-setup-1 · guided-first-use | ui | – | yes | – | – | – |
+| AC-guided-setup-2 · paired-guide | logic | – | – | yes | yes | – |
+
 ## [Check the subscription on a personal Home](../../parity/features/home-account.json)
 
 | Check | Level | Desktop | Web | iOS | Android | Paired checks |
 | --- | --- | --- | --- | --- | --- | --- |
 | AC-home-account-1 · allowances | ui | – | yes | – | – | – |
 | AC-home-account-2 · plan-actions | ui | – | yes | – | – | – |
+| AC-home-account-3 · subscription | ui | – | yes | – | – | – |
+| AC-home-account-4 · linked-plan | ui | – | yes | – | – | – |
 
 ## [Navigate Home as a Garden](../../parity/features/home-navigation.json)
 
@@ -167,6 +183,7 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-home-navigation-20 · app-graft | ui | yes | – | – | – | – |
 | AC-home-navigation-21 · profile-conversations | ui | yes | – | – | – | – |
 | AC-home-navigation-22 · profile-media | ui | yes | – | – | – | – |
+| AC-home-navigation-23 · guided-first-use | ui | yes | – | – | – | – |
 | AC-home-navigation-3 · collection | ui | yes | – | – | – | – |
 | AC-home-navigation-4 · growth | ui | yes | – | – | – | – |
 | AC-home-navigation-5 · map-controls | ui | yes | – | – | – | – |
@@ -231,6 +248,8 @@ Unassigned proposals are listed for review. They contribute no passes.
 | --- | --- | --- | --- | --- | --- | --- |
 | AC-messages-1 · compose | ui | – | yes | – | – | – |
 | AC-messages-10 · addressed | ui | – | yes | – | – | – |
+| AC-messages-11 · profiles | ui | – | yes | – | – | – |
+| AC-messages-12 · people | ui | – | yes | – | – | – |
 | AC-messages-2 · rejection | ui | – | yes | – | – | – |
 | AC-messages-3 · delivery (proposed) | pair | – | – | – | – | – |
 | AC-messages-4 · privacy (proposed) | pair | – | – | – | – | – |

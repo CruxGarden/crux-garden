@@ -38,7 +38,7 @@ function count(n) {
   return n;
 }
 
-function homeAccount(send = transport, now = Date.now) {
+function homeAccount(send = transport, now = Date.now, bindAccount) {
   let current, signingIn;
   function signOut() {
     signingIn?.abort();
@@ -209,8 +209,14 @@ function homeAccount(send = transport, now = Date.now) {
     const plan = data?.plan?.id;
     requireValue(['free', 'gardener', 'gardener_plus'].includes(plan));
     const stripe = data.provider === 'stripe';
+    const change =
+      stripe &&
+      data.canManage === true &&
+      ['active', 'trialing', 'past_due'].includes(data.status);
     const result = {
       plan,
+      change,
+      cancel: change && data.cancelAtPeriodEnd !== true,
       pending: stripe && data.pendingCheckout === true,
       manage: stripe && data.canManage === true,
       attention: data.attention?.action === 'portal',
@@ -301,6 +307,34 @@ function homeAccount(send = transport, now = Date.now) {
     session.billingBusy = true;
     try {
       const { op } = input;
+      if (op === 'invoices') {
+        const invoices = await call(identity, '/billing/invoices');
+        checked(identity);
+        requireValue(Array.isArray(invoices) && invoices.length <= 24);
+        // Keep signed document URLs and provider IDs out of Home.
+        return {
+          invoices: invoices.map(
+            ({ date, totalCents, currency, status }, index) => {
+              requireValue(
+                typeof date === 'string' &&
+                  Number.isFinite(Date.parse(date)) &&
+                  Number.isSafeInteger(totalCents) &&
+                  typeof currency === 'string' &&
+                  /^[a-z]{3}$/i.test(currency) &&
+                  typeof status === 'string' &&
+                  /^[a-z_]{1,32}$/.test(status),
+              );
+              return {
+                id: String(index),
+                created: new Date(date).toISOString(),
+                amount: totalCents,
+                currency: currency.toUpperCase(),
+                status,
+              };
+            },
+          ),
+        };
+      }
       if (op === 'plans' || op === 'syncPlan')
         return { plans: await plans(identity, op === 'syncPlan') };
       requireValue(input.confirm === true);
@@ -335,6 +369,15 @@ function homeAccount(send = transport, now = Date.now) {
         await call(identity, '/billing/checkout/cancel', {});
         return { plans: await plans(identity) };
       } else if (op === 'portal' && offer.manage) {
+        if (input.flow !== undefined) {
+          requireValue(
+            input.flow === 'payment' ||
+              (input.flow === 'update' && offer.change) ||
+              (input.flow === 'cancel' && offer.cancel),
+            'Refresh your plan before continuing.',
+          );
+          body = { flow: input.flow };
+        }
         path = '/billing/portal';
       } else throw new AccountError('Refresh plans to see available actions.');
 
@@ -518,13 +561,28 @@ function homeAccount(send = transport, now = Date.now) {
           { signal: pending.signal },
         );
         pending.signal.throwIfAborted();
-        if (op === 'login')
-          current = {
+        if (op === 'login') {
+          const session = {
             identity: {},
             email,
             controller: new AbortController(),
             ...credentials(result),
           };
+          // Bind only a verified, stable service account. Never write an
+          // email, access token or refresh token to the household index.
+          if (bindAccount) {
+            const user = await post('/account', undefined, {
+              session,
+              signal: pending.signal,
+            });
+            pending.signal.throwIfAborted();
+            requireValue(
+              bindAccount(user?.id),
+              'Sign in with the account linked to this Home.',
+            );
+          }
+          current = session;
+        }
       } finally {
         if (signingIn === pending) signingIn = undefined;
       }

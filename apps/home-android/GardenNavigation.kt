@@ -246,6 +246,10 @@ data class HomeVisit(val id: String, val page: Int, val query: String, val mode:
  * Home can validate dimensions on a pasted or previously resolved path. */
 internal data class AtlasTarget(val id: String, val address: String?, val graft: String?) {
     companion object {
+        // Filter local transport only. Home checks the full path and permissions.
+        private val local = Regex("/garden/[a-zA-F0-9/?=&-]+")
+        fun canRequest(path: String) = path.length <= 256 && path.matches(local)
+
         fun dimensions(path: String): String {
             val keys = path.substringAfter('?', "").split('&').map { it.substringBefore('=') }
             val labels = mutableListOf("Location")
@@ -302,4 +306,21 @@ internal data class PageRoute(val screen: String, val visit: HomeVisit?, val rev
 /** Keep paired history keys independent of the displayed names. */
 internal enum class HomeView(val key: String, val title: String = key) {
     FILES("Files"), GRAPH("Graph"), META("Meta", "Details"), ORBIT("Orbit"), BROWSE("Browse"), ATLAS("Atlas")
+}
+
+/** Only a successful response for this panel can supply its chat context.
+ * No fallback to the underlying Library item or a previous panel. */
+internal class PanelLocation private constructor(val path: String, val title: String, val id: String) {
+    companion object {
+        private const val UUID = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
+        private val placement = Regex("/garden/($UUID)/crux/($UUID)")
+        private val titles = mapOf("/api/agenda" to "Calendar", "/api/lights" to "Smart Home",
+            "/api/offline" to "Offline Wikipedia", "/api/shared" to "Shared")
+        fun read(path: String, address: String?): PanelLocation? {
+            val title = titles[path] ?: return null
+            val groups = placement.matchEntire(address ?: return null)?.groupValues ?: return null
+            if (groups[1] == groups[2]) return null
+            return PanelLocation(path, title, groups[2])
+        }
+    }
 }

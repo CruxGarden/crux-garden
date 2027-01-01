@@ -1,5 +1,149 @@
 import Foundation
 
+/// A local cursor only. Never persist the invitation, selection or any draft here.
+enum PhoneGuide: String, CaseIterable {
+  case access, note, atlas, audience
+  static let done = "done"
+  var paused: String { "later-" + rawValue }
+  var optional: Bool { self == .note || self == .atlas }
+
+  static func current(_ value: String, create: Bool) -> Self? {
+    guard let step = Self(rawValue: value) else { return nil }
+    return step == .note && !create ? .atlas : step
+  }
+  static func resume(_ value: String) -> Self { allCases.first { $0.paused == value } ?? .access }
+  static func menu(_ value: String) -> String {
+    if value == done { return "Replay guide" }
+    return allCases.contains { $0.paused == value } ? "Resume guide" : "Start guide"
+  }
+
+  var title: String {
+    switch self {
+    case .access: "Your access"
+    case .note: "A private note"
+    case .atlas: "Find it again"
+    case .audience: "Your audience"
+    }
+  }
+  var help: String {
+    switch self {
+    case .access: "Home checks each action. The owner can change access in Devices. These tips work with AI off."
+    case .note: "Write a name and a note, then choose Save. Cancel leaves your Library unchanged."
+    case .atlas: "Atlas shows how this item connects to others. Choose Files to return."
+    case .audience: "Home checks conversation access separately. Opening a chat keeps your note private."
+    }
+  }
+  func back(create: Bool) -> Self? {
+    switch self {
+    case .access: nil
+    case .note: .access
+    case .atlas: create ? .note : .access
+    case .audience: .atlas
+    }
+  }
+
+  enum Action { case stay, write, map, home }
+  func advance(create: Bool, skip: Bool = false) -> (String, Action) {
+    switch self {
+    case .access: ((create ? Self.note : .atlas).rawValue, .stay)
+    case .note: (Self.atlas.rawValue, create && !skip ? .write : .stay)
+    case .atlas: (Self.audience.rawValue, skip ? .stay : .map)
+    case .audience: (Self.done, .home)
+    }
+  }
+}
+
+/// A successful authenticated panel reply identifies a place, never a grant.
+/// Global chat and Atlas scopes are owned by their existing routes.
+struct PanelLocation: Equatable, Identifiable {
+  enum Area: String {
+    case calendar = "/api/agenda", lights = "/api/lights", shared = "/api/shared", offline = "/api/offline"
+    var title: String {
+      switch self {
+      case .calendar: "Calendar"
+      case .lights: "Smart Home"
+      case .shared: "Shared"
+      case .offline: "Offline Wikipedia"
+      }
+    }
+  }
+  let area: Area
+  let parent, id: String
+
+  init?(_ area: Area, _ address: String?) {
+    guard let address, address.utf8.count == 86 else { return nil }
+    let fields = address.components(separatedBy: "/")
+    guard fields.count == 5, fields[0].isEmpty, fields[1] == "garden", fields[3] == "crux",
+      UUID(uuidString: fields[2])?.uuidString.lowercased() == fields[2],
+      UUID(uuidString: fields[4])?.uuidString.lowercased() == fields[4], fields[2] != fields[4]
+    else { return nil }
+    self.area = area
+    parent = fields[2]
+    id = fields[4]
+  }
+}
+
+/// One instance per presented panel. Discard a late reply after a newer
+/// request, denial, scene change or dismissal, even for the same endpoint.
+struct PanelRoute {
+  let area: PanelLocation.Area
+  private var ticket: UUID?
+  private(set) var current: PanelLocation?
+  var selected: PanelLocation?
+
+  init(_ area: PanelLocation.Area) { self.area = area }
+
+  mutating func begin() -> UUID {
+    let next = UUID()
+    ticket = next
+    return next
+  }
+
+  mutating func clear() {
+    ticket = nil
+    current = nil
+    selected = nil
+  }
+
+  mutating func finish(_ request: UUID, path: String, address: String?) {
+    guard ticket == request else { return }
+    ticket = nil
+    current = path == area.rawValue ? PanelLocation(area, address) : nil
+    if selected != current { selected = nil }
+  }
+
+  mutating func open(_ location: PanelLocation) {
+    guard location == current else { return }
+    selected = location
+  }
+}
+
+/// Only presentation preferences can be written from a paired phone.
+struct PhoneProfile: Decodable, Equatable {
+  struct Mood: Decodable, Equatable {
+    let light, weather: String?
+  }
+  let id, homeName, role: String
+  let mood: Mood
+  let shared, homeChat, ai, external: Bool
+  var visits: Bool { !id.isEmpty && (role == "admin" || role == "member") && external }
+
+  // Do not inherit another pairing’s Mood or permissions during startup.
+  static let pending = PhoneProfile(id: "", homeName: "Home", role: "", mood: .init(light: nil, weather: nil),
+                                    shared: false, homeChat: false, ai: false, external: false)
+
+  static func name(_ name: String) -> [String: Any]? {
+    let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard (1...40).contains(value.utf16.count), value.rangeOfCharacter(from: .controlCharacters) == nil
+    else { return nil }
+    return ["op": "preferences", "homeName": value]
+  }
+
+  static func appearance(light: String? = nil, weather: String? = nil) -> [String: Any] {
+    ["op": "preferences", "mood": ["light": light, "weather": weather].compactMapValues { $0 }]
+  }
+}
+
 struct ChatChoice {
   enum Party { case agent, person }
   enum Location { case local, remote }
@@ -160,6 +304,7 @@ struct ProfilePoll: Equatable {
 }
 
 struct ProfileReply: Decodable {
+  let profile: PhoneProfile?
   struct Person: Decodable, Identifiable, Equatable { let id, name: String }
   struct Line: Decodable, Identifiable, Equatable {
     let id, from, name, text: String
@@ -387,6 +532,7 @@ struct ProfileSpace: View {
   let shared, edit: Bool
   let profileName: String?
   let context, scope: String?
+  var onDenied: () -> Void = {}
   let post: ([String: Any]) async throws -> ProfileReply?
   @Environment(\.scenePhase) private var phase
   @State private var pending: Task<Void, Never>?
@@ -433,6 +579,7 @@ struct ProfileSpace: View {
   }
 
   private func denied() {
+    onDenied()
     reset()
     notice = shared ? "Ask Home for Shared access." : "Ask Home for local chat access."
   }
@@ -464,7 +611,7 @@ struct ProfileSpace: View {
         guard let reply else { return }
         if let messages = reply.messages {
           if messages != lines { lines = messages }
-        } else if reply.threads != page?.threads || reply.people != page?.people || reply.more != page?.more {
+        } else if reply.profile != page?.profile || reply.threads != page?.threads || reply.people != page?.people || reply.more != page?.more {
           page = reply
           selected.formIntersection((reply.people ?? []).map(\.id))
         }
@@ -746,8 +893,10 @@ struct ProfileSpace: View {
         }
       }
       Text("New chat").font(.headline)
-      Button("Everyone at Home", systemImage: "house") {
-        open(.start(.person("home"), scope: scope))
+      if page.profile?.homeChat != false {
+        Button("Everyone at Home", systemImage: "house") {
+          open(.start(.person("home"), scope: scope))
+        }
       }
       ForEach(people) { person in
         Toggle(person.name, isOn: Binding(get: { selected.contains(person.id) }, set: {

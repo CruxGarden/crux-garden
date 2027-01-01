@@ -391,22 +391,22 @@ C.Popup {
                     [fields[0],editSource ? back : cancel])
                 if (editSource && contact) {
                     if (aliasName!==contact.name || avatar!==contact.avatar) fields.push(["Rename","Save changes"])
-                    return card("Edit saved TV","The name and portrait change only on this TV.",fields.concat([back]))
+                    return card("Edit saved TV","Only this profile sees your changes.",fields.concat([back]))
                 }
-                return card("Save this TV","Choose a name and picture for the other TV. They stay here. Anyone using this TV can call it.",
+                return card("Save this TV","Choose a name and picture. This contact stays in your profile.",
                     fields.concat([["Confirm","Save TV"],cancel]))
             }
             case "names": {
                 const names=["Family","Parents","Grandparents","Friends"].map((v,i)=>["Name"+i,suggestion(v)])
                 if (editSource) names.unshift(["Correct","Edit current name"])
-                return card("Choose a name","For this TV only.",names.concat([["Custom","Type a name"],back]))
+                return card("Choose a name","For this profile only.",names.concat([["Custom","Type a name"],back]))
             }
             case "name": {
                 const used=taken(typed)
                 return card("Type a name",used ? "A saved TV already uses this name. Keep typing or choose another." :
                     "Up to 32 characters.",typed.trim() && !used ? [["UseName","Use name"],back] : [back])
             }
-            case "portraits":return card("Choose a portrait","For this TV only.",
+            case "portraits":return card("Choose a portrait","For this profile only.",
                 portraits.map((v,i)=>["Avatar"+i,v,i]).concat([back]))
             case "confirming":return card("Waiting for confirmation","The other TV must confirm too.",[cancel])
             case "contact": {

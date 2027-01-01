@@ -1,0 +1,27 @@
+{
+  "title": "Guide first use on web and paired phones",
+  "goal": "Use the authenticated profile and current grants without storing secret setup data.",
+  "criteria": [
+    {
+      "id": "AC-guided-setup-1",
+      "level": "ui",
+      "require": [
+        "web"
+      ],
+      "test": "guided-first-use",
+      "expect": "Walk through setup with AI Off. Resume by profile, explicitly save a private note, return to it in Atlas and open Conversations without sending. Check replay.",
+      "expected": true
+    },
+    {
+      "id": "AC-guided-setup-2",
+      "level": "logic",
+      "require": [
+        "ios",
+        "android"
+      ],
+      "test": "paired-guide",
+      "expect": "Pause, resume and replay the local guide. Losing write permission skips New note and never dispatches a write.",
+      "expected": true
+    }
+  ]
+}

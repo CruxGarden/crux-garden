@@ -3,27 +3,83 @@
 const { randomUUID } = require('node:crypto');
 const { visitAnchors, pageOf } = require('./map-window.cjs');
 
-function atlasCollections(db, { homeId, authorId }) {
-  const scope = [homeId, authorId];
-  const mine = 'home_id=? AND author_id=? AND deleted IS NULL';
-  let initialized = false;
-  async function initialize() {
-    await db.run(`CREATE TABLE IF NOT EXISTS home_atlas_collections(
-      id TEXT PRIMARY KEY, home_id TEXT NOT NULL, author_id TEXT NOT NULL,
-      title TEXT NOT NULL, folded TEXT NOT NULL, deleted TEXT)`);
-    await db.run(`CREATE UNIQUE INDEX IF NOT EXISTS home_atlas_names
-      ON home_atlas_collections(home_id,author_id,folded) WHERE deleted IS NULL`);
-    await db.run(`CREATE TABLE IF NOT EXISTS home_atlas_members(
-      seq INTEGER PRIMARY KEY, collection_id TEXT NOT NULL REFERENCES home_atlas_collections(id),
-      crux_id TEXT NOT NULL, deleted TEXT)`);
-    await db.run(`CREATE UNIQUE INDEX IF NOT EXISTS home_atlas_reference
-      ON home_atlas_members(collection_id,crux_id) WHERE deleted IS NULL`);
-    await db.run(`CREATE INDEX IF NOT EXISTS home_atlas_order
-      ON home_atlas_members(collection_id,seq) WHERE deleted IS NULL`);
-    initialized = true;
-  }
+const { privateGraph } = require('./content-graph.cjs');
 
-  return async function access({ collection, cruxId, offset }) {
+// Collections own references, never their targets. Membership is a private
+// Graft and every page is intersected with the current authorized projection.
+function atlasCollections(db, scope, home) {
+  const { homeId, authorId } = scope;
+  let directory;
+  const run = (fn) =>
+    db.installation((c) =>
+      c.transaction(() => fn(privateGraph(c, scope), c))(),
+    );
+  async function open() {
+    if (directory) return directory;
+    directory = await run((g, c) => {
+      const existing = g.list(home, 'atlas');
+      if (existing.length > 1) throw Error('Ambiguous Atlas root');
+      if (existing.length) return existing[0].id;
+      const root = randomUUID();
+      g.write(home, 'atlas', root, {});
+      const key = 'atlas:saved:' + homeId + ':' + authorId;
+      const setting = c
+        .prepare('SELECT value FROM settings WHERE key=?')
+        .get(key);
+      if (setting) {
+        const ids = JSON.parse(setting.value);
+        if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string'))
+          throw Error('Invalid saved locations');
+        for (const target of [...new Set(ids)].reverse())
+          g.importReference(root, target, 'bookmark');
+        c.prepare('DELETE FROM settings WHERE key=?').run(key);
+      }
+      if (
+        c
+          .prepare(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='home_atlas_collections'",
+          )
+          .get()
+      ) {
+        const rows = c
+          .prepare(
+            'SELECT id,title FROM home_atlas_collections WHERE home_id=? AND author_id=? AND deleted IS NULL',
+          )
+          .all(homeId, authorId);
+        for (const { id, title } of rows) {
+          g.create(root, 'collection', id);
+          g.write(root, 'collection', id, { title });
+          const refs = c
+            .prepare(
+              'SELECT crux_id FROM home_atlas_members WHERE collection_id=? AND deleted IS NULL ORDER BY seq',
+            )
+            .all(id);
+          for (const { crux_id } of refs)
+            g.importReference(id, crux_id, 'collection-item');
+          c.prepare(
+            'UPDATE home_atlas_collections SET deleted=CURRENT_TIMESTAMP WHERE id=?',
+          ).run(id);
+        }
+      }
+      return root;
+    });
+    return directory;
+  }
+  async function bookmarks(id, saved) {
+    const root = await open();
+    return run((g, c) => {
+      if (saved === true) g.link(root, id, 'graft', 'bookmark');
+      if (saved === false) g.unlink(root, id, 'graft', 'bookmark');
+      return c
+        .prepare(
+          `SELECT target_id FROM dimensions WHERE source_id=? AND home_id=?
+        AND type='graft' AND kind='bookmark' AND deleted IS NULL ORDER BY rowid DESC`,
+        )
+        .all(root, homeId)
+        .map((r) => r.target_id);
+    });
+  }
+  async function access({ collection, cruxId, offset }) {
     if (
       !collection ||
       typeof collection !== 'object' ||
@@ -67,82 +123,68 @@ function atlasCollections(db, { homeId, authorId }) {
       ((action === 'add' || action === 'remove') && !cruxId && !batch)
     )
       return;
-    if (!initialized) await initialize();
-    if (
-      id &&
-      !(await db.get(
-        `SELECT 1 FROM home_atlas_collections WHERE ${mine} AND id=?`,
-        [...scope, id],
-      ))
-    )
-      return;
-    if (naming) {
-      const name = title.trim().normalize('NFC');
-      const folded = name.toLowerCase();
-      if (create) id = randomUUID();
-      const write = create
-        ? await db.run(
-            'INSERT OR IGNORE INTO home_atlas_collections(id,home_id,author_id,title,folded) VALUES(?,?,?,?,?)',
-            [id, ...scope, name, folded],
+    const root = await open();
+    const records = await run((g, c) => {
+      const entries = g
+        .list(root, 'collection')
+        .map(({ id, value }) => ({ id, title: value.title }));
+      if (id && !entries.some((entry) => entry.id === id)) return;
+      if (naming) {
+        const name = title.trim().normalize('NFC');
+        if (
+          entries.some(
+            (e) => e.id !== id && e.title.toLowerCase() === name.toLowerCase(),
           )
-        : await db.run(
-            `UPDATE OR IGNORE home_atlas_collections SET title=?,folded=? WHERE ${mine} AND id=?`,
-            [name, folded, ...scope, id],
-          );
-      if (!write.changes) return { conflict: true };
-    } else if (action === 'delete') {
-      await db.run(
-        `UPDATE home_atlas_collections SET deleted=CURRENT_TIMESTAMP WHERE ${mine} AND id=?`,
-        [...scope, id],
-      );
-      id = undefined;
-    } else if (action === 'add') {
-      // Reject an entire mixed-visibility selection before writing any links.
-      const ids = batch ?? [cruxId];
-      if (
-        batch &&
-        (await db.get(
-          `SELECT 1 FROM json_each(?) j LEFT JOIN atlas_nodes a
-          ON a.id=j.value WHERE a.id IS NULL LIMIT 1`,
-          [ids],
-        ))
-      )
-        return;
-      await db.run(
-        `INSERT OR IGNORE INTO home_atlas_members(collection_id,crux_id)
-          SELECT ?,value FROM json_each(?) ORDER BY key`,
-        [id, ids],
-      );
-    } else if (action === 'remove') {
-      await db.run(
-        'UPDATE home_atlas_members SET deleted=CURRENT_TIMESTAMP WHERE collection_id=? AND crux_id=? AND deleted IS NULL',
-        [id, cruxId],
-      );
-    }
+        )
+          return { conflict: true };
+        if (create) {
+          id = randomUUID();
+          entries.push({ id, title: name });
+        } else entries.find((e) => e.id === id).title = name;
+        g.write(root, 'collection', id, { title: name });
+      } else if (action === 'delete') {
+        g.remove(root, 'collection', id);
+        entries.splice(
+          entries.findIndex((e) => e.id === id),
+          1,
+        );
+        id = undefined;
+      } else if (action === 'add') {
+        const targets = batch ?? [cruxId];
+        const visible = c.prepare('SELECT 1 FROM atlas_nodes WHERE id=?');
+        if (targets.some((target) => !visible.get(target))) return;
+        for (const target of targets)
+          g.link(id, target, 'graft', 'collection-item');
+      } else if (action === 'remove') {
+        g.unlink(id, cruxId, 'graft', 'collection-item');
+      }
+      return entries;
+    });
+    if (!records || records.conflict) return records;
     const limit = 24;
     let start =
       Number.isSafeInteger(offset) && offset >= 0 ? pageOf(offset) : 0;
     if (!id) {
-      const source = `FROM home_atlas_collections WHERE ${mine}`;
-      const { total } = await db.get('SELECT count(*) total ' + source, scope);
+      const total = records.length;
       if (start >= total) start = pageOf(Math.max(0, total - 1));
-      const items = await db.all(
-        'SELECT id,title ' + source + ' ORDER BY folded LIMIT ? OFFSET ?',
-        [...scope, limit, start],
+      records.sort((a, b) =>
+        a.title.toLowerCase().localeCompare(b.title.toLowerCase()),
       );
-      return { directory: true, items, start, total };
+      return {
+        directory: true,
+        items: records.slice(start, start + limit),
+        start,
+        total,
+      };
     }
-    const info = await db.get(
-      `SELECT id,title FROM home_atlas_collections WHERE ${mine} AND id=?`,
-      [...scope, id],
-    );
-    if (!info) return;
-    // Walk only this set. Even the count and anchor rank exclude lost access.
-    const source = `FROM home_atlas_members m CROSS JOIN atlas_nodes a ON a.id=m.crux_id`;
-    const where = ' WHERE m.collection_id=? AND m.deleted IS NULL';
+    const info = records.find((e) => e.id === id);
+    // Rank and count only accessible members. A Graft never grants access.
+    const source = `FROM dimensions m CROSS JOIN atlas_nodes a ON a.id=m.target_id`;
+    const where =
+      " WHERE m.source_id=? AND m.type='graft' AND m.kind='collection-item' AND m.deleted IS NULL";
     const current =
       !!cruxId &&
-      !!(await db.get('SELECT 1 ' + source + where + ' AND m.crux_id=?', [
+      !!(await db.get('SELECT 1 ' + source + where + ' AND m.target_id=?', [
         id,
         cruxId,
       ]));
@@ -158,22 +200,25 @@ function atlasCollections(db, { homeId, authorId }) {
     // Equal titles always retain collection order.
     const order =
       sort === 'name'
-        ? 'a.title COLLATE NOCASE,m.seq'
+        ? 'a.title COLLATE NOCASE,m.rowid'
         : sort === 'newest'
-          ? 'm.seq DESC'
-          : 'm.seq';
+          ? 'm.rowid DESC'
+          : 'm.rowid';
     for (const anchor of visitAnchors(anchors)) {
       const row = await db.get(
-        'SELECT m.seq,a.title ' + source + match + ' AND m.crux_id=?',
+        'SELECT m.rowid AS seq,a.title ' +
+          source +
+          match +
+          ' AND m.target_id=?',
         [...args, anchor],
       );
       if (!row) continue;
       const earlier =
         sort === 'name'
-          ? '(a.title COLLATE NOCASE,m.seq)<(?,?)'
+          ? '(a.title COLLATE NOCASE,m.rowid)<(?,?)'
           : sort === 'newest'
-            ? 'm.seq>?'
-            : 'm.seq<?';
+            ? 'm.rowid>?'
+            : 'm.rowid<?';
       const { pos } = await db.get(
         'SELECT count(*) pos ' + source + match + ' AND ' + earlier,
         sort === 'name' ? [...args, row.title, row.seq] : [...args, row.seq],
@@ -188,6 +233,7 @@ function atlasCollections(db, { homeId, authorId }) {
       [...args, limit, start],
     );
     return { collection: info, sort, current, items, start, total };
-  };
+  }
+  return { access, bookmarks };
 }
 module.exports = { atlasCollections };

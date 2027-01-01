@@ -63,8 +63,14 @@ def failure_location(client, trial, error):
             where = f' at android-trial.py line {match[1]}'
         # Report only fixed categories. Exceptions can contain the entire
         # accessibility tree, a local path or the text of an unsaved note.
+        panel = re.search(
+            r'\nValueError: Home panel wait (library-options|home-menu|empty-calendar|study-panel|calendar-private|appliances-private) '
+            r'with (outside-app|menu|library|denied|offline|loading|calendar-tabs|calendar-shell|devices|other)\n?\Z',
+            str(error))
         if isinstance(error, subprocess.TimeoutExpired):
             where += ' (runner timed out)'
+        elif panel:
+            where += f' (panel: expected {panel[1]}, saw {panel[2]})'
         else:
             for marker, category in (
                 ('TimeoutError: Android tour deadline reached', 'tour timed out'),

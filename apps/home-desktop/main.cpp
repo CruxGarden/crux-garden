@@ -450,7 +450,7 @@ int main(int argc, char **argv) {
         || args.contains("--garden-view") || args.contains("--view-check")
         || args.contains("--view-tour") || args.contains("--files") || args.contains("--files-check"))
         return runGardenView(app, engine, args, controls, profiles.directory(),
-            [&profiles](QProcessEnvironment &env) { profiles.authorize(env); });
+            [&profiles](QProcessEnvironment &env) { profiles.authorize(env); },profiles.profile());
     const auto moodFolder=qEnvironmentVariable("CRUX_MOOD_FOLDER",
         checkingNavigation || location.isEmpty() ? QString() : location+"/Moods");
     auto templates=localMoods(moodFolder);
@@ -491,13 +491,17 @@ int main(int argc, char **argv) {
     // Decide before the owner starts. A new Home opens the optional guide
     // once its first real route is ready. Never show it over a recovery.
     const QString homeRoot=privateHome ? profiles.directory() : location+"/Home-v1";
+    const QString guideStep=profiles.profile().value("desktopGuide").toString();
     const bool firstVisit=personal && !checkingProfiles && (checkingNavigation ?
-        args.contains("--check-companions") : !location.isEmpty() &&
+        args.contains("--check-companions") : !guideStep.isEmpty() ? guideStep!="done" : !location.isEmpty() &&
         !QFileInfo::exists(homeRoot+"/files.db") && !QFileInfo::exists(homeRoot+"/files.version"));
     context->setContextProperty("firstHomeVisit",firstVisit);
     FileSession session(disposable ? disposable->path() :
         !personal || location.isEmpty() ? QString() : homeRoot);
-    if (privateHome) session.authorizeProfile=[&profiles](QProcessEnvironment &env) { profiles.authorize(env); };
+    if (privateHome) {
+        session.applyProfile(profiles.profile());
+        session.authorizeProfile=[&profiles](QProcessEnvironment &env) { profiles.authorize(env); };
+    }
     std::unique_ptr<GardenNavigation> navigation;
     if (personal) {
         navigation=std::make_unique<GardenNavigation>(session);

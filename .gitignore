@@ -151,3 +151,6 @@ vite.config.ts.timestamp-*
 # Local Mac distribution candidates and submission receipts
 *.dmg
 *.dmg.notary/
+
+# Pinned local API, reproducible with the source SHA in build.mjs.
+!tools/home-runtime/vendor/cruxgarden-local-api-*.tgz

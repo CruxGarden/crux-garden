@@ -18,6 +18,8 @@ scene="$PWD/experiments/plasma-daylight/scene.patch"
 (cd "$dest/src" && git apply --whitespace=error "$scene")
 service=${2:-}
 if [[ $service == --device ]]; then
+  # Catch a stale device-only hunk before bundling or launching either architecture.
+  cmake -DKIT="$dest/src" -Dscene="$base/device-check" -P apps/home-desktop/navigation/assemble.cmake
   mkdir -p "$dest/src/os/release"
   cp -R os/poc "$dest/src/os/"
   source os/poc/migrate-clients

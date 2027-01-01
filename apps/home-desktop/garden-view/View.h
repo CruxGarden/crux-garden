@@ -16,7 +16,8 @@ static QString gardenDataLocation() {
 }
 
 static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, const QStringList &args, FrameStats &controls,
-                         const QString &selected={}, std::function<void(QProcessEnvironment&)> authorize={})
+                         const QString &selected={}, std::function<void(QProcessEnvironment&)> authorize={},
+                         const QVariantMap &person={})
 {
     QFile file(":/sample.json");
     if (!file.open(QIODevice::ReadOnly)) return 24;
@@ -56,6 +57,7 @@ static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, co
     FileSession session(verify ? scratch->filePath("profile") :
                         check || film || location.isEmpty() ? QString() :
                         profile);
+    if (!person.isEmpty()) session.applyProfile(person);
     session.authorizeProfile=std::move(authorize);
     engine.rootContext()->setContextProperty("fileSession", &session);
     engine.rootContext()->setContextProperty("fileMode", files || (!check && !film));

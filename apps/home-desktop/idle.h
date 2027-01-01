@@ -112,6 +112,10 @@ public:
             }
             break;
         case QEvent::MouseMove:
+            // Unlike a tile's hover notification, this arrives at the window
+            // before hit testing and does not fire just because Builder closed.
+            if (view->property("holdAppFocus").toBool())
+                view->setProperty("holdAppFocus", false);
             break;
         case QEvent::WindowDeactivate:
             wakeKey = Qt::Key_unknown;

@@ -8,15 +8,17 @@ export const weatherInputs = {
 } as const;
 export type Weather = keyof typeof weatherInputs;
 
-export function useWeather() {
-  const [weather, select] = useState<Weather>(() => {
+export function useWeather(profile?: {weather?: Weather; save: (weather: Weather) => void; busy:boolean}) {
+  const [local, select] = useState<Weather>(() => {
     const saved = sessionStorage.getItem('garden-weather');
     return saved && Object.hasOwn(weatherInputs, saved) ? (saved as Weather) : 'Clear';
   });
+  const weather = profile ? profile.weather ?? 'Clear' : local;
   const picker = (
-    <select aria-label="Weather" value={weather} onChange={(event) => {
+    <select aria-label="Weather" disabled={profile?.busy} value={weather} onChange={(event) => {
       const name = event.currentTarget.value as Weather;
       if (!Object.hasOwn(weatherInputs, name)) return;
+      if (profile) return profile.save(name);
       select(name);
       sessionStorage.setItem('garden-weather', name);
     }}>

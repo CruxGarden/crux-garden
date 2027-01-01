@@ -14,7 +14,7 @@ internal abstract class HouseholdPanel(
     protected val owner: HomeLink,
     style: LightingStyle,
     title: String,
-    close: () -> Unit
+    val close: () -> Unit
 ) : LinearLayout(host) {
     var style = style
     protected val full = LayoutParams.MATCH_PARENT
@@ -44,6 +44,20 @@ internal abstract class HouseholdPanel(
     }
     protected val refresh = control("Refresh") { refreshData() }.apply { asToolbarIcon("Refresh", "↻") }
     protected val panel = LinearLayout(host)
+    var discuss: ((PanelLocation) -> Unit)? = null
+    private var location: PanelLocation? = null
+    private val conversation = control("Conversations") {
+        if (active && refresh.isEnabled && !hasDialog) location?.let { discuss?.invoke(it) }
+    }.apply {
+        asToolbarIcon("Conversations", android.R.drawable.ic_menu_send)
+        visibility = GONE
+    }
+    protected fun bindLocation(reply: JSONObject? = null) {
+        location = (reply as? PanelReply)?.location?.takeIf {
+            active && owner.profileName != null && !reply.has("error")
+        }
+        conversation.visibility = if (location == null) GONE else VISIBLE
+    }
 
     init {
         orientation = VERTICAL
@@ -57,6 +71,7 @@ internal abstract class HouseholdPanel(
         panel.addView(LinearLayout(host).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(label(title, 23), weight())
+            addView(conversation, dp(48), dp(48))
             addView(refresh, dp(48), dp(48))
             addView(Space(host), dp(5), 1)
             addView(control("Close", close).apply { asToolbarIcon("Close", "×") }, dp(48), dp(48))
@@ -122,6 +137,7 @@ internal abstract class HouseholdPanel(
     private fun interrupt() {
         if (!active) return
         active = false
+        bindLocation()
         clearData()
     }
 

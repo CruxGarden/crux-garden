@@ -9,6 +9,8 @@ Item {
     property bool television:false
     property bool active:true
     property bool canVisit:false
+    property bool headerEnabled:true
+    property bool editingText:dock.typing
     readonly property var activeFocusItem:Window.window?.activeFocusItem
     readonly property string outfitFamily:"Helvetica"
     readonly property var finishColors:Palette.surfaces(Palette.solar(0),0,0,0)
@@ -26,6 +28,18 @@ Item {
         property int serial:0
         property int releases:0
         property string name:"Me"
+        property var profile:({id:"me",role:"admin",shared:true,homeChat:true,homeName:"Home"})
+        property var lastUpdate:null
+        function transact(input) {
+            lastUpdate=input
+            if (input.op==="preferences") {
+                profile=Object.assign({},profile,{homeName:input.homeName})
+                return {profile}
+            }
+            if (input.op!=="manage" || input.pin!=="113355") return {error:"Denied"}
+            return {profiles:[profile,{id:"other",name:"Alex",role:input.role || "member",ai:!!input.ai,
+                        homeChat:!!input.homeChat,shared:!!input.shared}]}
+        }
         function requestId() { return "id-"+ ++serial }
         function household(id,area,value) {
             calls=[...calls,{id,area,value}]
@@ -52,12 +66,136 @@ Item {
         function reply(value) { service.householdReply(dock.pending,value) }
         function last() { return service.calls[service.calls.length-1].value }
         function init() {
+            dock.location="place"
+            dock.place="Notes"
             dock.browse("place","Notes")
             reply({people:[],threads:[]})
             dock.start("home","Home")
             service.calls=[]
         }
-        function cleanup() { dock.close(); dock.drafts={} }
+        function cleanup() {
+            dock.close(); dock.drafts={}
+            service.profile={id:"me",role:"admin",shared:true,homeChat:true,homeName:"Home"}
+            root.canVisit=false
+            root.television=false
+            root.systemStill=true
+        }
+        function test_tvProfileFocus_data() {
+            return [{tag:"focusable scroll views",focusable:true},{tag:"platform"},
+                    {tag:"buttons outside Tab order",clickOnly:true},{tag:"opening pane",motion:true}]
+        }
+        function test_tvProfileFocus(data) {
+            dock.close()
+            root.television=true
+            root.systemStill=!data.motion
+            // The earlier native attachment chooser can leave the offscreen
+            // test window inactive. Restore focus before sending D-pad keys.
+            root.Window.window.requestActivate()
+            tryVerify(()=>root.Window.window.active)
+            keyClick(Qt.Key_PageDown)
+            tryVerify(()=>dock.expanded)
+            reply({people:[],threads:data.clickOnly ? [{id:"peer",name:"Alex"}] : []})
+            // D-pad order must not depend on the host keyboard's Tab policy.
+            const inbox=findChild(dock,"conversationInbox")
+            const previous=inbox.activeFocusOnTab
+            if (data.focusable) inbox.activeFocusOnTab=true
+            const account=findChild(dock,"profileAction")
+            const policy=account.focusPolicy
+            if (data.clickOnly) account.focusPolicy=Qt.ClickFocus
+            const close=findChild(dock,"closeConversations")
+            tryCompare(close,"activeFocus",true)
+            for (const name of ["locationConversation","gyroConversation","homeConversation"]) {
+                keyClick(Qt.Key_Down)
+                compare(root.activeFocusItem?.objectName,name)
+            }
+            if (data.clickOnly) {
+                keyClick(Qt.Key_Down)
+                compare(root.activeFocusItem?.text,"Alex")
+            }
+            keyClick(Qt.Key_Down)
+            compare(root.activeFocusItem,account)
+            verify(account.activeFocus)
+            if (data.focusable) inbox.activeFocusOnTab=previous
+            keyClick(Qt.Key_Return)
+            if (data.clickOnly) account.focusPolicy=policy
+            compare(dock.mode,"lock")
+            if (data.focusable) findChild(dock,"profileSettings").activeFocusOnTab=true
+            keyClick(Qt.Key_Down)
+            const field=findChild(dock,"profileHomeName")
+            tryVerify(()=>field.activeFocus)
+            keyClick(Qt.Key_Return)
+            const keypad=findChild(dock,"profileKeypad")
+            tryVerify(()=>keypad.opened)
+            keyClick(Qt.Key_Return)
+            compare(field.text,"Homea")
+            keyClick(Qt.Key_Escape)
+            tryVerify(()=>!keypad.visible)
+            const pin=findChild(dock,"managePIN")
+            const save=findChild(dock,"saveHomeName")
+            keyClick(Qt.Key_Down)
+            tryVerify(()=>save.activeFocus)
+            keyClick(Qt.Key_Up)
+            tryVerify(()=>field.activeFocus)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            tryVerify(()=>pin.activeFocus)
+            keyClick(Qt.Key_Return)
+            tryVerify(()=>keypad.opened)
+            keyClick(Qt.Key_Return)
+            compare(pin.text,"1")
+            keyClick(Qt.Key_Escape)
+            tryVerify(()=>!keypad.visible)
+        }
+        function test_childAccess() {
+            service.profile={id:"me",role:"child",shared:false,homeChat:false,homeName:"River"}
+            dock.browse()
+            reply({people:[],threads:[]})
+            verify(!findChild(dock,"homeConversation").visible)
+            verify(!findChild(dock,"sharedAction").visible)
+            verify(!findChild(dock,"profileConnections").visible)
+            // A desktop child can still use the approved owner chooser.
+            root.canVisit=true
+            verify(findChild(dock,"profileConnections").visible)
+            dock.go("lock")
+            verify(!findChild(dock,"managePIN").visible)
+            const field=findChild(dock,"profileHomeName")
+            compare(field.text,"River")
+            field.text="Hill"
+            findChild(dock,"saveHomeName").click()
+            compare(service.lastUpdate,{op:"preferences",homeName:"Hill"})
+            compare(dock.audienceName("home","Home"),"Everyone at Hill")
+        }
+        function test_manageProfiles() {
+            dock.go("lock")
+            const pin=findChild(dock,"managePIN")
+            const submit=findChild(dock,"manageProfiles")
+            pin.text="000000"
+            submit.click()
+            compare(pin.text,"")
+            compare(dock.warning,"Denied")
+            verify(!findChild(dock,"managePerson").visible)
+            pin.text="113355"
+            submit.click()
+            compare(pin.text,"")
+            compare(findChild(dock,"managePerson").count,1)
+            findChild(dock,"manage-child").click()
+            for (const name of ["grantShared","grantHomeChat","grantAI"]) {
+                const option=findChild(dock,name)
+                verify(option.visible && !option.checked)
+            }
+            findChild(dock,"grantShared").click()
+            verify(!submit.enabled)
+            pin.text="113355"
+            submit.click()
+            compare(pin.text,"")
+            compare(service.lastUpdate,{op:"manage",pin:"113355",target:"other",role:"child",
+                                            shared:true,homeChat:false,ai:false})
+            pin.text="123456"
+            dock.back()
+            dock.go("lock")
+            compare(findChild(dock,"managePIN").text,"")
+            verify(!findChild(dock,"managePerson").visible)
+        }
         function test_captionOptional() {
             dock.attachment={kind:"audio",bytes:49158,upload:"upload-id"}
             compare(service.calls.length,0)
@@ -91,6 +229,11 @@ Item {
             // accept() would replace it with the offscreen backend's empty selection.
             picker.selectedFile=Qt.resolvedUrl("clip.wav")
             picker.accepted()
+            // Emitting the signal alone leaves Qt 6.11's modal picker
+            // intercepting the next test's keys. Close it before the
+            // loader releases the dialog on the next event loop turn.
+            picker.close()
+            verify(!picker.visible)
             tryVerify(()=>!!dock.attachment && !dock.pickerKey)
             compare(service.calls.length,0)
             dock.send()
@@ -111,6 +254,7 @@ Item {
             dock.attachment={kind:"image",bytes:12,upload:"one"}
             const other=JSON.stringify(["elsewhere","home",true])
             dock.drafts[other]={text:"Original draft"}
+            dock.location="elsewhere"
             dock.browse("elsewhere","Other")
             reply({people:[],threads:[]})
             dock.start("home","Home")
@@ -119,6 +263,37 @@ Item {
             // A stale dialog acceptance after switching must be ignored.
             dock.chooseFile("file:///unused.png")
             verify(!dock.attachment)
+        }
+        function test_panelSwitch() {
+            const input=findChild(dock,"conversationInput")
+            input.text="Do not transfer"
+            dock.attachment={kind:"image",bytes:10,upload:"active"}
+            dock.send()
+            const old=dock.pending
+            dock.place="Calendar"
+            dock.location="calendar"
+            verify(!dock.scope && !dock.scopeTitle && !dock.attachment && !dock.room)
+            compare(input.text,"")
+            compare(dock.mode,"inbox")
+            compare(last(),{op:"list"})
+            service.householdReply(old,{offset:10})
+            compare(last(),{op:"list"})
+            reply({threads:[]})
+            dock.browse("place","Old")
+            verify(!dock.scope)
+            const link=findChild(dock,"locationConversation")
+            verify(link.visible)
+            link.click()
+            compare(last(),{op:"list",scope:"calendar"})
+            reply({threads:[]})
+            dock.start("home","Home")
+            input.text="New question"
+            dock.send()
+            compare(last().scope,"calendar")
+            const send=dock.pending
+            dock.location=""
+            service.householdReply(send,{room:"old",messages:[audio]})
+            verify(!dock.scope && !dock.room && !dock.messages.length && !link.visible)
         }
         function test_explicitOpen() {
             dock.go("chat","home","Home","thread")

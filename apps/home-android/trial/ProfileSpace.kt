@@ -7,6 +7,65 @@ import java.io.ByteArrayOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** A local cursor only. Never persist the invitation, selection or any draft here. */
+internal enum class PhoneGuide(val title: String, val help: String) {
+    ACCESS("Your access", "Home checks each action. The owner can change access in Devices. These tips work with AI off."),
+    NOTE("A private note", "Write a name and a note, then choose Save. Cancel leaves your Library unchanged."),
+    ATLAS("Find it again", "Atlas shows how this item connects to others. Choose Files to return."),
+    AUDIENCE("Your audience", "Home checks conversation access separately. Opening a chat keeps your note private.");
+
+    val paused get() = "later-" + name
+    val optional get() = this == NOTE || this == ATLAS
+    fun back(create: Boolean): PhoneGuide? = when (this) {
+        ACCESS -> null
+        NOTE -> ACCESS
+        ATLAS -> if (create) NOTE else ACCESS
+        AUDIENCE -> ATLAS
+    }
+
+    enum class Action { STAY, WRITE, MAP, HOME }
+    fun advance(create: Boolean, skip: Boolean = false): Pair<String, Action> = when (this) {
+        ACCESS -> (if (create) NOTE else ATLAS).name to Action.STAY
+        NOTE -> ATLAS.name to if (create && !skip) Action.WRITE else Action.STAY
+        ATLAS -> AUDIENCE.name to if (skip) Action.STAY else Action.MAP
+        AUDIENCE -> DONE to Action.HOME
+    }
+
+    companion object {
+        const val DONE = "done"
+        fun current(value: String, create: Boolean) =
+            entries.find { it.name == value }?.let { if (it == NOTE && !create) ATLAS else it }
+        fun resume(value: String) = entries.find { it.paused == value } ?: ACCESS
+        fun menu(value: String) = when {
+            value == DONE -> "Replay guide"
+            entries.any { it.paused == value } -> "Resume guide"
+            else -> "Start guide"
+        }
+    }
+}
+
+/** Paired phones can update presentation only. The owner authorizes all actions. */
+internal data class PhoneProfile(val id: String, val homeName: String, val light: String, val weather: String,
+                                val shared: Boolean, val homeChat: Boolean, val ai: Boolean, val visits: Boolean) {
+    companion object {
+        fun read(row: JSONObject?): PhoneProfile? {
+            val id = (row?.opt("id") as? String)?.takeIf { it.isNotEmpty() } ?: return null
+            val mood = row.optJSONObject("mood")
+            val adult = row.opt("role") in setOf("admin", "member")
+            return PhoneProfile(id, (row.opt("homeName") as? String)?.takeIf { it.isNotBlank() } ?: "Home",
+                mood?.optString("light", "night") ?: "night", mood?.optString("weather", "clear") ?: "clear",
+                row.opt("shared") == true, row.opt("homeChat") == true, row.opt("ai") == true,
+                adult && row.opt("external") == true)
+        }
+
+        fun name(value: String) = value.trim().takeIf { it.length in 1..40 && it.none { c -> c.isISOControl() || c.category == CharCategory.FORMAT } }
+            ?.let { JSONObject().put("op", "preferences").put("homeName", it) }
+
+        fun mood(light: String? = null, weather: String? = null) = JSONObject().put("op", "preferences")
+            .put("mood", JSONObject().put("light", light).put("weather", weather))
+    }
+}
+
 internal class ChatChoice private constructor(val party: Party, val location: Location?) {
     enum class Party { AGENT, PERSON }
     enum class Location { LOCAL, REMOTE }
@@ -283,6 +342,15 @@ internal data class MessageWindow(val removed: Int, val kept: Int) {
         }
     }
 }
+
+// A poll can refresh the authenticated panel header without replacing the
+// editor. Never leave an unsaved edit to open a different panel.
+internal fun sharedPanelReply(reply: JSONObject?, folder: String?, editing: String, writable: Boolean): JSONObject? =
+    reply?.takeIf {
+        (editing.isEmpty() || !writable && editing == "save") &&
+            !folder.isNullOrEmpty() && it.optJSONObject("folder")?.opt("id") == folder &&
+            !it.has("error") && it.opt("revision") is String && it.optJSONArray("rows") != null
+    }
 
 internal fun sharedWrite(page: JSONObject, op: String, title: String, text: String): JSONObject? {
     if (op !in setOf("note", "folder", "save") || title.isBlank() || title.length > 80 || text.length > 16000)

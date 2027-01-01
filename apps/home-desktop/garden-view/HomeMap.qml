@@ -1032,6 +1032,7 @@ GardenView {
             text:atlas.finding ? "No matches" : "No items yet"
         }
     }
+    readonly property bool inspectingDevices: metaPane.canInspectDevices && !!metaPane.devicePage
     AtlasPreview { id:metaPane; host:atlas; z:2 }
     AtlasSaved { id:saved; host:atlas; objectName:"savedPlaces" }
     Row {
@@ -1047,7 +1048,7 @@ GardenView {
             visible:!atlas.pairedPane && views.room>=exitMap.width+viewModes.width+width+12; enabled:atlas.canStep
             onClicked:atlas.newPane()
         }
-        Action { objectName:"atlasHome"; text:"Home"; glyph:"home"; visible:atlas.selected.parent>0 && views.room>=exitMap.width+viewModes.width+width+12+(addPane.visible?46:0); onClicked:{atlas.jump(atlas.navigation.destinations.ids.home); atlas.fitAll()} }
+        Action { objectName:"atlasHome"; text:atlas.homeScene?.homeName || "Home"; glyph:"home"; visible:atlas.selected.parent>0 && views.room>=exitMap.width+viewModes.width+width+12+(addPane.visible?46:0); onClicked:{atlas.jump(atlas.navigation.destinations.ids.home); atlas.fitAll()} }
     }
     Row {
         id: graphTools
@@ -1322,7 +1323,8 @@ GardenView {
             Action {
                 id:invite
                 objectName:"atlasInvite"; text:"Invite"; Accessible.name:"Invite to build"
-                visible:editProject.visible && !!atlas.selected.builder && !!atlas.homeScene?.canVisit && !atlas.homeScene.television
+                visible:editProject.visible && !!atlas.selected.builder && !!atlas.homeScene?.canVisit &&
+                        atlas.homeScene.projectVisits!==false && !atlas.homeScene.television
                 enabled:atlas.canStep && !atlas.navigation?.busy
                 onClicked:{
                     if (!atlas.navigation.inviteProject(atlas.currentId,atlas.revision,atlas.paneIndex)) {

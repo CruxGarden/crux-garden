@@ -5,10 +5,23 @@ import unittest
 from unittest.mock import patch
 
 import atlas_apps
-from household_pair import calendar_pair, check_calendar, observe, review_result
+from household_pair import calendar_pair, check_calendar, failure_location, observe, review_result
 
 
 class HouseholdPairTests(unittest.TestCase):
+    def test_android_lighting_diagnostics_are_allowlisted(self):
+        def report(message):
+            error = RuntimeError('  File "/private/android-trial.py", line 1076, in connected\n'
+                                 'private text\nValueError: Home panel wait ' + message + '\n')
+            return failure_location('android', Path('/unused'), error)
+
+        where = ' at android-trial.py line 1076'
+        self.assertEqual(report('empty-calendar with menu'), where + ' (panel: expected empty-calendar, saw menu)')
+        self.assertEqual(report('study-panel with denied'), where + ' (panel: expected study-panel, saw denied)')
+        self.assertEqual(report('calendar-private with library'), where + ' (panel: expected calendar-private, saw library)')
+        for value in ('empty-calendar with secret', 'private with menu', 'empty-calendar with menu + private text'):
+            self.assertEqual(report(value), where)
+
     @patch('atlas_apps.build_kit', return_value=Path('/kit'))
     @patch('atlas_apps.run')
     def test_atlas_keeps_only_the_source_location_and_failure_category(self, run, _kit):

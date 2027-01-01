@@ -260,7 +260,12 @@ async function pairPhone(web, edit = true) {
         (res) => {
           let body = '';
           res.on('data', (part) => (body += part));
-          res.on('end', () => resolve({ status: res.statusCode, body }));
+          res.on('end', () => {
+            const reply = { status: res.statusCode, body };
+            const path = res.headers['x-home-location'];
+            if (path) Object.defineProperty(reply, 'location', { value: path });
+            resolve(reply);
+          });
         },
       );
       req.on('error', reject);
@@ -346,6 +351,13 @@ test('Calendar is a separate, persistent per-phone grant and cannot manage peers
   assert.deepEqual(snapshot, await native('agenda', list));
   const [{ id, occurrence }] = snapshot.due;
   assert.equal(savedId, id);
+  // A separate Files grant cannot enumerate or address private Calendar
+  // placements, even while the scheduled task is still active.
+  const shelf = await second.call('/api/shelf?view=files', second.token);
+  assert.equal(shelf.status, 200);
+  assert.ok(!shelf.body.includes(id) && !shelf.body.includes(draft.title));
+  const place = await second.call('/api/atlas?compact=1&place=1&id=' + id, second.token);
+  assert.deepEqual(place, { status: 404, body: '' });
   assert.equal((await agenda({ op: 'complete', id })).status, 400);
   const complete = { op: 'complete', id, occurrence };
   const both = await Promise.all([agenda(complete), agenda(complete)]);
@@ -363,25 +375,47 @@ test('Calendar is a separate, persistent per-phone grant and cannot manage peers
   assert.deepEqual(await call('/api/shelf', token), denied);
 });
 
+// Stall only the Calendar record transaction. Other content on this owner
+// must remain usable while a phone grant changes or the clock advances.
+function observeAgenda(t, hooks) {
+  const agenda = require('./agenda.cjs');
+  const { createAgenda } = agenda;
+  t.mock.method(agenda, 'createAgenda', (config) => {
+    const { graph } = config;
+    assert.ok(graph && config.parentId);
+    return createAgenda({
+      ...config, now: hooks.now,
+      graph: {
+        async read(...args) {
+          const result = await graph.read(...args);
+          await hooks.afterRead?.();
+          return result;
+        },
+        replace(...args) {
+          hooks.beforeWrite?.();
+          return graph.replace(...args);
+        },
+      },
+    });
+  });
+}
+
 test('withdrawing Calendar during a storage read blocks a queued write even after immediate re-grant', async (t) => {
+  const hooks = {};
+  observeAgenda(t, hooks);
   const { web, native } = await fixture(t);
   const { call, token } = await pairPhone(web);
   const [phone] = (await web('devices')).devices;
   const grant = (enabled) =>
     web('devices', { op: 'calendar', id: phone.id, enabled });
   await grant(true);
-  const prototype = require(runtime).LocalGraphRuntime.prototype;
-  const get = prototype.get;
   let interrupted = false;
-  t.mock.method(prototype, 'get', async function (sql, args) {
-    const row = await get.call(this, sql, args);
-    if (String(args?.[0]).startsWith('home:agenda:1:') && !interrupted) {
-      interrupted = true;
-      await grant(false);
-      await grant(true);
-    }
-    return row;
-  });
+  hooks.afterRead = async () => {
+    if (interrupted) return;
+    interrupted = true;
+    await grant(false);
+    await grant(true);
+  };
   const pending = await call('/api/agenda', token, {
     op: 'add',
     at: Date.now(),
@@ -681,6 +715,8 @@ test('selected controls require their own live approval and do not grant managem
     [zone],
   );
   assert.equal(initial.until, approval.until);
+  assert.deepEqual(Object.keys(initial.locations).sort(), [light, zone].sort());
+  assert.deepEqual((await ok()).locations, initial.locations);
   assert.deepEqual(await call(status, second), denied);
   for (const packet of [
     { op: 'disconnect' },
@@ -1543,11 +1579,8 @@ test('reopening after a quit alert cannot export that same timer after a clock r
 test('a failed startup save cannot rearm a closed-app reminder after clock correction', async (t) => {
   const at = Date.UTC(2026, 11, 24, 9);
   let clock = at - 60000;
-  const agenda = require('./agenda.cjs');
-  const { createAgenda } = agenda;
-  t.mock.method(agenda, 'createAgenda', (config) =>
-    createAgenda({ ...config, now: () => clock }),
-  );
+  const hooks = { now: () => clock };
+  observeAgenda(t, hooks);
   const { native, web, restart, quit } = await fixture(t);
   for (const offset of [0, 1000, 2000, 3000])
     await native('agenda', { op: 'add', kind: 'reminder', title: 'Private', at: at + offset });
@@ -1557,19 +1590,13 @@ test('a failed startup save cannot rearm a closed-app reminder after clock corre
 
   // The OS still owns the first two slots while saving the first due
   // receipt stalls, then fails. The user corrects the clock before Retry.
-  const prototype = require(runtime).LocalGraphRuntime.prototype;
-  const save = prototype.putSetting;
-  let failing = true;
-  t.mock.method(prototype, 'putSetting', async function (key, value) {
-    if (failing && key.startsWith('home:agenda:1:')) {
-      clock = at + 1000;
-      throw Error('Interrupted save');
-    }
-    return save.call(this, key, value);
-  });
+  hooks.beforeWrite = () => {
+    clock = at + 1000;
+    throw Error('Interrupted save');
+  };
   clock = at;
   assert.ok((await native('agenda', { op: 'tick' })).error);
-  failing = false;
+  hooks.beforeWrite = undefined;
   clock = at - 500;
   const retry = await native('agenda', list);
   assert.deepEqual(retry.due, []);
@@ -1590,30 +1617,21 @@ test('a failed startup save cannot rearm a closed-app reminder after clock corre
 test('a failed background save cannot replay stale alerts on the web, desktop or quit', async (t) => {
   const at = Date.UTC(2026, 11, 24, 9);
   let clock = at - 60000;
-  const agenda = require('./agenda.cjs');
-  const { createAgenda } = agenda;
-  t.mock.method(agenda, 'createAgenda', (config) =>
-    createAgenda({ ...config, now: () => clock }),
-  );
+  const hooks = { now: () => clock };
+  observeAgenda(t, hooks);
   const { native, web, quit } = await fixture(t);
   for (const offset of [0, 1000, 1001, 3000])
     await native('agenda', { op: 'add', kind: 'reminder', title: 'Private', at: at + offset });
 
   // A running owner tries to save the first due receipt. The write
   // fails after sleep. The next browser poll sees a corrected clock.
-  const prototype = require(runtime).LocalGraphRuntime.prototype;
-  const save = prototype.putSetting;
-  let failing = true;
-  t.mock.method(prototype, 'putSetting', async function (key, value) {
-    if (failing && key.startsWith('home:agenda:1:')) {
-      clock = at + 16001;
-      throw Error('Interrupted save');
-    }
-    return save.call(this, key, value);
-  });
+  hooks.beforeWrite = () => {
+    clock = at + 16001;
+    throw Error('Interrupted save');
+  };
   clock = at;
   assert.ok((await native('agenda', { op: 'tick' })).error);
-  failing = false;
+  hooks.beforeWrite = undefined;
   clock = at + 1001;
   const { due } = await web('agenda', list);
   assert.equal(due.length, 3);
@@ -1637,11 +1655,8 @@ test('a failed background save cannot replay stale alerts on the web, desktop or
 test('a slow startup read leaves crossed alerts with the OS but keeps later reminders audible', async (t) => {
   const at = Date.UTC(2026, 11, 24, 9);
   let clock = at - 60000;
-  const agenda = require('./agenda.cjs');
-  const { createAgenda } = agenda;
-  t.mock.method(agenda, 'createAgenda', (config) =>
-    createAgenda({ ...config, now: () => clock }),
-  );
+  const hooks = { now: () => clock };
+  observeAgenda(t, hooks);
   const { native, web, restart, quit } = await fixture(t);
   const add = (offset) =>
     native('agenda', { op: 'add', kind: 'reminder', title: 'Private', at: at + offset });
@@ -1655,14 +1670,8 @@ test('a slow startup read leaves crossed alerts with the OS but keeps later remi
   // Suspend during the SQLite read, then correct the clock after waking.
   clock = at - 100;
   await restart();
-  const prototype = require(runtime).LocalGraphRuntime.prototype;
-  const get = prototype.get;
   let finishAt = at + 1000;
-  t.mock.method(prototype, 'get', async function (sql, args) {
-    const row = await get.call(this, sql, args);
-    if (String(args?.[0]).startsWith('home:agenda:1:')) clock = finishAt;
-    return row;
-  });
+  hooks.afterRead = () => { clock = finishAt; };
   const first = await native('agenda', { op: 'tick' });
   clock = finishAt = at - 500;
   const afterCorrection = await native('agenda', list);
@@ -1714,7 +1723,8 @@ test('profile members and Shared have separate revocable phone grants, independe
   fs.mkdirSync(launch.directory,{mode:0o700});
   const person=index.session(launch.directory,launch.ticket);
   const home=await startHome(runtime,launch.directory,{person,loopbackPairing:true,access:()=> 'off'});
-  t.after(async()=>{await home.close();index.close();fs.rmSync(location,{recursive:true,force:true})});
+  let edges;
+  t.after(async()=>{edges?.close();await home.close();index.close();fs.rmSync(location,{recursive:true,force:true})});
   const {origin,hash}=new URL(home.url);
   const post=(area,body)=>fetch(origin+'/api/'+area,{method:'POST',headers:{
     Origin:origin,'Content-Type':'application/json',Authorization:'Bearer '+hash.slice(1),
@@ -1725,6 +1735,47 @@ test('profile members and Shared have separate revocable phone grants, independe
   const atlas=await (await fetch(origin+'/api/atlas?place=1',{headers:{Authorization:'Bearer '+hash.slice(1)}})).json();
   const scope=atlas.place.library;
   assert.ok(scope);
+  const directory=await fetch(origin+'/api/locations',{headers:{Authorization:'Bearer '+hash.slice(1)}});
+  const {locations}=await directory.json();
+  const hello=await home.navigate({ op:'hello',v:1,id:28 });
+  assert.deepEqual(locations,hello.locations);
+  for (const [key, place] of Object.entries(hello.places)) {
+    const expected=key==='home' ? '/garden/'+place.id : '/garden/'+place.parentId+'/crux/'+place.id;
+    assert.equal(locations[key],expected);
+  }
+  assert.equal(locations.files,locations.library);
+  assert.equal(locations.lights,locations.smartHome);
+  assert.equal(locations.agenda,locations.calendar);
+  assert.equal((await fetch(origin+'/api/locations')).status,401);
+  // Observe the actual private placements behind the HTTP and native responses.
+  // Return only their verified panel titles to Parity.
+  const {DatabaseSync}=require('node:sqlite');
+  edges=new DatabaseSync(join(location,'Profiles-v1','people.db'),{readOnly:true});
+  const link=edges.prepare(`SELECT 1 FROM dimensions
+    WHERE source_id=? AND target_id=? AND type=? AND kind=? AND deleted IS NULL`);
+  const titles=[];
+  for (const [area,title] of Object.entries({agenda:'Calendar',lights:'Smart Home',shared:'Shared',people:'Profile',devices:'Devices',offline:'Offline Wikipedia',account:'Account',visits:'Saved conversations'})) {
+    const scope=locations[area].split('/').pop();
+    const packet={op:'send',scope,to:'home',text:'At '+area,requestId:require('node:crypto').randomUUID()};
+    const sent=await web('people',packet);
+    assert.ok(sent.room,area);
+    const {author,scope:privateScope}=edges.prepare('SELECT author,scope FROM room WHERE id=?').get(sent.room);
+    assert.equal(author,launch.id);
+    assert.ok(link.get(author,privateScope,'garden','private-content'));
+    assert.ok(link.get(privateScope,sent.room,'gate','conversation'));
+    assert.ok(link.get(sent.room,author,'gate','creator'));
+    assert.ok(link.get(sent.room,sent.messages[0].id,'garden','private-content'));
+    assert.ok(link.get(sent.messages[0].id,author,'gate','sender'));
+    const scoped=await web('people',{op:'list',scope});
+    assert.equal(scoped.threads.length,1);
+    assert.equal(scoped.threads[0].scopeTitle,title);
+    const native=await home.navigate({op:'household',v:1,id:'household-81',area:'people',value:{op:'list',scope}});
+    assert.equal(native.result.threads[0].room,sent.room);
+    assert.equal(native.location,locations.people);
+    if (['agenda','lights','shared','offline'].includes(area))
+      titles.push(native.result.threads[0].scopeTitle);
+  }
+  console.log("PANEL_SCOPES "+JSON.stringify(titles));
   const scoped=await web('people',{op:'send',scope,to:'home',text:'Library discussion',requestId:require('node:crypto').randomUUID()});
   assert.ok(scoped.room);
   assert.equal((await web('people',{op:'list',scope})).threads[0].scopeTitle,'Library');
@@ -1745,6 +1796,59 @@ test('profile members and Shared have separate revocable phone grants, independe
     await web('devices',{op:area,id:d.id,enabled:false});
     assert.equal((await call(path,token,list)).status,403);
   }
+  assert.equal((await call('/api/locations',token)).status,403);
+  await web('devices',{op:'people',id:d.id,enabled:true});
+  const privateHistory=await call('/api/visits',token,list);
+  assert.equal(privateHistory.status,403);
+  assert.equal(privateHistory.location,undefined);
+  const panelThreads=async area=>JSON.parse((await call('/api/people',token,
+    {op:'list',scope:locations[area].split('/').pop()})).body);
+  for(const area of ['account','devices','offline','shared','visits','calendar','smartHome'])
+    assert.ok((await panelThreads(area)).error,area);
+  await web('devices',{op:'calendar',id:d.id,enabled:true});
+  assert.deepEqual((await panelThreads('calendar')).threads.map(item=>item.scopeTitle),['Calendar']);
+  await web('devices',{op:'calendar',id:d.id,enabled:false});
+  assert.ok((await panelThreads('calendar')).error);
+  await web('devices',{op:'shared',id:d.id,enabled:true});
+  const accepted=await call('/api/shared',token,list);
+  assert.equal(accepted.location,locations.shared);
+  assert.equal((await panelThreads('shared')).threads[0].scopeTitle,'Shared');
+  await web('devices',{op:'shared',id:d.id,enabled:false});
+  assert.equal((await call('/api/shared',token,list)).location,undefined);
+  assert.ok((await panelThreads('shared')).error);
+  await web('devices',{op:'people',id:d.id,enabled:false});
+  const patch={op:'preferences',homeName:"Will's House",mood:{light:'day'}};
+  assert.equal((await call('/api/people',token,patch)).status,403);
+  await web('devices',{op:'people',id:d.id,enabled:true});
+  assert.equal((await web('people',{op:'preferences',webGuide:'note'})).profile.webGuide,'note');
+  for (const name of ['desktopGuide','webGuide']) {
+    assert.equal((await call('/api/people',token,{...patch,[name]:'done'})).status,403);
+    for (const op of ['profile','list']) {
+      const result=JSON.parse((await call('/api/people',token,{op})).body);
+      assert.ok(result.profile);
+      assert.equal(result.profile[name],undefined);
+    }
+  }
+  assert.equal((await call('/api/people',token,patch)).status,200);
+  assert.equal((await web('people',{op:'profile'})).profile.webGuide,'note');
+  for (const path of ['/api/shelf?view=files','/api/atlas?place=1&compact=1']) {
+    const page=JSON.parse((await call(path,token)).body);
+    assert.equal(page.profileSettings.homeName,patch.homeName);
+    assert.equal(page.profileSettings.mood.light,'day');
+    assert.equal(page.profileSettings.admins,undefined);
+  }
+  assert.equal((await call('/api/people',token,{op:'manage',pin:'642057'})).status,403);
+  const add={op:'addProfile',name:'New member',pin:'129847',pinForCurrent:'642057',role:'member'};
+  assert.equal((await call('/api/people',token,add)).status,403);
+  const member=await web('people',add);
+  assert.deepEqual(Object.keys(member).sort(),['id','name','ok']);
+  assert.equal((await web('people',list)).me.id,launch.id);
+  const reader=await pairPhone(web,false);
+  const state=await (await fetch(origin+'/api/devices',{headers:{Authorization:'Bearer '+hash.slice(1)}})).json();
+  const device=state.devices.find(item=>item.id!==d.id);
+  await web('devices',{op:'people',id:device.id,enabled:true});
+  assert.equal((await reader.call('/api/people',reader.token,patch)).status,403);
+  assert.equal((await reader.call('/api/people',reader.token,list)).status,200);
   const result=await home.navigate({op:'household',v:1,id:'household-17',area:'people',
     value:{op:'send',to:'home',text:'Set a timer for five minutes',requestId:require('node:crypto').randomUUID()}});
   assert.equal(result.result.messages[0].name,'Maya');
@@ -1754,4 +1858,83 @@ test('profile members and Shared have separate revocable phone grants, independe
   index.control({op:'unlock',id:launch.id,pin:'642057'});
   assert.equal((await post('people',list)).status,403);
   assert.equal((await post('shared',list)).status,403);
+});
+
+test('Two Homes connect only the selected profiles. A child needs approval for that specific contact',async t=>{
+  const open=require('./people.cjs').openPeople;
+  const homes=[];
+  t.after(async()=>{for(const h of homes){await h.owner?.close();h.index.close();fs.rmSync(h.root,{recursive:true,force:true})}});
+  async function start(name,child) {
+    const root=fs.mkdtempSync(join(tmpdir(),'two-homes-')),index=open(root);
+    const h={root,index};
+    homes.push(h);
+    const admin=index.control({op:'create',name:'Admin',pin:'642057'});
+    const profile=index.control({op:'create',name,pin:'958304',authorizer:admin.id,
+      pinForCurrent:'642057',role:child?'child':'member'});
+    async function login(person) {
+      await h.owner?.close();
+      const launch=index.control({op:'unlock',id:person.id,pin:person===admin?'642057':'958304'});
+      fs.mkdirSync(launch.directory,{mode:0o700,recursive:true});
+      h.owner=await startHome(runtime,launch.directory,{person:index.session(launch.directory,launch.ticket),
+        loopbackPairing:true,access:()=> 'drafts'});
+      const {origin,hash}=new URL(h.owner.url);
+      return async(input,status=200,area='visit-contacts',location)=>{
+        const r=await fetch(origin+'/api/'+area,{method:'POST',headers:{
+          Origin:origin,'Content-Type':'application/json',Authorization:'Bearer '+hash.slice(1)
+        },body:JSON.stringify(input)});
+        const body=await r.text();
+        assert.equal(r.status,status,area+' '+input.op);
+        if(location) assert.equal(r.headers.get('X-Home-Location'),location);
+        return body&&JSON.parse(body);
+      };
+    }
+    return {admin,profile,login,call:await login(profile),
+      hello:()=>h.owner.navigate({op:'hello',v:1,id:28})};
+  }
+  const a=await start('River',true),b=await start('Skye',false);
+  const local=await a.call({op:'offer',name:'Skye'}),remote=await b.call({op:'offer',name:'River'});
+  assert.deepEqual(Object.keys(local).sort(),['card','id']);
+  await a.call({op:'save',id:local.id,card:remote.card});
+  await b.call({op:'save',id:remote.id,card:local.card});
+  const approval={op:'approveContact',authorizer:a.admin.id,pin:'642057',contact:local.id,approved:true};
+  assert.equal((await a.call(list)).items[0].approved,false);
+  assert.equal((await a.call(list)).items[0].peerCard,remote.card);
+  assert.equal((await b.call(list)).items[0].peerCard,undefined);
+  await a.call({op:'listGroups'},403);
+  await a.call(list,403,'shared');
+  await a.call(list,403,'jam');
+  await a.call({action:'claim'},403,'builder-project');
+  await a.call({op:'login'},403,'account');
+  await b.call({op:'portal'},403,'account');
+  await a.call({op:'list'},403,'gyro');
+  assert.ok((await a.call({...approval,pin:'958304'},200,'people')).error);
+  const seal={op:'seal',id:local.id,invitation:null,code:'Y29kZQ=='};
+  await a.call(seal,403);
+  assert.ok((await a.call(approval,200,'people')).ok);
+  assert.equal((await a.call(list)).items[0].approved,true);
+  // Local saved messages keep their own scope even under supervision.
+  const lines=[{mine:false,body:'Private greeting',at:Date.now()}];
+  const saved=await a.call({op:'save',title:'Hello',lines},200,'visits');
+  const {visits}=(await a.hello()).locations;
+  assert.ok(visits);
+  assert.equal((await a.call(list,200,'visits',visits)).items[0].id,saved.id);
+  assert.deepEqual((await a.call({op:'open',id:saved.id},200,'visits',visits)).lines,lines);
+  const scope=visits.split('/').pop();
+  const sent=await a.call({op:'send',scope,to:a.admin.id,text:'Here',requestId:require('node:crypto').randomUUID()},200,'people');
+  assert.ok(sent.room);
+  const {threads}=await a.call({...list,scope},200,'people');
+  assert.equal(threads[0].scopeTitle,'Saved conversations');
+  await a.call({...list,scope},403,'gyro');
+  const {proof}=await a.call(seal);
+  const check={...seal,op:'open',id:remote.id,proof};
+  assert.ok((await b.call(check)).ok);
+  const other=await b.login(b.admin);
+  assert.deepEqual((await other(list)).items,[]);
+  await other(check,404);
+  const back=await b.login(b.profile);
+  assert.ok((await back(check)).ok);
+  await a.call({...approval,approved:false},200,'people');
+  await a.call(seal,403);
+  const roster=await a.call(list,200,'people');
+  assert.deepEqual(roster.people.map(x=>x.name),['Admin','River']);
 });

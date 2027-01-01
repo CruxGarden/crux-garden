@@ -1,0 +1,30 @@
+.quick-start {
+  background: var(--panel);
+  border-radius: var(--corner);
+  padding: .6rem 1rem;
+  margin-block-end: 1rem;
+  overflow-wrap: anywhere;
+}
+.guide-row, .guide-cue, .guide-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+.guide-cue {
+  flex: 1 1 13rem;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.guide-cue > span { display: flex; flex: 0 0 2.5rem; }
+.guide-cue svg { width: 2.5rem; height: 2.5rem; }
+.guide-choices { flex: 1 1 auto; justify-content: flex-end; }
+.quick-start button { padding: .5rem .8rem; min-height: 2.75rem; font-size: 1rem; }
+.quick-start p { margin-block: .65rem; }
+.guide-steps { margin-block-start: .55rem; }
+.guide-steps small { margin-inline-end: auto; color: var(--quiet); }
+@media (max-width: 40rem) {
+  .guide-choices { order: 1; flex-basis: 100%; justify-content: flex-start; }
+  .quick-start { padding: .6rem; }
+  .quick-start button { padding-inline: .65rem; }
+}
