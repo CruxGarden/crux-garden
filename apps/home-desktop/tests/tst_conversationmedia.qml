@@ -78,30 +78,46 @@ Item {
             service.profile={id:"me",role:"admin",shared:true,homeChat:true,homeName:"Home"}
             root.canVisit=false
             root.television=false
+            root.systemStill=true
         }
         function test_tvProfileFocus_data() {
-            return [{tag:"focusable scroll views",focusable:true},{tag:"platform"}]
+            return [{tag:"focusable scroll views",focusable:true},{tag:"platform"},
+                    {tag:"buttons outside Tab order",clickOnly:true},{tag:"opening pane",motion:true}]
         }
         function test_tvProfileFocus(data) {
             dock.close()
             root.television=true
+            root.systemStill=!data.motion
             // The earlier native attachment chooser can leave the offscreen
             // test window inactive. Restore focus before sending D-pad keys.
             root.Window.window.requestActivate()
             tryVerify(()=>root.Window.window.active)
             keyClick(Qt.Key_PageDown)
             tryVerify(()=>dock.expanded)
-            reply({people:[],threads:[]})
-            // Some Qt styles include scroll containers in the tab chain.
-            // The D-pad must pass through them to actionable controls.
+            reply({people:[],threads:data.clickOnly ? [{id:"peer",name:"Alex"}] : []})
+            // D-pad order must not depend on the host keyboard's Tab policy.
             const inbox=findChild(dock,"conversationInbox")
             const previous=inbox.activeFocusOnTab
             if (data.focusable) inbox.activeFocusOnTab=true
             const account=findChild(dock,"profileAction")
-            for (let step=0;step<8 && !account.activeFocus;step++) keyClick(Qt.Key_Down)
+            const policy=account.focusPolicy
+            if (data.clickOnly) account.focusPolicy=Qt.ClickFocus
+            const close=findChild(dock,"closeConversations")
+            tryCompare(close,"activeFocus",true)
+            for (const name of ["locationConversation","gyroConversation","homeConversation"]) {
+                keyClick(Qt.Key_Down)
+                compare(root.activeFocusItem?.objectName,name)
+            }
+            if (data.clickOnly) {
+                keyClick(Qt.Key_Down)
+                compare(root.activeFocusItem?.text,"Alex")
+            }
+            keyClick(Qt.Key_Down)
+            compare(root.activeFocusItem,account)
             verify(account.activeFocus)
             if (data.focusable) inbox.activeFocusOnTab=previous
             keyClick(Qt.Key_Return)
+            if (data.clickOnly) account.focusPolicy=policy
             compare(dock.mode,"lock")
             if (data.focusable) findChild(dock,"profileSettings").activeFocusOnTab=true
             keyClick(Qt.Key_Down)

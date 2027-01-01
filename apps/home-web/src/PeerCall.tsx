@@ -16,6 +16,7 @@ type Link = {
   onCaptureReview?: (pending: boolean) => void;
   interruption?: string;
   supportsVoiceOnly?: boolean;
+  supportsCallReady?: boolean;
   channel: RTCDataChannel;
   audio: RTCRtpTransceiver;
   video: RTCRtpTransceiver;
@@ -93,7 +94,10 @@ export function PeerCall({
   controlToken,
   display,
   supportsVoiceOnly,
+  supportsCallReady,
 }: Link) {
+  const [readyChannel, markReady] = useState<RTCDataChannel>();
+  const canDial = readyChannel === channel;
   const [prepared, setPrepared] = useState<
     (Display & { deadline: number }) | undefined
   >(() =>
@@ -195,7 +199,7 @@ export function PeerCall({
   }
 
   function ring(kind: Call['kind'], incomingId?: string) {
-    if (current.current) return;
+    if (current.current || (!incomingId && !canDial)) return;
     waitingTV?.stop();
     const id = incomingId ?? crypto.randomUUID();
     if (!incomingId && !send(kind, id)) {
@@ -359,10 +363,22 @@ export function PeerCall({
     }
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     audio.receiver.track.enabled = video.receiver.track.enabled = false;
+    let closed = false;
+    let listening = !supportsCallReady;
     function receive({ data }: MessageEvent) {
-      if (typeof data !== 'string' || data.length > 48) return;
+      if (closed || channel.readyState !== 'open' || typeof data !== 'string' || data.length > 48) return;
+      // Visit confirmation travels on another channel. The first hello
+      // may precede the other listener. Acknowledge its later hello here,
+      // on the same ordered channel as the ring. Never queue a call.
+      if (supportsCallReady && (data === 'listener hello' || data === 'listener ready')) {
+        if (data === 'listener hello' && !send('listener', 'ready')) return;
+        listening = true;
+        markReady(channel);
+        return;
+      }
+      if (!listening) return;
       const match =
         /^(audio|video|accept|voice|downgrade|decline|ready|end) ([a-f0-9-]{36})$/.exec(
           data,
@@ -390,6 +406,8 @@ export function PeerCall({
       }
     }
     const disconnect = () => {
+      closed = true;
+      markReady(undefined);
       waitingTV?.stop();
       finish('Call ended.');
     };
@@ -397,6 +415,10 @@ export function PeerCall({
     channel.addEventListener('close', disconnect);
     channel.addEventListener('error', disconnect);
     window.addEventListener('pagehide', disconnect);
+    if (channel.readyState === 'open') {
+      if (listening) markReady(channel);
+      else if (!send('listener', 'hello')) setNotice('Couldn’t connect.');
+    }
     return () => {
       channel.removeEventListener('message', receive);
       channel.removeEventListener('close', disconnect);
@@ -404,7 +426,7 @@ export function PeerCall({
       window.removeEventListener('pagehide', disconnect);
       disconnect();
     };
-  }, [channel, audio, video, supportsVoiceOnly, onCaptureReview]);
+  }, [channel, audio, video, supportsVoiceOnly, supportsCallReady, onCaptureReview]);
 
   function closeDisplay() {
     const active = current.current;
@@ -483,10 +505,10 @@ export function PeerCall({
       </div>
       {prepared && call?.phase !== 'connected' ? null : !call ? (
         <>
-          <button type="button" onClick={() => ring('audio')}>
+          <button type="button" disabled={!canDial} onClick={() => ring('audio')}>
             Audio call
           </button>
-          <button type="button" onClick={() => ring('video')}>
+          <button type="button" disabled={!canDial} onClick={() => ring('video')}>
             Video call
           </button>
         </>
@@ -686,6 +708,7 @@ export function PeerCall({
             />
           )}
           {controlToken &&
+            canDial &&
             saved &&
             (!call || call.phase === 'incoming') &&
             !prepared && (
@@ -734,7 +757,7 @@ export function PeerCall({
                 }}
               />
             )}
-          {saved && !waitingTV && !call && !prepared && (
+          {saved && canDial && !waitingTV && !call && !prepared && (
             <details>
               <summary>Call on a TV</summary>
               <p>
@@ -767,7 +790,7 @@ export function PeerCall({
               Continue on computer
             </button>
           )}
-          {(prepared || (remote && mic && call?.phase === 'connected')) && (
+          {((prepared && canDial) || (remote && mic && call?.phase === 'connected')) && (
             <CallScreen
               initial={prepared}
               waiting={

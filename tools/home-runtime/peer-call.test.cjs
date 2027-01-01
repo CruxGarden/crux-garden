@@ -12,8 +12,8 @@ test('peer calls require consent and release late, failed and active captures', 
       contents: `
         import { createRoot } from 'react-dom/client';
         import { PeerCall } from './PeerCall';
-        window.mount = props => {
-          const root = createRoot(document.querySelector('main'));
+        window.mount = (props, host = document.querySelector('main')) => {
+          const root = createRoot(host);
           root.render(<PeerCall {...props}/>);
           return () => root.unmount();
         };
@@ -260,5 +260,47 @@ test('peer calls require consent and release late, failed and active captures', 
   await page.evaluate(() => unmount());
   await released();
   assert(await page.evaluate(() => sent.at(-1) === 'end ' + id));
+  // Only the caller has entered the call UI. Its first listener signal
+  // disappears, as it does while the other client is confirming the visit.
+  await page.evaluate(() => {
+    sent.length = 0;
+    window.unmount = mount({ ...link, supportsCallReady: true });
+  });
+  const video = page.getByRole('button', { name: 'Video call', exact: true });
+  await video.waitFor();
+  assert.ok(await video.isDisabled());
+  await page.evaluate(() => {
+    document.querySelector('main button').click();
+    invite('video');
+  });
+  assert.equal(await page.getByRole('button', { name: 'Answer with video' }).count(), 0);
+  assert.deepEqual(await page.evaluate(() => sent), ['listener hello']);
+
+  // Mount the second client late. Both independent listeners must become
+  // ready, and only a fresh user action can ring the other client.
+  const before = await page.evaluate(() => {
+    const other = Object.assign(new EventTarget(), {
+      readyState: 'open', send: data => queueMicrotask(() => receive(data)),
+    });
+    link.channel.send = data => queueMicrotask(() =>
+      other.dispatchEvent(new MessageEvent('message', { data })));
+    const host = document.body.appendChild(document.createElement('aside'));
+    window.leave = mount({ ...link, channel: other, supportsCallReady: true }, host);
+    return requests.length;
+  });
+  await page.locator('main').getByRole('button', { name: 'Video call' }).click();
+  await status('Incoming video call');
+  assert.equal(await page.evaluate(() => requests.length), before);
+  await click('Decline');
+  await page.locator('main').getByText('Call declined.').waitFor();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('pagehide'));
+    receive('listener hello');
+    invite('video');
+  });
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.peer-call button')].every(button => button.disabled));
+  assert.equal(await page.evaluate(() => requests.length), before);
+  await page.evaluate(() => { unmount(); leave(); });
   assert.deepEqual(errors, []);
 });

@@ -80,7 +80,7 @@ async function nativeFixture(
 }
 
 async function press(page, name) {
-  const button = page.getByRole('button', { name, exact: true });
+  const button = page.getByRole('button', { name, exact: true, disabled: false });
   await button.waitFor();
   for (let i = 0; i < 19; i++) {
     if (await button.evaluate((el) => el === document.activeElement)) {

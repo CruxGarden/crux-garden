@@ -61,14 +61,16 @@ def hierarchy():
 def capture_frame(*, png=False):
     # ADB can exit mid-capture. Retry the read on this device only and
     # reject partial frames before sampling even a single control.
-    command = [ADB, '-s', SERIAL, 'exec-out', 'screencap']
+    # Keep Android diagnostics out of the pixel stream. A non-PTY shell
+    # preserves binary output and gives us the remote command's exit status.
+    command = [ADB, '-s', SERIAL, 'shell', '-T', 'screencap']
     if png:
         command.append('-p')
     for attempt in range(3):
         if attempt:
             time.sleep(.35)
         try:
-            result = subprocess.run(command, stdout=subprocess.PIPE, timeout=20)
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
         except subprocess.TimeoutExpired:
             # A busy emulator can stall partway through a frame. Retry only
             # the screenshot within the existing three-attempt limit.

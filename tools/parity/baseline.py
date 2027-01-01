@@ -74,17 +74,29 @@ def check_runners(plan, runners):
         raise ValueError('Required check has no runner: ' + ', '.join(missing))
 
 
-def audit(plan, report, paired, *, automated=False):
-    if (report['action'] != 'check' or report['dirty'] is not False or plan['dirty'] is not False or
-            not plan['base'] or report['base'] != plan['base']):
-        raise ValueError('Evidence must come from this clean checkout.')
+def audit(plan, report, paired, *, automated=False, additional=()):
+    if additional and (not paired or automated):
+        raise ValueError('Only paired trials can be split across reports.')
+    reports = (report, *additional)
+    for part in reports:
+        if (part['action'] != 'check' or part['dirty'] is not False or plan['dirty'] is not False or
+                not plan['base'] or part['base'] != plan['base']):
+            raise ValueError('Evidence must come from this clean checkout.')
+        if not part['rows']:
+            raise ValueError('Empty report.')
+
     def index(rows):
         result = {tuple(r[k] for k in IDENTITY): r for r in rows}
         if not result or len(result) != len(rows):
             raise ValueError('Missing or duplicate rows.')
         return result
     expected = index([r for r in plan['rows'] if (r['level'] == 'pair') == paired])
-    actual = index(report['rows'])
+    actual = index([row for part in reports for row in part['rows']])
+    if additional:
+        # Filtered runners omit unassigned platform combinations. They are
+        # proposals, never passes. Still validate any optional result supplied.
+        expected = {k: row for k, row in expected.items()
+                    if row['required'] or row['status'] != 'planned' or k in actual}
     if expected.keys() != actual.keys():
         raise ValueError('The report does not cover this entire selection.')
     failed = []
@@ -99,7 +111,7 @@ def audit(plan, report, paired, *, automated=False):
         if result['status'] != 'pass' and (row['required'] or result['status'] != 'planned'):
             failed.append(f"{row['criterion']} on {row['target']} is {result['status']}")
     expected_gate = not pending_tv
-    if failed or report['gate'] is not expected_gate:
+    if failed or any(part['gate'] is not expected_gate for part in reports):
         raise ValueError('Incomplete parity. ' + ', '.join(failed))
 
 
@@ -108,7 +120,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--write', action='store_true')
     mode.add_argument('--clients', type=Path)
-    mode.add_argument('--pairs', type=Path)
+    mode.add_argument('--pairs', type=Path, nargs='+',
+                      help='Audit all pairs from one report or disjoint reports on the same revision')
     mode.add_argument('--automated', type=Path, help='Audit client automation while retaining the missing TV result')
     args = parser.parse_args()
     plan = json.loads(subprocess.check_output([
@@ -125,9 +138,12 @@ def main():
         print(''.join(difflib.unified_diff(original.splitlines(True), content.splitlines(True),
                                            fromfile='Reviewed', tofile='Current plan')))
         sys.exit('Review the change before running npm run parity:baseline -- --write')
-    report = args.clients or args.pairs or args.automated
-    if report:
-        audit(plan, json.loads(report.read_text()), bool(args.pairs), automated=bool(args.automated))
+    if args.pairs:
+        first, *others = [json.loads(path.read_text()) for path in args.pairs]
+        audit(plan, first, True, additional=others)
+    elif args.clients or args.automated:
+        report = args.clients or args.automated
+        audit(plan, json.loads(report.read_text()), False, automated=bool(args.automated))
         if args.automated:
             print('Automated client checks passed. Full sign-off also requires paired and physical evidence.')
     print('Home assignments match the reviewed baseline.')

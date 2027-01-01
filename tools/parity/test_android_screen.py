@@ -27,7 +27,28 @@ class AndroidScreen(unittest.TestCase):
         self.assertEqual(trial.capture_frame(png=True), frame)
         self.assertEqual(read.call_count, 2)
         for call in read.call_args_list:
-            self.assertEqual(call.args[0][-3:], ['exec-out', 'screencap', '-p'])
+            self.assertEqual(call.args[0][-4:], ['shell', '-T', 'screencap', '-p'])
+
+    @patch.object(trial.time, 'sleep')
+    @patch.object(trial.subprocess, 'run')
+    def test_raw_frame_requires_success_and_exact_length(self, read, sleep):
+        frame = b''.join(v.to_bytes(4, 'little') for v in (2, 1, 1, 0)) + bytes(8)
+        result = trial.subprocess.CompletedProcess
+        read.side_effect = [result([], 1, frame), result([], 0, frame[:-1]),
+                            result([], 0, frame, b'display diagnostic')]
+        self.assertEqual(trial.capture_frame(), frame)
+        self.assertEqual(read.call_count, 3)
+        for call in read.call_args_list:
+            self.assertEqual(call.args[0][1:], ['-s', trial.SERIAL, 'shell', '-T', 'screencap'])
+            self.assertEqual(call.kwargs['stderr'], trial.subprocess.PIPE)
+
+    @patch.object(trial.time, 'sleep')
+    @patch.object(trial.subprocess, 'run')
+    def test_partial_frames_fail_without_exposing_display_data(self, read, sleep):
+        read.return_value = trial.subprocess.CompletedProcess([], 0, b'private', b'personal')
+        with self.assertRaisesRegex(RuntimeError, '^Could not capture a complete Android display frame$'):
+            trial.capture_frame()
+        self.assertEqual(read.call_count, 3)
 
     @patch.object(trial, 'call', side_effect=AssertionError('unexpected input'))
     @patch.object(trial.time, 'sleep')

@@ -180,25 +180,29 @@ Item {
     function moveFocus(item,forward,event) {
         event.accepted=television && expanded && ["inbox","new","lock"].includes(mode)
         if (!event.accepted) return
-        let next=item.nextItemInFocusChain(forward)
-        for (let i=0;next && next!==item && i<96;i++) {
-            let path=next
-            while (path && path!==panel) path=path.parent
-            // A tab stop on a ScrollView or its scrollbar consumes the
-            // remote's arrows. Only land on controls that handle both keys.
-            if (path && next.visible && next.enabled && next.activeFocusOnTab &&
-                    (next instanceof Action || next instanceof Entry ||
-                     next instanceof Option || next instanceof C.ComboBox)) {
-                next.forceActiveFocus(Qt.TabFocusReason)
-                return
+        // A TV remote must reach every action even if the platform's
+        // keyboard Tab policy skips buttons or includes scroll containers.
+        // Use panel layout order, including the live thread delegates.
+        const stops=[]
+        function collect(parent) {
+            for (const child of parent.visibleChildren) {
+                if (!child.enabled) continue
+                if (child.remoteStop) stops.push(child)
+                else collect(child)
             }
-            next=next.nextItemInFocusChain(forward)
         }
+        collect(controls)
+        const index=stops.indexOf(item)
+        if (index<0) return
+        const next=(index+(forward ? 1 : -1)+stops.length)%stops.length
+        stops[next].forceActiveFocus(Qt.TabFocusReason)
     }
     component Action: RouteButton {
+        id:action
+        readonly property bool remoteStop:true
         host:theme
-        Keys.onDownPressed:e=>dock.moveFocus(this,true,e)
-        Keys.onUpPressed:e=>dock.moveFocus(this,false,e)
+        Keys.onDownPressed:e=>dock.moveFocus(action,true,e)
+        Keys.onUpPressed:e=>dock.moveFocus(action,false,e)
     }
     component Label: Text {
         font.family:outfitFamily; font.pixelSize:16
@@ -207,6 +211,7 @@ Item {
     }
     component Entry: C.TextField {
         id:field
+        readonly property bool remoteStop:true
         width:parent.width; height:40; font.pixelSize:16; font.family:outfitFamily
         color:surface.ink; placeholderTextColor:surface.secondary
         Accessible.name:placeholderText
@@ -218,11 +223,13 @@ Item {
         }
     }
     component Option: C.CheckBox {
+        id:option
+        readonly property bool remoteStop:true
         width:parent.width
         Keys.onSelectPressed:e=>{ if (!e.isAutoRepeat) click() }
         Keys.onReturnPressed:e=>{ if (!e.isAutoRepeat) click() }
-        Keys.onDownPressed:e=>dock.moveFocus(this,true,e)
-        Keys.onUpPressed:e=>dock.moveFocus(this,false,e)
+        Keys.onDownPressed:e=>dock.moveFocus(option,true,e)
+        Keys.onUpPressed:e=>dock.moveFocus(option,false,e)
         contentItem:Label { leftPadding:parent.indicator.width+parent.spacing; text:parent.text }
     }
     component ProfileSettings: C.ScrollView {
@@ -347,6 +354,7 @@ Item {
             }
             C.ComboBox {
                 id:people; objectName:"managePerson"; width:parent.width
+                readonly property bool remoteStop:true
                 model:settings.others; textRole:"name"
                 visible:!!settings.others.length; Accessible.name:qsTr("Profile")
                 onActivated:index=>settings.select(settings.others[index])
@@ -628,7 +636,7 @@ Item {
         x:dock.width-width*slide.progress
         height:dock.height
         width:Math.min(dock.width,Math.max(332,Math.min(410,dock.width*.29)))
-        enabled:dock.expanded; visible:slide.progress>0
+        enabled:dock.expanded; visible:dock.expanded || slide.progress>0
         clip:true
         // Keep Home's single-letter and Atlas navigation shortcuts out of drafts.
         Keys.onShortcutOverride:event=>{
@@ -654,6 +662,7 @@ Item {
             }
         }
         ColumnLayout {
+            id:controls
             visible:!dock.media
             anchors.fill:parent; anchors.margins:14; spacing:10
             RowLayout {
@@ -682,7 +691,7 @@ Item {
                         else { dock.picking=true; dock.request({op:"agents"}) }
                     }
                 }
-                Action { id:closeAction; text:qsTr("Close"); glyph:"close"; onClicked:dock.close() }
+                Action { id:closeAction; objectName:"closeConversations"; text:qsTr("Close"); glyph:"close"; onClicked:dock.close() }
             }
             Label {
                 Layout.fillWidth:true; font.pixelSize:14; color:dock.host.quietInk

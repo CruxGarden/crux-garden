@@ -106,6 +106,7 @@ jobs:
           kotlinc apps/home-android/trial/NoteCopy.kt apps/home-android/tests/NoteCopyCheck.kt -include-runtime -d "$RUNNER_TEMP/android-copy.jar"
           java -jar "$RUNNER_TEMP/android-copy.jar"
       - name: Prepare the packaged browser client test
+        id: packaged
         run: |
           node tools/home-runtime/install-locked.mjs
           node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
@@ -119,14 +120,24 @@ jobs:
           mkdir "$RUNNER_TEMP/android-visit"
           node apps/home-android/trial/build-visits.mjs "$RUNNER_TEMP/android-visit"
           node apps/home-android/tests/VisitScreenCheck.mjs "$RUNNER_TEMP/android-visit"
+      # Each check still fails the job independently. A failed pairing must
+      # not suppress the single-client report or the owner graph checks.
+      - name: Check the Swift phone and Qt TV visit
+        if: "!cancelled() && steps.packaged.outcome == 'success'"
+        run: |
+          source "$RUNNER_TEMP/sdk/bin/activate"
+          export QT_HOST="$RUNNER_TEMP/Qt/6.9.3/macos"
+          export OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+          export PATH="$QT_HOST/bin:$PATH"
+          npm run --silent parity -- check --feature assisted-visits --level pair --target 'ios->desktop' --strict
       - name: Run single-client checks and retain planned gaps
+        if: "!cancelled() && steps.packaged.outcome == 'success'"
         run: |
           source "$RUNNER_TEMP/sdk/bin/activate"
           export QT_HOST="$RUNNER_TEMP/Qt/6.9.3/macos"
           export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home)}"
           export OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
           export PATH="$QT_HOST/bin:$PATH"
-          npm run --silent parity -- check --feature assisted-visits --level pair --target 'ios->desktop' --strict
           # The Visit checks need two owners running the same bundled Home.
           apps/home-desktop/source-kit "$RUNNER_TEMP/visits"
           node tools/home-runtime/build.mjs "$RUNNER_TEMP/visits/src"

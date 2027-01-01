@@ -411,6 +411,7 @@ export function Visit({
         directOnly ? helper.trim() : '',
         false,
         typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__,
+        true, // PeerCall listens after both confirmations.
       );
       peer.current = active;
       if (meeting) void active.meet();
@@ -1027,6 +1028,7 @@ export function Visit({
           display={display}
           tv={typeof __TV_PROBE__ !== 'undefined' && __TV_PROBE__}
           supportsVoiceOnly={active.supportsVoiceOnly}
+          supportsCallReady={active.supportsCallReady}
           channel={active.calls}
           audio={active.audio}
           video={active.video}

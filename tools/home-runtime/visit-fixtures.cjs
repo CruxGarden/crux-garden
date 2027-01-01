@@ -218,7 +218,15 @@ async function verifyPairMedia(t, phoneExchange, tvExchange, beforeInvite) {
     assert.equal(await page.evaluate(() => window.tracks.length), 0);
     await click(page, 'Continue visit');
   }
+  // Confirmation and calls travel on separate channels. Observe both
+  // clients entering their call UI and keep capture off until Answer.
+  for (const page of pages)
+    await page
+      .getByRole('button', { name: 'Video call', exact: true, disabled: false })
+      .waitFor({ timeout: 10000 });
   await click(television, 'Video call');
+  for (const page of pages)
+    assert.equal(await page.evaluate(() => window.tracks.length), 0);
   await click(phone, 'Answer with video');
   const received = [];
   for (const page of pages) {

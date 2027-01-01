@@ -1014,6 +1014,8 @@ npm run --silent parity -- check --level pair --json > /tmp/home-pairs.json
 npm run parity:baseline -- --pairs /tmp/home-pairs.json
 ```
 
+When paired trials run separately, pass all their JSON files together after `--pairs`. Include one result per required assignment from the same clean commit. Separate reports can omit unassigned proposals. No omitted row counts as a pass. Keep failed attempts for diagnosis outside that selection. The audit rejects duplicates, gaps and mixed revisions.
+
 CI uses `--automated` with the same complete client report. The hosted Mac cannot operate two physical TVs. The only missing result allowed in that audit is AC-garden-visits-2. Its row must still be present. A failed TV trial or any other missing required check fails CI. The dashboard and `--clients` keep reporting the outstanding trial until there is evidence.
 
 The audits reject missing results, duplicate rows, changed requirements, dirty checkouts and evidence from another revision. Optional rows may remain planned. The independent-network TV check remains required. Never convert a missing device result into a pass. The paired suite requires both mobile toolchains and emulators.

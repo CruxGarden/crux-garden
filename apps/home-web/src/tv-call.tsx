@@ -551,6 +551,7 @@ function connect(
       meeting?.server.discovery,
       !!relay,
       mobile,
+      !meeting?.contact, // ContactCall uses a separate control protocol.
     );
     if (!target || meeting?.host || (direct && !joiningDirect))
       return peer.start();
@@ -2131,6 +2132,7 @@ function TVCall() {
               tv
               onCaptureReview={captureReview}
               supportsVoiceOnly={peer.supportsVoiceOnly}
+              supportsCallReady={peer.supportsCallReady}
               audio={peer.audio}
               video={peer.video}
               channel={peer.calls}
