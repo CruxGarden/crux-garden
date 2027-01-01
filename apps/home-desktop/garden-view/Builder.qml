@@ -193,15 +193,15 @@ C.Popup {
         reveal(original.id,0)
     }
     onClosed:{
-        // Re-enabling the shelf can synthesize a hover under a stationary
-        // pointer. Restore by identity after that event, even if the list moved.
-        if ((revealShortcut || viaApps) && original?.pinned && !host.mapOpen) {
-            const id=original.id
-            Qt.callLater(()=>{
-                if (!host.browsing || studio.visible) return
-                const index=host.apps.findIndex(item=>item.role==="builderApp" && item.id===id)
-                if (index>=0) host.appIndex=index
-            })
+        // A newly exposed tile can get a hover event under a stationary
+        // pointer, even after the next event loop turn. Keep the explicit
+        // selection until the window gets a real pointer move.
+        if ((revealShortcut || viaApps) && original?.pinned && host.activeTab===2 && !host.mapOpen) {
+            const index=shortcut
+            if (index>=0) {
+                host.holdAppFocus=true
+                host.appIndex=index
+            }
         }
         revealShortcut=false
         if (creationPane && createdId) creationPane.projectCreated(createdId)
