@@ -187,8 +187,15 @@ static int checkProfileJourney(QQuickWindow *window, QQmlContext *context) {
     auto *dock=window->property("conversations").value<QObject *>();
     if (!dock || !sample.save(photo) || QFileInfo(photo).size()<=48*1024 ||
         !evaluate("conversations.pickerKey=conversations.key; true") ||
-        !QMetaObject::invokeMethod(dock,"chooseFile",Q_ARG(QVariant,QVariant(QUrl::fromLocalFile(photo)))) ||
-        !evaluate("!!conversations.attachment && !conversations.media")) return 168;
+        !QMetaObject::invokeMethod(dock,"chooseFile",Q_ARG(QVariant,QVariant(QUrl::fromLocalFile(photo))))) return 168;
+#ifdef HOME_DEVICE
+    // A TV cannot choose personal files, even if its hidden action is invoked.
+    auto *attach=dock->findChild<QQuickItem *>("attachMessageMedia");
+    if (!attach || attach->isVisible() ||
+        !evaluate("!conversations.attachment && !conversations.media && !conversations.pickerKey"
+                  " && !conversations.sending && conversations.messages.length===1")) return 168;
+#else
+    if (!evaluate("!!conversations.attachment && !conversations.media")) return 168;
     if (!evaluate("conversations.send(); true") ||
         !wait("!conversations.sending && conversations.messages.length===2 && conversations.messages[1].attachment?.mime==='image/png' && !conversations.media")) return 169;
     if (!evaluate("conversations.openFile(conversations.messages[1]); true") ||
@@ -214,9 +221,38 @@ static int checkProfileJourney(QQuickWindow *window, QQmlContext *context) {
     if (!evaluate("conversations.back(); true") ||
         !wait("!conversations.media && conversations.expanded && conversations.messages.length===2") ||
         QFileInfo::exists(opened)) return 172;
+#endif
     if (!evaluate("conversations.close(); true") ||
         !wait("mapOpen && workspace.enabled && !conversations.expanded")) return 158;
-    qInfo("Profile creation, Home chat, Library navigation and narrow return passed with AI off");
+    // Open a different panel over Library. Neither the old Atlas title nor
+    // its scoped thread may survive, even during a pending panel read.
+    window->resize(1360,810);
+    auto *shared=window->findChild<QObject *>("sharedFolder");
+    auto *scopeAction=dock->findChild<QObject *>("locationConversation");
+    if (!shared || !scopeAction || !evaluate("conversations.showShared(); true") ||
+        !wait("panelArea==='shared' && !!atlasAddress && atlasAddress===gardenNav.destinations.locations.shared"
+              " && conversations.location===gardenNav.locationId(atlasAddress) && conversations.place==='Shared'"
+              " && !conversations.scope && !conversations.room && !conversations.messages.length")) return 174;
+    if (!evaluate("conversations.open(); true") ||
+        !wait("conversations.expanded && !conversations.pending && !conversations.warning") ||
+        !QMetaObject::invokeMethod(scopeAction,"click") ||
+        !wait("!!conversations.scope && conversations.scope===conversations.location"
+              " && conversations.scopeTitle==='Shared' && !conversations.pending && !conversations.warning"))
+        return 175;
+    if (!QMetaObject::invokeMethod(shared,"dismissed") ||
+        !wait("!panelArea && !conversations.scope && conversations.place==='Library' && !conversations.pending") ||
+        !evaluate("conversations.go('lock'); true") ||
+        !wait("panelArea==='people' && !!atlasAddress && atlasAddress===gardenNav.destinations.locations.people"
+              " && conversations.location===gardenNav.locationId(atlasAddress)")) return 176;
+    if (!evaluate("conversations.back(); conversations.close(); visitView('calendar'); true") ||
+        !wait("panelArea==='agenda' && !!atlasAddress && atlasAddress===gardenNav.destinations.locations.agenda"
+              " && conversations.location===gardenNav.destinations.ids.calendar && conversations.place==='Calendar'"))
+        return 177;
+    qInfo("Profile creation, Home chat, private panel locations and Library return passed with AI off");
+#ifdef HOME_DEVICE
+    std::puts("{\"profile-conversations\":true,\"tv-file-picker-denied\":true}");
+#else
     std::puts("{\"profile-conversations\":true,\"profile-media\":true}");
+#endif
     return 0;
 }

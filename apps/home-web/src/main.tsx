@@ -1,4 +1,5 @@
 import { changeRoute } from './routeMotion';
+import { useHomeLocations } from './homeLocations';
 import { GyroDrawer, type Mode } from './GyroDrawer';
 import { GyroButton, GyroControl, type Editor } from './GyroButton';
 import { ProfileButton, useProfile, presets } from './HomeProfile';
@@ -309,7 +310,7 @@ function SaveNoteCopy({
 
 function App() {
   const [gyro, talk] = useState<Mode>();
-  const [scope, setScope] = useState<{ id: string; title: string }>();
+  const [scope, setScope] = useState<{ id: string; title: string; panel?: HTMLDialogElement }>();
   function globalChat(mode?: Mode) {
     setScope(undefined);
     talk(mode);
@@ -317,9 +318,9 @@ function App() {
   const [editor, setEditor] = useState<Editor>();
   const [shared, showShared] = useState(false);
   const [atlasItem, setAtlasItem] = useState<{id:string;title:string}>();
-  function scopedChat(id:string,title:string) {
-    if (scope?.id === id) return globalChat();
-    setScope({id,title});
+  function scopedChat(id:string,title:string,panel?:HTMLDialogElement) {
+    if (scope?.id === id && scope.panel === panel) return globalChat();
+    setScope({id,title,panel});
     talk('choose');
   }
   const launchVisit = useRef<VisitLauncher | null>(null);
@@ -335,6 +336,7 @@ function App() {
   const [reload, bump] = useState(0);
   const [localMode, setMode] = useState<Lighting>('Local time');
   const preferences = useProfile(key,watching);
+  const locations = useHomeLocations(key, watching);
   const {profile} = preferences;
   const mode = watching ? preferences.light ?? 'Local time' : localMode;
   const ready = !watching || !!profile;
@@ -483,9 +485,24 @@ function App() {
   const folder = current?.garden
     ? current
     : items.find((i) => i.id === current?.parent);
-  const contextTitle = editor ? editor.title : draft ? draft.title.trim() : atlas ? atlasItem?.title : current?.title;
-  const contextId = editor ? editor.id : draft?.op==='create' ? undefined :
-    atlas ? atlasItem?.id : current && (!selected || current.id===selected) ? current.id : undefined;
+  const item = atlas ? atlasItem : current && (!selected || current.id === selected) ? current : undefined;
+  const contextTitle = editor ? editor.title : draft ? draft.title.trim() : item?.title;
+  const contextId = editor ? editor.id : draft ? (draft.op === 'create' ? undefined : draft.id) : item?.id;
+  const place = editor?.place ?? contextTitle;
+  const atItem = contextId && place ? () => scopedChat(contextId,place,editor?.dialog) : undefined;
+  // The active thread never moves to a different destination. Closing or
+  // losing its panel closes its scoped view while retaining separate drafts.
+  useLayoutEffect(() => {
+    if (scope && (scope.panel !== editor?.dialog || (editor && editor.id !== scope.id)))
+      globalChat();
+  }, [scope, editor]);
+  const openHere = !visiting && !!gyro && (!scope || !!editor && scope.panel === editor.dialog);
+  function toggleConversations() {
+    if (visiting) return visitHost?.querySelector('button')?.focus();
+    if (openHere) return globalChat();
+    if (editor?.area && atItem) return atItem();
+    globalChat('choose');
+  }
   const byId = new Map(items.map((i) => [i.id, i]));
   function ancestry(item: Item) {
     const parts = [];
@@ -660,9 +677,10 @@ function App() {
   }
   return (
     <GyroControl value={{
-      open: !visiting && !!gyro && !scope,
+      locations,
+      open: openHere,
       label: watching ? 'Conversations' : 'Gyro',
-      toggle: () => visiting ? visitHost?.querySelector('button')?.focus() : globalChat(gyro && !scope ? undefined : 'choose'),
+      toggle: toggleConversations,
       setEditor,
     }}>
     <main
@@ -702,11 +720,11 @@ function App() {
         <GyroDrawer profile={profile} key={key} token={key} mode={visiting?'visit':gyro}
           choose={mode => visiting ? launchVisit.current?.('close') : mode ? talk(mode) : globalChat()}
           visitSlot={setVisitHost}
-          atItem={contextId && contextTitle ? () => scopedChat(contextId,contextTitle) : undefined}
+          atItem={atItem}
           all={() => globalChat('choose')}
           scope={scope} title={scope ? undefined : contextTitle} editor={editor?.dialog}
           visit={editor || holdingDraft || saving ? undefined : id => followLink(id)}
-          connected={contact => launchVisit.current?.('panel',contact)} />
+          connected={editor?.area === 'visits' ? undefined : contact => launchVisit.current?.('panel',contact)} />
         {sharedAllowed && shared && <Shared token={key} close={() => showShared(false)} />}
       </>}
       <div className="workspace-bar">

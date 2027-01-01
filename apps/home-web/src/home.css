@@ -1526,11 +1526,11 @@ dialog.gyro-drawer {
   overscroll-behavior: contain;
 }
 @media (min-width: 70.01rem) {
-  main:has(.gyro-drawer[open]):not(:has(.atlas-editor[open])) {
+  main:has(.gyro-drawer[open]):not(:has(dialog.connections[open] .gyro-drawer[open])) {
     --work-edge: max(2vw, (100vw - var(--conversation-width) - 72rem) / 2);
     padding-inline: var(--work-edge) calc(var(--work-edge) + var(--conversation-width));
   }
-  dialog.atlas-editor:has(.gyro-drawer[open]) {
+  dialog.connections:has(.gyro-drawer[open]) {
     inset-inline-end: 28rem;
     max-width: calc(100vw - 31rem);
   }

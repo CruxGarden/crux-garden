@@ -162,6 +162,12 @@ struct VisitGarden {
     try VisitGarden("Contacts", "visit-contact", row)
   }
 
+  init(visit: String, kind: String) {
+    id = visit
+    title = ""
+    self.kind = kind
+  }
+
   private init(_ title: String, _ kind: String, _ row: Row?) throws {
     self.title = title
     self.kind = kind

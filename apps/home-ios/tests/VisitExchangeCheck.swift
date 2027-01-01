@@ -50,6 +50,39 @@ struct VisitExchangeCheck {
     let opened = try await call(["op": "open", "id": knownID])
     precondition(opened.count == 4 && opened["name"] as? String == "Seed exchange")
     precondition(((opened["snapshot"] as! Body)["messages"] as! [Body]).count == 2)
+    // The prior portable format retains the visit and first placement.
+    let upgraded = try JSONSerialization.jsonObject(with: Data(contentsOf: imported)) as! Body
+    precondition(upgraded["dimension"] as! [String: String] == known["dimension"] as! [String: String])
+    let content = (upgraded["value"] as! Body)["snapshot"] as! Body
+    let message = (content["messages"] as! [Body])[0]
+    let speaker = (content["participants"] as! [Body])[0]
+    let sender = (content["senders"] as! [[String: String]])[0]
+    precondition((message["crux"] as! Body)["kind"] as? String == "visit-message")
+    precondition((message["dimension"] as! Body)["sourceId"] as? String == knownID)
+    precondition((message["value"] as! Body).count == 1 && sender["type"] == "gate")
+    precondition(sender["sourceId"] == (message["crux"] as! Body)["id"] as? String)
+    precondition(sender["targetId"] == (speaker["crux"] as! Body)["id"] as? String)
+
+    let fixtureURL = vector.deletingLastPathComponent().appendingPathComponent("portable-transcript.json")
+    let transcript = try JSONSerialization.jsonObject(with: Data(contentsOf: fixtureURL)) as! Body
+    var placed = transcript["record"] as! Body
+    let portable = try JSONSerialization.data(withJSONObject: placed)
+    try portable.write(to: imported)
+    let projected = try await call(["op": "open", "id": knownID])
+    let bytes = try Data(contentsOf: imported)
+    precondition(bytes == portable && (projected as NSDictionary).isEqual(to: opened))
+    var payload = placed["value"] as! Body
+    var graph = payload["snapshot"] as! Body
+    var senders = graph["senders"] as! [[String: String]]
+    senders[0]["targetId"] = VisitGarden.uuid()
+    graph["senders"] = senders
+    payload["snapshot"] = graph
+    placed["value"] = payload
+    let broken = try JSONSerialization.data(withJSONObject: placed)
+    try broken.write(to: imported)
+    try await call(["op": "open", "id": knownID], 409)
+    let rejected = try Data(contentsOf: imported)
+    precondition(broken == rejected)
     var foreign = known["dimension"] as! Body
     foreign["sourceId"] = VisitGarden.uuid()
     known["dimension"] = foreign
@@ -114,11 +147,44 @@ struct VisitExchangeCheck {
     var huge = copy
     huge["snapshot"] = ["messages": [String(repeating: "z", count: 65000)]]
     try await call(huge, 409)
+    // A full transcript can outgrow the old single-record ceiling.
+    var lines = (0..<200).map { index -> Body in
+      ["at": 1798761600000 + index, "alias": "Peer \(index)", "mine": false, "text": String(repeating: "x", count: 200)]
+    }
+    func saveLines() -> Body { copy.merging(["snapshot": ["messages": lines]]) { _, new in new } }
+    try await call(saveLines())
+    let complete = try Data(contentsOf: entry)
+    try await call(saveLines())
+    let afterRetry = try Data(contentsOf: entry)
+    precondition(complete.count > 65536 && complete == afterRetry)
+    let returned = try await call(["op": "open", "id": id])["snapshot"] as! Body
+    let received = returned["messages"] as! [Body]
+    precondition(received.count == 200 && received[199]["at"] as? Int == 1798761600199)
+    precondition(received[199]["alias"] as? String == "Peer 199")
+    try await call(["op": "delete", "id": id])
+    lines[0]["alias"] = "Peer 1"
+    try await call(saveLines())
+    let repeated = try JSONSerialization.jsonObject(with: Data(contentsOf: entry)) as! Body
+    let saved = (repeated["value"] as! Body)["snapshot"] as! Body
+    precondition((saved["participants"] as! [Body]).count == 199)
+    try await call(["op": "delete", "id": id])
+    lines[0]["alias"] = "Invalid/"
+    try await call(saveLines(), 409)
+    lines[0]["alias"] = "Peer 1"
+    lines[0]["at"] = -1
+    try await call(saveLines(), 409)
+
     var draft = copy
     draft["snapshot"] = ["creation": ["kind": "script", "title": "", "body": ""]]
     try await call(draft, 409)
     draft["snapshot"] = ["creation": ["kind": "file", "title": "Our draft", "body": "Together"]]
     try await call(draft)
+    let built = try JSONSerialization.jsonObject(with: Data(contentsOf: entry)) as! Body
+    let creation = ((built["value"] as! Body)["snapshot"] as! Body)["creation"] as! Body
+    precondition((creation["crux"] as! Body)["kind"] as? String == "visit-creation")
+    precondition((creation["dimension"] as! Body)["sourceId"] as? String == id)
+    let restoredDraft = try await call(["op": "open", "id": id])["snapshot"] as! Body
+    precondition((restoredDraft as NSDictionary).isEqual(to: draft["snapshot"] as! Body))
     var chat = copy
     chat["id"] = UUID().uuidString.lowercased()
     try await call(chat)

@@ -375,7 +375,7 @@ async function openFiles(
       return { action: 'draft', token, garden, title };
     }
     let prefs = JSON.parse(settings['files:layout'] || '{}');
-    const privateContent = db.privateContent(scope);
+    const calendar = require('./agenda-content.cjs').agendaContent(db, scope);
     const location = shell ? await require('./home-places.cjs').homePlaces(db, scope, shell) : () => undefined;
     const tagGraph = await require('./tag-graph.cjs').tagGraph(db, scope, homeId);
     const collections = atlasCollections(db, scope, homeId);
@@ -3196,7 +3196,7 @@ async function openFiles(
       profile,
       homeIdentity: shell?.ids.home,
       location,
-      agenda: profile && require('./agenda.cjs').createAgenda({ db, profile, graph: privateContent, parentId: shell.ids.calendar }),
+      agenda: profile && require('./agenda.cjs').createAgenda({ db, profile, graph: calendar, parentId: shell.ids.calendar }),
       conversations:
         profile &&
         require('./gyro-chat.cjs').conversationStore(
@@ -3513,8 +3513,9 @@ async function openFiles(
       },
       // The loopback client may inspect one reachable branch. Never accept
       // an arbitrary navigation packet, destination role or a filesystem path.
-      async conversationTitles(ids) {
-        return (await projection()).conversationTitles(ids);
+      async conversationTitles(ids, allowed = () => false) {
+        const titles = await (await projection()).conversationTitles(ids);
+        return shell ? location.addTitles(ids, titles, allowed) : titles;
       },
       async atlasPage(id, start, context) {
         const atlas = await projection();

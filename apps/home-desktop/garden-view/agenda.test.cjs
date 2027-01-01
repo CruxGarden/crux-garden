@@ -143,12 +143,48 @@ function storedAgenda(t) {
       homeId: settings['cruxgarden:local:homeId'],
     };
     const { ids } = await require('./home-graph.cjs').installHome(db, scope, home, settings);
-    const graph = require('./content-graph.cjs').contentGraph(db, scope);
+    const graph = require('./agenda-content.cjs').agendaContent(db, scope);
+    const raw = db.privateContent(scope);
     const parentId = ids.calendar;
     const owner = createAgenda({ db, profile: 'owner', now, graph, parentId });
-    return { ...owner, db, graph, parentId };
+    return { ...owner, db, graph, raw, parentId };
   };
 }
+
+test('Calendar activity adopts inline receipts, updating one record per occurrence even after removal', async t => {
+  const reopen = storedAgenda(t);
+  let stamp = friday - minute;
+  const now = () => stamp;
+  const { run, raw, db, parentId } = await reopen(now);
+  const added = await run(reminder);
+  const item = added.items[0];
+  const saved = await raw.read(parentId, 'agenda');
+  const receipt = { id: item.id, title: item.title, kind: item.kind, occurrence: friday, at: friday, state: 'due' };
+  await raw.replace(parentId, 'agenda', saved.items, { ...saved.state, history: [receipt] });
+  await db.run(`CREATE TEMP TRIGGER interrupt_activity BEFORE INSERT ON dimensions
+    WHEN NEW.kind='schedule' BEGIN SELECT RAISE(ABORT,'Interrupted'); END`);
+  await assert.rejects(run(list), /Interrupted/);
+  assert.deepEqual((await raw.read(parentId, 'agenda')).state.history, [receipt]);
+  assert.deepEqual((await raw.read(parentId, 'agenda-activity')).items, []);
+  await db.run('DROP TRIGGER interrupt_activity');
+  assert.deepEqual((await run(list)).history, [receipt]);
+  assert.equal((await raw.read(parentId, 'agenda')).state.history, undefined);
+  const rows = (store) => store.read(parentId, 'agenda-activity').then(r => r.items);
+  const [first] = await rows(raw);
+  assert.ok(first.id && first.id !== item.id);
+  assert.equal(first.value.id, undefined);
+  stamp = friday;
+  await run(list);
+  await run({ op:'dismiss', id:item.id });
+  const next = await reopen(now);
+  const last = (await next.run(list)).history[0];
+  assert.equal(last.id, item.id);
+  assert.equal(last.state, 'dismissed');
+  assert.deepEqual((await rows(next.raw)).map(r => r.id), [first.id]);
+  const edge = await next.db.get(`SELECT target_id FROM dimensions WHERE source_id=?
+    AND type='graft' AND kind='schedule' AND deleted IS NULL`, [first.id]);
+  assert.equal(edge.target_id, item.id);
+});
 
 test('real local API persists the schedule and a single due receipt across restarts', async (t) => {
   const reopen = storedAgenda(t);

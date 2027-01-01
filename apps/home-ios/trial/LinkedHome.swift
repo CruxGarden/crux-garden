@@ -61,10 +61,30 @@ private struct Link: Codable {
     values[kSecValueData as String] = try JSONEncoder().encode(self)
     guard SecItemAdd(values as CFDictionary, nil) == errSecSuccess else { throw LinkError.storage }
   }
-  func call<T: Decodable>(
+  @MainActor func call<T: Decodable & Sendable>(
     _ path: String, body: [String: Any]? = nil, historyTicket: String? = nil,
-    applianceExpiry: Date? = nil, namedLocation: Bool = false
+    applianceExpiry: Date? = nil, namedLocation: Bool = false, panel: PanelOwner? = nil
   ) async throws -> T {
+    try Task.checkCancellation()
+    let ticket = panel?.route.begin()
+    do {
+      let (reply, address): (T, String?) = try await response(
+        path, body: body, historyTicket: historyTicket, applianceExpiry: applianceExpiry,
+        namedLocation: namedLocation)
+      if let ticket, let panel, !Task.isCancelled {
+        panel.route.finish(ticket, path: path, address: panel.accepts(reply) ? address : nil)
+      }
+      return reply
+    } catch {
+      if let ticket, !Task.isCancelled { panel?.route.finish(ticket, path: path, address: nil) }
+      throw error
+    }
+  }
+
+  private func response<T: Decodable & Sendable>(
+    _ path: String, body: [String: Any]?, historyTicket: String?,
+    applianceExpiry: Date?, namedLocation: Bool
+  ) async throws -> (T, String?) {
     guard let url = URL(string: address + path) else { throw LinkError.code }
     var request = URLRequest(url: url, timeoutInterval: path == "/api/gyro" ? 150 : 18)
     request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
@@ -92,7 +112,9 @@ private struct Link: Codable {
         continue
       }
       switch (response as? HTTPURLResponse)?.statusCode {
-      case 200: return try JSONDecoder().decode(T.self, from: bytes)
+      case 200:
+        let value = try JSONDecoder().decode(T.self, from: bytes)
+        return (value, (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Home-Location"))
       case 422 where path == "/api/atlas-app": throw BuilderIssue.invalid
       case 409 where path == "/api/atlas-app": throw BuilderIssue.conflict
       case 403 where path == "/api/atlas-app": throw BuilderIssue.permission
@@ -1988,35 +2010,40 @@ struct LinkedHome: View {
                            local: true, context: item.title, scope: item.id) { _ in }
                 .id(item.id)
             }
-          case .gyro, .people, .wikipedia, .shared:
-            PairedReader(link: link, style: style, allowAI: profile?.ai != false, wiki: area == .wikipedia, shared: area == .shared,
-                         local: area == .people,
-                         context: data?.current?.title, scope: nil) { id in
+          case .gyro, .people:
+            PairedReader(link: link, style: style, allowAI: profile?.ai != false, wiki: false, shared: false,
+                         local: area == .people, context: data?.current?.title, scope: nil) { id in
               household = nil
               browse(id, 0, "", 2, follow: true)
             }
+          case .wikipedia, .shared:
+            PrivatePanel(area == .shared ? .shared : .offline, link: link, style: style, allowAI: profile?.ai != false) { panel in
+              PairedReader(link: link, style: style, allowAI: profile?.ai != false,
+                           wiki: area == .wikipedia, shared: area == .shared,
+                           local: false, context: nil, scope: nil, panel: panel) { _ in }
+            }.id(link.visitScope + area.rawValue)
           case .calendar, .gyroTimer:
-            PairedCalendar(style: style, filesDue: due, startWithGyro: area == .gyroTimer) { packet in
-              do {
-                let response: HomeAgenda = try await link.call("/api/agenda", body: packet)
-                return response
-              } catch LinkError.access { return nil }
-            } review: { text in
-              let packet = ["op": "reviewTimer", "text": text]
-              do {
-                let response: TimerReview = try await link.call("/api/agenda", body: packet)
-                return response
-              } catch LinkError.access { return nil }
-            }
+            PrivatePanel(.calendar, link: link, style: style, allowAI: profile?.ai != false) { panel in
+              PairedCalendar(style: style, panel: panel, filesDue: due, startWithGyro: area == .gyroTimer) { packet in
+                do { return try await link.call("/api/agenda", body: packet, panel: panel) }
+                catch LinkError.access { return nil }
+              } review: { text in
+                let packet = ["op": "reviewTimer", "text": text]
+                do { return try await link.call("/api/agenda", body: packet, panel: panel) }
+                catch LinkError.access { return nil }
+              }
+            }.id(link.visitScope + area.rawValue)
           case .appliances, .gyroDevices:
-            PairedSmartHome(style: style, startWithGyro: area == .gyroDevices) { packet, expiry in
-              do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry) }
-              catch LinkError.access { return nil }
-            } review: { text, revision, expiry in
-              let packet = ["op": "reviewAppliance", "text": text, "revision": revision]
-              do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry) }
-              catch LinkError.access { return nil }
-            }
+            PrivatePanel(.lights, link: link, style: style, allowAI: profile?.ai != false) { panel in
+              PairedSmartHome(style: style, panel: panel, startWithGyro: area == .gyroDevices) { packet, expiry in
+                do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry, panel: panel) }
+                catch LinkError.access { return nil }
+              } review: { text, revision, expiry in
+                let packet = ["op": "reviewAppliance", "text": text, "revision": revision]
+                do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry, panel: panel) }
+                catch LinkError.access { return nil }
+              }
+            }.id(link.visitScope + area.rawValue)
           }
         }
       }
@@ -2062,6 +2089,69 @@ struct LinkedHome: View {
   }
 }
 
+@MainActor final class PanelOwner: ObservableObject {
+  @Published var route: PanelRoute
+  init(_ area: PanelLocation.Area) { route = PanelRoute(area) }
+
+  // A decoded error or a partial response must not mint a destination.
+  func accepts(_ response: Any) -> Bool {
+    switch route.area {
+    case .shared:
+      guard let page = response as? ProfileReply else { return false }
+      return page.error == nil && page.folder != nil && page.rows != nil && page.revision != nil
+    case .offline:
+      guard let result = response as? CompanionReply else { return false }
+      return result.error == nil && (result.article != nil || (result.edition != nil && result.hits != nil))
+    case .calendar:
+      return response is HomeAgenda || (response as? TimerReview)?.valid == true
+    case .lights:
+      guard let status = response as? SharedDevices else { return response is ApplianceReview }
+      return status.connected && !status.revision.isEmpty && status.expiry > Date() && status.distinctDevices
+    }
+  }
+}
+
+struct PanelConversation: View {
+  @ObservedObject var panel: PanelOwner
+  @Environment(\.scenePhase) private var phase
+  var body: some View {
+    if phase == .active, let location = panel.route.current {
+      Button { panel.route.open(location) } label: { ToolbarIcon("Conversations", "text.bubble") }
+    }
+  }
+}
+
+private struct PrivatePanel<Content: View>: View {
+  let link: Link
+  let style: LightingStyle
+  let allowAI: Bool
+  @ViewBuilder let content: (PanelOwner) -> Content
+  @StateObject private var panel: PanelOwner
+  @Environment(\.scenePhase) private var phase
+
+  init(_ area: PanelLocation.Area, link: Link, style: LightingStyle, allowAI: Bool,
+       @ViewBuilder content: @escaping (PanelOwner) -> Content) {
+    self.link = link
+    self.style = style
+    self.allowAI = allowAI
+    self.content = content
+    _panel = StateObject(wrappedValue: PanelOwner(area))
+  }
+
+  var body: some View {
+    content(panel)
+      .onDisappear { panel.route.clear() }
+      .onChange(of: phase) { if phase != .active { panel.route.clear() } }
+      .sheet(item: $panel.route.selected) { location in
+        if phase == .active, panel.route.current == location {
+          PairedReader(link: link, style: style, allowAI: allowAI, wiki: false, shared: false,
+                       local: true, context: location.area.title, scope: location.id) { _ in }
+            .id(location.id)
+        }
+      }
+  }
+}
+
 private struct CompanionReply: Decodable {
   struct Topic: Decodable, Identifiable {
     let id, revision, name: String
@@ -2097,6 +2187,7 @@ private struct PairedReader: View {
   let allowAI, wiki, shared: Bool
   @State var local: Bool
   let context, scope: String?
+  var panel: PanelOwner? = nil
   @EnvironmentObject private var visits: VisitExchange
   let visit: (String) -> Void
   @Environment(\.dismiss) private var dismiss
@@ -2139,7 +2230,8 @@ private struct PairedReader: View {
     pending = Task { @MainActor in
       defer { if !Task.isCancelled { pending = nil } }
       do {
-        let reply: CompanionReply = try await link.call(wiki ? "/api/offline" : "/api/gyro", body: packet)
+        let reply: CompanionReply = try await link.call(wiki ? "/api/offline" : "/api/gyro", body: packet,
+                                                      panel: wiki ? panel : nil)
         guard !Task.isCancelled else { return }
         if wiki {
           offline.receive(changed: reply.editionChanged == true, selected: reply.edition,
@@ -2299,6 +2391,10 @@ private struct PairedReader: View {
           }
         }
         Spacer()
+        if let panel, wiki || shared {
+          PanelConversation(panel: panel).buttonStyle(PlasmaButton(style: style, compact: true))
+            .disabled(pending != nil)
+        }
         Button { dismiss() } label: { ToolbarIcon("Done", "xmark") }
           .buttonStyle(PlasmaButton(style: style, compact: true))
           .accessibilityIdentifier("readerDone")
@@ -2307,8 +2403,10 @@ private struct PairedReader: View {
         Label(context, systemImage: "scope").lineLimit(1).font(.caption)
       }
       if shared || local {
-        ProfileSpace(shared: shared, edit: link.edit, profileName: link.profileName, context: context, scope: scope) { packet in
-          do { return try await link.call(shared ? "/api/shared" : "/api/people", body: packet) }
+        ProfileSpace(shared: shared, edit: link.edit, profileName: link.profileName, context: context, scope: scope,
+                     onDenied: { panel?.route.clear() }) { packet in
+          do { return try await link.call(shared ? "/api/shared" : "/api/people", body: packet,
+                                          panel: shared ? panel : nil) }
           catch LinkError.access { return nil }
         }
       } else {

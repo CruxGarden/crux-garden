@@ -57,6 +57,31 @@ Item {
         request({op:"ask",agent:id,messageIds:excerpts.map(m=>m.id),to:to,confirm:true,requestId:identity.requestId()})
     }
     required property string location
+    // An explicit discussion belongs only to the chosen location. Never
+    // retarget a draft, upload, queued agent request or late room reply.
+    onLocationChanged: {
+        if (!scope || scope===location) return
+        timeout.stop()
+        pending=""
+        releaseMedia(true)
+        clearReview()
+        scope=""
+        scopeTitle=""
+        roster={}
+        messages=[]
+        selected=[]
+        history={}
+        topic=null
+        room=""
+        to=null
+        title=""
+        fresh=false
+        input.clear()
+        warning=""
+        inboxPage=0
+        mode="inbox"
+        refresh()
+    }
     readonly property string audience: scope ? scopeTitle : qsTr("Conversations")
     property string title: ""
     property var roster: ({})
@@ -376,7 +401,7 @@ Item {
         }
     }
     function browse(id="",label="") {
-        if (!active || sending) return
+        if (!active || sending || (id && id!==location)) return
         scope=id
         scopeTitle=label
         roster={}
@@ -674,6 +699,7 @@ Item {
                 Column {
                     width:parent.width; spacing:8
                     Action {
+                        objectName:"locationConversation"
                         visible:dock.mode==="inbox" && !dock.scope && !!dock.location && !!dock.place && dock.place!=="Home"
                         width:parent.width; glyph:"atlas"; text:dock.place; showLabel:true
                         onClicked:dock.browse(dock.location,dock.place)

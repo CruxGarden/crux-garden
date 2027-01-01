@@ -321,10 +321,10 @@ class GardenTrial : Activity() {
     private fun openCalendar(ask: Boolean = false) = openPanel { host, owner, colors, close ->
         CalendarPanel(host, owner, colors, close, filesDue, ask)
     }
-    private fun switchGyro(local: Boolean, scope: String?) {
+    private fun switchGyro(local: Boolean, scope: String?, panel: PanelLocation? = null) {
         household?.clear()
         household = null
-        if (local) openProfile(false, scope) else openReader(false, scope)
+        if (local) openProfile(false, scope, panel) else openReader(false, scope, panel)
     }
 
     private fun visitFromGyro() {
@@ -339,16 +339,16 @@ class GardenTrial : Activity() {
 
     private val focusTitle get() = playerTitle ?: shelfRow(liveId)?.optString("title")
 
-    private fun openProfile(shared: Boolean, scope: String? = null) = openPanel(
+    private fun openProfile(shared: Boolean, scope: String? = null, panel: PanelLocation? = null) = openPanel(
         if (shared) "shared" else if (scope != null) "conversations" else "people"
     ) { host, owner, colors, close ->
-        ProfilePanel(host, owner, colors, close, shared, focusTitle, scope,
-            { switchGyro(false, scope) }, ::visitFromGyro)
+        ProfilePanel(host, owner, colors, returnFromChat(panel, close), shared, panel?.title ?: focusTitle, scope,
+            { switchGyro(false, scope, panel) }, ::visitFromGyro)
     }
 
-    private fun openReader(wiki: Boolean, scope: String? = null) = openPanel(if (wiki) "wiki" else "agent") { host, owner, colors, close ->
-        CompanionPanel(host, owner, colors, close, wiki, focusTitle, scope,
-            { switchGyro(true, scope) }, ::visitFromGyro) { id ->
+    private fun openReader(wiki: Boolean, scope: String? = null, panel: PanelLocation? = null) = openPanel(if (wiki) "wiki" else "agent") { host, owner, colors, close ->
+        CompanionPanel(host, owner, colors, returnFromChat(panel, close), wiki, panel?.title ?: focusTitle, scope,
+            { switchGyro(true, scope, panel) }, ::visitFromGyro) { id ->
             returnToPlayer = null
             playerTitle = null
             motion.clear()
@@ -357,6 +357,22 @@ class GardenTrial : Activity() {
             exchange { readLive(id,mode="Meta",follow=true) }
         }
     }
+    // Reopen through the original grant check. Never replay a submitted command.
+    private fun returnFromChat(panel: PanelLocation?, close: () -> Unit): () -> Unit {
+        if (panel == null) return close
+        return {
+            household?.clear()
+            household = null
+            when (panel.path) {
+                "/api/agenda" -> openCalendar()
+                "/api/lights" -> openDevices()
+                "/api/shared" -> openProfile(true)
+                "/api/offline" -> openReader(true)
+                else -> close()
+            }
+        }
+    }
+
     private fun openDevices(ask: Boolean = false) = openPanel { host, owner, colors, close ->
         SmartHomePanel(host, owner, colors, close, ask)
     }
@@ -369,6 +385,11 @@ class GardenTrial : Activity() {
         hero = false
         layoutForest()
         household = factory(this,owner,style,::closePanel).also {
+            val current = it
+            it.discuss = { panel ->
+                if (resumed && household === current && link === owner && !pending)
+                    switchGyro(true, panel.id, panel)
+            }
             motion.mount(it, PageRoute(route, null, snapshot?.optString("revision")), resumed)
             it.resume()
         }
@@ -387,7 +408,7 @@ class GardenTrial : Activity() {
     }
 
     private fun back() {
-        if(household!=null){closePanel();return}
+        household?.let { it.close(); return }
         if(connected){
             if(!pending)when{
                 interruption!=null -> finish()
@@ -444,11 +465,7 @@ class GardenTrial : Activity() {
         pill(name, run=run).apply { asToolbarIcon(name, glyph) }
 
     private fun toolbarIcon(name: String, resource: Int, run: () -> Unit) =
-        toolbarIcon(name, "", run).apply {
-            leadingIcon(resource)
-            compoundDrawablePadding = 0
-            setPadding(dp(14), 0, dp(14), 0)
-        }
+        pill(name, run=run).apply { asToolbarIcon(name, resource) }
 
     private fun pearl(item: GardenItem, radius: Float) = object : View(this) {
         override fun onDraw(canvas: Canvas) {

@@ -87,6 +87,7 @@ class SourceKitTest(unittest.TestCase):
             for name, script in {
                 "bin/git": 'if [ "$1" = init ]; then mkdir -p "$3"; fi',
                 "bin/python3": 'mkdir -p "$4"',
+                "bin/cmake": 'test "$3" = -P && test "$4" = apps/home-desktop/navigation/assemble.cmake',
                 "os/poc/prepare": "exit 0",
                 "os/poc/migrate-clients": "write_migrate_clients() { :; }",
                 "os/release/build-guest": "exit 0",

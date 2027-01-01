@@ -1,3 +1,4 @@
+import { GyroButton } from './GyroButton';
 import { useEffect, useRef, useState } from 'react';
 import { AccessDenied, localError, localHome } from './LocalHome';
 import { ToolIcon } from './ToolIcon';
@@ -18,6 +19,7 @@ type Preferences = { homeName?: string; mood?: { light?: string; weather?: strin
 export type HomeProfile = Member & Preferences & { external: boolean; admins?: Person[] };
 
 export function useProfile(token: string, owner: boolean) {
+  const [place, locate] = useState<string | null>();
   const [profile, show] = useState<HomeProfile>();
   const [error, report] = useState('');
   const [busy, wait] = useState(false);
@@ -29,7 +31,7 @@ export function useProfile(token: string, owner: boolean) {
     report('');
     try {
       const result = await localHome<{profile: HomeProfile}>(token,'people',
-        change ? {op:'preferences', ...change} : {op:'profile'}, controller.signal);
+        change ? {op:'preferences', ...change} : {op:'profile'}, controller.signal, locate);
       if (controller.signal.aborted) return false;
       if (!result.profile?.id) throw new Error('Reopen Home to check your profile.');
       show(result.profile);
@@ -58,7 +60,7 @@ export function useProfile(token: string, owner: boolean) {
   }, [owner,token]);
   const light = (Object.keys(presets) as Lighting[]).find(label => presets[label] === profile?.mood?.light);
   const weather = (Object.keys(weatherInputs) as Weather[]).find(label => label.toLowerCase() === profile?.mood?.weather);
-  return { profile, light, weather, update, busy, error };
+  return { profile, light, weather, update, busy, error, place };
 }
 
 function Pin({ label, name }: { label: string; name: string }) {
@@ -180,7 +182,7 @@ function Manage({ token, me }: { token: string; me: string }) {
   </section>;
 }
 
-export function ProfileButton({token, profile, busy, update, error}: ReturnType<typeof useProfile> & {token:string}) {
+export function ProfileButton({token, profile, busy, update, error, place}: ReturnType<typeof useProfile> & {token:string}) {
   const [open, show] = useState(false);
   const panel = useRef<HTMLDialogElement>(null);
   const [saved, note] = useState(false);
@@ -194,6 +196,7 @@ export function ProfileButton({token, profile, busy, update, error}: ReturnType<
     {open && <dialog ref={panel} className="connections household" aria-label="Home profile" onClose={() => show(false)}>
       <div className="actions">
         <h2><bdi>{profile.name}</bdi></h2>
+        <GyroButton title="Home profile" area="people" location={place} />
         <button onClick={() => panel.current?.close()}><ToolIcon name="close" label="Close"/></button>
       </div>
       <p>{profile.role === 'admin' ? 'Admin' : profile.role === 'member' ? 'Member' : 'Child'} · Your name for this Home and Mood are private to this profile.</p>

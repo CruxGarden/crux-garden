@@ -2,6 +2,7 @@
 // stay outside Library search and backup snapshots, just like phone archives.
 'use strict';
 const { createHash, randomBytes } = require('node:crypto');
+const { transcript, localLines } = require('./visit-transcript.cjs');
 const { readPortableContent } = require('./content-graph.cjs');
 const { privateId, garden, portable } = require('./portable-content.cjs');
 const { isDeepStrictEqual } = require('node:util');
@@ -15,6 +16,7 @@ const {
   hex,
   readAt,
   stat,
+  same,
   withInput,
 } = require('./home-backup-profile.cjs');
 
@@ -83,7 +85,8 @@ function record(profile, handle, summary) {
 // parsing and the summary and lines are published in a single file.
 function readVisit(file, id, profile, open) {
   finishLink(file);
-  return withInput(
+  let upgrade;
+  const visit = withInput(
     file,
     (fd, size) => {
       const prefix = readAt(fd, Math.min(size, 2048));
@@ -109,14 +112,44 @@ function readVisit(file, id, profile, open) {
       );
       if (!open)
         return { id, title: meta.title, at: meta.at, count: meta.count };
-      const lines = JSON.parse(
+      const snapshot = JSON.parse(
         readAt(fd, size - end - 1, end + 1).toString('utf8'),
       );
+      const legacy = Array.isArray(snapshot);
+      const lines = legacy ? snapshot : localLines(item.id, snapshot);
       check(validLines(lines) && lines.length === meta.count);
+      if (legacy) {
+        const summary = { id, title: meta.title, at: meta.at, count: meta.count };
+        upgrade = { original: fs.fstatSync(fd, { bigint: true }), summary };
+      }
       return { title: meta.title, lines };
     },
     maxVisitBytes,
   );
+  if (upgrade) {
+    // Publish only a complete graph, after the verified read has closed.
+    // Never change an entry just because it appeared in a directory listing.
+    const staged = file + '.upgrade-' + randomBytes(16).toString('hex');
+    const original = upgrade.original;
+    firstMarker(staged, encode(profile, id, upgrade.summary, visit.lines));
+    try {
+      const current = stat(file);
+      check(same(original, current) && current.nlink === 1n &&
+        current.ctimeNs === original.ctimeNs && current.size === original.size);
+      fs.renameSync(staged, file);
+      syncDirectory(require('node:path').dirname(file));
+    } finally {
+      if (stat(staged)) fs.unlinkSync(staged);
+    }
+  }
+  return visit;
+}
+function encode(profile, id, summary, lines) {
+  const saved = record(profile, id, summary);
+  const data = JSON.stringify({ profile, record: saved }) + '\n' +
+    JSON.stringify(transcript(saved.crux.id, lines));
+  check(Buffer.byteLength(data) <= maxVisitBytes);
+  return data;
 }
 
 function visitHistory(directory, profile, input) {
@@ -159,12 +192,7 @@ function visitHistory(directory, profile, input) {
       at: Date.now(),
       count: input.lines.length,
     };
-    firstMarker(
-      file,
-      JSON.stringify({ profile, record: record(profile, id, summary) }) +
-        '\n' +
-        JSON.stringify(input.lines),
-    );
+    firstMarker(file, encode(profile, id, summary, input.lines));
     return [200, { id }];
   }
   if (input.op === 'list') {

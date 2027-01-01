@@ -94,6 +94,7 @@ private struct ScheduleDraft {
 // phone no longer has access to Calendar. Nothing is cached across visits.
 struct PairedCalendar: View {
   let style: LightingStyle
+  let panel: PanelOwner
   @ObservedObject var filesDue: CalendarDueCount
   var startWithGyro = false
   @State private var didChooseStart = false
@@ -132,6 +133,7 @@ struct PairedCalendar: View {
   }
 
   private func clear() {
+    panel.route.clear()
     accessCheck.cancel()
     pending?.cancel()
     pending = nil
@@ -679,7 +681,16 @@ struct PairedCalendar: View {
       }.buttonStyle(PlasmaButton(style: style, compact: true))
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 16) {
-          if screen == .agenda { Text("Calendar").font(.largeTitle.bold()) }
+          if screen == .agenda {
+            HStack {
+              Text("Calendar").font(.largeTitle.bold())
+              Spacer()
+              if agenda != nil {
+                PanelConversation(panel: panel).buttonStyle(PlasmaButton(style: style, compact: true))
+                  .disabled(pending != nil && !polling)
+              }
+            }
+          }
           if screen != .schedule && !notice.isEmpty { Text(notice).accessibilityIdentifier("calendarNotice") }
           if let agenda {
             switch screen {

@@ -10,7 +10,7 @@ import { ProjectSnapshot } from './AtlasInvitation';
 import { privateLinkWarning } from '../../home-desktop/garden-view/BuilderFormat.js';
 import type { Creation } from './SaveProject';
 
-type Line = { mine: boolean; text: string; sequence?: number };
+type Line = { mine: boolean; text: string; sequence?: number; at?: number; alias?: string };
 type Copy = { id: string; name: string; saved: number };
 type Snapshot = { messages: Line[] } | { creation: Creation };
 
@@ -44,9 +44,9 @@ function SnapshotView({ value }: { value: Snapshot }) {
   if ('creation' in value) return <ProjectSnapshot {...value.creation} />;
   return (
     <div role="log" aria-label="Saved messages">
-      {value.messages.map(({ mine, text }, index) => (
+      {value.messages.map(({ mine, text, alias }, index) => (
         <div key={index} className={mine ? 'mine' : 'theirs'}>
-          <small>{mine ? 'You' : 'Visitor'}</small>
+          <small>{mine ? 'You' : alias ?? 'Visitor'}</small>
           <div dir="auto">{text}</div>
         </div>
       ))}
@@ -102,13 +102,14 @@ export function MobileCopy(
     if ('lines' in props) {
       const messages: Line[] = [];
       let remaining = limit - bytes({ messages });
-      for (const { mine, text, sequence } of [...props.lines].reverse()) {
+      for (const { mine, text, sequence, at, alias } of [...props.lines].reverse()) {
         // A plain-text peer can receive messages without issuing receipts.
         if (mine && (sequence === undefined || sequence > props.delivered))
           continue;
-        remaining -= bytes({ mine, text }) + (messages.length ? 1 : 0);
+        const message = { mine, text, at, alias };
+        remaining -= bytes(message) + (messages.length ? 1 : 0);
         if (remaining < 0) break;
-        messages.push({ mine, text });
+        messages.push(message);
       }
       if (!messages.length)
         return notify(

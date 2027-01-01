@@ -16,6 +16,10 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.net.ssl.*
 import org.json.JSONObject
 
+// Keep transport metadata separate from user content. Only consume the
+// location after the live panel accepts this exact response.
+internal class PanelReply(json: String, val location: PanelLocation) : JSONObject(json)
+
 /** Requests are pinned before sending the device token. Home checks the grant for each route. */
 class HomeLink(private val address:String, private val pin:String, private val token:String, val edit:Boolean, val manage:Boolean=false,
                val profileName:String?=null) {
@@ -148,7 +152,9 @@ class HomeLink(private val address:String, private val pin:String, private val t
                 else upload.send(bytes) { conn.outputStream }
             }
             if(conn.responseCode!=200)throw Failure(conn.responseCode)
-            return JSONObject(conn.inputStream.bufferedReader().use{it.readText()})
+            val location = PanelLocation.read(path, conn.getHeaderField("X-Home-Location"))
+            val json = conn.inputStream.bufferedReader().use { it.readText() }
+            return if (location == null) JSONObject(json) else PanelReply(json, location)
         }finally{conn.disconnect()}
     }
 }

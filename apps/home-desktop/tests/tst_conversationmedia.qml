@@ -66,6 +66,8 @@ Item {
         function reply(value) { service.householdReply(dock.pending,value) }
         function last() { return service.calls[service.calls.length-1].value }
         function init() {
+            dock.location="place"
+            dock.place="Notes"
             dock.browse("place","Notes")
             reply({people:[],threads:[]})
             dock.start("home","Home")
@@ -214,6 +216,7 @@ Item {
             dock.attachment={kind:"image",bytes:12,upload:"one"}
             const other=JSON.stringify(["elsewhere","home",true])
             dock.drafts[other]={text:"Original draft"}
+            dock.location="elsewhere"
             dock.browse("elsewhere","Other")
             reply({people:[],threads:[]})
             dock.start("home","Home")
@@ -222,6 +225,37 @@ Item {
             // A stale dialog acceptance after switching must be ignored.
             dock.chooseFile("file:///unused.png")
             verify(!dock.attachment)
+        }
+        function test_panelSwitch() {
+            const input=findChild(dock,"conversationInput")
+            input.text="Do not transfer"
+            dock.attachment={kind:"image",bytes:10,upload:"active"}
+            dock.send()
+            const old=dock.pending
+            dock.place="Calendar"
+            dock.location="calendar"
+            verify(!dock.scope && !dock.scopeTitle && !dock.attachment && !dock.room)
+            compare(input.text,"")
+            compare(dock.mode,"inbox")
+            compare(last(),{op:"list"})
+            service.householdReply(old,{offset:10})
+            compare(last(),{op:"list"})
+            reply({threads:[]})
+            dock.browse("place","Old")
+            verify(!dock.scope)
+            const link=findChild(dock,"locationConversation")
+            verify(link.visible)
+            link.click()
+            compare(last(),{op:"list",scope:"calendar"})
+            reply({threads:[]})
+            dock.start("home","Home")
+            input.text="New question"
+            dock.send()
+            compare(last().scope,"calendar")
+            const send=dock.pending
+            dock.location=""
+            service.householdReply(send,{room:"old",messages:[audio]})
+            verify(!dock.scope && !dock.room && !dock.messages.length && !link.visible)
         }
         function test_explicitOpen() {
             dock.go("chat","home","Home","thread")

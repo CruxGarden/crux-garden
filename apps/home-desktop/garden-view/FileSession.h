@@ -346,7 +346,13 @@ public:
                         continue;
                     }
                     if (packet["id"].toString().startsWith("household-")) {
-                        emit householdReply(packet["id"].toString(),packet["result"].toObject().toVariantMap());
+                        auto result=packet["result"].toObject().toVariantMap();
+                        // Only the authenticated envelope supplies a panel location.
+                        // Never trust a field inside a device or user payload.
+                        result.remove("ownerLocation");
+                        if (packet["v"].toInt()==1 && !result.contains("error") && packet["location"].isString())
+                            result.insert("ownerLocation",packet["location"].toString());
+                        emit householdReply(id,result);
                         continue;
                     }
                     emit navigationReply(packet);

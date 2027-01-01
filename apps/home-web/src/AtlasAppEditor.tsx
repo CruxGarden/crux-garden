@@ -144,7 +144,7 @@ export function AtlasAppEditor({ token, revision, app, changed }: Props) {
         >
           <div className="companion-heading">
             <h2>{app ? app.title : 'New app'}</h2>
-            <GyroButton title={draft.title} id={app?.id} />
+            <GyroButton title={draft.title} id={app?.id} area="atlas-app" place="Builder" />
           </div>
           {!app && (
             <label>

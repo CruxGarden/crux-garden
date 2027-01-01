@@ -181,6 +181,7 @@ internal class CalendarPanel(
 
     // Destroy any cached row views and open pickers too, including on access loss mid-edit.
     private fun erase() {
+        bindLocation()
         gyro.cancel()
         removeCallbacks(countdown)
         dialogs.toList().forEach { it.dismiss() }
@@ -356,6 +357,7 @@ internal class CalendarPanel(
                     val sameMonth = background && timeline == Timeline.MONTH &&
                         drawnZone == ZoneId.systemDefault() && drawnDay == LocalDate.now() &&
                         agenda?.getJSONArray("items")?.toString() == it.getJSONArray("items").toString()
+                    bindLocation(it)
                     agenda = it
                     if (sameMonth) {
                         schedulePoll(requestStartedAt)

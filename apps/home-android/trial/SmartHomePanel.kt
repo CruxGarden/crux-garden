@@ -46,6 +46,7 @@ internal class SmartHomePanel(
     override fun refreshData() = send(JSONObject().put("op", "refresh"))
 
     private fun erase(message: String) {
+        bindLocation()
         serial++
         accessCheck.cancel()
         removeCallbacks(poll)
@@ -175,6 +176,7 @@ internal class SmartHomePanel(
                     postDelayed(expired, remaining)
                     // A rejected snapshot clears both callbacks in erase().
                     postDelayed(poll, 15000)
+                    bindLocation(data)
                     val next = data.getString("revision")
                     if (!background || revision != next || until != data.getLong("until")) {
                         closeReview()

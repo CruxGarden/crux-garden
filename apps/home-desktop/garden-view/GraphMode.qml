@@ -10,7 +10,7 @@ Rectangle {
     readonly property bool offersOrbit: browse && !host.finishColors.classic
     readonly property var conversations: atlasViews ? host.homeScene?.conversations : null
     readonly property bool discuss: !!conversations?.active && !host.privateView && !host.inTopic &&
-        !!host.selected?.id && !host.selected.version
+        !!host.selected?.id && !host.selected.version && conversations.location===host.selected.id
     readonly property bool discussing: discuss && conversations.expanded && conversations.scope===host.selected.id
     readonly property int views: offersOrbit ? 4 : browse ? 3 : 2
     readonly property int slots: views+(discuss?1:0)

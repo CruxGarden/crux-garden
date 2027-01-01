@@ -1244,6 +1244,7 @@ Item {
     // Intercept an explicit offline lookup before either the demo or a
     // connected model handles the composer. Results never join the transcript.
     readonly property var reference:typeof kiwixSearch==="undefined" ? null : kiwixSearch
+    readonly property bool offlineOpen: wiki.visible
     readonly property bool shelfReading: wiki.visible && !!wiki.shelf
     function readFromShelf(source) {
         if (!reference || wiki.visible) return

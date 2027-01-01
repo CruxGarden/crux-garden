@@ -645,7 +645,7 @@ function createAgenda({ db, profile, graph, parentId, now = Date.now }) {
     } else if (!poll) changed = change(state, input, stamp) || changed;
     let completed;
     try {
-      if (graph && (changed || row)) {
+      if (graph && (changed || row || snapshot?.migrate)) {
         // Retire the old setting in the same transaction as the first
         // validated import. A failed write leaves the old copy retryable.
         const { items, ...receipts } = state;

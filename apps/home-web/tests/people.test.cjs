@@ -72,6 +72,9 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
       assert.equal(req.method(), 'HEAD');
       return valid ? route.fulfill({ status: 204 }) : route.abort();
     }
+    // An older owner may have no panel addresses. Shared still supports
+    // deliberate title insertion without borrowing a Library location.
+    if (url.pathname === '/api/locations') return route.fulfill({ json: { locations: {} } });
     if (url.pathname === '/api/shelf')
       return route.fulfill({
         headers: { 'X-Home-Profile': 'private' },
@@ -140,6 +143,9 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
         });
     }
     if (url.pathname === '/api/people') {
+      if (op === 'profile') return route.fulfill({ json: {
+        profile: { ...me, role: 'admin', homeName: 'Home', shared: true, homeChat: true, external: true, ai: true },
+      } });
       if (op==='agents') return route.fulfill({json:{agents:[
         {id:'local',name:'Small model',remote:false},{id:'remote',name:'Example provider',remote:true},
       ]}});
@@ -622,6 +628,11 @@ test('Gyro keeps drafts separate and Shared preserves a conflicting note', async
     window.events=[];
     window.webkit={messageHandlers:{visitPane:{postMessage:value=>window.events.push(value)}}};
   });
+  await page.goto('about:blank');
+  await page.goto('http://localhost/#visit-pane:'+token);
+  await page.getByText('Unlock your profile and reopen Visit.').waitFor();
+  assert.equal(await button('Create invitation').count(),0);
+  valid = true;
   for (const [invite,action,signal] of [
     ['', 'Close','close'],
     ['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee:', 'Open in browser','browser'],

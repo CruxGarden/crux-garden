@@ -17,7 +17,7 @@ import {
   type Projection,
 } from './navigation';
 import { Neighborhood } from './Neighborhood';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { unavailableAddress, useHomeRead } from './useHomeRead';
 
 const viewIcons = { Graph: 'graph', Orbit: 'orbit', Meta: 'meta', Browse: 'browse' } as const;
@@ -346,7 +346,7 @@ export function Atlas({
   }, [branch?.place?.repair]);
   const activeItem = branch?.place && branch?.window.focus === focus && matchesVisit(graph, branch.place)
     ? branch.nodes.find(n => n.id === focus && !n.version) : undefined;
-  useEffect(() => {
+  useLayoutEffect(() => {
     contextItem?.(activeItem && { id:activeItem.id, title:activeItem.title });
     return () => contextItem?.(undefined);
   }, [activeItem, contextItem]);

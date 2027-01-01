@@ -14,6 +14,7 @@ internal class VisitGarden private constructor(val id: String, private val title
         val key = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
         fun uuid() = java.util.UUID.randomUUID().toString()
         fun archive(row: JSONObject? = null) = garden("Saved visits", "saved-visit", row)
+        fun under(visit: String, kind: String) = VisitGarden(visit, "", kind)
         fun contacts(row: JSONObject? = null) = garden("Contacts", "visit-contact", row)
         private fun garden(title: String, kind: String, row: JSONObject?): VisitGarden {
             if (row == null) return VisitGarden(uuid(), title, kind)
@@ -130,13 +131,21 @@ internal object VisitArchive {
         }
     }
 
+    // The reviewed payload still fits 64 KB. The private envelope can carry
+    // 200 messages, 200 participants, their placements and 200 sender Gates.
+    private const val MAX_RECORD = 384 * 1024
+    private val alias = Regex("[a-zA-Z0-9][a-zA-Z0-9 _-]{0,23}")
     private fun valid(value: JSONObject): Boolean {
         if (value.length() != 1) return false
         val lines = value.optJSONArray("messages")
         if (lines != null) return lines.length() in 1..200 && (0 until lines.length()).all {
             val line = lines.getJSONObject(it)
-            line.length() == 2 && line.opt("mine") is Boolean &&
-                (line.get("text") as String).length in 1..2000
+            val name = line.opt("alias")
+            val time = line.opt("at")
+            line.length() == 2 + listOfNotNull(name, time).size && line.opt("mine") is Boolean &&
+                (line.get("text") as String).length in 1..2000 &&
+                (name == null || name is String && name == name.trim() && alias.matches(name)) &&
+                (time == null || (time is Long || time is Int) && (time as Number).toLong() in 0..8640000000000000L)
         }
         val draft = value.getJSONObject("creation")
         if ((draft.get("title") as String).length > 120 || (draft.get("body") as String).length > 12000)
@@ -148,9 +157,92 @@ internal object VisitArchive {
         }
     }
 
+    // A speaker is local to this reviewed visit. Never look up an identity
+    // from contacts, the active pairing or another saved conversation.
+    private fun graph(visit: String, snapshot: JSONObject): JSONObject {
+        val draft = snapshot.optJSONObject("creation")
+        if (draft != null) return JSONObject().put("creation",
+            VisitGarden.under(visit, "visit-creation").record(VisitGarden.uuid(), draft))
+        val people = VisitGarden.under(visit, "visit-participant")
+        val messages = VisitGarden.under(visit, "visit-message")
+        val participants = JSONArray()
+        val entries = JSONArray()
+        val senders = JSONArray()
+        val speakers = mutableMapOf<Pair<Boolean, String?>, String>()
+        val lines = snapshot.getJSONArray("messages")
+        for (i in 0 until lines.length()) {
+            val line = lines.getJSONObject(i)
+            val mine = line.getBoolean("mine")
+            val name = line.opt("alias") as String?
+            val speaker = speakers.getOrPut(mine to name) {
+                val id = VisitGarden.uuid()
+                participants.put(people.record(id, JSONObject().put("mine", mine).put("alias", name)))
+                id
+            }
+            val id = VisitGarden.uuid()
+            entries.put(messages.record(id, JSONObject().put("text", line.getString("text")).put("at", line.opt("at"))))
+            senders.put(JSONObject().put("id", VisitGarden.uuid()).put("sourceId", id)
+                .put("targetId", speaker).put("type", "gate").put("kind", "sender"))
+        }
+        return JSONObject().put("participants", participants).put("messages", entries).put("senders", senders)
+    }
+
+    private fun project(visit: String, graph: JSONObject, ids: MutableSet<String>): JSONObject {
+        fun child(record: JSONObject, kind: String): Pair<String, JSONObject> {
+            val id = record.getJSONObject("crux").get("id") as String
+            val value = VisitGarden.under(visit, kind).value(record, id)
+            require(ids.add(id) && ids.add(record.getJSONObject("dimension").getString("id")))
+            return id to value
+        }
+        graph.optJSONObject("creation")?.let {
+            require(graph.length() == 1)
+            return JSONObject().put("creation", child(it, "visit-creation").second)
+        }
+        val participants = graph.getJSONArray("participants")
+        val messages = graph.getJSONArray("messages")
+        val senders = graph.getJSONArray("senders")
+        require(graph.length() == 3 && messages.length() in 1..200 && senders.length() == messages.length() &&
+            participants.length() in 1..messages.length())
+        val speakers = mutableMapOf<String, JSONObject>()
+        for (i in 0 until participants.length()) {
+            val (id, speaker) = child(participants.getJSONObject(i), "visit-participant")
+            require(speaker.length() == (if (speaker.has("alias")) 2 else 1) && speaker.get("mine") is Boolean)
+            speakers[id] = speaker
+        }
+        val sources = mutableMapOf<String, String>()
+        for (i in 0 until senders.length()) {
+            val edge = senders.getJSONObject(i)
+            val id = edge.get("id") as String
+            val source = edge.get("sourceId") as String
+            val target = edge.get("targetId") as String
+            require(edge.length() == 5 && edge.opt("type") == "gate" && edge.opt("kind") == "sender" &&
+                key.matches(id) && ids.add(id) && target in speakers && sources.put(source, target) == null)
+        }
+        require(sources.values.toSet() == speakers.keys)
+        val lines = JSONArray()
+        for (i in 0 until messages.length()) {
+            val (id, value) = child(messages.getJSONObject(i), "visit-message")
+            val speaker = speakers.getValue(sources.getValue(id))
+            require(value.length() == (if (value.has("at")) 2 else 1))
+            lines.put(JSONObject().put("mine", speaker.get("mine")).put("text", value.get("text"))
+                .put("alias", speaker.opt("alias")).put("at", value.opt("at")))
+        }
+        return JSONObject().put("messages", lines)
+    }
+
+    // JSON member order can change on projection, including after migration.
+    private fun same(left: JSONObject, right: JSONObject): Boolean {
+        fun equal(a: JSONObject, b: JSONObject) =
+            a.length() == b.length() && a.keys().asSequence().all { a.get(it.toString()) == b.opt(it.toString()) }
+        val a = left.optJSONArray("messages")
+        val b = right.optJSONArray("messages")
+        if (a == null || b == null) return a == b && equal(left.getJSONObject("creation"), right.getJSONObject("creation"))
+        return a.length() == b.length() && (0 until a.length()).all { equal(a.getJSONObject(it), b.getJSONObject(it)) }
+    }
+
     private fun write(file: File, record: JSONObject) {
         val bytes = record.toString().toByteArray()
-        require(bytes.size <= 65536)
+        require(bytes.size <= MAX_RECORD)
         val pending = File(file.parentFile, ".pending")
         try {
             pending.outputStream().use { it.write(bytes); it.fd.sync() }
@@ -172,7 +264,7 @@ internal object VisitArchive {
             } else VisitGarden.archive().also { write(root, it.root()) }
         }
         fun read(file: File): JSONObject {
-            require(file.length() in 1..65536L)
+            require(file.length() in 1..MAX_RECORD.toLong())
             val record = JSONObject(file.readText())
             val legacy = record.has("id")
             val value = if (legacy) {
@@ -186,10 +278,25 @@ internal object VisitArchive {
             val name = value.get("name") as String
             val saved = value.get("saved")
             require(value.length() == 3 && name.isNotBlank() && name.length <= 80 &&
-                (saved is Long || saved is Int) && (saved as Number).toLong() >= 0 &&
-                valid(value.getJSONObject("snapshot")))
-            if (legacy) write(file, garden.record(file.name, value))
-            return value.put("id", file.name)
+                (saved is Long || saved is Int) && (saved as Number).toLong() >= 0)
+            val stored = value.getJSONObject("snapshot")
+            val migrate = stored.length() == 1 && (stored.has("messages") || stored.optJSONObject("creation")?.has("kind") == true)
+            val snapshot = if (migrate) {
+                require(file.length() <= 65536)
+                stored
+            } else {
+                require(!legacy)
+                project(file.name, stored, mutableSetOf(file.name, garden.id, record.getJSONObject("dimension").getString("id")))
+            }
+            require(valid(snapshot))
+            val item = value.put("id", file.name).put("snapshot", snapshot)
+            require(item.toString().toByteArray().size <= 64000)
+            if (migrate) {
+                val edge = if (legacy) VisitGarden.uuid() else record.getJSONObject("dimension").getString("id")
+                val upgraded = JSONObject().put("name", name).put("saved", saved).put("snapshot", graph(file.name, snapshot))
+                write(file, garden.record(file.name, upgraded, edge))
+            }
+            return item
         }
         if (op == "list" || op == "drafts") {
             val entries = JSONArray()
@@ -214,7 +321,7 @@ internal object VisitArchive {
                 // A lost reply may retry exactly the reviewed copy, never overwrite it.
                 if (target.exists()) {
                     val saved = read(target)
-                    require(saved.getString("name") == name && saved.getJSONObject("snapshot").toString() == snapshot.toString())
+                    require(saved.getString("name") == name && same(saved.getJSONObject("snapshot"), snapshot))
                     return 200 to JSONObject()
                 }
                 val value = JSONObject().put("id", id).put("name", name)
@@ -222,6 +329,7 @@ internal object VisitArchive {
                 require(value.toString().toByteArray().size <= 64000)
                 if (files().size >= 50) return 507 to JSONObject()
                 value.remove("id")
+                value.put("snapshot", graph(id, snapshot))
                 write(target, garden.record(id, value))
             }
             else -> error("Invalid operation")

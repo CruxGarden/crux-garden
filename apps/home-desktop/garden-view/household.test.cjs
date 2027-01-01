@@ -260,7 +260,12 @@ async function pairPhone(web, edit = true) {
         (res) => {
           let body = '';
           res.on('data', (part) => (body += part));
-          res.on('end', () => resolve({ status: res.statusCode, body }));
+          res.on('end', () => {
+            const reply = { status: res.statusCode, body };
+            const path = res.headers['x-home-location'];
+            if (path) Object.defineProperty(reply, 'location', { value: path });
+            resolve(reply);
+          });
         },
       );
       req.on('error', reject);
@@ -1729,6 +1734,30 @@ test('profile members and Shared have separate revocable phone grants, independe
   const atlas=await (await fetch(origin+'/api/atlas?place=1',{headers:{Authorization:'Bearer '+hash.slice(1)}})).json();
   const scope=atlas.place.library;
   assert.ok(scope);
+  const directory=await fetch(origin+'/api/locations',{headers:{Authorization:'Bearer '+hash.slice(1)}});
+  const {locations}=await directory.json();
+  const hello=await home.navigate({ op:'hello',v:1,id:28 });
+  assert.deepEqual(locations,hello.locations);
+  for (const [key, place] of Object.entries(hello.places)) {
+    const expected=key==='home' ? '/garden/'+place.id : '/garden/'+place.parentId+'/crux/'+place.id;
+    assert.equal(locations[key],expected);
+  }
+  assert.equal(locations.files,locations.library);
+  assert.equal(locations.lights,locations.smartHome);
+  assert.equal(locations.agenda,locations.calendar);
+  assert.equal((await fetch(origin+'/api/locations')).status,401);
+  for (const [area,title] of Object.entries({shared:'Shared',people:'Profile',devices:'Devices',offline:'Offline Wikipedia',account:'Account',visits:'Saved conversations'})) {
+    const scope=locations[area].split('/').pop();
+    const packet={op:'send',scope,to:'home',text:'At '+area,requestId:require('node:crypto').randomUUID()};
+    const sent=await web('people',packet);
+    assert.ok(sent.room,area);
+    const scoped=await web('people',{op:'list',scope});
+    assert.equal(scoped.threads.length,1);
+    assert.equal(scoped.threads[0].scopeTitle,title);
+    const native=await home.navigate({op:'household',v:1,id:'household-81',area:'people',value:{op:'list',scope}});
+    assert.equal(native.result.threads[0].room,sent.room);
+    assert.equal(native.location,locations.people);
+  }
   const scoped=await web('people',{op:'send',scope,to:'home',text:'Library discussion',requestId:require('node:crypto').randomUUID()});
   assert.ok(scoped.room);
   assert.equal((await web('people',{op:'list',scope})).threads[0].scopeTitle,'Library');
@@ -1749,6 +1778,24 @@ test('profile members and Shared have separate revocable phone grants, independe
     await web('devices',{op:area,id:d.id,enabled:false});
     assert.equal((await call(path,token,list)).status,403);
   }
+  assert.equal((await call('/api/locations',token)).status,403);
+  await web('devices',{op:'people',id:d.id,enabled:true});
+  const panelThreads=async area=>JSON.parse((await call('/api/people',token,
+    {op:'list',scope:locations[area].split('/').pop()})).body);
+  for(const area of ['account','devices','offline','shared','visits','calendar','smartHome'])
+    assert.ok((await panelThreads(area)).error,area);
+  await web('devices',{op:'calendar',id:d.id,enabled:true});
+  assert.deepEqual((await panelThreads('calendar')).threads,[]);
+  await web('devices',{op:'calendar',id:d.id,enabled:false});
+  assert.ok((await panelThreads('calendar')).error);
+  await web('devices',{op:'shared',id:d.id,enabled:true});
+  const accepted=await call('/api/shared',token,list);
+  assert.equal(accepted.location,locations.shared);
+  assert.equal((await panelThreads('shared')).threads[0].scopeTitle,'Shared');
+  await web('devices',{op:'shared',id:d.id,enabled:false});
+  assert.equal((await call('/api/shared',token,list)).location,undefined);
+  assert.ok((await panelThreads('shared')).error);
+  await web('devices',{op:'people',id:d.id,enabled:false});
   const patch={op:'preferences',homeName:"Will's House",mood:{light:'day'}};
   assert.equal((await call('/api/people',token,patch)).status,403);
   await web('devices',{op:'people',id:d.id,enabled:true});

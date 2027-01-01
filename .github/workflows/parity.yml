@@ -136,6 +136,16 @@ jobs:
           node tools/home-runtime/build.mjs "$RUNNER_TEMP/visits/src"
           export HOME_VISIT_KIT="$RUNNER_TEMP/visits/src"
           export HOME_RUNTIME="$HOME_VISIT_KIT/runtime"
+          # Check actual owner writes and grants alongside the native readers.
+          # These are contract checks, not evidence from a physical device.
+          (
+            export FILES_API="$HOME_RUNTIME"
+            view=apps/home-desktop/garden-view
+            node --test "$view"/{atlas-address,note-grafts,people-graph,visit-contact-graph,visit-history,agenda}.test.cjs \
+              apps/home-web/tests/locations.test.cjs
+            node --test --test-name-pattern='^(Every installed Atlas destination|private panel addresses|saved locations adopt|profile members and Shared)' \
+              tools/home-runtime/home.test.cjs "$view/household.test.cjs"
+          )
           # Paired UI trials need the local iPhone runtime and an accelerated
           # Android emulator. Keep untested directions visible on the dashboard.
           # Parity exits 1 for the outstanding physical TV visit. Keep its raw

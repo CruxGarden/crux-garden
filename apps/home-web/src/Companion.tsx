@@ -1,3 +1,5 @@
+import { headerLocation } from './homeLocations';
+import { GyroButton } from './GyroButton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IncludeTitle } from './LocalHome';
 import { ToolIcon } from './ToolIcon';
@@ -77,6 +79,7 @@ export function Reader({
   const [pending, review] = useState<Reply>({});
   const [results, list] = useState<Reply>({});
   const [edition, select] = useState('');
+  const [place, locate] = useState<string | null>();
   const [article, display] = useState<Reply['article']>();
   const [share, consent] = useState(false);
   const page = article?.page ?? 1;
@@ -113,6 +116,7 @@ export function Reader({
       });
       if (controller.signal.aborted) return;
       if (res.status === 401 || res.status === 403) {
+        if (wiki) locate(null);
         drafts?.clear();
         display(undefined);
         list({});
@@ -129,6 +133,7 @@ export function Reader({
       if (!res.ok) throw Error();
       const reply: Reply = await res.json();
       if (controller.signal.aborted) return;
+      if (wiki) locate(headerLocation(res));
       if (wiki && reply.editionChanged) {
         display(undefined);
         list({});
@@ -220,6 +225,7 @@ export function Reader({
     <>
       {wiki ? <div className="companion-heading">
         <h2>Offline Wikipedia</h2>
+        <GyroButton title="Offline Wikipedia" area="offline" location={place} />
         <button onClick={close}>Close</button>
       </div> : topic && !topic.turns[0]?.startsWith(topic.name) && <h3>{topic.name}</h3>}
       {!atEnd && status}

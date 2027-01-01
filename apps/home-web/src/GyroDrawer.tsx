@@ -270,7 +270,7 @@ export function GyroDrawer({
   scope?: { id: string; title: string };
   choose: (mode?: Mode) => void;
   title?: string;
-  connected: (person?: Contact) => void;
+  connected?: (person?: Contact) => void;
   visitSlot: (el: HTMLDivElement | null) => void;
   editor?: HTMLDialogElement;
   atItem?: () => void;
@@ -299,13 +299,13 @@ export function GyroDrawer({
   const [peers, select] = useState<string[]>([]);
   const [contacts, listContacts] = useState<Contact[]>([]);
   useEffect(() => {
-    if (mode !== 'people' || scope || !profile) return;
+    if (mode !== 'people' || scope || !profile || !connected) return;
     const request = new AbortController();
     void loadContacts(token,request.signal).then(people => {
       if (!request.signal.aborted) listContacts(people.filter(p => profile.external || p.approved));
     }).catch(() => { if (!request.signal.aborted) listContacts([]); });
     return () => { request.abort(); listContacts([]); };
-  },[token,mode,scope,profile]);
+  },[token,mode,scope,profile,!!connected]);
   const agentKey = scope?.id ?? '';
   const open = !!mode;
   const control = useContext(GyroControl);
@@ -496,7 +496,7 @@ export function GyroDrawer({
               >
                 <ToolIcon name="account" label="People" /><span aria-hidden="true">People</span>
               </button>
-              {!scope && <button onClick={()=>connected()}>
+              {!scope && connected && <button onClick={()=>connected()}>
                 <ToolIcon name="visit" label="Connected people" /><span aria-hidden="true">Visit</span>
               </button>}
             </div></>
@@ -591,7 +591,7 @@ export function GyroDrawer({
               )}
             </fieldset>
           )}
-          {mode === 'people' && !scope && profile && !peers.length && (
+          {mode === 'people' && !scope && profile && connected && !peers.length && (
             <fieldset className="local-people">
               <legend>Connected people</legend>
               {contacts.map(contact => (

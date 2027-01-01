@@ -531,6 +531,13 @@ public:
         }
         return fields;
     }
+    // Conversation scopes are resource identities. A Gate, Graft or
+    // version context must not become a recipient or an alternate scope.
+    Q_INVOKABLE QString locationId(const QString &address) const {
+        if (!connected || privateBrowsing || !message.isEmpty() || address.isEmpty()) return {};
+        const auto place=parseAddress(address);
+        return place.value("cruxId",place.value("gardenId")).toString();
+    }
     Q_INVOKABLE QString addressFor(const QString &id, const QString &parent, const QVariantMap &context) const {
         if (shortcuts.isEmpty() || id.isEmpty()) return {};
         const bool root=id==shortcuts[0].toString();

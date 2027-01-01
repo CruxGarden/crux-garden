@@ -2,7 +2,50 @@ import Foundation
 
 @main
 enum ProfileSpaceCheck {
+  static func checkPanelLocations() {
+    let parent = UUID().uuidString.lowercased()
+    let id = UUID().uuidString.lowercased()
+    let address = "/garden/" + parent + "/crux/" + id
+    for wrong in [id, "https://home" + address, address + "/more", address + "?token=private",
+                  address.uppercased(), address.replacingOccurrences(of: "/crux/", with: "/gate/"),
+                  address.replacingOccurrences(of: id, with: parent),
+                  address.replacingOccurrences(of: id, with: String(repeating: "z", count: 36))] {
+      precondition(PanelLocation(.shared, wrong) == nil)
+    }
+    for area: PanelLocation.Area in [.calendar, .lights, .shared, .offline] {
+      var panel = PanelRoute(area)
+      let stale = panel.begin()
+      let first = panel.begin()
+      panel.finish(first, path: area.rawValue, address: address)
+      let place = panel.current!
+      precondition(place.id == id && place.area == area)
+      panel.open(place)
+      precondition(panel.selected == place)
+      let scope = panel.selected!.id
+      precondition(Conversation.list(scope) as? [String: String] == ["op": "list", "scope": id])
+      precondition(ChatChoice.scopedAgent("list", id: scope) == ["op": "list", "scope": id])
+      let poll = panel.begin()
+      panel.finish(poll, path: area.rawValue, address: address)
+      precondition(panel.selected == place)
+      let revoked = panel.begin()
+      panel.finish(revoked, path: area.rawValue, address: nil)
+      panel.finish(stale, path: area.rawValue, address: address)
+      panel.open(place)
+      precondition(panel.current == nil && panel.selected == nil)
+      let cancelled = panel.begin()
+      panel.clear()
+      panel.finish(cancelled, path: area.rawValue, address: address)
+      precondition(panel.current == nil)
+      for path in ["/api/people", "/api/gyro", "/api/atlas", area.rawValue + "?stale"] {
+        let unrelated = panel.begin()
+        panel.finish(unrelated, path: path, address: address)
+        precondition(panel.current == nil)
+      }
+    }
+  }
+
   static func main() throws {
+    checkPanelLocations()
     func decode(_ value: String) throws -> ProfileReply {
       try JSONDecoder().decode(ProfileReply.self, from: Data(value.utf8))
     }

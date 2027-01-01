@@ -611,13 +611,26 @@ actor VisitArchive {
     catch { return (409, Data("{}".utf8)) }
   }
 
-  private func validSnapshot(_ value: [String: Any]) -> Bool {
+  private typealias Row = VisitGarden.Row
+  // The reviewed payload still fits 64 KB. Its private envelope may contain
+  // 200 messages, their participants, placements and 200 sender Gates.
+  private let maxRecord = 384 * 1024
+  private func validSnapshot(_ value: Row) -> Bool {
     guard value.count == 1 else { return false }
     if let lines = value["messages"] as? [[String: Any]] {
       return (1...200).contains(lines.count) && lines.allSatisfy { line in
-        guard line.count == 2, let mine = line["mine"] as? NSNumber,
+        let count = 2 + (line["alias"] == nil ? 0 : 1) + (line["at"] == nil ? 0 : 1)
+        guard line.count == count, let mine = line["mine"] as? NSNumber,
           CFGetTypeID(mine) == CFBooleanGetTypeID(), let text = line["text"] as? String
         else { return false }
+        if let name = line["alias"] {
+          guard let alias = name as? String, !alias.hasSuffix(" "),
+            alias.wholeMatch(of: #/[a-zA-Z0-9][a-zA-Z0-9 _-]{0,23}/#) != nil else { return false }
+        }
+        if let at = line["at"] {
+          guard let time = at as? NSNumber, CFGetTypeID(time) != CFBooleanGetTypeID(),
+            let ms = Int64(exactly: time), (0...8640000000000000).contains(ms) else { return false }
+        }
         return (1...2000).contains(text.utf16.count)
       }
     }
@@ -631,6 +644,87 @@ actor VisitArchive {
     case "app", "art", "file", "quiz", "website": return draft.count == 3
     default: return false
     }
+  }
+
+  private struct Speaker: Hashable {
+    let mine: Bool
+    let alias: String?
+  }
+
+  // Speakers are local to the reviewed visit. Never consult the active
+  // pairing, private contacts or other visits to identify them.
+  private func graph(_ visit: String, _ snapshot: Row) throws -> Row {
+    if let draft = snapshot["creation"] as? Row {
+      let parent = VisitGarden(visit: visit, kind: "visit-creation")
+      return ["creation": try parent.record(VisitGarden.uuid(), draft)]
+    }
+    guard let lines = snapshot["messages"] as? [Row] else { throw VisitFailure.denied }
+    let people = VisitGarden(visit: visit, kind: "visit-participant")
+    let messages = VisitGarden(visit: visit, kind: "visit-message")
+    var participants = [Row](), entries = [Row](), senders = [Row]()
+    var speakers = [Speaker: String]()
+    for line in lines {
+      guard let mine = line["mine"] as? Bool, let text = line["text"] as? String
+      else { throw VisitFailure.denied }
+      let key = Speaker(mine: mine, alias: line["alias"] as? String)
+      let speaker = speakers[key] ?? VisitGarden.uuid()
+      if speakers[key] == nil {
+        var value: Row = ["mine": mine]
+        value["alias"] = key.alias
+        participants.append(try people.record(speaker, value))
+        speakers[key] = speaker
+      }
+      let id = VisitGarden.uuid()
+      var value: Row = ["text": text]
+      value["at"] = line["at"]
+      entries.append(try messages.record(id, value))
+      senders.append(["id": VisitGarden.uuid(), "sourceId": id, "targetId": speaker,
+                      "type": "gate", "kind": "sender"])
+    }
+    return ["participants": participants, "messages": entries, "senders": senders]
+  }
+
+  private func project(_ visit: String, _ graph: Row, occupied: Set<String>) throws -> Row {
+    var ids = occupied
+    func child(_ record: Row, _ kind: String) throws -> (String, Row) {
+      guard let id = (record["crux"] as? Row)?["id"] as? String,
+        let edge = (record["dimension"] as? Row)?["id"] as? String,
+        ids.insert(id).inserted, ids.insert(edge).inserted else { throw VisitFailure.denied }
+      return (id, try VisitGarden(visit: visit, kind: kind).value(record, id))
+    }
+    if let draft = graph["creation"] as? Row, graph.count == 1 {
+      return ["creation": try child(draft, "visit-creation").1]
+    }
+    guard graph.count == 3, let people = graph["participants"] as? [Row],
+      let messages = graph["messages"] as? [Row], let senders = graph["senders"] as? [[String: String]],
+      (1...200).contains(messages.count), senders.count == messages.count,
+      (1...messages.count).contains(people.count) else { throw VisitFailure.denied }
+    var speakers = [String: Row](), sources = [String: String]()
+    for record in people {
+      let (id, speaker) = try child(record, "visit-participant")
+      guard speaker.count == (speaker["alias"] == nil ? 1 : 2), speaker["mine"] != nil
+      else { throw VisitFailure.denied }
+      speakers[id] = speaker
+    }
+    for edge in senders {
+      guard edge.count == 5, edge["type"] == "gate", edge["kind"] == "sender",
+        let id = edge["id"], VisitGarden.valid(id), ids.insert(id).inserted,
+        let source = edge["sourceId"], let target = edge["targetId"],
+        speakers[target] != nil, sources[source] == nil else { throw VisitFailure.denied }
+      sources[source] = target
+    }
+    guard Set(sources.values) == Set(speakers.keys) else { throw VisitFailure.denied }
+    var lines = [Row]()
+    for record in messages {
+      let (id, value) = try child(record, "visit-message")
+      guard let target = sources[id], var line = speakers[target],
+        value.count == (value["at"] == nil ? 1 : 2), let text = value["text"] as? String
+      else { throw VisitFailure.denied }
+      line["text"] = text
+      line["at"] = value["at"]
+      lines.append(line)
+    }
+    return ["messages": lines]
   }
 
   private func apply(_ input: Data) throws -> (Int, Data) {
@@ -654,7 +748,7 @@ actor VisitArchive {
     }
     func write(_ row: Object, _ url: URL) throws {
       let data = try JSONSerialization.data(withJSONObject: row, options: .withoutEscapingSlashes)
-      guard data.count <= 65536 else { throw VisitFailure.denied }
+      guard data.count <= maxRecord else { throw VisitFailure.denied }
       #if os(iOS) && !targetEnvironment(simulator)
         try data.write(to: url, options: [.atomic, .completeFileProtection])
       #else
@@ -681,10 +775,11 @@ actor VisitArchive {
     }
     func read(_ url: URL) throws -> Object {
       let data = try Data(contentsOf: url)
-      guard data.count <= 65536, var row = try JSONSerialization.jsonObject(with: data) as? Object
+      guard data.count <= maxRecord, var row = try JSONSerialization.jsonObject(with: data) as? Object
       else { throw VisitFailure.denied }
       let id = url.lastPathComponent
       let legacy = row["id"] != nil
+      let edge = (row["dimension"] as? Row)?["id"] as? String
       if legacy {
         guard data.count <= 64000, row.removeValue(forKey: "id") as? String == id
         else { throw VisitFailure.denied }
@@ -696,10 +791,27 @@ actor VisitArchive {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
         let saved = row["saved"] as? NSNumber, CFGetTypeID(saved) != CFBooleanGetTypeID(),
         let time = Int64(exactly: saved), time >= 0,
-        let snapshot = row["snapshot"] as? Object, validSnapshot(snapshot)
+        let stored = row["snapshot"] as? Object
       else { throw VisitFailure.denied }
-      if legacy { try write(garden(create: true).record(id, row), url) }
+      let migrate = stored.count == 1 &&
+        (stored["messages"] != nil || (stored["creation"] as? Row)?["kind"] != nil)
+      let snapshot: Row
+      if migrate {
+        guard data.count <= 65536 else { throw VisitFailure.denied }
+        snapshot = stored
+      } else {
+        guard let edge else { throw VisitFailure.denied }
+        snapshot = try project(id, stored, occupied: [id, garden(create: false).id, edge])
+      }
+      guard validSnapshot(snapshot) else { throw VisitFailure.denied }
+      row["snapshot"] = snapshot
       row["id"] = id
+      let payload = try JSONSerialization.data(withJSONObject: row, options: .withoutEscapingSlashes)
+      guard payload.count <= 64000 else { throw VisitFailure.denied }
+      if migrate {
+        let value: Row = ["name": name, "saved": saved, "snapshot": try graph(id, snapshot)]
+        try write(garden(create: true).record(id, value, edge: edge ?? VisitGarden.uuid()), url)
+      }
       return row
     }
     if op == "list" || op == "drafts" {
@@ -736,6 +848,7 @@ actor VisitArchive {
       let data = try JSONSerialization.data(withJSONObject: item, options: .withoutEscapingSlashes)
       guard data.count <= 64000 else { throw VisitFailure.denied }
       item.removeValue(forKey: "id")
+      item["snapshot"] = try graph(id, snapshot)
       try write(garden(create: true).record(id, item), url)
     default: throw VisitFailure.denied
     }

@@ -1032,6 +1032,7 @@ GardenView {
             text:atlas.finding ? "No matches" : "No items yet"
         }
     }
+    readonly property bool inspectingDevices: metaPane.canInspectDevices && !!metaPane.devicePage
     AtlasPreview { id:metaPane; host:atlas; z:2 }
     AtlasSaved { id:saved; host:atlas; objectName:"savedPlaces" }
     Row {

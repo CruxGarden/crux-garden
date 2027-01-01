@@ -474,7 +474,7 @@ async function startHome(
   const originals = require('./original-reader.cjs').originalReader(owner, betweenItems);
   const gyro = require('./gyro-companion.cjs');
   const companion = gyro.withLocations(gyro.companion({ chat, owner, run, changed }),
-    { person, owner, run, chat });
+    { person, owner, run, chat, areaAllowed });
   const offline = require('./offline-reader.cjs').reader(readKiwix);
   const grants = serialQueue();
   function betweenItems(task) {
@@ -614,7 +614,22 @@ async function startHome(
   // A message alone cannot invoke an agent. Membership is resolved
   // by the owner and cannot be selected by a paired or connected device.
   let shared;
-  async function localPeople(area, value, allowed, gyroAllowed, source) {
+  // A location is an identity, never a capability. Evaluate the same live
+  // restrictions for discovery and for a conversation at a private panel.
+  function areaAllowed(area, phone) {
+    if (area === 'agenda') return !phone || phone.calendarAllowed();
+    if (area === 'lights') return !phone || !!phone.appliances?.allowed();
+    if (area === 'shared') return !!rights?.shared && (!phone || phone.sharedAllowed());
+    if (area === 'people') return !!person && (!phone || phone.peopleAllowed());
+    if (area === 'offline') return !phone || phone.booksAllowed();
+    if (area === 'devices' || area === 'account') return !phone;
+    if (area === 'visits') return !phone && !supervised;
+    return true;
+  }
+  function locations() {
+    return owner.location.directory?.(area => areaAllowed(area)) ?? {};
+  }
+  async function localPeople(area, value, allowed, gyroAllowed, source, phone) {
     const valid = () => !!person?.active() && (!allowed || allowed());
     const unavailable = {error:'Unlock your profile.'};
     if (!valid() || !value || Array.isArray(value)) return unavailable;
@@ -644,7 +659,7 @@ async function startHome(
         return await betweenItems(async () => {
           if (!valid()) return unavailable;
           const ids=scope===undefined ? person.locations(value.page) : [scope];
-          const titles=ids.length ? await owner.conversationTitles(ids) : new Map();
+          const titles=ids.length ? await owner.conversationTitles(ids, area => areaAllowed(area, phone)) : new Map();
           return valid() ? person.chat(value,titles,source) : unavailable;
         });
       } catch {
@@ -703,10 +718,11 @@ async function startHome(
       }
       // Resolve only the authenticated operation. The header carries an
       // opaque location, never a token, member list or ability to open it.
-      const location = status===200 && path.startsWith('/api/')
-        ? owner.location(path.slice(5)) : undefined;
+      const area = path.startsWith('/api/') ? path.slice(5) : '';
+      const location = status === 200 && area && areaAllowed(area, phone)
+        ? owner.location(area) : undefined;
       res.writeHead(status, {
-        ...(location && { 'X-Home-Location':location }),
+        ...(location && { 'X-Home-Location': location }),
         'Content-Type': type,
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
@@ -785,6 +801,7 @@ async function startHome(
         '/api/original',
         '/api/shelf',
         '/api/session',
+        '/api/locations',
         '/api/atlas',
         '/api/note-targets',
         '/api/note-version',
@@ -795,6 +812,11 @@ async function startHome(
       return send(404);
     if (!phone && req.headers.authorization !== 'Bearer ' + key)
       return send(401);
+    if (path === '/api/locations') {
+      if (phone) return send(403);
+      if (req.method !== 'GET' || req.url !== path) return send(405);
+      return send(200, JSON.stringify({ locations: locations() }), 'application/json');
+    }
     if (path === '/api/session') {
       if (!person || phone) return send(403);
       return send(req.method === 'HEAD' && req.url === path ? 204 : 405);
@@ -1079,7 +1101,7 @@ async function startHome(
         if (visitRequest && (phone || !personal || supervised)) return send(403);
         const result = visitRequest ? await person.askVisit(input,chat,valid)
           : await localPeople(localArea, input, valid, phone?.gyroAllowed,
-            phone ? {id:phone.grant,valid:phone.peopleAllowed} : {id:'browser',valid:()=>true});
+            phone ? {id:phone.grant,valid:phone.peopleAllowed} : {id:'browser',valid:()=>true}, phone);
         if (!valid()) return send(403);
         return send(200, JSON.stringify(result), 'application/json');
       }
@@ -1466,7 +1488,7 @@ async function startHome(
         const service = ['people','shared','scopedGyro'].includes(packet.area) ? localPeople : household;
         return service(packet.area, packet.value).then(result => ({
           v:1,id:packet.id,result,
-          ...(!result?.error && unlocked() && {location:owner.location(packet.area)}),
+          ...(!result?.error && unlocked() && areaAllowed(packet.area) && { location: owner.location(packet.area) }),
         }));
       }
       if (packet.op === 'mountedLibrary')
@@ -1507,6 +1529,7 @@ async function startHome(
         return betweenItems(async () => {
           const reply = await owner.navigate(packet);
           if (reply.event !== 'ready') return reply;
+          reply.locations = locations();
           reply.offlineWikipedia = true;
           const games = ['gog', 'gogLibrary', 'heroic', 'steam', 'retroarch'];
           if (device) {

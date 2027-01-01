@@ -31,6 +31,7 @@ internal class CompanionPanel(
     }
 
     override fun clearData() {
+        bindLocation()
         refresh.isEnabled = true
         generation++
         history = null
@@ -71,6 +72,7 @@ internal class CompanionPanel(
             host.runOnUiThread {
                 if (!active || ticket != generation || host.isFinishing || host.isDestroyed) return@runOnUiThread
                 val reply = result.getOrNull()
+                if (wiki) bindLocation(reply)
                 if (reply == null) {
                     val status = (result.exceptionOrNull() as? HomeLink.Failure)?.status
                     if (status == 403 || status == 401) {

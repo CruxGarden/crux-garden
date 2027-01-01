@@ -41,14 +41,16 @@ function validRequest(body) {
 
 // Keep the Atlas association in the local owner's index. Only the ordinary
 // companion request reaches the model, with exactly the same consent checks.
-function withLocations(request, { person, owner, run, chat }) {
+function withLocations(request, { person, owner, run, chat, areaAllowed }) {
   return async (input, phone, valid) => {
     if (input?.scope === undefined) return request(input, phone, valid);
     const { scope, ...body } = input;
+    const panel = owner.location?.panel?.(scope);
+    const granted = () => valid() && (!panel || !!areaAllowed?.(panel, phone));
     const denied = { error: "Open a conversation for this item." };
     if (
       !person ||
-      !valid() ||
+      !granted() ||
       typeof scope !== "string" ||
       !scope ||
       scope.length > 128 ||
@@ -58,12 +60,12 @@ function withLocations(request, { person, owner, run, chat }) {
       return denied;
     if (!chat.companion()) return off;
     try {
-      const titles = await run(() => owner.conversationTitles([scope]));
-      if (!valid() || !titles.has(scope)) return denied;
+      const titles = await run(() => owner.conversationTitles([scope], area => !!areaAllowed?.(area, phone)));
+      if (!granted() || !titles.has(scope)) return denied;
       const ids = person.topicsAt(scope);
       if (body.topicId && !ids.has(body.topicId)) return denied;
-      const reply = await request(body, phone, valid);
-      if (!valid()) return denied;
+      const reply = await request(body, phone, granted);
+      if (!granted()) return denied;
       if (reply.topics)
         return { ...reply, topics: reply.topics.filter((t) => ids.has(t.id)) };
       if (reply.topic) {

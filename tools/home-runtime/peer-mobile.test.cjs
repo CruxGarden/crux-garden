@@ -388,6 +388,7 @@ test(
     await click(caller, 'Connect to saved TV');
     const textbox = (page) =>
       page.getByRole('textbox', { name: 'Visit message', exact: true });
+    const started = await caller.evaluate(() => Date.now());
     await textbox(caller).fill('A visit');
     await textbox(caller).press('Shift+Enter');
     await textbox(caller).pressSequentially('again');
@@ -405,8 +406,12 @@ test(
     await caller.getByText('After review', { exact: true }).waitFor();
     await click(caller, 'Save on this device');
     await caller.getByText(/Saved on this device/).waitFor();
-    assert.deepEqual([...copies.values()][0].snapshot.messages, [
-      { mine: true, text: 'A visit\nagain' },
+    const first = [...copies.values()][0].snapshot.messages;
+    const sentAt = first[0].at;
+    assert.ok(Number.isSafeInteger(sentAt) && sentAt >= started &&
+      sentAt <= await caller.evaluate(() => Date.now()));
+    assert.deepEqual(first, [
+      { mine: true, text: 'A visit\nagain', at: sentAt },
     ]);
     await click(caller, 'Build together');
     await click(caller, 'Write');
@@ -522,10 +527,14 @@ test(
     await caller.getByLabel('Saved copy name').fill('After disconnect');
     await click(caller, 'Save on this device');
     await caller.waitForFunction(() => document.querySelector('.builder-copy[data-review]') === null);
-    assert.deepEqual([...copies.values()][2].snapshot.messages, [
-      { mine: true, text: 'A visit\nagain' },
-      { mine: false, text: 'After review' },
-      { mine: true, text: 'Still connected' },
+    const later = [...copies.values()][2].snapshot.messages;
+    const [, received, retried] = later.map(line => line.at);
+    assert.ok(Number.isSafeInteger(received) && Number.isSafeInteger(retried) &&
+      sentAt <= received && received <= retried && retried <= await caller.evaluate(() => Date.now()));
+    assert.deepEqual(later, [
+      { mine: true, text: 'A visit\nagain', at: sentAt },
+      { mine: false, text: 'After review', at: received },
+      { mine: true, text: 'Still connected', at: retried },
     ]);
     await receiver.close();
     await caller.close();

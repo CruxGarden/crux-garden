@@ -289,6 +289,7 @@ import SwiftUI
 
 struct PairedSmartHome: View {
   let style: LightingStyle
+  let panel: PanelOwner
   var startWithGyro = false
   @State private var didChooseStart = false
   let request: ([String: Any], Date?) async throws -> SharedDevices?
@@ -324,6 +325,7 @@ struct PairedSmartHome: View {
   }
 
   private func clear(_ message: String = "") {
+    panel.route.clear()
     accessCheck.cancel()
     closeRequest()
     pending?.cancel()
@@ -618,6 +620,7 @@ struct PairedSmartHome: View {
         Button { clear(); dismiss() } label: { ToolbarIcon("Done", "xmark") }
         Spacer()
         if busy { ProgressView() }
+        if !asking, devices != nil { PanelConversation(panel: panel).disabled(busy) }
         if !asking, devices?.canAsk == true {
           Button { notice = ""; asking = true } label: {
             Text("Ask Gyro").padding(.horizontal, 8)

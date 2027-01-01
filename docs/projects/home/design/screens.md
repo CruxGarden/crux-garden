@@ -28,7 +28,9 @@ Reach a useful local Home without a cloud account. Let the household choose stor
 
 ### Guided first use
 
-Planned for the redesign. Build on [Quick Start](../../../../apps/home-desktop/garden-view/QuickStart.qml). The first success is making something private and finding it again. Gyro points to one real control at a time, with an icon, a short label and one optional sentence. Keep each step in the same scene. Start with “I’m Gyro. Let’s set up your Home.”
+Planned for the redesign after the API checks pass. Build on [Quick Start](../../../../apps/home-desktop/garden-view/QuickStart.qml). The first success is making something private and finding it again. Gyro points to one real control at a time, with an icon, a short label and one optional sentence. Keep each step in the same scene. Start with “I’m Gyro. Let’s set up your Home.”
+
+**A wizard you can step through.** Show one step at a time. Keep Back and Next in the same place throughout. Skip moves past an optional step. Learn more opens a short explanation or demonstration and returns to the same step with entries intact. Done returns to the person’s Home. Let people leave and resume or replay from Settings. A skipped step cannot grant access, bypass a required PIN or change a system setting.
 
 | Moment | What the person does | Gyro’s cue |
 | --- | --- | --- |
@@ -43,7 +45,7 @@ Planned for the redesign. Build on [Quick Start](../../../../apps/home-desktop/g
 
 **Different ways in.** On an existing Home, an Admin adds a person. Each new profile gets its own introduction. Returning people unlock the last selected profile or switch. On web, iPhone and Android, guide people through the applicable connection, pairing and approved access steps. Use the available panel or compact view. Keep system Wi-Fi and household setup on the device that controls them. Respect [role and child restrictions](../../../adr/0119-profile-connections.md).
 
-**Controls and privacy.** Use built-in local cues even offline and with AI Off. Offer explanations on demand. Never enable a model, microphone, cloud account, import or sharing as part of the tour. Show permission requests separately when someone chooses the action. Allow Back, Skip and replay from Settings. Resume an interrupted walkthrough after unlock without repeating a completed action or retaining a PIN or network password in progress data.
+**Controls and privacy.** Use built-in local cues even offline and with AI Off. Offer explanations on demand. Never enable a model, microphone, cloud account, import or sharing as part of the tour. Show permission requests separately when someone chooses the action. Resume an interrupted walkthrough after unlock without repeating a completed action or retaining a PIN or network password in progress data.
 
 **Verification for implementation.** Use the [API addresses](../../../adr/0120-home-graph.md) for destinations. Test fresh setup offline, a failed Wi-Fi join, interruption and resume, profile switching, a restricted Child and pairing with limited grants. Reopen the same note by identity and confirm no unintended message, share or AI request. Check remote, keyboard, touch, accessible names and reduced motion.
 

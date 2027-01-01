@@ -67,6 +67,7 @@ internal class ProfilePanel(
     }
 
     override fun clearData() {
+        bindLocation()
         drafts.clear()
         resetPage()
     }
@@ -213,6 +214,7 @@ internal class ProfilePanel(
                 if (status == 403 || status == 401) {
                     return@runOnUiThread denied()
                 }
+                if (shared) bindLocation(reply)
                 notice.text = when {
                     reply == null -> "Check Home. Refresh before trying again."
                     reply.has("error") -> reply.optString("error")

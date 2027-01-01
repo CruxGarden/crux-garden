@@ -1414,6 +1414,8 @@ Rectangle {
         }
     }
     readonly property string fileAddress: files.locationAddress
+    readonly property var conversationItem: files.conversationItem
+    readonly property bool conversationReady: !files.offline && !files.externalChange
     GardenFiles {
         id:files
         visible:fileMode && !win.navigator

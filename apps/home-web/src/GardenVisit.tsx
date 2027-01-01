@@ -757,7 +757,7 @@ export function Visit({
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
         token &&
         event.state === 'history' && (
-          <VisitHistory token={token} back={() => set({ state: 'choose' })} />
+          <VisitHistory embedded={embedded} token={token} back={() => set({ state: 'choose' })} />
         )}
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
         token &&

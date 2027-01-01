@@ -6,7 +6,7 @@ import { MobileCopy } from './MobileArchive';
 import { PeerFiles } from './PeerFiles';
 
 type TextEvent = Extract<VisitEvent, { state: 'message' | 'receipt' }>;
-type Line = { text: string; mine: boolean; sequence?: number };
+type Line = { text: string; mine: boolean; sequence?: number; at?: number };
 const receivers = /* @__PURE__ */ new WeakMap<
   GardenPeer,
   (event: TextEvent) => void
@@ -45,7 +45,8 @@ export function MobileVisit({
     peer.blockBuilder();
   }
   function append(line: Line) {
-    setLines((previous) => [...previous.slice(-199), line]);
+    const at = Date.now();
+    setLines((previous) => [...previous.slice(-199), { ...line, at }]);
   }
   // Advertise only after the file and Builder listeners have mounted.
   useEffect(() => {

@@ -134,6 +134,11 @@ Item {
         captureShelf(entry,slot)
         return entry
     }
+    // Search and collection views keep their own address, but opening a
+    // real item scopes a conversation to its current Library identity.
+    readonly property var conversationItem: !offline && !externalChange && !trash && !selecting &&
+        chosen>0 && rows[chosen] && !Lib.hidden(rows,chosen) && (!collection || host.expanded) ?
+        rows[chosen] : null
     readonly property string locationAddress: {
         if (!host.embedded || host.navigator || !host.homeScene.linked || gardenNav.privateAtlas) return ""
         if (review.visible || (sheet.visible && dialog==="Migrate") || waitingForMigration)

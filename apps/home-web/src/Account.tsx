@@ -1,3 +1,5 @@
+import { headerLocation } from './homeLocations';
+import { GyroButton } from './GyroButton';
 import { ToolIcon } from './ToolIcon';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -423,6 +425,7 @@ function AccountPanel({ token, cloud, close }: { token: string; cloud:boolean; c
   const pending = useRef(false);
   const [waiting, wait] = useState(false);
   const [state, update] = useState<BackupState>();
+  const [place, locate] = useState<string | null>();
   const [tab, view] = useState<'Backups' | 'Sign in' | 'Usage' | 'Plans' | 'Invoices'>(
     'Backups',
   );
@@ -465,6 +468,7 @@ function AccountPanel({ token, cloud, close }: { token: string; cloud:boolean; c
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.revision) {
+        if (response.status === 401 || response.status === 403) locate(null);
         clearFailedUsage();
         report(
           response.status === 403
@@ -473,6 +477,7 @@ function AccountPanel({ token, cloud, close }: { token: string; cloud:boolean; c
         );
         return;
       }
+      locate(headerLocation(response));
       if (popup) {
         const origin =
           op === 'portal'
@@ -596,6 +601,7 @@ function AccountPanel({ token, cloud, close }: { token: string; cloud:boolean; c
     >
       <div className="actions">
         <h2>{cloud ? 'Account' : 'Backups'}</h2>
+        {state && <GyroButton title={cloud ? 'Account' : 'Backups'} area="account" location={place} />}
         <button onClick={() => panel.current?.close()}>Close</button>
       </div>
       {state && (

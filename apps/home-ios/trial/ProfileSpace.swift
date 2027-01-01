@@ -1,5 +1,70 @@
 import Foundation
 
+/// A successful authenticated panel reply identifies a place, never a grant.
+/// Global chat and Atlas scopes are owned by their existing routes.
+struct PanelLocation: Equatable, Identifiable {
+  enum Area: String {
+    case calendar = "/api/agenda", lights = "/api/lights", shared = "/api/shared", offline = "/api/offline"
+    var title: String {
+      switch self {
+      case .calendar: "Calendar"
+      case .lights: "Smart Home"
+      case .shared: "Shared"
+      case .offline: "Offline Wikipedia"
+      }
+    }
+  }
+  let area: Area
+  let parent, id: String
+
+  init?(_ area: Area, _ address: String?) {
+    guard let address, address.utf8.count == 86 else { return nil }
+    let fields = address.components(separatedBy: "/")
+    guard fields.count == 5, fields[0].isEmpty, fields[1] == "garden", fields[3] == "crux",
+      UUID(uuidString: fields[2])?.uuidString.lowercased() == fields[2],
+      UUID(uuidString: fields[4])?.uuidString.lowercased() == fields[4], fields[2] != fields[4]
+    else { return nil }
+    self.area = area
+    parent = fields[2]
+    id = fields[4]
+  }
+}
+
+/// One instance per presented panel. Discard a late reply after a newer
+/// request, denial, scene change or dismissal, even for the same endpoint.
+struct PanelRoute {
+  let area: PanelLocation.Area
+  private var ticket: UUID?
+  private(set) var current: PanelLocation?
+  var selected: PanelLocation?
+
+  init(_ area: PanelLocation.Area) { self.area = area }
+
+  mutating func begin() -> UUID {
+    let next = UUID()
+    ticket = next
+    return next
+  }
+
+  mutating func clear() {
+    ticket = nil
+    current = nil
+    selected = nil
+  }
+
+  mutating func finish(_ request: UUID, path: String, address: String?) {
+    guard ticket == request else { return }
+    ticket = nil
+    current = path == area.rawValue ? PanelLocation(area, address) : nil
+    if selected != current { selected = nil }
+  }
+
+  mutating func open(_ location: PanelLocation) {
+    guard location == current else { return }
+    selected = location
+  }
+}
+
 /// Only presentation preferences can be written from a paired phone.
 struct PhoneProfile: Decodable, Equatable {
   struct Mood: Decodable, Equatable {
@@ -414,6 +479,7 @@ struct ProfileSpace: View {
   let shared, edit: Bool
   let profileName: String?
   let context, scope: String?
+  var onDenied: () -> Void = {}
   let post: ([String: Any]) async throws -> ProfileReply?
   @Environment(\.scenePhase) private var phase
   @State private var pending: Task<Void, Never>?
@@ -460,6 +526,7 @@ struct ProfileSpace: View {
   }
 
   private func denied() {
+    onDenied()
     reset()
     notice = shared ? "Ask Home for Shared access." : "Ask Home for local chat access."
   }
