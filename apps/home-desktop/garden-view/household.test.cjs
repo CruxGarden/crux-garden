@@ -1820,7 +1820,17 @@ test('profile members and Shared have separate revocable phone grants, independe
   const patch={op:'preferences',homeName:"Will's House",mood:{light:'day'}};
   assert.equal((await call('/api/people',token,patch)).status,403);
   await web('devices',{op:'people',id:d.id,enabled:true});
+  assert.equal((await web('people',{op:'preferences',webGuide:'note'})).profile.webGuide,'note');
+  for (const name of ['desktopGuide','webGuide']) {
+    assert.equal((await call('/api/people',token,{...patch,[name]:'done'})).status,403);
+    for (const op of ['profile','list']) {
+      const result=JSON.parse((await call('/api/people',token,{op})).body);
+      assert.ok(result.profile);
+      assert.equal(result.profile[name],undefined);
+    }
+  }
   assert.equal((await call('/api/people',token,patch)).status,200);
+  assert.equal((await web('people',{op:'profile'})).profile.webGuide,'note');
   for (const path of ['/api/shelf?view=files','/api/atlas?place=1&compact=1']) {
     const page=JSON.parse((await call(path,token)).body);
     assert.equal(page.profileSettings.homeName,patch.homeName);

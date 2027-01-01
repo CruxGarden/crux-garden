@@ -1100,12 +1100,17 @@ async function startHome(
           return send(403);
         const visitRequest=localArea==='people' && input.op==='askVisit';
         if (phone && (['manage','approveContact','addProfile'].includes(input.op) ||
-            (input.op==='preferences' && !phone.edit))) return send(403);
+            (input.op==='preferences' && (!phone.edit || Object.hasOwn(input,'webGuide') ||
+              Object.hasOwn(input,'desktopGuide'))))) return send(403);
         if (visitRequest && (phone || !personal || supervised)) return send(403);
         const result = visitRequest ? await person.askVisit(input,chat,valid)
           : await localPeople(localArea, input, valid, phone?.gyroAllowed,
             phone ? {id:phone.grant,valid:phone.peopleAllowed} : {id:'browser',valid:()=>true}, phone);
         if (!valid()) return send(403);
+        if (phone && result?.profile) {
+          delete result.profile.desktopGuide;
+          delete result.profile.webGuide;
+        }
         return send(200, JSON.stringify(result), 'application/json');
       }
       if (gyroRequest || booksRequest) {

@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLockFile>
+#include <QNetworkInterface>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -67,6 +68,17 @@ public:
 #else
         return false;
 #endif
+    }
+    // Inspect the local link only. No scan, internet probe or extra grant.
+    Q_INVOKABLE bool connected() const {
+        if (!remote() || current.value("role").toString()!="admin") return false;
+        for (const auto &link:QNetworkInterface::allInterfaces()) {
+            const auto flags=link.flags();
+            if (!(flags & QNetworkInterface::IsRunning) || (flags & QNetworkInterface::IsLoopBack)) continue;
+            for (const auto &entry:link.addressEntries())
+                if (entry.ip().isGlobal()) return true;
+        }
+        return false;
     }
     Q_SIGNAL void profileChanged();
     QVariantMap profile() const { return current; }

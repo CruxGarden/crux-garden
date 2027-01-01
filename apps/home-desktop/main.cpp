@@ -491,8 +491,9 @@ int main(int argc, char **argv) {
     // Decide before the owner starts. A new Home opens the optional guide
     // once its first real route is ready. Never show it over a recovery.
     const QString homeRoot=privateHome ? profiles.directory() : location+"/Home-v1";
+    const QString guideStep=profiles.profile().value("desktopGuide").toString();
     const bool firstVisit=personal && !checkingProfiles && (checkingNavigation ?
-        args.contains("--check-companions") : !location.isEmpty() &&
+        args.contains("--check-companions") : !guideStep.isEmpty() ? guideStep!="done" : !location.isEmpty() &&
         !QFileInfo::exists(homeRoot+"/files.db") && !QFileInfo::exists(homeRoot+"/files.version"));
     context->setContextProperty("firstHomeVisit",firstVisit);
     FileSession session(disposable ? disposable->path() :

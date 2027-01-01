@@ -10,7 +10,7 @@ export type PanelArea =
   | 'offline'
   | 'visits'
   | 'atlas-app';
-export type Locations = Partial<Record<PanelArea, string>>;
+export type Locations = Partial<Record<PanelArea | 'home', string>>;
 const panels: PanelArea[] = [
   'people',
   'shared',
@@ -23,6 +23,7 @@ const panels: PanelArea[] = [
   'atlas-app',
 ];
 const uuid = '[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}';
+const homePath = new RegExp('^/garden/(' + uuid + ')$');
 const panelPath = new RegExp('^/garden/' + uuid + '/crux/(' + uuid + ')$');
 
 // A panel is always a specific Crux. Never use its parent, a contextual
@@ -55,6 +56,8 @@ export function useHomeLocations(token: string, owner: boolean) {
       if (!response.ok) return;
       const { locations } = await response.json();
       const next: Locations = {};
+      if (typeof locations?.home === 'string')
+        next.home = homePath.exec(locations.home)?.[1];
       for (const area of panels) {
         const id = panelId(locations?.[area]);
         if (id) next[area] = id;

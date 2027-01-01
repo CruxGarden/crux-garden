@@ -617,6 +617,8 @@ struct LinkedHome: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @AppStorage("home.light") private var storedMood = "night"
   @AppStorage("home.weather") private var storedWeather = GardenWeather.clear
+  @AppStorage("home.guide") private var guide = ""
+  @State private var guideHelp = false
   @Binding var profile: PhoneProfile?
   private var mood: String { profile.map { $0.mood.light ?? "night" } ?? storedMood }
   private var weather: GardenWeather {
@@ -642,6 +644,15 @@ struct LinkedHome: View {
       link != nil && data != nil && interruption == nil
   }
   private var browsing: Bool { !findingInAtlas && op.isEmpty && destination == nil && bin == nil }
+  private var canWriteNote: Bool {
+    mode == 0 && link?.edit == true && data?.current?.canCreate == true
+  }
+  private var guideStep: PhoneGuide? {
+    guard link != nil, data?.current != nil, interruption == nil, browsing, !searching, query.isEmpty,
+      mode == 0 || (mode == HomeView.graph.rawValue && guide == PhoneGuide.audience.rawValue)
+    else { return nil }
+    return PhoneGuide.current(guide, create: canWriteNote)
+  }
   private var route: String {
     if let interruption { return interruption.rawValue }
     if findingInAtlas { return "find-in-atlas" }
@@ -649,7 +660,7 @@ struct LinkedHome: View {
     if let destination { return "move-" + destination.id }
     if !op.isEmpty { return op }
     let destination = data?.place?.address ?? data?.focus ?? ""
-    return "view-\(mode)-\(destination)-\(query)-\(data?.shelf?.start ?? 0)-\(graphStart)"
+    return "view-\(mode)-\(destination)-\(query)-\(data?.shelf?.start ?? 0)-\(graphStart)-\(guideStep?.rawValue ?? "")"
   }
 
   static var paired: Bool { Link.load() != nil }
@@ -754,6 +765,8 @@ struct LinkedHome: View {
         if link != nil && (error is URLError || error as? LinkError == .access) {
           let rejected = error as? LinkError == .access
           if rejected {
+            guide = ""
+            guideHelp = false
             household = nil
             renamingHome = false
             homeName = ""
@@ -861,13 +874,15 @@ struct LinkedHome: View {
   }
   private func browse(
     _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0, follow: Bool = false,
-    group: Int = 0, linkedAddress: String? = nil, reveal: String? = nil
+    group: Int = 0, linkedAddress: String? = nil, reveal: String? = nil,
+    onArrival: (() -> Void)? = nil
   ) {
     guard let link else { return }
     let previous = location
     perform {
       try await read(link, id, start, filter, view, group, linkedAddress: linkedAddress, reveal: reveal)
       if follow { history.follow(from: previous, to: location) }
+      onArrival?()
     }
   }
   private func folders(_ item: Shelf.Row, _ id: String, _ start: Int = 0) {
@@ -1264,6 +1279,12 @@ struct LinkedHome: View {
       if let link, let visit = location { perform { try await readVisit(link, visit) } }
     }
     if link?.manage == true { Button("Trash", systemImage: "trash") { trash() } }
+    if data?.current != nil, mode == 0, !searching, query.isEmpty {
+      Button(guideStep == nil ? PhoneGuide.menu(guide) : "Continue later", systemImage: "questionmark.circle") {
+        guideHelp = false
+        guide = guideStep?.paused ?? PhoneGuide.resume(guide).rawValue
+      }
+    }
     Button("Forget on this phone", role: .destructive, action: forget)
   }
 
@@ -1692,6 +1713,65 @@ struct LinkedHome: View {
     }
   }
 
+  private func advance(_ step: PhoneGuide, _ id: String, skip: Bool = false) {
+    guard !busy, step == guideStep, data?.focus == id else { return }
+    let (next, action) = step.advance(create: canWriteNote, skip: skip)
+    guideHelp = false
+    switch action {
+    case .stay: guide = next
+    case .write:
+      guide = next
+      beginNote(nil)
+    case .map: browse(id, 0, "", HomeView.graph.rawValue, follow: true) { guide = next }
+    case .home: browse("", follow: true) { guide = next }
+    }
+  }
+
+  private func guideCue(_ step: PhoneGuide) -> String {
+    switch step {
+    case .access:
+      if link?.manage == true { return "You can manage files on this phone." }
+      return link?.edit == true ? "You can view and edit files." : "You can view files on this phone."
+    case .note: return "Next opens a blank note in this folder."
+    case .atlas: return "Next opens this item in Atlas."
+    case .audience: return "Open Gyro to choose who gets a message."
+    }
+  }
+
+  private func guidePanel(_ step: PhoneGuide, _ id: String) -> some View {
+    let previous = step.back(create: canWriteNote)
+    let done = step == .audience
+    return VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Text("Gyro · " + step.title).font(.headline)
+        Spacer()
+        Button { guideHelp.toggle() } label: {
+          ToolbarIcon(guideHelp ? "Close help" : "Learn more", "questionmark.circle")
+        }
+        Button { guideHelp = false; guide = step.paused } label: {
+          ToolbarIcon("Continue later", "xmark")
+        }
+      }
+      Text(guideHelp ? step.help : guideCue(step)).font(.subheadline)
+      HStack {
+        Button {
+          if let previous { guideHelp = false; guide = previous.rawValue }
+        } label: { Text("‹ Back").frame(maxWidth: .infinity) }
+          .disabled(previous == nil).accessibilityLabel("Back one step")
+        if step.optional {
+          Button { advance(step, id, skip: true) } label: { Text("Skip").frame(maxWidth: .infinity) }
+        } else {
+          Color.clear.frame(maxWidth: .infinity, maxHeight: 1).accessibilityHidden(true)
+        }
+        Button { advance(step, id) } label: {
+          Text(done ? "Done" : "Next ›").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(PlasmaButton(style: style, compact: true, chosen: true))
+        .accessibilityLabel(done ? "Finish guide" : "Next step")
+      }
+    }.buttonStyle(PlasmaButton(style: style, compact: true))
+  }
+
   @ViewBuilder private func files(_ data: Shelf, _ item: Shelf.Row) -> some View {
     if let bin {
       recovery(bin)
@@ -1700,6 +1780,7 @@ struct LinkedHome: View {
     } else if !op.isEmpty {
       editor(item, data.revision)
     } else {
+      if let guideStep { guidePanel(guideStep, item.id) }
       HStack {
         if let parent = item.parent {
           Button {
@@ -1817,6 +1898,8 @@ struct LinkedHome: View {
     openingAddress = false
     addressText = ""
     household = nil
+    guide = ""
+    guideHelp = false
     link = nil
     profile = nil
     visits.bind(scope: nil, permitted: false)
@@ -1947,21 +2030,31 @@ struct LinkedHome: View {
               if let interruption {
                 recovery(interruption)
               } else if link == nil {
-                Text(
-                  "In Home, open Files in your browser and choose Devices. Paste the private code on the same Wi-Fi network."
-                )
+                HStack {
+                  Text("I’m Gyro. Let’s set up your Home.").font(.headline)
+                  Spacer()
+                  Button { guideHelp.toggle() } label: {
+                    ToolbarIcon(guideHelp ? "Close help" : "Learn more", "questionmark.circle")
+                  }.buttonStyle(PlasmaButton(style: style, compact: true))
+                }
+                Text(guideHelp
+                  ? "Check which profile and access you chose in Devices. Keep your PIN on Home. These tips work with AI off."
+                  : "On the same Wi-Fi, open Devices in Home and paste your private pairing code here.")
                 PlasmaInput("Pairing code", text: $code, style: style, secure: true)
                   .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Pair device") {
+                  let input = code
+                  code = ""
                   perform {
-                    let invitation = try Link(code)
+                    let invitation = try Link(input)
                     let grant: Grant = try await invitation.call("/api/pair", body: [:])
                     let home = Link(invitation, grant)
                     try home.store()
                     playbackPositions = PlaybackPositions()
                     link = home
                     if home.profileName != nil { profile = .pending }
-                    code = ""
+                    guideHelp = false
+                    guide = PhoneGuide.access.rawValue
                     try await read(home, "")
                   }
                 }.buttonStyle(PlasmaButton(style: style))
@@ -1979,7 +2072,7 @@ struct LinkedHome: View {
               style.color(\.panel),
               in: RoundedRectangle(cornerRadius: 30)
             )
-            .padding(.horizontal, 14).padding(.top, hero ? 164 : 12)
+            .padding(.horizontal, 14).padding(.top, hero && guideStep == nil && link != nil ? 164 : 12)
             .disabled(busy)
             .modifier(RouteMotion(page: route, authorized: link != nil && data != nil && interruption == nil))
           }.scrollDismissesKeyboard(.interactively)
@@ -2074,6 +2167,7 @@ struct LinkedHome: View {
         }
       }
       .onChange(of: phase) {
+        if phase == .background { code = ""; guideHelp = false }
         if phase == .background && profile != nil {
           policyTicket += 1
           visits.bind(scope: nil, permitted: false)

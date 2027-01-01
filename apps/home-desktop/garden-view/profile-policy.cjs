@@ -12,6 +12,10 @@ const label = (value, length) =>
   value.trim() &&
   value.length <= length &&
   !/[\p{Cc}\p{Cf}]/u.test(value);
+// Progress is private presentation state of the profile. Accept only step
+// names, never arbitrary strings, drafts, credentials or destinations.
+const webSteps = ['welcome', 'personalize', 'note', 'find', 'talk', 'done'];
+const desktopSteps = [...webSteps, 'mood', 'network', 'finish'];
 const invalid = { error: 'Check the profile settings.' };
 const denied = { error: 'Enter an admin PIN.' };
 
@@ -63,11 +67,13 @@ function profilePolicy(db, checkPin, content) {
   function profile(id) {
     const row = db.prepare('SELECT * FROM policy WHERE id=?').get(id);
     if (!row || !roles.includes(row.role)) throw Error('Locked');
-    const { name, homeName, mood } = content.person(id);
+    const { name, homeName, mood, desktopGuide, webGuide } = content.person(id);
     return {
       ...permissions(row, name),
       homeName,
       mood,
+      ...(desktopGuide && { desktopGuide }),
+      ...(webGuide && { webGuide }),
       external: row.role !== 'child',
       ...(row.role === 'child' && { admins: admins() }),
     };
@@ -96,8 +102,11 @@ function profilePolicy(db, checkPin, content) {
       case 'profile':
         return { profile: me };
       case 'preferences': {
-        const { homeName = me.homeName, mood = {} } = input;
+        const { homeName = me.homeName, mood = {}, desktopGuide = me.desktopGuide,
+          webGuide = me.webGuide } = input;
         if (
+          (desktopGuide !== undefined && !desktopSteps.includes(desktopGuide)) ||
+          (webGuide !== undefined && !webSteps.includes(webGuide)) ||
           !label(homeName, 40) ||
           !mood ||
           typeof mood !== 'object' ||
@@ -113,6 +122,8 @@ function profilePolicy(db, checkPin, content) {
           name: me.name,
           homeName: homeName.trim().normalize('NFC'),
           mood: { ...me.mood, ...mood },
+          desktopGuide,
+          webGuide,
         });
         return { profile: profile(id) };
       }

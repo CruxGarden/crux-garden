@@ -78,6 +78,7 @@ option(HOME_GARDEN_VIEW "Build the standalone Garden View experiment" OFF)
 if(EXISTS "${KIT}/runtime/home.cjs")
   set(HOME_SERVICE ON)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/garden-view/Household.qml" "${scene}/Household.qml" COPYONLY)
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/garden-view/GuideSteps.qml" "${scene}/GuideSteps.qml" COPYONLY)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/garden-view/QuickStart.qml" "${scene}/QuickStart.qml" COPYONLY)
   target_sources(crux-home PRIVATE garden-view/AppHandoff.h garden-view/KiwixSearch.h tests/BrowserCapture.h)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/garden-view/VisitLink.qml" "${scene}/VisitLink.qml" COPYONLY)
@@ -446,6 +447,9 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
         "${scene}/RouteMotion.qml" "${scene}/RouteLoader.qml"
         "${view}/Map.js" "${view}/GraphMode.qml" "${view}/RouteButton.qml" "${view}/RouteGlyph.qml"
         "${view}/ProfilePad.qml" "${view}/ConversationDock.qml" "${view}/HomeMedia.qml"
+        "${view}/ProfileGate.qml" "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_profilegate.qml"
+        "${scene}/RouteTransition.qml" "${view}/QuickStart.qml" "${view}/GuideSteps.qml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_guidesteps.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_conversationmedia.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_atlaslocations.qml"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_routes.qml" "${routes}"

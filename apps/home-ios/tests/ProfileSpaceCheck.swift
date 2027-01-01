@@ -48,7 +48,33 @@ enum ProfileSpaceCheck {
     print("PANEL_SCOPES " + String(decoding: data, as: UTF8.self))
   }
 
+  static func checkGuide() {
+    for unknown in ["", "broken", "later-unknown"] {
+      precondition(PhoneGuide.current(unknown, create: true) == nil && PhoneGuide.resume(unknown) == .access)
+      precondition(PhoneGuide.menu(unknown) == "Start guide")
+    }
+    for step in PhoneGuide.allCases {
+      precondition(PhoneGuide.current(step.rawValue, create: true) == step)
+      precondition(PhoneGuide.current(step.paused, create: true) == nil && PhoneGuide.resume(step.paused) == step)
+      precondition(PhoneGuide.menu(step.paused) == "Resume guide")
+      if step.optional { precondition(step.advance(create: true, skip: true).1 == .stay) }
+    }
+    let access = PhoneGuide.access, note = PhoneGuide.note, atlas = PhoneGuide.atlas, audience = PhoneGuide.audience
+    precondition(!access.optional && access.back(create: true) == nil && !audience.optional)
+    precondition(access.advance(create: true) == (note.rawValue, .stay))
+    precondition(note.back(create: true) == .access && note.advance(create: true) == (atlas.rawValue, .write))
+    precondition(PhoneGuide.current(PhoneGuide.resume(note.paused).rawValue, create: false) == .atlas)
+    precondition(access.advance(create: false).0 == atlas.rawValue && note.advance(create: false).1 == .stay)
+    precondition(atlas.back(create: false) == .access && atlas.back(create: true) == .note)
+    precondition(atlas.advance(create: false) == (audience.rawValue, .map))
+    precondition(audience.back(create: false) == .atlas)
+    let (done, action) = audience.advance(create: false)
+    precondition(action == .home && PhoneGuide.current(done, create: true) == nil)
+    precondition(PhoneGuide.menu(done) == "Replay guide" && PhoneGuide.resume(done) == .access)
+  }
+
   static func main() throws {
+    checkGuide()
     checkPanelLocations()
     func decode(_ value: String) throws -> ProfileReply {
       try JSONDecoder().decode(ProfileReply.self, from: Data(value.utf8))
@@ -244,6 +270,7 @@ enum ProfileSpaceCheck {
     precondition(shared.write("import", title: "A", text: "") == nil)
     precondition(shared.write("save", title: "", text: "") == nil)
     precondition(shared.write("note", title: "A", text: String(repeating: "x", count: 16001)) == nil)
+    print("GUIDE_PASSED")
     print("iPhone profile message and Shared requests passed")
   }
 }

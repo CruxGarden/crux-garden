@@ -422,6 +422,20 @@ Item {
         visit(index)
         if (!rows[index].garden) host.showCrux(true)
     }
+    // Wait for the real Library snapshot. No draft or example is created
+    // by the tour. The ordinary New note sheet owns editing and saving.
+    property bool guideRequested:false
+    property bool guideWriting:false
+    readonly property bool guideReady:guideRequested && visible && !!revision && !busy && !offline &&
+        !externalChange && !job && !importing && !editing && !trash && !searching && !selecting &&
+        !!rows[folder]?.garden && !host.expanded
+    onGuideReadyChanged:if (guideReady) Qt.callLater(offerGuideNote)
+    function offerGuideNote() {
+        if (!guideReady || !host.homeScene?.filesOpen) return
+        guideRequested=false
+        guideWriting=true
+        menu("New note",folder)
+    }
     function openRequest(request) {
         if (!request && collection && !editing) selected()
         if (!request || offline) return
@@ -1267,6 +1281,12 @@ Item {
             ui.gyroLimit=reply.gyroLimit
             const records=JSON.parse(JSON.stringify(reply.rows))
             if(!Lib.valid(records)) {ui.unavailable(); return}
+            if (ui.guideWriting && ui.submittingNote && !reply.importResult && ui.command==="create" &&
+                    !reply.error && reply.focus) {
+                ui.guideWriting=false
+                const id=reply.commandFocus || reply.focus
+                Qt.callLater(()=>host.homeScene?.guideNoteSaved(id))
+            }
             const savingCopy=ui.submittingNote && !reply.importResult && ui.recoverySlot>=0 && ui.command==="create"
             if (ui.submittingNote && !reply.importResult) {
                 ui.submittingNote=false

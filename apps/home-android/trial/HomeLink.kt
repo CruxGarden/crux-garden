@@ -41,6 +41,10 @@ class HomeLink(private val address:String, private val pin:String, private val t
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
             }.generateKey()
         }
+        fun guide(context: Context) = context.getSharedPreferences(alias, 0).getString("guide", "").orEmpty()
+        fun saveGuide(context: Context, value: String) {
+            context.getSharedPreferences(alias, 0).edit().putString("guide", value).apply()
+        }
         fun forget(context:Context) {
             context.getSharedPreferences(alias,0).edit().clear().apply()
         }
@@ -66,7 +70,8 @@ class HomeLink(private val address:String, private val pin:String, private val t
             val cipher=Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE,key())
             val wire=cipher.iv+cipher.doFinal(info.toString().toByteArray())
-            check(context.getSharedPreferences(alias,0).edit().putString("home",Base64.encodeToString(wire,Base64.NO_WRAP)).commit())
+            check(context.getSharedPreferences(alias,0).edit().putString("home",Base64.encodeToString(wire,Base64.NO_WRAP))
+                .putString("guide", PhoneGuide.ACCESS.name).commit())
             return HomeLink(url,parts[3],reply.getString("token"),reply.getBoolean("edit"),reply.optBoolean("manage"),
                     reply.optString("profileName").takeIf { it.isNotBlank() })
         }

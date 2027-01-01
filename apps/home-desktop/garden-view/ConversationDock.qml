@@ -23,6 +23,7 @@ Item {
     property bool expanded: false
     readonly property bool covering: expanded && width<920
     readonly property real reserved: width>=920 ? Math.round(visitVisible ? visitWidth : panel.width*slide.progress) : 0
+    readonly property bool settled:slide.progress===(expanded ? 1 : 0)
     readonly property bool typing: panel.activeFocus
     property var previous: null
     property string mode: "inbox"

@@ -1,3 +1,4 @@
+import type { GuideStep } from './QuickStart';
 import { GyroButton } from './GyroButton';
 import { useEffect, useRef, useState } from 'react';
 import { AccessDenied, localError, localHome } from './LocalHome';
@@ -15,7 +16,7 @@ type Member = Person & {
 export const presets: Record<Lighting, string> = {
   'Local time': 'local', Dawn: 'dawn', Daylight: 'day', Twilight: 'twilight', Night: 'night', Midnight: 'midnight',
 };
-type Preferences = { homeName?: string; mood?: { light?: string; weather?: string } };
+type Preferences = { webGuide?: GuideStep; homeName?: string; mood?: { light?: string; weather?: string } };
 export type HomeProfile = Member & Preferences & { external: boolean; admins?: Person[] };
 
 export function useProfile(token: string, owner: boolean) {
@@ -182,14 +183,16 @@ function Manage({ token, me }: { token: string; me: string }) {
   </section>;
 }
 
-export function ProfileButton({token, profile, busy, update, error, place}: ReturnType<typeof useProfile> & {token:string}) {
+export function ProfileButton({token, profile, busy, update, error, place, trigger, guide}: ReturnType<typeof useProfile> & {
+  token:string; trigger?: React.Ref<HTMLButtonElement>; guide?: (replay: boolean) => void;
+}) {
   const [open, show] = useState(false);
   const panel = useRef<HTMLDialogElement>(null);
   const [saved, note] = useState(false);
   useEffect(() => { if (open) panel.current?.showModal(); },[open]);
   if (!profile) return error ? <button onClick={() => void update()}>Retry profile</button> : null;
   return <>
-    <button className="home-profile" aria-label="Home profile" aria-haspopup="dialog"
+    <button ref={trigger} className="home-profile" aria-label="Home profile" aria-haspopup="dialog"
       title={profile.name + ' · ' + profile.homeName} onClick={() => {note(false);show(true);}}>
       <bdi>{profile.name}</bdi> · <bdi>{profile.homeName}</bdi>
     </button>
@@ -210,6 +213,19 @@ export function ProfileButton({token, profile, busy, update, error, place}: Retu
         <button disabled={busy}>Save name</button>
         {saved && <small role="status">Name saved.</small>}
       </form>
+      {guide && <section aria-label="Settings">
+        <h3>Settings</h3>
+        <div className="actions">
+          {profile.webGuide !== 'done' && <button disabled={busy} onClick={() => {
+            panel.current?.close();
+            guide(false);
+          }}>{profile.webGuide ? 'Resume guide' : 'Start guide'}</button>}
+          {profile.webGuide && <button disabled={busy} onClick={() => {
+            panel.current?.close();
+            guide(true);
+          }}>Replay guide</button>}
+        </div>
+      </section>}
       {profile.role === 'admin' && <Manage token={token} me={profile.id}/>}
       {error && <p role="alert">{error}</p>}
     </dialog>}

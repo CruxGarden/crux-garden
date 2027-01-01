@@ -4,17 +4,17 @@ This table records **required checks**. See the [run guide](README.md) for evide
 A dash means there is no assignment here. A phone-to-Home test runs separately from a phone-only check.
 Unassigned proposals are listed for review. They contribute no passes.
 
-## 266 required checks
+## 270 required checks
 
 | Client or connection | Required |
 | --- | ---: |
-| Android | 23 |
+| Android | 24 |
 | Android → Desktop | 29 |
-| Desktop | 75 |
-| iOS | 23 |
+| Desktop | 76 |
+| iOS | 24 |
 | iOS → Android | 1 |
 | iOS → Desktop | 29 |
-| Web | 86 |
+| Web | 87 |
 
 ## [Join a TV visit from a phone](../../parity/features/assisted-visits.json)
 
@@ -148,6 +148,13 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-garden-visits-8 · chat | ui | – | yes | – | – | – |
 | AC-garden-visits-9 · calls | ui | – | yes | – | – | – |
 
+## [Guide first use on web and paired phones](../../parity/features/guided-setup.json)
+
+| Check | Level | Desktop | Web | iOS | Android | Paired checks |
+| --- | --- | --- | --- | --- | --- | --- |
+| AC-guided-setup-1 · guided-first-use | ui | – | yes | – | – | – |
+| AC-guided-setup-2 · paired-guide | logic | – | – | yes | yes | – |
+
 ## [Check the subscription on a personal Home](../../parity/features/home-account.json)
 
 | Check | Level | Desktop | Web | iOS | Android | Paired checks |
@@ -176,6 +183,7 @@ Unassigned proposals are listed for review. They contribute no passes.
 | AC-home-navigation-20 · app-graft | ui | yes | – | – | – | – |
 | AC-home-navigation-21 · profile-conversations | ui | yes | – | – | – | – |
 | AC-home-navigation-22 · profile-media | ui | yes | – | – | – | – |
+| AC-home-navigation-23 · guided-first-use | ui | yes | – | – | – | – |
 | AC-home-navigation-3 · collection | ui | yes | – | – | – | – |
 | AC-home-navigation-4 · growth | ui | yes | – | – | – | – |
 | AC-home-navigation-5 · map-controls | ui | yes | – | – | – | – |

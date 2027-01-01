@@ -216,8 +216,19 @@ nav button:nth-child(2)::before {
   overflow: hidden;
 }
 .workspace-bar .home-profile {
+  font: 1rem/1.25 var(--font);
+  min-block-size: 2.75rem;
   max-inline-size: min(13rem, 50vw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Keep the Profile settings and Atlas targets separate on small screens. */
+@media (max-width: 385px) {
+  .workspace-bar:has(nav > button[aria-current="page"]:nth-child(2)) .home-profile {
+    margin-inline-start: 3.75rem;
+  }
+  .workspace-bar:has(.home-profile) header .atmosphere { flex-basis: auto; }
+  .workspace-bar .home-profile { min-inline-size: 0; flex: 1 1 6rem; }
 }

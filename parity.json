@@ -587,6 +587,27 @@
       "command": ["python3", "-B", "tools/parity/household_web.py"]
     },
     {
+      "feature": "guided-setup",
+      "level": "ui",
+      "target": "web",
+      "environment": "Chromium with isolated Home profile responses",
+      "command": ["python3", "-B", "tools/parity/guide.py"]
+    },
+    {
+      "feature": "guided-setup",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift profile and guide checks",
+      "command": ["python3", "-B", "tools/parity/guide.py"]
+    },
+    {
+      "feature": "guided-setup",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin JVM profile and guide checks",
+      "command": ["python3", "-B", "tools/parity/guide.py"]
+    },
+    {
       "feature": "home-navigation",
       "level": "ui",
       "target": "desktop",

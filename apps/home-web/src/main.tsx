@@ -1,4 +1,5 @@
 import { changeRoute } from './routeMotion';
+import { QuickStart, type GuideStep } from './QuickStart';
 import { useHomeLocations } from './homeLocations';
 import { GyroDrawer, type Mode } from './GyroDrawer';
 import { GyroButton, GyroControl, type Editor } from './GyroButton';
@@ -334,10 +335,19 @@ function App() {
   const [uploading, setUploading] = useState(false);
   const pickerInput = useRef<HTMLInputElement>(null);
   const [reload, bump] = useState(0);
+  const profileButton = useRef<HTMLButtonElement>(null);
+  const [guiding, setGuiding] = useState(false);
+  // Keep the saved item only for this live session. The profile persists
+  // the step name alone. After unlocking, explicitly choose a note again.
+  const [guideNote, rememberNote] = useState<string>();
   const [localMode, setMode] = useState<Lighting>('Local time');
   const preferences = useProfile(key,watching);
   const locations = useHomeLocations(key, watching);
   const {profile} = preferences;
+  useEffect(() => {
+    setGuiding(false);
+    rememberNote(undefined);
+  }, [profile?.id]);
   const mode = watching ? preferences.light ?? 'Local time' : localMode;
   const ready = !watching || !!profile;
   const sharedAllowed = ready && profile?.shared !== false;
@@ -586,6 +596,10 @@ function App() {
             : undefined,
         );
         select(next.focus, false);
+        if (guiding && profile?.webGuide === 'note' && command.op === 'create' && !command.garden) {
+          rememberNote(next.focus);
+          void preferences.update({webGuide:'find'});
+        }
         report('');
         edit(undefined);
       }
@@ -601,6 +615,28 @@ function App() {
     } finally {
       save(false);
     }
+  }
+  const guideHome = locations.home;
+  const library = items[0];
+  const inLibrary = !atlas && !term && !!library && current?.id === library.id;
+  const guideAvailable = !!(profile && guideHome && library && !visiting && !gyro && !appEditing && !uploading);
+  function chooseLighting() {
+    const select = lightingControl.current?.querySelector('select');
+    select?.focus();
+    try { select?.showPicker?.(); } catch { /* Keyboard controls retain focus. */ }
+  }
+  async function advanceGuide(webGuide: GuideStep) {
+    if (!guideHome || saving || holdingDraft) return;
+    if (webGuide === 'done') followLink(guideHome);
+    if (await preferences.update({webGuide})) {
+      if (webGuide === 'done') rememberNote(undefined);
+      setGuiding(webGuide !== 'done');
+    }
+  }
+  function startGuide(replay: boolean) {
+    if (replay) rememberNote(undefined);
+    if (replay || !profile?.webGuide) void advanceGuide('welcome');
+    else setGuiding(true);
   }
   const history = !atlas && !draft ? garden?.history : undefined;
   // Bind the shortcut in the same commit as its button. A fast Redo
@@ -750,7 +786,8 @@ function App() {
           </nav>
         )}
         <header>
-          {snapshot && watching && <ProfileButton token={key} {...preferences} />}
+          {snapshot && watching && <ProfileButton token={key} {...preferences} trigger={profileButton}
+            guide={guideAvailable && !holdingDraft && !saving ? startGuide : undefined} />}
           <div ref={lightingControl} className="atmosphere">
             <div className="scene-picker">
               <ToolIcon name="lighting" label={mode} />
@@ -852,6 +889,24 @@ function App() {
           )}
         </header>
       </div>
+      {guideAvailable && guideHome && profile && library && (guiding ||
+        (!visitLink && !accountLink && !devicesLink && !returnToGroups && !atlas && !editing)) && (
+        <QuickStart profile={profile} busy={saving || preferences.busy} active={guiding}
+          writing={holdingDraft} advance={advanceGuide} pause={() => {
+            setGuiding(false);
+            if (!profile.webGuide) void preferences.update({webGuide:'welcome'});
+          }}
+          devices={profile.role === 'admin' && locations.devices ? () => setVisitDevices(true) : undefined}
+          personalize={() => profileButton.current?.click()} lighting={chooseLighting}
+          library={inLibrary ? undefined : () => select(library.id, false)} readOnly={!library.canCreate}
+          read={id => { select(id, false); void advanceGuide('talk'); }}
+          create={inLibrary && library.canCreate ? () => create(false) : undefined}
+          home={() => followLink(guideHome)} atHome={atlas && atlasItem?.id === guideHome}
+          note={guideNote} remember={rememberNote}
+          selectedNote={!atlas && current?.id === selected && !current.garden && current.text !== undefined ? selected : undefined}
+          visit={followLink} atlasId={atlas ? atlasItem?.id : undefined} talk={atItem}
+        />
+      )}
       {preferences.error && <p className="notice" role="alert">{preferences.error}</p>}
       {dropStatus && (
         <p className="notice" role="status">
@@ -1060,12 +1115,11 @@ function App() {
                     calendar: [{ label: 'Open Calendar', open: () => launchHousehold.current?.('agenda') }],
                     smartHome: [{ label: 'Open Smart Home', open: () => launchHousehold.current?.('lights') }],
                     visit: [{ label: 'Visit family', open: () => launchVisit.current?.() }],
-                    settings: [{ label: 'Manage devices', open: () => setVisitDevices(true) }],
-                    mood: [{ label: 'Choose lighting', open: () => {
-                      const select = lightingControl.current?.querySelector('select');
-                      select?.focus();
-                      try { select?.showPicker?.(); } catch { /* Keyboard controls retain focus. */ }
-                    } }],
+                    settings: [
+                      { label: 'Manage devices', open: () => setVisitDevices(true) },
+                      ...(guideAvailable ? [{ label: 'Profile settings', open: () => profileButton.current?.click() }] : []),
+                    ],
+                    mood: [{ label: 'Choose lighting', open: chooseLighting }],
                   }}
                   trail={exploring ? trail : null}
                   neighbors={exploring ? neighbors : null}

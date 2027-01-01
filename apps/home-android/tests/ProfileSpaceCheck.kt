@@ -5,7 +5,36 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // Host check using Android's org.json implementation.
+private fun checkGuide() {
+    val access = PhoneGuide.ACCESS
+    val note = PhoneGuide.NOTE
+    val atlas = PhoneGuide.ATLAS
+    val audience = PhoneGuide.AUDIENCE
+    for (unknown in listOf("", "broken", "later-unknown")) {
+        check(PhoneGuide.current(unknown, true) == null && PhoneGuide.resume(unknown) == access)
+        check(PhoneGuide.menu(unknown) == "Start guide")
+    }
+    for (step in PhoneGuide.entries) {
+        check(PhoneGuide.current(step.name, true) == step)
+        check(PhoneGuide.current(step.paused, true) == null && PhoneGuide.resume(step.paused) == step)
+        check(PhoneGuide.menu(step.paused) == "Resume guide")
+        if (step.optional) check(step.advance(true, skip = true).second == PhoneGuide.Action.STAY)
+    }
+    check(!access.optional && access.back(true) == null && !audience.optional)
+    check(access.advance(true) == (note.name to PhoneGuide.Action.STAY))
+    check(note.back(true) == access && note.advance(true) == (atlas.name to PhoneGuide.Action.WRITE))
+    check(PhoneGuide.current(PhoneGuide.resume(note.paused).name, false) == atlas)
+    check(access.advance(false).first == atlas.name && note.advance(false).second == PhoneGuide.Action.STAY)
+    check(atlas.back(false) == access && atlas.back(true) == note)
+    check(atlas.advance(false) == (audience.name to PhoneGuide.Action.MAP))
+    check(audience.back(false) == atlas)
+    val (done, action) = audience.advance(false)
+    check(action == PhoneGuide.Action.HOME && PhoneGuide.current(done, true) == null)
+    check(PhoneGuide.menu(done) == "Replay guide" && PhoneGuide.resume(done) == access)
+}
+
 fun main() {
+    checkGuide()
     val settings = JSONObject("""{"id":"a","homeName":"Nest","role":"member","mood":{"light":"dawn"},
         "shared":true,"homeChat":false,"ai":false,"external":true}""")
     val adult = checkNotNull(PhoneProfile.read(settings))
@@ -208,5 +237,6 @@ fun main() {
     check(sharedWrite(page, "import", "A", "") == null)
     check(sharedWrite(page, "save", "", "") == null)
     check(sharedWrite(page, "note", "A", "x".repeat(16001)) == null)
+    println("GUIDE_PASSED")
     println("Android profile message and Shared requests passed")
 }

@@ -196,6 +196,14 @@
       "test": "profile-media",
       "expect": "Send a photo through the installed app in a scoped local conversation. Require explicit opening, compare decoded pixels and remove the temporary copy on Back.",
       "expected": true
+    },
+    {
+      "id": "AC-home-navigation-23",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "guided-first-use",
+      "expect": "Walk through setup with AI Off. Resume by profile, explicitly save a private note, return to it in Atlas and open Conversations without sending. Check replay.",
+      "expected": true
     }
   ]
 }

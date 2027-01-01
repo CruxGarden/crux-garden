@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**January 1 · Guided setup.** The API review and [client checks](https://github.com/CruxGarden/crux-garden/actions/runs/53118206296) finished before this UI work. All 206 client and 59 paired automated checks passed together on clean `df9309d5`. This covered the registered routes, stored content, Dimension links, permissions and temporary locations. It does not prove the physical two-TV call.
+
+[First use](docs/projects/home/design/screens.md#guided-first-use) now uses the authenticated profile and real actions. The installed desktop and browser checks saved and reopened a private note, reached Conversations without sending and ran with AI off. The new TV flow retains the required PIN. A paired phone offers only actions allowed by its link. Its guide state stays on the phone. **Rerun the expanded baseline** on this commit, with 210 client checks and 59 paired checks. The access probes exercise both phone guides on disposable links. Also recheck Intel Fedora packaging after the resize probe fix. No release operation.
+
 **January 1 · Fedora remote tests.** [Parity 59](https://github.com/CruxGarden/crux-garden/actions/runs/53118206296) passed the 206 automated client checks on `df9309d5`. The [desktop run](https://github.com/CruxGarden/crux-garden/actions/runs/53117979877) passed Windows and macOS. Both Fedora jobs stopped on the first Down press in Conversations. Reproduced on Fedora 44 arm64 with Qt 6.11.3. All four focus cases passed alone and failed after the attachment chooser. Sending the simulated acceptance signal left the offscreen modal open. The [test](apps/home-desktop/tests/tst_conversationmedia.qml) now closes it and checks visibility before leaving the event loop. No product changes or relaxed assertions. All 30 route checks passed twice each on Fedora and macOS Qt 6.9.3. Root verification passed.
 
 **Verification before redesign.** The ongoing paired run on `df9309d5` reached 29 of 59 required passes, including Android Calendar, lighting, Atlas, the offline reader and saved Builder items. Keep subsequent reports on the same clean revision for the combined audit. Track physical two-TV sign-off separately.

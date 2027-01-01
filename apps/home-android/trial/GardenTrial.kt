@@ -182,6 +182,7 @@ class GardenTrial : Activity() {
         super.onPause()
     }
     override fun onStop() {
+        invitationField?.text?.clear()
         familyVisits?.stop()
         super.onStop()
     }
@@ -794,6 +795,7 @@ class GardenTrial : Activity() {
         countBadge = null
         homeOptions = null
         link?.history?.clear()
+        guideHelp = false
         HomeLink.forget(this)
         visits.clear();front=null;group=0;liveId="";liveMode="Files";at=0
         link=null;snapshot=null;connected=false;lastFile="";filter=""
@@ -812,6 +814,8 @@ class GardenTrial : Activity() {
         // Keep only enough state to retry the last read. Never replay a write.
         interruption = if (revoked) Interruption.REVOKED else Interruption.OFFLINE
         if (revoked) {
+            guideHelp = false
+            HomeLink.saveGuide(this, "")
             playbackPositions.clear()
             retryVisit = null
             filesDue.forget()
@@ -1377,20 +1381,34 @@ class GardenTrial : Activity() {
             if(created)visits.follow(previous,location())
         }
     }
+    private var invitationField: EditText? = null
+    private var guideHelp = false
     private fun connect(ready: (() -> Unit)? = null) {
         if(link!=null){connected=true;exchange(ready=ready){readLive()};return}
         val code=EditText(this).apply {
             hint="Pairing code"
             inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             isSaveEnabled=false
+            importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
         }
-        android.app.AlertDialog.Builder(this).setTitle("Connect to Home")
-            .setMessage("On the same Wi-Fi, open Home in your desktop browser. Choose Devices and paste your private code here.")
-            .setView(code).setNegativeButton("Cancel",null)
+        invitationField = code
+        val cue = "On the same Wi-Fi, open Devices in Home and paste your private pairing code here."
+        val help = "Check which profile and access you chose in Devices. Keep your PIN on Home. These tips work with AI off."
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("I’m Gyro. Let’s set up your Home.")
+            .setMessage(cue)
+            .setView(code).setNegativeButton("Cancel",null).setNeutralButton("Learn more", null)
+            .setOnDismissListener { code.text.clear(); if (invitationField === code) invitationField = null }
             .setPositiveButton("Pair device"){_,_->val value=code.text.toString()
                 bindVisits(false)
                 exchange(ready=ready) { link=HomeLink.pair(this,value);connected=true;readLive() }
             }.showStyled(style)
+        var explaining = false
+        val more = dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL)
+        more.setOnClickListener {
+            explaining = !explaining
+            dialog.setMessage(if (explaining) help else cue)
+            more.text = if (explaining) "Back" else "Learn more"
+        }
     }
     private fun TextView.leadingIcon(resource: Int) {
         val icon = getDrawable(resource)?.mutate() ?: return
@@ -1672,6 +1690,73 @@ class GardenTrial : Activity() {
         }.start()
     }
 
+    // Run only explicit actions against the still-visible authenticated selection.
+    private fun guidePanel(step: PhoneGuide, item: GardenItem, home: HomeLink, data: JSONObject): View {
+        val cursor = HomeLink.guide(this)
+        val mode = liveMode
+        val create = mode == "Files" && home.edit && item.canCreate
+        fun current() = resumed && !pending && exploring && home === link && data === snapshot &&
+            liveMode == mode && liveId == item.id && filter.isEmpty() && cursor == HomeLink.guide(this)
+        fun move(next: String, action: PhoneGuide.Action = PhoneGuide.Action.STAY) {
+            if (!current()) return
+            guideHelp = false
+            when (action) {
+                PhoneGuide.Action.STAY, PhoneGuide.Action.WRITE -> {
+                    HomeLink.saveGuide(this, next)
+                    showLive()
+                    if (action == PhoneGuide.Action.WRITE) editLive(item, "create")
+                }
+                PhoneGuide.Action.MAP, PhoneGuide.Action.HOME -> exchange {
+                    if (action == PhoneGuide.Action.MAP) readLive(item.id, mode="Graph", follow=true)
+                    else readLive(follow=true)
+                    // A failed or interrupted read must not silently finish the step.
+                    if (!isDestroyed && home === link && cursor == HomeLink.guide(this))
+                        HomeLink.saveGuide(this, next)
+                }
+            }
+        }
+        fun advance(skip: Boolean) {
+            val (next, action) = step.advance(create, skip)
+            move(next, action)
+        }
+        val cue = when (step) {
+            PhoneGuide.ACCESS -> when {
+                home.manage -> "You can manage files on this phone."
+                home.edit -> "You can view and edit files."
+                else -> "You can view files on this phone."
+            }
+            PhoneGuide.NOTE -> "Next opens a blank note in this folder."
+            PhoneGuide.ATLAS -> "Next opens this item in Atlas."
+            PhoneGuide.AUDIENCE -> "Open Gyro to choose who gets a message."
+        }
+        fun slot() = LinearLayout.LayoutParams(0, dp(48), 1f)
+        val previous = step.back(create)
+        return column().apply {
+            addView(row().apply {
+                addView(label("Gyro · " + step.title, 17), LinearLayout.LayoutParams(0, wrap, 1f))
+                addView(toolbarIcon(if (guideHelp) "Close help" else "Learn more", "?") {
+                    if (current()) { guideHelp = !guideHelp; showLive() }
+                }, dp(48), dp(48))
+                addView(toolbarIcon("Continue later", "×") { move(step.paused) }, dp(48), dp(48))
+            })
+            addView(label(if (guideHelp) step.help else cue, 15).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                setPadding(0, dp(4), 0, dp(8))
+            })
+            addView(row().apply {
+                addView(pill("‹ Back") { previous?.let { move(it.name) } }.apply {
+                    isEnabled = previous != null
+                    contentDescription = "Back one step"
+                }, slot())
+                addView(if (step.optional) pill("Skip") { advance(true) } else Space(context), slot())
+                val done = step == PhoneGuide.AUDIENCE
+                addView(pill(if (done) "Done" else "Next ›", true) { advance(false) }.apply {
+                    contentDescription = if (done) "Finish guide" else "Next step"
+                }, slot())
+            })
+        }
+    }
+
     private fun showLive(retheme: Boolean = false) {
         if(!retheme)builderDialog?.dismiss()
         // A local layout change is not a fresh grant. A failed foreground
@@ -1686,6 +1771,8 @@ class GardenTrial : Activity() {
         countBadge = null
         homeOptions = null
         pairedStyle = resolve(lighting, weather)
+        val guideKey = HomeLink.guide(this)
+        var guide: PhoneGuide? = null
         val map = exploring && liveMode in listOf("Graph","Orbit","Browse")
         hero = exploring && !map && resources.configuration.screenHeightDp > 610 && scene!=null
         scene?.light(style,weather) ?: stage.rootView.invalidate()
@@ -1786,6 +1873,16 @@ class GardenTrial : Activity() {
                         item("Refresh") { refreshVisit() }
                         if (link?.manage == true) item("Trash") { trash() }
                         item("Forget on this phone") { if (!pending) forget() }
+                        if (snapshot != null && liveMode == "Files" && filter.isEmpty()) {
+                            item(if (guide != null) "Continue later" else PhoneGuide.menu(guideKey)) {
+                                if (!pending && options.isAttachedToWindow && guideKey == HomeLink.guide(this@GardenTrial)) {
+                                    guideHelp = false
+                                    val next = guide?.paused ?: PhoneGuide.resume(guideKey).name
+                                    HomeLink.saveGuide(this@GardenTrial, next)
+                                    showLive()
+                                }
+                            }
+                        }
                     }
                 }
                 addView(options,dp(48),dp(48))
@@ -1806,7 +1903,7 @@ class GardenTrial : Activity() {
                 if(exploring)addView(header,full,dp(52))
                 val scroll=ScrollView(context).apply {
                     val area=column().apply {
-                        setPadding(dp(14),dp(if(hero)162 else 16),dp(14),dp(28))
+                        setPadding(dp(14),dp(if(hero && guide == null)162 else 16),dp(14),dp(28))
                         addView(page,full,wrap)
                     }
                     addView(area,full,wrap)
@@ -1823,6 +1920,7 @@ class GardenTrial : Activity() {
                 val screen = when {
                     bin != null -> "trash"
                     directory != null -> "move-" + directory?.optString("id")
+                    guide != null -> "guide-" + guideKey
                     else -> "library"
                 }
                 PageRoute(screen, location(), snapshot?.optString("revision"))
@@ -1907,6 +2005,12 @@ class GardenTrial : Activity() {
                 mount();return
             }
             val detail=data.optJSONObject("detail")
+            val home = link
+            if (home != null && filter.isEmpty() && (liveMode == "Files" ||
+                    liveMode == "Graph" && guideKey == PhoneGuide.AUDIENCE.name)) {
+                guide = PhoneGuide.current(guideKey, liveMode == "Files" && home.edit && item.canCreate)
+                guide?.let { page.addView(guidePanel(it, item, home, data)); gap() }
+            }
             val results=data.optJSONObject("shelf")?.getJSONArray("ids")
             val byId=all.associateBy{it.id}
             val children=when{

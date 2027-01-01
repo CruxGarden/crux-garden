@@ -28,7 +28,7 @@ Reach a useful local Home without a cloud account. Let the household choose stor
 
 ### Guided first use
 
-Planned for the redesign after the API checks pass. Build on [Quick Start](../../../../apps/home-desktop/garden-view/QuickStart.qml). The first success is making something private and finding it again. Gyro points to one real control at a time, with an icon, a short label and one optional sentence. Keep each step in the same scene. Start with “I’m Gyro. Let’s set up your Home.”
+Implemented after the January 1 API checks. Desktop and TV use [Quick Start](../../../../apps/home-desktop/garden-view/QuickStart.qml). The web guide begins after profile unlock. Paired phones start at the access they received and offer replay in Home options. The first success is making something private and finding it again. Gyro points to one real control at a time, with an icon, a short label and one optional sentence. Keep each step in the same scene. Start with “I’m Gyro. Let’s set up your Home.”
 
 **A wizard you can step through.** Show one step at a time. Keep Back and Next in the same place throughout. Skip moves past an optional step. Learn more opens a short explanation or demonstration and returns to the same step with entries intact. Done returns to the person’s Home. Let people leave and resume or replay from Settings. A skipped step cannot grant access, bypass a required PIN or change a system setting.
 

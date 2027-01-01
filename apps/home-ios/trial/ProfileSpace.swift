@@ -1,5 +1,58 @@
 import Foundation
 
+/// A local cursor only. Never persist the invitation, selection or any draft here.
+enum PhoneGuide: String, CaseIterable {
+  case access, note, atlas, audience
+  static let done = "done"
+  var paused: String { "later-" + rawValue }
+  var optional: Bool { self == .note || self == .atlas }
+
+  static func current(_ value: String, create: Bool) -> Self? {
+    guard let step = Self(rawValue: value) else { return nil }
+    return step == .note && !create ? .atlas : step
+  }
+  static func resume(_ value: String) -> Self { allCases.first { $0.paused == value } ?? .access }
+  static func menu(_ value: String) -> String {
+    if value == done { return "Replay guide" }
+    return allCases.contains { $0.paused == value } ? "Resume guide" : "Start guide"
+  }
+
+  var title: String {
+    switch self {
+    case .access: "Your access"
+    case .note: "A private note"
+    case .atlas: "Find it again"
+    case .audience: "Your audience"
+    }
+  }
+  var help: String {
+    switch self {
+    case .access: "Home checks each action. The owner can change access in Devices. These tips work with AI off."
+    case .note: "Write a name and a note, then choose Save. Cancel leaves your Library unchanged."
+    case .atlas: "Atlas shows how this item connects to others. Choose Files to return."
+    case .audience: "Home checks conversation access separately. Opening a chat keeps your note private."
+    }
+  }
+  func back(create: Bool) -> Self? {
+    switch self {
+    case .access: nil
+    case .note: .access
+    case .atlas: create ? .note : .access
+    case .audience: .atlas
+    }
+  }
+
+  enum Action { case stay, write, map, home }
+  func advance(create: Bool, skip: Bool = false) -> (String, Action) {
+    switch self {
+    case .access: ((create ? Self.note : .atlas).rawValue, .stay)
+    case .note: (Self.atlas.rawValue, create && !skip ? .write : .stay)
+    case .atlas: (Self.audience.rawValue, skip ? .stay : .map)
+    case .audience: (Self.done, .home)
+    }
+  }
+}
+
 /// A successful authenticated panel reply identifies a place, never a grant.
 /// Global chat and Atlas scopes are owned by their existing routes.
 struct PanelLocation: Equatable, Identifiable {

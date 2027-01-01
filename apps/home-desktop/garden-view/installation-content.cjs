@@ -14,13 +14,21 @@ function installationContent(db, graph, digest) {
   // Mood has its own identity. There is exactly one selected preference
   // record per profile, independent of the physical client rendering it.
   function person(id) {
-    const { name, homeName, moodId } = required(root, "profile", id);
-    return { name, homeName, mood: required(id, "mood", moodId) };
+    const { name, homeName, moodId, desktopGuide, webGuide } = required(root, "profile", id);
+    return {
+      name, homeName, mood: required(id, "mood", moodId),
+      ...(desktopGuide && { desktopGuide }),
+      ...(webGuide && { webGuide }),
+    };
   }
-  function saveProfile(id, { name, homeName, mood }) {
+  function saveProfile(id, { name, homeName, mood, desktopGuide, webGuide }) {
     const prior = graph.read(root, "profile", id);
     const moodId = prior?.moodId ?? randomUUID();
-    graph.write(root, "profile", id, { name, homeName, moodId });
+    graph.write(root, "profile", id, {
+      name, homeName, moodId,
+      ...(desktopGuide && { desktopGuide }),
+      ...(webGuide && { webGuide }),
+    });
     graph.write(id, "mood", moodId, mood);
   }
   // The installation holds only a reference to the authenticated local

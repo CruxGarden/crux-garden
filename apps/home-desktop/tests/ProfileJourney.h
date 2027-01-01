@@ -121,6 +121,58 @@ static int checkProfileJourney(QQuickWindow *window, QQmlContext *context) {
     window->resize(1360,810);
     window->show();
     if (!wait("welcomeReady && conversations.active && Number.isFinite(homeY) && Number.isFinite(homeScale) && Number.isFinite(side)")) return 151;
+    // Drive real guide controls in this disposable profile. Only the test
+    // supplies note text and explicitly confirms the save.
+    const auto step=[&](const QString &key) {
+        return wait("setupGuide.opened && setupGuide.lesson?.page.key==='"+key+"'");
+    };
+    const auto clickGuide=[&](const char *name) {
+        auto *button=window->findChild<QQuickItem *>(name);
+        if (!button || !button->isVisible() || !button->isEnabled()) {
+            qWarning()<<"Missing guide action"<<name;
+            return false;
+        }
+        return QMetaObject::invokeMethod(button,"click");
+    };
+    if (!evaluate("setupGuide.open(); true") || !step("welcome")) return 180;
+    capture("Guide-Welcome.png");
+    if (!clickGuide("guideMore") || !wait("setupGuide.lesson.details") ||
+        !clickGuide("guideNext") || !step("personalize") ||
+        !clickGuide("guideNext") || !step("mood") ||
+        !evaluate("setupGuide.close(); true") || !wait("!setupGuide.visible") ||
+        !evaluate("setupGuide.open(); true") || !step("mood") ||
+        !clickGuide("guideBack") || !step("personalize") ||
+        !clickGuide("guideSkip") || !step("mood") || !clickGuide("guideSkip")) return 180;
+    if (evaluate("setupGuide.lesson.network") && !clickGuide("guideNext")) return 181;
+    if (!step("note") || !clickGuide("guideNext") || !wait("filesOpen")) return 182;
+    auto *manager=window->findChild<QObject *>("fileManager");
+    if (!manager) return 183;
+    QElapsedTimer editor;
+    editor.start();
+    while (!manager->property("dialogReady").toBool() && editor.elapsed()<6500) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents,25);
+        QThread::msleep(12);
+    }
+    auto *title=manager->findChild<QObject *>("cruxTitle");
+    auto *body=manager->findChild<QObject *>("cruxNote");
+    if (!manager->property("dialogReady").toBool()) {
+        for (const auto *prop:{"guideRequested","guideReady","guideWriting","busy","offline","visible",
+                                "editing","externalChange","searching","folder","command"})
+            qWarning()<<prop<<manager->property(prop);
+        return 184;
+    }
+    if (manager->property("dialog")!="New note" ||
+        !title || !body || !title->setProperty("text","First note") || !body->setProperty("text","A seed") ||
+        !QMetaObject::invokeMethod(manager,"save") || !step("find") || !evaluate("!!guideNote")) return 184;
+    if (!clickGuide("guideNext") || !wait("mapOpen && conversations.location===guideNote")) return 185;
+    auto *firstMap=window->findChild<QObject *>("atlasWorkspace");
+    if (!firstMap || !QMetaObject::invokeMethod(firstMap,"dismissed") || !step("talk") ||
+        !clickGuide("guideNext") || !wait("conversations.expanded && conversations.mode==='inbox' && !conversations.pending") ||
+        !evaluate("conversations.close(); true") || !step("finish") ||
+        !clickGuide("guideNext") || !wait("!setupGuide.visible && profiles.profile.desktopGuide==='done'")) return 186;
+    if (!evaluate("setupGuide.open(); true") || !step("welcome") ||
+        !clickGuide("guideSkip") || !wait("!setupGuide.visible")) return 187;
+    qInfo("Guide, resume, private note, Atlas return and replay passed with AI off");
     if (!evaluate("conversations.open(); true") ||
         !wait("conversations.roster.me?.name==='River' && workspace.width<1050")) return 152;
     auto *trail=window->findChild<QObject *>("gardenTrail");
@@ -139,16 +191,30 @@ static int checkProfileJourney(QQuickWindow *window, QQmlContext *context) {
         return qAbs(bounds.left())<0.5 && qAbs(bounds.top())<0.5 &&
             qAbs(bounds.right()-work->width())<0.5 && qAbs(bounds.bottom()-work->height())<0.5;
     };
-    if (!fillsWorkspace()) return 163;
+    // A resize can land between the window and its anchored children. Sample
+    // the mapped stage and the workspace together after the pane has settled.
+    const auto checkBounds=[&](const QString &size) {
+        QElapsedTimer limit;
+        limit.start();
+        do {
+            QCoreApplication::processEvents(QEventLoop::AllEvents,25);
+            if (evaluate("conversations.settled && "+size) && fillsWorkspace()) return true;
+            QThread::msleep(12);
+        } while (limit.elapsed()<6500);
+        qWarning()<<"Profile layout"<<window->size()<<(work ? work->size() : QSizeF())
+                  <<(stage && work ? stage->mapRectToItem(work,stage->boundingRect()) : QRectF());
+        return false;
+    };
+    if (!checkBounds("workspace.width<1050 && workspace.height===810")) return 163;
     capture("Home-Conversations.png");
     window->resize(1680,640);
-    if (!wait("workspace.width>1200 && workspace.height===640") || !fillsWorkspace()) return 164;
+    if (!checkBounds("workspace.width>1200 && workspace.height===640")) return 164;
     capture("Wide-Conversations.png");
     window->resize(960,840);
-    if (!wait("workspace.width<700 && workspace.height===840") || !fillsWorkspace()) return 165;
+    if (!checkBounds("workspace.width<700 && workspace.height===840")) return 165;
     capture("Tall-Conversations.png");
     window->resize(1360,810);
-    if (!wait("workspace.width>900 && workspace.height===810") || !fillsWorkspace()) return 166;
+    if (!checkBounds("workspace.width>900 && workspace.height===810")) return 166;
     if (!evaluate("conversations.go('chat','home','Home'); true") ||
         !wait("!conversations.pending && !conversations.warning")) return 153;
     auto *input=window->findChild<QObject *>("conversationInput");
@@ -250,9 +316,9 @@ static int checkProfileJourney(QQuickWindow *window, QQmlContext *context) {
         return 177;
     qInfo("Profile creation, Home chat, private panel locations and Library return passed with AI off");
 #ifdef HOME_DEVICE
-    std::puts("{\"profile-conversations\":true,\"tv-file-picker-denied\":true}");
+    std::puts("{\"guided-first-use\":true,\"profile-conversations\":true,\"tv-file-picker-denied\":true}");
 #else
-    std::puts("{\"profile-conversations\":true,\"profile-media\":true}");
+    std::puts("{\"guided-first-use\":true,\"profile-conversations\":true,\"profile-media\":true}");
 #endif
     return 0;
 }

@@ -350,6 +350,21 @@ def connected(runtime, screen):
         for j in range(0, len(code), 20):
             call('shell', 'input', 'text', code[j:j+20])
         action("Pair device")
+        # A real link starts a private guide. Exercise its controls on the
+        # access fixture, then leave the normal shelf for the other journeys.
+        if ACCESS_ONLY and name == 'live':
+            wait_for_text('Gyro · Your access')
+            action('Learn more')
+            action('Close help')
+            action('Next step')
+            wait_for_text('Skip')
+            action('Back one step')
+            wait_for_text('Gyro · Your access')
+            action('Continue later')
+            action('Home options')
+            action('Resume guide')
+        wait_for_text('Gyro · Your access')
+        action('Continue later')
         return screen(name, 'Library', 'Dewdrop', timeout=35)
 
     def calendar_colors(agenda, light, weather, *, empty=False):

@@ -705,6 +705,8 @@ test("Only admins add profiles or change another role. Private names and Moods s
     }).profile.role,
     "member",
   );
+  assert.equal(prefs(member, { desktopGuide: "find" }).profile.desktopGuide, "find");
+  assert.equal(prefs(member, { webGuide: "talk" }).profile.webGuide, "talk");
   assert.deepEqual(prefs(member, { mood: { weather: "snow" } }).profile.mood, {
     light: "night",
     weather: "snow",
@@ -714,9 +716,15 @@ test("Only admins add profiles or change another role. Private names and Moods s
     { homeName: "\u202eSpoof" },
     { mood: { ai: true } },
     { mood: { light: "fake" } },
+    { desktopGuide: "123456" },
+    { desktopGuide: { pin: "123456" } },
+    { webGuide: "network" },
+    { webGuide: null },
   ])
     assert.ok(prefs(member, change).error);
   const a = p.control({ op: "unlock", id: admin.id, pin: "312843" });
+  assert.equal(a.profile.desktopGuide, "welcome");
+  assert.equal(a.profile.webGuide, undefined);
   assert.equal(a.profile.homeName, "Home");
   assert.deepEqual(a.profile.mood, {});
   assert.equal(
@@ -732,6 +740,8 @@ test("Only admins add profiles or change another role. Private names and Moods s
   assert.equal(manage(member.id, "child").profiles[1].role, "child");
   assert.ok(!JSON.stringify(manage()).includes("Will's House"));
   const b = p.control({ op: "unlock", id: member.id, pin: "452381" });
+  assert.equal(b.profile.desktopGuide, "find");
+  assert.equal(b.profile.webGuide, "talk");
   assert.equal(b.profile.homeName, "Will's House");
   assert.deepEqual(b.profile.mood, { light: "night", weather: "snow" });
   assert.equal(b.profile.ai, false);

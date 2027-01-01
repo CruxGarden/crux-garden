@@ -199,6 +199,20 @@ For the separate paired UI trials, choose **Weather** beside Lighting. Check the
   Connect uses live invitations and explicitly saved local copies. It has no account
   inbox with automatic thread storage or replay across visits.
 
+## Guided setup
+
+Run `npm run parity -- check --feature guided-setup --strict` with the built
+Home runtime, Playwright Chromium, Swift, a JDK and Kotlin. Set
+`ANDROID_JSON_JAR` to the host JSON jar pinned in
+[parity.yml](../../.github/workflows/parity.yml) or use the copy CI puts in
+`RUNNER_TEMP`. The adapter checks its SHA-256 before use.
+
+The browser saves a private note and returns to it in Atlas. Swift and Kotlin
+test guide progression and permission loss. The separate `files-access` paired
+journeys use Learn more, Next, Back, pause and resume after a real pairing on
+the simulator and emulator. Desktop runs the installed profile journey in
+`home-navigation` with AI off. No physical call is covered here.
+
 ## Garden navigation on phones
 
 The [Swift](../../apps/home-ios/GardenNavigation.swift) and

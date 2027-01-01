@@ -41,7 +41,24 @@ final class NavigationTests: XCTestCase {
       try tap("Pair device")
       // Cold simulator startup can overlap the first TLS connection. Wait for
       // a visible owner-backed row, without replaying the single-use invite.
-      guard app.buttons["Dewdrop"].waitForExistence(timeout: 90) else {
+      guard app.buttons["Next step"].waitForExistence(timeout: 90) else {
+        throw NSError(domain: "Paired guide", code: 1)
+      }
+      if "FIXTURE_ACCESS" == "1", action == "invite" {
+        try tap("Learn more")
+        try tap("Close help")
+        try tap("Next step")
+        XCTAssertTrue(app.buttons["Skip"].waitForExistence(timeout: 8))
+        try tap("Back one step")
+        try tap("Continue later")
+        try tap("Home options")
+        try tap("Resume guide")
+        let back = app.buttons["Back one step"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 8))
+        XCTAssertFalse(back.isEnabled)
+      }
+      try tap("Continue later")
+      guard app.buttons["Dewdrop"].waitForExistence(timeout: 15) else {
         throw NSError(domain: "Initial paired shelf", code: 1)
       }
     }

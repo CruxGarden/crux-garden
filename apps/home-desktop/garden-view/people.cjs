@@ -206,7 +206,7 @@ function openPeople(location, now = Date.now) {
     db.prepare(
       "INSERT INTO person(id,label,salt,proof,original) VALUES(?,?,?,?,?)",
     ).run(p.id, label, salt, derive(input.pin, salt), p.original);
-    content.saveProfile(p.id, { name, homeName: "Home", mood: {} });
+    content.saveProfile(p.id, { name, homeName: "Home", mood: {}, desktopGuide: "welcome" });
     policy.create(p.id, settings);
     if (p.original)
       fs.writeFileSync(binding, p.id, {
