@@ -29,6 +29,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn("rpm", sdk)
                 self.assertIn("speexdsp-devel", sdk)
                 self.assertIn("qt6-qtwebengine-devel", sdk)
+                self.assertIn("qt6-qtmultimedia-devel", sdk)
                 self.assertIn("openssl-devel", sdk)
         recipe = (release.parent / "poc/Containerfile.deps").read_text()
         runtime = recipe.split("dnf -y install", 1)[1].split(";", 1)[0].split()
@@ -36,6 +37,24 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("speexdsp-devel", runtime)
         self.assertIn("qt6-qtwebengine", runtime)
         self.assertNotIn("qt6-qtwebengine-devel", runtime)
+
+    def test_netinst_mirror_has_bounded_retries(self):
+        import shlex
+        guest = Path(__file__).with_name("build-guest").read_text()
+        command, = (line for line in guest.replace("\\\n", " ").splitlines()
+                    if "Fedora-Everything-netinst-" in line)
+        args = shlex.split(command)
+        self.assertIn("--retry-all-errors", args)
+
+        def positive(flag):
+            value = int(args[args.index(flag) + 1])
+            self.assertGreater(value, 0)
+            return value
+
+        positive("--speed-limit")
+        self.assertLess(positive("--speed-time"), positive("--max-time"))
+        # curl lets its last attempt finish after the retry window.
+        self.assertLessEqual(positive("--retry-max-time") + positive("--max-time"), 720)
 
     def test_installed_tv_policy_is_only_namespace_chroot(self):
         image = (Path(__file__).resolve().parents[1] / "poc/Containerfile").read_text()

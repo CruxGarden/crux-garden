@@ -246,7 +246,8 @@ printf 'silent-frames' > "${!#}"
                 self.assertEqual(self.configure().returncode, 19)
                 args = (self.kit / 'arguments').read_text().splitlines()
                 self.assertIn('-DHOME_SERVICE=ON', args)
-                self.assertIn('-DQt6ShaderTools_DIR=/usr/lib64/cmake/Qt6ShaderTools', args)
+                for module in ('Qt6ShaderTools', 'Qt6QuickControls2', 'Qt6Multimedia'):
+                    self.assertIn(f'-D{module}_DIR=/usr/lib64/cmake/{module}', args)
                 self.assertIn('-DHOME_DROPBOX_APP_KEY=' + dropbox, args)
                 self.assertIn('-DHOME_ONEDRIVE_CLIENT_ID=' + microsoft, args)
 

@@ -8,7 +8,7 @@ load_migrate_clients os/migrate-clients.txt || { echo 'Invalid Migrate client co
 # during prefix discovery. Point both configure steps at Fedora's package
 # configs. CMake still checks versions, imported targets and dependencies.
 qt_dirs=()
-for module in Qt6 Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6Network Qt6OpenGL; do
+for module in Qt6 Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6QuickControls2 Qt6Multimedia Qt6Network Qt6OpenGL; do
   qt_dirs+=("-D${module}_DIR=/usr/lib64/cmake/$module")
 done
 cmake -S apps/home-desktop -B out -G Ninja -DKIT="$PWD" -DHOME_DEVICE=ON -DCMAKE_BUILD_TYPE=Release \
