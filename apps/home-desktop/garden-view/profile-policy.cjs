@@ -3,7 +3,7 @@
 const flags = ['shared', 'homeChat', 'ai'];
 const roles = ['admin', 'member', 'child'];
 const choices = {
-  light: ['night', 'dawn', 'day', 'twilight', 'midnight', 'local'],
+  light: ['night', 'dawn', 'day', 'twilight', 'evening', 'midnight', 'local'],
   weather: ['local', 'clear', 'rain', 'storm', 'snow'],
 };
 const label = (value, length) =>

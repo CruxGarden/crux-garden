@@ -1395,14 +1395,14 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (!panel) return false;
         const auto original=window->property("lightChoice");
         QSet<QRgb> seen;
-        for (int light=1; light<=5; ++light) {
+        for (int light=1; light<=6; ++light) {
             window->setProperty("lightChoice",light);
             auto color=panel->property("color").value<QColor>();
             if (!color.isValid() || color!=window->property("fieldTint").value<QColor>()) return false;
             seen.insert(color.rgb());
         }
         window->setProperty("lightChoice",original);
-        if (seen.size()!=5) return false;
+        if (seen.size()!=6) return false;
         auto *area=qobject_cast<QQuickItem *>(graph);
         // A closing modal reader can still own wheel events during the fade.
         if (!area || !wait([&]{return area->isVisible() && area->isEnabled() &&

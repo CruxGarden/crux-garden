@@ -55,7 +55,7 @@ QtObject {
                 }
             }
         }
-        const samples = [1.5, 4.375, 6.4375, 7.125, 12.5, 18.5625, 20.625, 23.0].map(hour => {
+        const samples = [1.5, 3.75, 5.125, 6.4375, 7.125, 12.5, 18.5625, 19.875, 21.25, 23.0].map(hour => {
             const sun = Palette.solar(hour)
             return [indices.indexOf(sun.first), indices.indexOf(sun.last), sun.mix]
         })

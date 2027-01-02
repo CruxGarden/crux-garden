@@ -61,7 +61,7 @@ Rectangle {
     readonly property var sw: Palette.swatches[1]
     // Reuse Home's blended light and weather. The isolated viewer starts at Night.
     readonly property var finishColors: embedded ? homeScene.finishColors :
-        Palette.surfaces(Palette.solar(Palette.lightHours[4]),0,0,0)
+        Palette.surfaces(Palette.solar(Palette.lightHours[5]),0,0,0)
     readonly property var mood: ({
         ink:finishColors.nightSelectedInk, secondary:finishColors.nightAccent,
         panel:finishColors.panel, well:finishColors.inset,
@@ -617,7 +617,7 @@ Rectangle {
         dawn: win.embedded ? win.homeScene.dawn : 0
         morning: win.embedded ? win.homeScene.smooth(.5-win.homeScene.sunlight.bearing) : 0
         bearing: win.embedded ? win.homeScene.sunlight.bearing : 0
-        midnight: win.embedded ? win.homeScene.sunlight.midnight : 0
+        midnight: win.embedded ? win.homeScene.sunlight.blue : 0
         snowfall: win.embedded ? win.homeScene.snowfall : 0
         squall: win.embedded ? win.homeScene.squall : 0
         windLeft: win.embedded ? win.homeScene.windLeft : Qt.vector4d(0,0,0,0)
@@ -656,6 +656,7 @@ Rectangle {
             anchors.fill: parent
             panorama: backdrop
             weatherLight: win.finishColors.light
+            monochrome: win.embedded ? win.homeScene.sunlight.midnight : 0
             orbitAmount: win.orbitAmount
         }
         Rectangle {

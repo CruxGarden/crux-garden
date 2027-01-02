@@ -287,7 +287,7 @@ Item {
                     }
                 }
             } finally { root.finishColors=original }
-            compare(checked,20)
+            compare(checked,24)
             return checked
         }
         function test_dueFilter() {

@@ -559,7 +559,7 @@
      required property real bloom
 --- a/tv/gyro.frag
 +++ b/tv/gyro.frag
-@@ -46,6 +46,12 @@
+@@ -46,6 +46,13 @@
      float plasmaReturn;
      float showUI;
 +    float framing;
@@ -570,9 +570,10 @@
 +    float appShade;
 +    float readingShade;
 +    vec4 weatherLight;
++    float monochrome;
  };
  layout(binding=1) uniform sampler2D panorama;
-@@ -398,11 +404,19 @@
+@@ -398,11 +405,20 @@
  }
  vec3 opal(float t){
 -    vec3 color=.545+.455*cos(vec3(2.53,.91,-.065)+t);
@@ -587,7 +588,8 @@
 +// Apply the same diffuse light once to the entire composition, including
 +// the nucleus and its reflections. No extra full-screen pass.
 +vec3 atmosphere(vec3 c){
-+    return c*(1.-weatherLight.a)+weatherLight.rgb*dot(c,vec3(.2126,.7152,.0722));
++    vec3 lit=c*(1.-weatherLight.a)+weatherLight.rgb*dot(c,vec3(.2126,.7152,.0722));
++    return mix(lit,vec3(dot(lit,vec3(.2126,.7152,.0722))),monochrome);
 +}
  void main(){
      vec3 sceneColor=texture(panorama,qt_TexCoord0).rgb;
@@ -595,7 +597,7 @@
 +    if(presenceMix<=0.0001){fragColor=vec4(atmosphere(sceneColor),1.)*qt_Opacity;return;}
      int material=int(design.x);
      int core=int(design.y);
-@@ -450,7 +464,20 @@
+@@ -450,7 +466,20 @@
      if(!flatLook&&!toon&&!compact&&!cutout){
          vec2 frame=(qt_TexCoord0-.5)*vec2(3.06,-3.06);
 -        float shade=1.-smoothstep(.1,.72,qt_TexCoord0.x);
@@ -619,7 +621,7 @@
 +        bg*=1.-.64*focusTravel*smoothstep(.61,.9,h.y);
          bg+=c*.028*exp(-1.8*l*l);
          if(paletteStyle>1.5)bg-=vec3(.13,.093,.052)*exp(-2.8*l*l);
-@@ -485,6 +512,6 @@
+@@ -485,6 +514,6 @@
      radii=ringGeometry.xyz;
      if(fixedLogo){
 -        // No optical size matching. Keep a constant clear gap at every crossing.
@@ -628,7 +630,7 @@
 +        radii=vec3(ringGeometry.z)-vec3(2.,1.,0.)*.116;
          if(solo>=0)for(int i=0;i<3;++i)if(i!=solo)radii[i]=4.;
      }else radii.xy=mix(radii.xy,vec2(radii.z-.114),alignment);
-@@ -492,5 +519,6 @@
+@@ -492,5 +521,6 @@
      if(form.y<1.5)radii.y=4.;
      wire=compact?clamp(1.05/unit,.042,.092):ringGeometry.w;
 -    if(fixedLogo)wire=solo>=0?.049:.037;
@@ -636,7 +638,7 @@
 +    if(fixedLogo)wire=solo>=0?.049:mix(.046,.037,smoothstep(19.,45.,unit));
      else wire*=1.-.14*alignment;
      if(compact)wire=mix(wire,clamp(.73/unit,.036,.067),activity.x);
-@@ -776,9 +804,12 @@
+@@ -776,9 +806,12 @@
  float lip=exp(-sq((abs(u)-.82)*7.5));
  float openingLight=mix(.62,1.08,opening);
 -vec3 membrane=bg*.60+petal*(.22+.28*opening+.25*ridge+.17*ribs);
@@ -651,14 +653,14 @@
 +membrane+=highlight.rgb*.28*lip*sunlit;
  ringColor=mix(membrane,mat,.16);
 
-@@ -904,4 +935,6 @@
+@@ -904,4 +937,6 @@
      }
      if(paletteStyle>1.5)ringColor=ringColor*.70+vec3(.04,.035,.02)*clamp(p.z,0.,1.);
 +    // Let the glass catch a little more pearl light at TV header size.
 +    if(fixedLogo) ringColor=mix(ringColor,tint.rgb,.28*(1.-smoothstep(19.,45.,unit)));
      rgb=mix(rgb,ringColor,coverage);
      if(trails.w>0. && l<1.05 && glow)
-@@ -957,4 +990,4 @@
+@@ -957,4 +992,4 @@
      rgb+=(hash(floor(qt_TexCoord0*viewport.xy))-.5)*heart.z*.16;
      float cut=solo>=0?1.-smoothstep(1.325,1.45,l):1.;
 -    fragColor=vec4(mix(sceneColor,rgb,presenceMix),1.)*(qt_Opacity*cut);
@@ -689,11 +691,11 @@
 +    readonly property bool seasonTour: args.includes("--season-tour")
 +    readonly property bool forecastTour: args.includes("--conditions-tour")
 +    readonly property real tourHour: (fieldTime/2)%24
-+    readonly property var lighting: ["Local time","Dawn","Daylight","Twilight","Night","Midnight"]
++    readonly property var lighting: ["Local time","Dawn","Daylight","Twilight","Evening","Night","Midnight"]
 +    readonly property var climates: ["Passing showers","Clear","Rain","Storm","Snow"]
 +    property int lightChoice: args.includes("--day") ? 2 : args.includes("--dawn") ? 1 :
-+        args.includes("--twilight") ? 3 : args.includes("--midnight") ? 5 :
-+        args.includes("--night") || (capture && !args.includes("--local-time")) ? 4 : 0
++        args.includes("--twilight") ? 3 : args.includes("--midnight") ? 6 :
++        args.includes("--evening") ? 4 : args.includes("--night") || (capture && !args.includes("--local-time")) ? 5 : 0
 +    property int climateChoice: noWeather ? 1 : args.includes("--rain") ? 2 :
 +        args.includes("--storm") ? 3 : args.includes("--snow") ? 4 : 0
 +
@@ -1562,7 +1564,7 @@
 +        dawn: win.dawn
 +        morning: win.smooth(.5-win.sunlight.bearing)
 +        bearing: win.sunlight.bearing
-+        midnight: win.sunlight.midnight
++        midnight: win.sunlight.blue
 +        snowfall: win.snowfall
 +        squall: win.squall
 +        windLeft: win.windLeft
@@ -1591,7 +1593,7 @@
 +        dawn: win.dawn
 +        morning: win.smooth(.5-win.sunlight.bearing)
 +        bearing: win.sunlight.bearing
-+        midnight: win.sunlight.midnight
++        midnight: win.sunlight.blue
 +        snowfall: win.snowfall
 +        squall: win.squall
 +        windLeft: win.windLeft
@@ -1612,10 +1614,11 @@
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,11 +985,178 @@
+@@ -281,11 +985,179 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property vector4d weatherLight: win.finishColors.light
++        property real monochrome: win.sunlight.midnight
 +        property real dawn: win.dawn
          property real showUI: win.showUI
 +        property real framing: win.side
@@ -1791,13 +1794,13 @@
 +        textFormat: Text.PlainText
          color: win.ink
          font.family: outfitFamily
-@@ -305,4 +1176,5 @@
+@@ -305,4 +1177,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,24 +1188,21 @@
+@@ -316,24 +1189,21 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
@@ -1832,14 +1835,14 @@
 -        formIn: false
      }
      PlasmaProvider {
-@@ -344,5 +1213,5 @@
+@@ -344,5 +1214,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +1219,6 @@
+@@ -350,6 +1220,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -1848,7 +1851,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +1229,6 @@
+@@ -360,6 +1230,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -1857,7 +1860,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,93 +1241,297 @@
+@@ -372,93 +1242,297 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -2238,7 +2241,7 @@
 +            }
          }
      }
-@@ -469,7 +1542,126 @@
+@@ -469,7 +1543,126 @@
          onClicked: win.toggleHome()
      }
 +    // Reserve the space between tiles so a miss never dismisses the header.
@@ -2366,7 +2369,7 @@
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -479,6 +1671,7 @@
+@@ -479,6 +1672,7 @@
 
      MouseArea {
 -        enabled: !win.engaged && !win.quiet
@@ -2376,7 +2379,7 @@
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,8 +1680,39 @@
+@@ -487,8 +1681,39 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -2418,7 +2421,7 @@
 +        sourceComponent: Customize {}
      }
      Item {
-@@ -496,20 +1720,308 @@
+@@ -496,20 +1721,308 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
 +        enabled: win.engaged && !win.menuOpen
@@ -2738,7 +2741,7 @@
 +            y: 66+193*(1-win.cueTravel); spacing: 12
              Row {
                  spacing: 3; height: 24
-@@ -525,9 +2037,9 @@
+@@ -525,9 +2038,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -2753,7 +2756,7 @@
 +            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -539,10 +2051,9 @@
+@@ -539,10 +2052,9 @@
              Label {
                  required property var modelData
                  anchors.horizontalCenter: parent.horizontalCenter
@@ -2989,7 +2992,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,284 @@
+@@ -5,2 +5,292 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -3172,10 +3175,10 @@
 +
 +// A circular civil clock. Each row gives hour, material and solar elevation.
 +// A night on either side of midnight keeps blue in the deepest hours only.
-+var lightHours = [null, 5.75, 12.5, 19.25, 22, 0]
++var lightHours = [null, 5.75, 12.5, 19.25, 20.5, 22, 0]
 +var solarPath = [
-+    [0,0,0], [3,1,0], [5.75,2,.42], [8.5,3,.93], [12.5,3,1],
-+    [16.5,3,.93], [19.25,4,.42], [22,1,0], [24,0,0]
++    [0,5,0], [3,0,0], [4.5,1,0], [5.75,2,.42], [8.5,3,.93], [12.5,3,1],
++    [16.5,3,.93], [19.25,4,.42], [20.5,1,0], [22,0,0], [24,5,0]
 +]
 +var atmosphere = {
 +    // Pressure, then natural angular frequency and damping for the petal,
@@ -3193,7 +3196,8 @@
 +        [0x18352f,0x426858,0xd1e8dc,0xf5fff9,0x0a231f],
 +        [0x513e49,0x795364,0xe9d9df,0xfff8f5,0x302630],
 +        [0x405942,0x42664c,0xdcebd6,0xf6fff5,0x21392e],
-+        [0x514439,0x755637,0xece0ca,0xfffbf4,0x302923]
++        [0x514439,0x755637,0xece0ca,0xfffbf4,0x302923],
++        [0x161616,0x494949,0xcacaca,0xf7f7f7,0x101010]
 +    ]
 +}
 +function solar(hour) {
@@ -3204,7 +3208,8 @@
 +    const u=(h-a[0])/(b[0]-a[0])
 +    const t=u*u*(3-2*u)
 +    return {first:a[1], last:b[1], mix:t, level:a[2]+(b[2]-a[2])*t,
-+            midnight:a[1]===0 ? 1-t : b[1]===0 ? t : 0,
++            blue:(a[1]===0 || a[1]===5 ? 1-t : 0)+(b[1]===0 || b[1]===5 ? t : 0),
++            midnight:a[1]===5 ? 1-t : b[1]===5 ? t : 0,
 +            bearing:Math.sin((h-12.5)*Math.PI/12)}
 +}
 +function surfaces(sun,rain,storm,snow) {
@@ -3219,15 +3224,21 @@
 +    const amount=p.rainLight[3]*rain+p.stormLight[3]*storm+p.snowLight[3]*snow
 +    const light=Qt.vector4d(component(0),component(1),component(2),amount)
 +    function color(role) {
-+        function channel(shift) {
-+            const x=(a[role]>>shift)&255, y=(end[role]>>shift)&255
-+            return (x+(y-x)*sun.mix)/255
++        // Tint and clamp the two endpoints before blending, just as the
++        // clients do with the exported weather swatches.
++        function endpoint(rgb, index) {
++            const r=(rgb>>16)/255, g=((rgb>>8)&255)/255, b=(rgb&255)/255
++            const y=.2126*r+.7152*g+.0722*b
++            const k=role===2 || role===3 ? .36 : 1
++            const neutral=.2126*light.x+.7152*light.y+.0722*light.z
++            function tint(c,l) {
++                return Math.min(1,c+k*(y*(index===5 ? neutral : l)-c*amount))
++            }
++            return [tint(r,light.x),tint(g,light.y),tint(b,light.z)]
 +        }
-+        const r=channel(16), g=channel(8), b=channel(0)
-+        const y=.2126*r+.7152*g+.0722*b
-+        // The writing reflects the same light, with a floor on contrast.
-+        const k=role===2 || role===3 ? .36 : 1
-+        return Qt.rgba(r+k*(y*light.x-r*amount),g+k*(y*light.y-g*amount),b+k*(y*light.z-b*amount),1)
++        const first=endpoint(a[role],sun.first), last=endpoint(end[role],sun.last)
++        function blend(i) { return first[i]+(last[i]-first[i])*sun.mix }
++        return Qt.rgba(blend(0),blend(1),blend(2),1)
 +    }
 +    const panel=color(0), choice=color(1), secondary=color(2), ink=color(3)
 +    return {light:light, panel:panel, inset:color(4), nightSelectedInk:ink, nightAccent:secondary,

@@ -52,6 +52,10 @@ main[data-light='twilight'] {
   --glow: #975839;
 }
 main[data-light='midnight'] {
+  --deep: #000;
+  --glow: #242424;
+}
+main[data-light='night'] {
   --deep: #010610;
   --glow: #163349;
 }

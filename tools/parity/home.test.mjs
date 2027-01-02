@@ -119,7 +119,7 @@ test('Home scene source and lighting stay in step across client builds', async (
   assert.ok(metal.includes('plasma.frag SHA256 ' + digest),
     'Regenerate the Metal shader with apps/home-scene/metal');
   const styles = JSON.parse(readFileSync('apps/home-scene/lighting.json', 'utf8'));
-  assert.deepEqual(Object.keys(styles), ['dawn', 'day', 'twilight', 'night', 'midnight']);
+  assert.deepEqual(Object.keys(styles), ['dawn', 'day', 'twilight', 'evening', 'night', 'midnight']);
   const luminance = hex => {
     assert.match(hex, /^[a-f0-9]{6}$/);
     const linear = hex.match(/../g).map(v => parseInt(v, 16) / 255)
@@ -131,6 +131,10 @@ test('Home scene source and lighting stay in step across client builds', async (
     assert.ok(style.light.every(Number.isFinite));
     assert.deepEqual(Object.keys(style.weather), ['rain', 'storm', 'snow']);
     for (const [weather, tones] of Object.entries({clear: style, ...style.weather})) {
+      if (style.name === 'Midnight') {
+        for (const value of Object.values(tones).filter(v => typeof v === 'string' && v !== 'Midnight'))
+          assert.equal(new Set(value.match(/../g)).size, 1, weather + ' ' + value);
+      }
       function check(foreground, background, minimum = 4.5) {
         const a = luminance(tones[foreground]), b = luminance(tones[background]);
         const ratio = (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);

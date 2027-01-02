@@ -176,8 +176,8 @@
       }
     }
   },
-  "night": {
-    "name": "Night",
+  "evening": {
+    "name": "Evening",
     "light": [
       0,
       0,
@@ -235,8 +235,8 @@
       }
     }
   },
-  "midnight": {
-    "name": "Midnight",
+  "night": {
+    "name": "Night",
     "light": [
       0,
       0,
@@ -291,6 +291,65 @@
         "activeInk": "0e131b",
         "hover": "4a5764",
         "pressed": "4d5a67"
+      }
+    }
+  },
+  "midnight": {
+    "name": "Midnight",
+    "light": [
+      0,
+      0,
+      0.07,
+      0.16,
+      0.28,
+      2
+    ],
+    "panel": "161616",
+    "action": "494949",
+    "field": "101010",
+    "ink": "f7f7f7",
+    "quiet": "cacaca",
+    "rest": "313131",
+    "active": "ababab",
+    "activeInk": "101010",
+    "hover": "515151",
+    "pressed": "545454",
+    "weather": {
+      "rain": {
+        "panel": "151515",
+        "action": "464646",
+        "field": "0f0f0f",
+        "ink": "f4f4f4",
+        "quiet": "c8c8c8",
+        "rest": "2f2f2f",
+        "active": "a9a9a9",
+        "activeInk": "0f0f0f",
+        "hover": "4e4e4e",
+        "pressed": "525252"
+      },
+      "storm": {
+        "panel": "121212",
+        "action": "3a3a3a",
+        "field": "0d0d0d",
+        "ink": "e5e5e5",
+        "quiet": "bbbbbb",
+        "rest": "272727",
+        "active": "9c9c9c",
+        "activeInk": "0d0d0d",
+        "hover": "424242",
+        "pressed": "454545"
+      },
+      "snow": {
+        "panel": "171717",
+        "action": "4c4c4c",
+        "field": "111111",
+        "ink": "fbfbfb",
+        "quiet": "cdcdcd",
+        "rest": "333333",
+        "active": "aeaeae",
+        "activeInk": "111111",
+        "hover": "545454",
+        "pressed": "585858"
       }
     }
   }

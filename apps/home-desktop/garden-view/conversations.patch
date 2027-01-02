@@ -60,7 +60,7 @@
      readonly property var sky:custom ? Object.assign({},Palette.daylight,{sheetRadius:corner,chatRadius:corner}) : Palette.daylight
 +    readonly property bool systemAccess: !profiles || profiles.profile.role==="admin"
 +    readonly property bool projectVisits: !profiles || profiles.profile.external
-+    readonly property var lightIds: ["local","dawn","day","twilight","night","midnight"]
++    readonly property var lightIds: ["local","dawn","day","twilight","evening","night","midnight"]
 +    readonly property var weatherIds: ["local","clear","rain","storm","snow"]
 +    function saveMood(change) {
 +        if (!rememberMode || !profiles) return true
@@ -152,7 +152,7 @@
          appIndex=-1
      }
 -    Shortcut { sequence: "D"; autoRepeat: false; enabled: !studio.visible && !win.filesOpen && !win.mapOpen && (win.headerEnabled || (win.customizing && !win.menuOpen)); onActivated: win.lightChoice=win.dawn>.5 ? 4 : 2 }
-+    Shortcut { sequence: "D"; autoRepeat: false; enabled: !studio.visible && !win.filesOpen && !win.mapOpen && (win.headerEnabled || (win.customizing && !win.menuOpen)); onActivated: win.choose(2,win.dawn>.5 ? 4 : 2) }
++    Shortcut { sequence: "D"; autoRepeat: false; enabled: !studio.visible && !win.filesOpen && !win.mapOpen && (win.headerEnabled || (win.customizing && !win.menuOpen)); onActivated: win.choose(2,win.dawn>.5 ? win.lightIds.indexOf("night") : 2) }
      function vertical(step) {
          if(customizing) {
              if(settingsDetail) detailIndex=Math.max(0,Math.min(settingsRows[choiceRow].length-1,detailIndex+step))

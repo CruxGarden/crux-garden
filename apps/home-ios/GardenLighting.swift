@@ -3,7 +3,7 @@ import Foundation
 /// Civil time at the display. Local time follows the clock, including after a preset.
 public enum GardenLighting: String, CaseIterable {
     case local = "Local time", dawn = "Dawn", day = "Daylight"
-    case twilight = "Twilight", night = "Night", midnight = "Midnight"
+    case twilight = "Twilight", evening = "Evening", night = "Night", midnight = "Midnight"
 
     // Keep the paired client's existing preference keys independent of labels.
     var key: String {
@@ -12,6 +12,7 @@ public enum GardenLighting: String, CaseIterable {
         case .dawn: "dawn"
         case .day: "day"
         case .twilight: "twilight"
+        case .evening: "evening"
         case .night: "night"
         case .midnight: "midnight"
         }
@@ -23,6 +24,7 @@ public enum GardenLighting: String, CaseIterable {
         case .dawn: return 5.75
         case .day: return 12.5
         case .twilight: return 19.25
+        case .evening: return 20.5
         case .night: return 22
         case .midnight: return 0
         }

@@ -33,7 +33,7 @@ struct LightingStyle: Decodable {
     else { preconditionFailure("The app requires a complete solar.json") }
     return rows
   }()
-  private static let keys = ["dawn", "day", "twilight", "night", "midnight"]
+  private static let keys = ["dawn", "day", "twilight", "evening", "night", "midnight"]
   static let all: [String: LightingStyle] = {
     guard let url = Bundle.main.url(forResource: "lighting", withExtension: "json"),
       let source = try? Data(contentsOf: url),

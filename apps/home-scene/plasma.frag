@@ -3,7 +3,7 @@ precision highp float;
 out vec4 fragColor;
 uniform vec4 frame; // pixels, active seconds, Gyro radius in pixels
 uniform vec4 anchor; // normalized top-left origin, light and warmth
-uniform vec4 sky; // canopy tint, midnight weight
+uniform vec4 sky; // canopy tint, night phase (0 green, 1 blue, 2 silver)
 uniform vec4 climate; // manual rain, storm and snow weights, reserved
 // Single-pass portrait composition. The membrane, calyx and stalk below
 // are adapted from the Qt Home Understory shader (night and daylight).
@@ -298,7 +298,7 @@ void main(){
     float fog=haze(q);
     sift=smoothstep(.14,.88,fog);
     float sun=gauss((uv.y-.25)*2.72)*(.34+.95*sift);
-    vec3 c=mix(vec3(.013,.044,.043),vec3(.004,.012,.026),sky.w);
+    vec3 c=mix(vec3(.013,.044,.043),vec3(.004,.012,.026),min(sky.w,1.));
     c+=sky.rgb*(sun+.28*fog)*(.42+.54*dawn);
     c+=jade*.042*gauss(length(view)*3.);
     vec2 bed=vec2(uv.x,1.-uv.y)*frame.xy/unit;
@@ -338,5 +338,6 @@ void main(){
     vec3 storm=vec3(.74,.78,.84)*grey+vec3(.006,.009,.015);
     vec3 snow=vec3(grey+.058,grey+.065,grey+.078);
     c+=climate.x*.46*(cloud-c)+climate.y*.71*(storm-c)+climate.z*.62*(snow-c);
+    c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),max(0.,sky.w-1.));
     fragColor=vec4(c,1.);
 }

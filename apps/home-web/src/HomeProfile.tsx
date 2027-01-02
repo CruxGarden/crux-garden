@@ -14,7 +14,7 @@ type Member = Person & {
   ai: boolean;
 };
 export const presets: Record<Lighting, string> = {
-  'Local time': 'local', Dawn: 'dawn', Daylight: 'day', Twilight: 'twilight', Night: 'night', Midnight: 'midnight',
+  'Local time': 'local', Dawn: 'dawn', Daylight: 'day', Twilight: 'twilight', Evening: 'evening', Night: 'night', Midnight: 'midnight',
 };
 type Preferences = { webGuide?: GuideStep; homeName?: string; mood?: { light?: string; weather?: string } };
 export type HomeProfile = Member & Preferences & { external: boolean; admins?: Person[] };

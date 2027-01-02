@@ -49,11 +49,11 @@ class LightingTests(unittest.TestCase):
         rows = [[minute, label, minute / 60 if hour is None else hour]
                 for minute in [195, 1215] for label, hour in
                 [('Local time', None), ('Dawn', 5.75), ('Daylight', 12.5),
-                 ('Twilight', 19.25), ('Night', 22), ('Midnight', 0)]]
+                 ('Twilight', 19.25), ('Evening', 20.5), ('Night', 22), ('Midnight', 0)]]
         samples = [
-            ['midnight', 'night', .5], ['night', 'dawn', .5], ['dawn', 'day', .15625],
+            ['midnight', 'night', .5], ['night', 'evening', .5], ['evening', 'dawn', .5], ['dawn', 'day', .15625],
             ['dawn', 'day', .5], ['day', 'day', 1], ['day', 'twilight', .84375],
-            ['twilight', 'night', .5], ['night', 'midnight', .5],
+            ['twilight', 'evening', .5], ['evening', 'night', .5], ['night', 'midnight', .5],
         ]
         actual = observe(observation('HOME_LIGHTING ' + json.dumps(rows)),
                          solar('HOME_SOLAR ' + json.dumps(samples)))
@@ -61,7 +61,7 @@ class LightingTests(unittest.TestCase):
 
     def test_invalid_observations(self):
         for out in ['', 'HOME_LIGHTING []', 'HOME_LIGHTING []\nHOME_LIGHTING []',
-                    'HOME_LIGHTING ' + json.dumps([[195, 'Night', True]] * 12)]:
+                    'HOME_LIGHTING ' + json.dumps([[195, 'Night', True]] * 14)]:
             with self.assertRaises(ValueError):
                 observation(out)
 

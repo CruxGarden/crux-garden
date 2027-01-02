@@ -7,6 +7,7 @@ enum class GardenLighting(val label: String, private val preset: Double?) {
     DAWN("Dawn", 5.75),
     DAY("Daylight", 12.5),
     TWILIGHT("Twilight", 19.25),
+    EVENING("Evening", 20.5),
     NIGHT("Night", 22.0),
     MIDNIGHT("Midnight", 0.0);
 

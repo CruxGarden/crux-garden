@@ -5,33 +5,48 @@
     {
       "id": "AC-lighting-9",
       "level": "pair",
-      "require": ["ios->desktop", "android->desktop"],
+      "require": [
+        "ios->desktop",
+        "android->desktop"
+      ],
       "test": "paired-smart-colors",
       "expect": "With a separate grant for one simulated lamp, check the Smart Home panel, text and lamp controls against Qt for every light and weather combination. Leave the lamp untouched.",
-      "expected": [20]
+      "expected": [
+        24
+      ]
     },
     {
       "id": "AC-lighting-8",
       "level": "pair",
-      "require": ["ios->desktop", "android->desktop"],
+      "require": [
+        "ios->desktop",
+        "android->desktop"
+      ],
       "test": "paired-calendar-colors",
       "expect": "Open the paired Calendar in every lighting and weather combination. Compare the panel, text and selected tab within Calendar against Qt, leaving schedules and history empty.",
-      "expected": [20]
+      "expected": [
+        24
+      ]
     },
     {
       "id": "AC-lighting-7",
       "level": "pair",
-      "require": ["ios->desktop", "android->desktop"],
+      "require": [
+        "ios->desktop",
+        "android->desktop"
+      ],
       "test": "paired-surfaces",
-      "expect": "Sample each paired phone’s Library across five presets and four weather conditions. Check rendered colors against Qt. Android must also update an open search and menu without losing text, focus or menu choices.",
-      "expected": [20]
+      "expect": "Sample each paired phone\u2019s Library across six presets and four weather conditions. Check rendered colors against Qt. Android must also update an open search and menu without losing text, focus or menu choices.",
+      "expected": [
+        24
+      ]
     },
     {
       "id": "AC-lighting-1",
       "level": "logic",
       "require": "all",
       "test": "choices",
-      "expect": "Offer Local time, Dawn, Daylight, Twilight, Night, Midnight in that order.",
+      "expect": "Offer Local time, Dawn, Daylight, Twilight, Evening, Night, Midnight in that order.",
       "expected": [
         [
           195,
@@ -48,6 +63,10 @@
         [
           195,
           "Twilight"
+        ],
+        [
+          195,
+          "Evening"
         ],
         [
           195,
@@ -72,6 +91,10 @@
         [
           1215,
           "Twilight"
+        ],
+        [
+          1215,
+          "Evening"
         ],
         [
           1215,
@@ -107,7 +130,7 @@
       "level": "logic",
       "require": "all",
       "test": "presets",
-      "expect": "Manual hours are 05:45, 12:30, 19:15, 22:00 and 00:00 at both clock times.",
+      "expect": "Manual hours are 05:45, 12:30, 19:15, 20:30, 22:00 and 00:00 at both clock times.",
       "expected": [
         [
           195,
@@ -123,6 +146,11 @@
           195,
           "Twilight",
           19.25
+        ],
+        [
+          195,
+          "Evening",
+          20.5
         ],
         [
           195,
@@ -148,6 +176,11 @@
           1215,
           "Twilight",
           19.25
+        ],
+        [
+          1215,
+          "Evening",
+          20.5
         ],
         [
           1215,
@@ -168,7 +201,7 @@
         "desktop"
       ],
       "test": "picker",
-      "expect": "Use the visible picker to change from Daylight to Midnight. Verify the selection and blue lighting, then return to Local time.",
+      "expect": "Use the visible picker to check Daylight, green Evening, blue Night and neutral Midnight, then return to Local time.",
       "expected": [
         [
           "Daylight",
@@ -177,10 +210,22 @@
           "#405942"
         ],
         [
+          "Evening",
+          20.5,
+          0,
+          "#18352f"
+        ],
+        [
+          "Night",
+          22,
+          0,
+          "#112236"
+        ],
+        [
           "Midnight",
           0,
           1,
-          "#112236"
+          "#161616"
         ],
         [
           "Local time",
@@ -202,7 +247,7 @@
       "level": "logic",
       "require": "all",
       "test": "solar",
-      "expect": "Follow the same eased sky between presets from Midnight through Dawn and Daylight to Twilight, Night and back to Midnight.",
+      "expect": "Follow the same eased sky between presets from Midnight through Dawn and Daylight to Twilight, Evening, Night and back to Midnight.",
       "expected": [
         [
           "midnight",
@@ -211,6 +256,11 @@
         ],
         [
           "night",
+          "evening",
+          0.5
+        ],
+        [
+          "evening",
           "dawn",
           0.5
         ],
@@ -236,6 +286,11 @@
         ],
         [
           "twilight",
+          "evening",
+          0.5
+        ],
+        [
+          "evening",
           "night",
           0.5
         ],

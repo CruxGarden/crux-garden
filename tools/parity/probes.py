@@ -28,7 +28,7 @@ def observation(output):
     if len(rows) != 1:
         raise ValueError('Expected exactly one lighting observation')
     values = json.loads(rows[0])
-    if (not isinstance(values, list) or len(values) != 12 or
+    if (not isinstance(values, list) or len(values) != 14 or
             any(not isinstance(row, list) or len(row) != 3 or type(row[0]) is not int or
                 not isinstance(row[1], str) or type(row[2]) not in (int, float) or
                 not 0 <= row[2] < 24 for row in values)):

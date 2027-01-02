@@ -7,7 +7,7 @@ struct SolarCheck {
         let clear = try JSONDecoder().decode([String: GardenPalette].self, from: source)
         let presets = try JSONDecoder().decode([String: Preset].self, from: source)
         let palettes = Array(clear.values) + presets.values.flatMap { $0.weather.values }
-        precondition(palettes.count == 20)
+        precondition(palettes.count == 24)
 
         func luminance(_ swatch: GardenPalette.Swatch) -> Double {
             func channel(_ shift: Int) -> Double {
@@ -45,7 +45,7 @@ struct SolarCheck {
             precondition(observed == mode.key && (held.fraction == 1 || held.fraction == 0))
             precondition(mode.hour(localHour: 4.5) == mode.hour(localHour: 23))
         }
-        let samples: [[Any]] = [1.5, 4.375, 6.4375, 7.125, 12.5, 18.5625, 20.625, 23.0].map { hour in
+        let samples: [[Any]] = [1.5, 3.75, 5.125, 6.4375, 7.125, 12.5, 18.5625, 19.875, 21.25, 23.0].map { hour in
             let value = sky(hour)
             return [value.first, value.last, value.fraction]
         }

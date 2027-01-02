@@ -10,7 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 TABLE = ROOT / 'apps/home-scene/lighting.json'
 CLOCK = ROOT / 'apps/home-scene/solar.json'
-ORDER = ('dawn', 'day', 'twilight', 'night', 'midnight')
+ORDER = ('dawn', 'day', 'twilight', 'evening', 'night', 'midnight')
 
 
 def read_qt(source):

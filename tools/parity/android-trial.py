@@ -1110,7 +1110,7 @@ def connected(runtime, screen):
             smart_panels = set()
             conditions = ('Clear', 'Rain', 'Storm', 'Snow')
             weather = 'Clear'
-            for key in ('night', 'dawn', 'twilight', 'midnight', 'day'):
+            for key in ('night', 'dawn', 'twilight', 'evening', 'midnight', 'day'):
                 action('Lighting', home_menu('Calendar'))
                 action(palettes[key]['name'])
                 for choice in conditions:
@@ -1284,7 +1284,7 @@ def connected(runtime, screen):
         check_colors('night')
         # Keep the manual tour intact. The household gate needs Daylight on
         # Calendar and Smart Home, without running every weather combination.
-        lights = ('day',) if HOUSEHOLD_ONLY else ('dawn', 'twilight', 'midnight', 'local', 'day')
+        lights = ('day',) if HOUSEHOLD_ONLY else ('dawn', 'twilight', 'evening', 'midnight', 'local', 'day')
         for key in lights:
             action('Home options')
             action('Lighting')

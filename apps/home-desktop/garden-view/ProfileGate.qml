@@ -9,7 +9,7 @@ Window {
     title: qsTr("Profiles")
     width: 800; height: 560
     minimumWidth: 320; minimumHeight: 420
-    readonly property var finishColors: Palette.surfaces(Palette.solar(Palette.lightHours[4]),0,0,0)
+    readonly property var finishColors: Palette.surfaces(Palette.solar(Palette.lightHours[5]),0,0,0)
     readonly property var sky: Palette.daylight
     readonly property var mood: ({family:picker.font.family})
     readonly property bool immediate: true

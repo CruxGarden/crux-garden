@@ -37,6 +37,7 @@ C.Popup {
             height:width*9/16
             panorama:studio.panorama
             weatherLight:studio.host.finishColors.light
+            monochrome:studio.host.sunlight?.midnight || 0
             orbitAmount:studio.picking ? Qt.vector2d(1,1) : Qt.vector2d(0,0)
         }
         Rectangle {

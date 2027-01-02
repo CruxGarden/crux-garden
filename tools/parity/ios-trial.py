@@ -131,7 +131,7 @@ def main():
     if runtime:
         pending = {"library", "persist", "tags", "dawn", "offline", "revoked", "file-replay",
                    "calendar-month", "calendar-counts", "weather-Rain", "weather-Storm",
-                   "lighting-Dawn", "lighting-Daylight", "lighting-Twilight",
+                   "lighting-Dawn", "lighting-Daylight", "lighting-Twilight", "lighting-Evening",
                    "lighting-Midnight", "lighting-Local time", "lighting-Night",
                    "weather-Snow", "weather-Clear", "atlas-detail"}
     if runtime and apps_only:
