@@ -34,6 +34,23 @@ static bool checkDemo(QQmlApplicationEngine &engine, QQuickWindow *window) {
         !call("choose", {4, 1}) || state("weatherActive") || state("snowfall") ||
         !call("choose", {4, 0}) || !call("choose", {2, 0}) ||
         !call("choose", {0, 2}) || state("arrangement") != 2) return false;
+    // Advance the same animation property the renderer reads, without
+    // depending on wall-clock scheduling on software-rendered CI hosts.
+    const bool wasFrozen = state("frozen");
+    if (state("smoothLight")) {
+        if (!call("choose", {2, 2})) return false;
+        view.setProperty("lightProgress", 1.);
+        if (!call("choose", {2, 6})) return false;
+        view.setProperty("lightProgress", .4);
+        const auto current = view.property("dawn").toNumber();
+        if (current <= 0 || current >= 1 || !call("choose", {2, 1}) ||
+            view.property("dawn").toNumber() != current) return false;
+    }
+    view.setProperty("frozen", true);
+    if (!call("choose", {2, 6}) || view.property("sunlight").property("midnight").toNumber()!=1 ||
+        !call("choose", {2, 2}) || view.property("dawn").toNumber()!=1 ||
+        !call("choose", {2, 0})) return false;
+    view.setProperty("frozen", wasFrozen);
     view.setProperty("activeTab", 2);
     view.setProperty("customizing", true);
     if (state("choiceRow") != 3 || state("finish") != 1 ||

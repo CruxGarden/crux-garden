@@ -29,6 +29,21 @@ TestCase {
         return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
     }
 
+    function test_interruptedLight() {
+        const a=Palette.solar(22), b=Palette.solar(0), c=Palette.solar(5.75)
+        const visible=Palette.blendSun(a,b,.4)
+        const next=Palette.blendSun(visible,c,.5)
+        compare(Palette.blendSun(visible,c,0),visible)
+        compare(Palette.blendSun(visible,c,1),c)
+        fuzzyCompare(next.midnight,.2,.0001)
+        fuzzyCompare(next.blue,.5,.0001)
+        fuzzyCompare(next.weights.reduce((n,w)=>n+w,0),1,.0001)
+        const surface=s=>Palette.surfaces(s,.3,0,0).panel
+        const air=s=>Palette.forest(s,0,0,0,[100,100,100,100,100])[0]
+        fuzzyCompare(surface(next).r,(surface(visible).r+surface(c).r)/2,.0001)
+        fuzzyCompare(air(next),(air(visible)+air(c))/2,.0001)
+    }
+
     function test_civilClock() {
         const dawn = Palette.solar(5.75)
         const dusk = Palette.solar(19.25)

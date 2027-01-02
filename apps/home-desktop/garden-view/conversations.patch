@@ -171,7 +171,7 @@
 -        if(row===4) { climateChoice=value; return }
 -        if(row===2) { lightChoice=value; return }
 +        if(row===4) { if (saveMood({weather:weatherIds[value]})) climateChoice=value; return }
-+        if(row===2) { if (saveMood({light:lightIds[value]})) lightChoice=value; return }
++        if(row===2) { if (saveMood({light:lightIds[value]})) changeLight(value); return }
          showSection(0)
          if(row===0) arrangement=value
 @@ -231,5 +357,5 @@

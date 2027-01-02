@@ -133,7 +133,9 @@ def wait_for_screen(name, heading, context, *, timeout=15, ready=None):
     # observations together in the new view. Never tap Save a second time.
     deadline = time.monotonic() + timeout
     while True:
-        time.sleep(.45)
+        # The lighting tour visits 72 panels. UIAutomator already waits
+        # for idle. Keep the readiness checks and retry the observation.
+        time.sleep(.1 if LIGHTING_ONLY else .45)
         nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
         if has_label(nodes, heading) and has_label(nodes, context) and (ready is None or ready(nodes)):
             return nodes
@@ -282,7 +284,7 @@ def action(label, nodes=None):
     while True:
         tree = nodes
         if tree is None:
-            time.sleep(.5)
+            time.sleep(.1 if LIGHTING_ONLY else .5)
             tree = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
         match = next((n for n in tree if label.lower() in
                       (n.get('text', '').lower(), n.get('content-desc', '').lower())), None)
@@ -1119,7 +1121,10 @@ def connected(runtime, screen):
                         action(choice)
                         weather = choice
                     suffix = '' if choice == 'Clear' else '-' + choice.lower()
-                    screen('lighting-' + key + suffix, 'Library', 'Dewdrop')
+                    # check_colors captures the actual display immediately below.
+                    # Retain a second PNG only for explicitly requested diagnostics.
+                    observe = screen if os.environ.get('GARDEN_ANDROID_OUTPUT') else wait_for_screen
+                    observe('lighting-' + key + suffix, 'Library', 'Dewdrop', timeout=35)
                     check_colors(key, choice)
                     checked.add((key, choice))
                     menu = home_menu('Calendar')
