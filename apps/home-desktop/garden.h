@@ -10,6 +10,7 @@
 #include <QPointer>
 #include <QQuickWindow>
 #include <QTimer>
+#include <QThread>
 #include <QDebug>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
@@ -57,6 +58,23 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
         return QMetaObject::invokeMethod(window,"tick",Q_ARG(QVariant,QVariant(dt)));
     };
     QElapsedTimer time;
+    // Local SVG data URLs still decode asynchronously. Wait before the
+    // first frame so capture and benchmarks do not record empty app tiles.
+    if (args.contains("--apps") || args.contains("--app-tour")) {
+        time.start();
+        for (;;) {
+            QCoreApplication::processEvents();
+            QVariant ready;
+            if (!QMetaObject::invokeMethod(window,"appMasksReady",Q_RETURN_ARG(QVariant,ready)))
+                return 9;
+            if (ready.toBool()) break;
+            if (time.elapsed()>10000) {
+                qWarning() << "App artwork did not load";
+                return 10;
+            }
+            QThread::msleep(5);
+        }
+    }
     QVector<qint64> times;
     for(int i=bench?-12:-3;i<count;++i) {
         if(!step(i<0?0.:i==0?start:bench?double(duration)/count:1./fps)) return 9;

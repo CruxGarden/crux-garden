@@ -1411,7 +1411,7 @@
                          y: row*height+win.sky.lift*(1-opacity)
                          Image {
                              id: mark
-@@ -1545,7 +2333,23 @@
+@@ -1545,7 +2333,27 @@
                              width: win.icons.focus.iconSize; height: width
                              y: 20-win.icons.focus.lift*appTile.emphasis
                              scale: 1+win.icons.focus.focusScale*appTile.emphasis
@@ -1424,7 +1424,11 @@
 +                                    readonly property real tilt: appTile.emphasis
 +                                    function refresh() {
 +                                        const a=Palette.swatches[0], b=Palette.swatches[1]
-+                                        pose("app",12-tilt*20,tilt,[a[9],a[5],b[9],a[7],b[6]])
++                                        pose("app",12-tilt*20,tilt,[a[9],a[5],b[9],a[7],b[6]].map(c=>Palette.iconColor(c,silver)))
++                                    }
++                                    readonly property real silver: win.sunlight.midnight
++                                    onSilverChanged: {
++                                        refresh()
 +                                    }
 +                                    onTiltChanged: refresh()
 +                                    Component.onCompleted: refresh()
@@ -1435,7 +1439,7 @@
                                  origin: Qt.point(0,0); corner: 0
                                  panorama: mark
                                  artwork: 20+appTile.emphasis
-@@ -1561,7 +2365,8 @@
+@@ -1561,7 +2369,8 @@
                          Item {
                              id: caption
                              anchors.horizontalCenter: parent.horizontalCenter
@@ -1445,7 +1449,7 @@
                              ControlFrost {
                                  anchors.fill: parent
                                  bright: false; mood: win.finishColors
-@@ -1572,6 +2377,12 @@
+@@ -1572,6 +2381,12 @@
                              Label {
                                  id: appLabel
                                  anchors.centerIn: parent
@@ -1458,7 +1462,7 @@
                                  text: appTile.modelData.title
                                  color: appTile.emphasis>.54 ? win.selectedInk : win.ink
                                  font.pixelSize: win.sky.appLabelSize
-@@ -1655,29 +2466,25 @@
+@@ -1655,29 +2470,25 @@
          width: gallery.width; height: gallery.height
          readonly property var page: win.linked ? gardenNav.page : ({})
          readonly property bool detail: !!page.cruxId
@@ -1495,7 +1499,7 @@
                  NavAction { text: "Next"; visible: !!destinations.page.next; onTriggered: gardenNav.nextPage() }
                  NavAction { text: "Forward"; visible: win.linked && gardenNav.canForward; onTriggered: gardenNav.forward() }
              }
-@@ -1695,7 +2502,7 @@
+@@ -1695,7 +2506,7 @@
                  opacity: win.shelfEntry(index+1)
                  Silver {
                      origin: Qt.point(destinations.x+tile.x,destinations.y+tile.y)
@@ -1504,7 +1508,7 @@
                      corner: tile.index===0 ? win.sky.displayRadius : win.sky.tileRadius
                      gauge: win.sky.railGauge
                  }
-@@ -1706,14 +2513,14 @@
+@@ -1706,14 +2517,14 @@
                  }
                  Label {
                      x: tile.index===0 ? 34 : 20; y: tile.index===0 ? 56 : 71
@@ -1521,7 +1525,7 @@
                      font.pixelSize: tile.index===0 ? win.sky.featureSize : win.sky.coverSize
                  }
                  Tap {
-@@ -1731,21 +2538,22 @@
+@@ -1731,21 +2542,22 @@
              Silver {
                  origin: Qt.point(destinations.x,destinations.y+parent.y)
                  corner: win.sky.displayRadius; gauge: win.sky.railGauge
@@ -1548,7 +1552,7 @@
              }
          }
      }
-@@ -1758,14 +2566,6 @@
+@@ -1758,14 +2570,6 @@
          hovered: tap.containsMouse
          Label { id: caption; text: action.text; anchors.centerIn: parent; font.pixelSize: win.sky.railLabelSize }
          Tap { id: tap; label: action.text; onClicked: action.triggered() }
@@ -1563,7 +1567,7 @@
      }
      NavAction {
          z: 4
-@@ -1827,7 +2627,8 @@
+@@ -1827,7 +2631,8 @@
              function onPreviewChanged() { if(win.preview>=0) card.retained=win.preview }
          }
          id: card
@@ -1573,7 +1577,7 @@
          Rectangle { anchors.fill: parent; color: win.sky.surface }
          Tap { label: "Back to "+win.tabs[win.activeTab]; onClicked: win.preview=-1 }
          Item {
-@@ -1861,8 +2662,8 @@
+@@ -1861,8 +2666,8 @@
                  chosen: true
                  hovered: discussTap.containsMouse
                  pressed: discussTap.pressed
@@ -1584,7 +1588,7 @@
              }
          }
      }
-@@ -1872,12 +2673,13 @@
+@@ -1872,12 +2677,13 @@
          delegate: MouseArea {
              required property int index
              required property var modelData
@@ -1602,7 +1606,7 @@
              cursorShape: Qt.PointingHandCursor
              onClicked: win.openExample(index+4)
              Accessible.role: Accessible.ListItem
-@@ -1885,13 +2687,71 @@
+@@ -1885,13 +2691,71 @@
              Accessible.selected: win.appIndex===index
              Accessible.onPressAction: win.openExample(index+4)
          }
@@ -1676,7 +1680,7 @@
              y: selection.y; width: selection.width; height: selection.height
              enabled: win.headerEnabled
              cursorShape: Qt.PointingHandCursor
-@@ -1916,7 +2776,7 @@
+@@ -1916,7 +2780,7 @@
          width: Math.max(48,376*win.homeScale); height: width
          x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
@@ -1685,7 +1689,7 @@
          Accessible.role: Accessible.Button
          Accessible.name: "Talk to Gyro"
      }
-@@ -1927,7 +2787,7 @@
+@@ -1927,7 +2791,7 @@
          Accessible.role: Accessible.Button
          Accessible.name: "Ask Gyro or search"
          cursorShape: Qt.PointingHandCursor
@@ -1694,7 +1698,7 @@
      }
      MouseArea {
          enabled: win.headerEnabled && win.activeTab===0 && win.carousel && win.populated
-@@ -1944,8 +2804,8 @@
+@@ -1944,8 +2808,8 @@
          cursorShape: Qt.PointingHandCursor
          Accessible.role: Accessible.Button
          Accessible.name: "Customize Home"
@@ -1705,7 +1709,7 @@
      }
      MouseArea {
          z: 5; visible: win.customizing; enabled: win.customizing; anchors.fill: parent
-@@ -1967,11 +2827,27 @@
+@@ -1967,11 +2831,27 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
          enabled: win.engaged && !win.menuOpen
@@ -1736,7 +1740,7 @@
              Tap { label: "Return to "+win.tabs[win.activeTab]; onClicked: win.leave() }
          }
          Item {
-@@ -2186,11 +3062,11 @@
+@@ -2186,11 +3066,11 @@
                          text: "What’s on your mind?"
                      }
                      Shortcut {
@@ -1750,7 +1754,7 @@
                          onActivated: logView.contentY=Math.min(logView.endY,logView.contentY+65)
                      }
                  }
-@@ -2219,6 +3095,7 @@
+@@ -2219,6 +3099,7 @@
              TextInput {
                  id: composer
                  objectName: "composer"
@@ -1758,7 +1762,7 @@
                  x: 22; width: parent.width-126; height: parent.height
                  font.family: outfitFamily; font.pixelSize: win.sky.chatText
                  clip: true; maximumLength: 2000
-@@ -2227,13 +3104,20 @@
+@@ -2227,13 +3108,20 @@
                  Label {
                      visible: !composer.text && !composer.activeFocus
                      anchors.verticalCenter: parent.verticalCenter
@@ -1780,7 +1784,7 @@
                  chosen: win.micPreview
                  Icon {
                      anchors.centerIn: parent; width: 21
-@@ -2241,15 +3125,15 @@
+@@ -2241,15 +3129,15 @@
                      inkColor: win.mint
                  }
                  Tap {

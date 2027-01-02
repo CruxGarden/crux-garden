@@ -30,7 +30,7 @@ internal class PlasmaMarks(assets: AssetManager) {
         }
     }
 
-    private fun layers(key: String, colors: LightingStyle) = buildList {
+    private fun layers(key: String, colors: LightingStyle) = buildList<Pair<Path, Paint>> {
         val parts = catalog.getJSONArray(key)
         val rim = LinearGradient(10f, 12f, 84f, 92f,
             intArrayOf(colors.ink, Plasma.hues[0], colors.active, Plasma.hues[1], colors.ink),
@@ -74,6 +74,12 @@ internal class PlasmaMarks(assets: AssetManager) {
                 strokeWidth = part.getDouble("width").toFloat()
                 shader = rim
             })
+        }
+        if (colors.light[5] > 1f) {
+            val tint = ColorMatrixColorFilter(ColorMatrix().apply {
+                setSaturation(1f - .42f * (colors.light[5] - 1f))
+            })
+            for ((_, paint) in this) paint.colorFilter = tint
         }
     }
 

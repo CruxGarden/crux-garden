@@ -209,11 +209,12 @@ Item {
                         const a=Palette.swatches[0], b=Palette.swatches[1]
                         return [[a[9],a[5],b[9],a[7],b[6]], [a[8],a[5],b[8],a[9],b[9]],
                                 [a[7],b[9],b[6],b[7],b[9]], [a[9],a[8],b[7],a[7],b[9]],
-                                [b[7],a[8],a[5],a[9],b[6]]][tool.index%5]
+                                [b[7],a[8],a[5],a[9],b[6]]][tool.index%5].map(value=>Palette.iconColor(value,start.finish.silver))
                     }
                     readonly property real tilt:-30*Math.sin(tool.angle)+13*Math.sin(tool.clock)
                     function refresh() { pose(tool.modelData.kind,tilt,tool.clock,hues) }
                     onTiltChanged:refresh()
+                    onHuesChanged:refresh()
                     Component.onCompleted:refresh()
                 }
                 ControlFrost {

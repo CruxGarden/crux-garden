@@ -279,7 +279,7 @@ Rectangle {
     // Light the graph, connectors and folder dyes with the same diffuse sky
     // as the forest. Keep the text on the contrast-protected ink tokens.
     readonly property var tones: mood.colors.map(value=>{
-        const c=Qt.tint(value,"transparent"), light=finishColors.light
+        const c=Palette.iconColor(value,finishColors.silver), light=finishColors.light
         const y=.2126*c.r+.7152*c.g+.0722*c.b
         return Qt.rgba(c.r*(1-light.w)+light.x*y,c.g*(1-light.w)+light.y*y,
                        c.b*(1-light.w)+light.z*y,c.a)
@@ -618,6 +618,7 @@ Rectangle {
         morning: win.embedded ? win.homeScene.smooth(.5-win.homeScene.sunlight.bearing) : 0
         bearing: win.embedded ? win.homeScene.sunlight.bearing : 0
         midnight: win.embedded ? win.homeScene.sunlight.blue : 0
+        silver: win.finishColors.silver || 0
         snowfall: win.embedded ? win.homeScene.snowfall : 0
         squall: win.embedded ? win.homeScene.squall : 0
         windLeft: win.embedded ? win.homeScene.windLeft : Qt.vector4d(0,0,0,0)
@@ -1248,6 +1249,7 @@ Rectangle {
         property color pearl:win.sw[5]
         property color dark:win.sw[1]
         property vector4d weatherLight:win.finishColors.light
+        property real silver:win.finishColors.silver || 0
         property real artwork:win.rows[win.current].art || 12
         fragmentShader:"qrc:/silver.frag.qsb"
     }

@@ -210,13 +210,15 @@ label {
   border-radius: var(--corner);
 }
 main {
-  --plasma-cool: var(--quiet);
-  --plasma-warm: var(--active);
+  --plasma-cool: color-mix(in srgb, var(--plasma-sky), #a3d3cf var(--plasma-silver, 0%));
+  --plasma-warm: color-mix(in srgb, var(--plasma-blush), #dac1b3 var(--plasma-silver, 0%));
+  --plasma-sky: var(--quiet);
+  --plasma-blush: var(--active);
 }
 @supports (color: oklch(from currentColor l c h)) {
   main {
-    --plasma-cool: oklch(from var(--active) 0.9 0.09 calc(h + 46));
-    --plasma-warm: oklch(from var(--active) 0.85 0.105 calc(h - 80));
+    --plasma-sky: oklch(from var(--active) 0.9 0.09 calc(h + 46));
+    --plasma-blush: oklch(from var(--active) 0.85 0.105 calc(h - 80));
   }
 }
 .atlas-bloom {

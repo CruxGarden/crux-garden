@@ -523,7 +523,9 @@ from the Files logic results.
    tag and its matches. Look for clipped labels and motion behind text.
 2. In the upper menu choose **Lighting** and then **Dawn**. Compare the
    flowers and panel color with Home in a browser. Switch to Night and
-   Midnight. Select **Local time** to follow the device clock, then
+   Midnight. The sky and panels should become neutral. Check that the
+   flowers, Gyro and Plasma icons still show soft color. Check all eight
+   app marks in the native capture. Select **Local time** to follow the device clock, then
    relaunch the phone app to check that your selection persists.
 3. Check reduced motion on the host. Rotate a phone, bring up the keyboard,
    scroll and return from the background. Verify no display work continues

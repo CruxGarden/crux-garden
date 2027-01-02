@@ -1,5 +1,5 @@
 // Generated from plasma.frag by apps/home-scene/metal.
-// plasma.frag SHA256 d90d7ff96037f4ab5baed595b4cdbc55d93be035eebff226bf354c0c777a14dd
+// plasma.frag SHA256 023818bc3f005cd6a6ed2d0870ce8a007c169992fc5b6a908b7ebb364f60d9b3
 #pragma clang diagnostic ignored "-Wmissing-prototypes"
 
 #include <metal_stdlib>
@@ -518,6 +518,9 @@ fragment main0_out main0(constant Scene& _2067 [[buffer(0)]], float4 gl_FragCoor
         float param_10 = 0.0350000001490116119384765625;
         c += (((reflected * _2067.climate.z) * 0.4199999868869781494140625) * flurry(param_7, param_8, param_9, param_10, phase, air, _2067));
     }
+    float silver = fast::max(0.0, _2067.sky.w - 1.0);
+    c = mix(c, float3(dot(c, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875)) * 0.660000026226043701171875), float3(silver));
+    reflected = mix(reflected, float3(dot(reflected, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875))), float3(silver));
     float3 forest = c;
     float portrait = 1.0 - wide;
     float3 param_11 = c;
@@ -527,8 +530,8 @@ fragment main0_out main0(constant Scene& _2067 [[buffer(0)]], float4 gl_FragCoor
     float param_15 = 0.3300000131130218505859375;
     float param_16 = 0.0089999996125698089599609375;
     float param_17 = -0.3499999940395355224609375;
-    float3 _2771 = spire(param_11, param_12, param_13, param_14, param_15, param_16, param_17, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush, wet, air);
-    c = _2771;
+    float3 _2792 = spire(param_11, param_12, param_13, param_14, param_15, param_16, param_17, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush, wet, air);
+    c = _2792;
     float3 param_18 = c;
     float2 param_19 = bed - float2(0.046999998390674591064453125, size.y * (0.689999997615814208984375 - (0.430000007152557373046875 * wide)));
     float param_20 = 0.910000026226043701171875;
@@ -536,8 +539,8 @@ fragment main0_out main0(constant Scene& _2067 [[buffer(0)]], float4 gl_FragCoor
     float param_22 = 0.430000007152557373046875;
     float param_23 = 0.006000000052154064178466796875;
     float param_24 = 0.14000000059604644775390625;
-    float3 _2791 = spire(param_18, param_19, param_20, param_21, param_22, param_23, param_24, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush, wet, air);
-    c = _2791;
+    float3 _2812 = spire(param_18, param_19, param_20, param_21, param_22, param_23, param_24, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush, wet, air);
+    c = _2812;
     float3 param_25 = c;
     float2 param_26 = bed - float2(0.19599999487400054931640625, size.y * (0.62000000476837158203125 - (0.4600000083446502685546875 * wide)));
     float param_27 = 2.75;
@@ -545,8 +548,8 @@ fragment main0_out main0(constant Scene& _2067 [[buffer(0)]], float4 gl_FragCoor
     float param_29 = 0.310000002384185791015625;
     float param_30 = 0.004999999888241291046142578125;
     float param_31 = 0.10999999940395355224609375;
-    float3 _2812 = spire(param_25, param_26, param_27, param_28, param_29, param_30, param_31, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush, wet, air);
-    c = _2812;
+    float3 _2833 = spire(param_25, param_26, param_27, param_28, param_29, param_30, param_31, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush, wet, air);
+    c = _2833;
     c = mix(forest, c, float3(1.0 - (smoothstep(0.64999997615814208984375, 0.939999997615814208984375, uv.y) * portrait)));
     if (wet > 0.0)
     {
@@ -572,7 +575,8 @@ fragment main0_out main0(constant Scene& _2067 [[buffer(0)]], float4 gl_FragCoor
         float param_46 = 7.0;
         float param_47 = 0.05200000107288360595703125;
         float flakes = (0.61000001430511474609375 * flurry(param_40, param_41, param_42, param_43, phase, air, _2067)) + (0.17000000178813934326171875 * flurry(param_44, param_45, param_46, param_47, phase, air, _2067));
-        c += ((float3(0.699999988079071044921875, 0.800000011920928955078125, 0.87999999523162841796875) + ((jade * 0.20000000298023223876953125) * incident)) * (_2067.climate.z * flakes));
+        float3 ice = float3(0.699999988079071044921875, 0.800000011920928955078125, 0.87999999523162841796875) + ((jade * 0.20000000298023223876953125) * incident);
+        c += (mix(ice, float3(dot(ice, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875))), float3(silver)) * (_2067.climate.z * flakes));
     }
     float param_48 = length(uv - float2(0.5)) * 2.0;
     c *= (0.63999998569488525390625 + (0.36000001430511474609375 * gauss(param_48)));
@@ -584,15 +588,16 @@ fragment main0_out main0(constant Scene& _2067 [[buffer(0)]], float4 gl_FragCoor
         float2 param_51 = (view * unit) / float2(_2067.frame.w);
         float param_52 = _2067.frame.w;
         float param_53 = _2067.character.x;
-        float3 _2941 = gyro(param_50, param_51, param_52, param_53, _2067);
-        c = _2941;
+        float3 _2970 = gyro(param_50, param_51, param_52, param_53, _2067);
+        c = _2970;
     }
     float grey = dot(c, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875));
     float3 cloud = float3(grey * 0.87000000476837158203125, grey, grey * 1.12000000476837158203125) + float3(0.01200000010430812835693359375, 0.02300000004470348358154296875, 0.0419999994337558746337890625);
     float3 storm = (float3(0.7400000095367431640625, 0.7799999713897705078125, 0.839999973773956298828125) * grey) + float3(0.006000000052154064178466796875, 0.0089999996125698089599609375, 0.014999999664723873138427734375);
     float3 snow = float3(grey + 0.0579999983310699462890625, grey + 0.064999997615814208984375, grey + 0.078000001609325408935546875);
-    c += ((((cloud - c) * (_2067.climate.x * 0.4600000083446502685546875)) + ((storm - c) * (_2067.climate.y * 0.709999978542327880859375))) + ((snow - c) * (_2067.climate.z * 0.62000000476837158203125)));
-    c = mix(c, float3(dot(c, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875))), float3(fast::max(0.0, _2067.sky.w - 1.0)));
+    float3 tint = (((cloud - c) * (_2067.climate.x * 0.4600000083446502685546875)) + ((storm - c) * (_2067.climate.y * 0.709999978542327880859375))) + ((snow - c) * (_2067.climate.z * 0.62000000476837158203125));
+    c += mix(tint, float3(dot(tint, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875))), float3(silver));
+    c = mix(c, float3(dot(c, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875))), float3(0.4199999868869781494140625 * silver));
     out.fragColor = float4(c, 1.0);
     return out;
 }

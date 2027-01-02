@@ -18,6 +18,6 @@ void main() {
         c=mix(c,texture(softened,qt_TexCoord0).rgb*orbitBrightness,amount);
     // Palette.surfaces supplies the same premultiplied light as Home and Silver.
     c=c*(1.-weatherLight.a)+weatherLight.rgb*dot(c,vec3(.2126,.7152,.0722));
-    c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),monochrome);
+    c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.42*monochrome);
     fragColor=vec4(c,1.)*qt_Opacity;
 }

@@ -316,6 +316,10 @@ void main(){
     vec3 reflected=vec3(.36,.47,.55)*(.55+.38*sift+.17*dawn)+jade*.13*incident;
     if(wet>0.) c+=reflected*wet*.22*shower(rainRay,5.4,.106,.006);
     if(climate.z>0.) c+=reflected*climate.z*.42*flurry(bed,17.,6.,.035);
+    // Neutral sky behind the petals. Preserve their color and Gyro's glass.
+    float silver=max(0.,sky.w-1.);
+    c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))*.66),silver);
+    reflected=mix(reflected,vec3(dot(reflected,vec3(.2126,.7152,.0722))),silver);
     vec3 forest=c;
     float portrait=1.-wide;
     c=spire(c,bed-vec2(size.x-.064-.10*wide,size.y*(.61-.43*wide)),.27,.40,.33,.009,-.35);
@@ -328,7 +332,8 @@ void main(){
     }
     if(climate.z>0.){
         float flakes=.61*flurry(bed+2.,9.,9.,.028)+.17*flurry(bed-1.,5.,7.,.052);
-        c+=climate.z*flakes*(vec3(.70,.80,.88)+.2*jade*incident);
+        vec3 ice=vec3(.70,.80,.88)+.2*jade*incident;
+        c+=climate.z*flakes*mix(ice,vec3(dot(ice,vec3(.2126,.7152,.0722))),silver);
     }
     c*=.64+.36*gauss(length(uv-.5)*2.);
     c+=(hash(gl_FragCoord.xy)-.5)/255.;
@@ -339,7 +344,8 @@ void main(){
     vec3 cloud=vec3(grey*.87,grey,grey*1.12)+vec3(.012,.023,.042);
     vec3 storm=vec3(.74,.78,.84)*grey+vec3(.006,.009,.015);
     vec3 snow=vec3(grey+.058,grey+.065,grey+.078);
-    c+=climate.x*.46*(cloud-c)+climate.y*.71*(storm-c)+climate.z*.62*(snow-c);
-    c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),max(0.,sky.w-1.));
+    vec3 tint=climate.x*.46*(cloud-c)+climate.y*.71*(storm-c)+climate.z*.62*(snow-c);
+    c+=mix(tint,vec3(dot(tint,vec3(.2126,.7152,.0722))),silver);
+    c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.42*silver);
     fragColor=vec4(c,1.);
 }

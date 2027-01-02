@@ -37,6 +37,7 @@ export function surfaceStyle(sky: ReturnType<typeof lightingAt>, weather: Weathe
     return 'rgb(' + rgb.join(', ') + ')';
   }
   return {
+    '--plasma-silver': Math.max(0, sky.scene[5]! - 1) * 100 + '%',
     '--panel': color('panel'),
     '--action': color('action'),
     '--field': color('field'),
