@@ -6,7 +6,7 @@ import type { Weather } from './Weather';
 export const channels = ['air', 'water', 'leaves', 'rain', 'wildlife'] as const;
 type Channel = typeof channels[number];
 type Sky = ReturnType<typeof lightingAt>;
-export type Trims = Partial<Record<Channel, number>>;
+export type Trims = Partial<Record<Channel, number>> & { rareCalls?: boolean };
 
 export function levels(sky: Sky, weather: Weather, trims: Trims) {
   const from = balances[sky.first].forest;
@@ -27,6 +27,7 @@ export function useForestSound({ sky, weather, trims, paused, busy, save }: {
   const live = useRef<AudioContext | null>(null);
   const [playing, play] = useState(false);
   const [error, warn] = useState(false);
+  const [calling, call] = useState(true);
   const [gains, connect] = useState<GainNode[]>([]);
   const stop = () => {
     const old = live.current;
@@ -50,10 +51,17 @@ export function useForestSound({ sky, weather, trims, paused, busy, save }: {
     };
   }, [playing, paused]);
   useEffect(() => {
+    if (!gains.length) { call(true); return; }
+    const delay = calling ? 6500 : (45000 + Math.random() * 110000) * (trims.rareCalls ? 3 : 1);
+    const timer = window.setTimeout(() => call(!calling), delay);
+    return () => clearTimeout(timer);
+  }, [calling, gains, trims.rareCalls]);
+  useEffect(() => {
     const targets = levels(sky, weather, trims);
+    if (!calling) targets[channels.indexOf('wildlife')] = 0;
     gains.forEach(({ gain }, i) => gain.setTargetAtTime(.8 * targets[i]!,
       live.current?.currentTime ?? 0, .32));
-  }, [sky, weather, trims, gains]);
+  }, [sky, weather, trims, gains, calling]);
   async function start() {
     if (live.current || paused) return;
     warn(false);

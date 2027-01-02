@@ -56,10 +56,10 @@ void main(){
 }`;
 
 // Stay mounted across route changes. No canvas input or access to Home data.
-export function Plasma({ light, weather, still, soft }: { light: number[]; weather: Weather; still?: boolean; soft?: boolean }) {
+export function Plasma({ light, weather, still, soft, slowGyro, pearl }: { light: number[]; weather: Weather; still?: boolean; soft?: boolean; slowGyro?: boolean; pearl?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const initial = useRef(light);
-  const options = useRef({ still, soft });
+  const options = useRef({ still, soft, slowGyro, pearl });
   const redraw = useRef<() => void>(() => {});
   const update = useRef<(values: number[]) => void>(() => {});
   const setClimate = useRef<(name: Weather) => void>(() => {});
@@ -77,11 +77,13 @@ export function Plasma({ light, weather, still, soft }: { light: number[]; weath
     let handle = 0,
       start = 0,
       previous = 0,
+      gyroTime = 0,
       elapsed = 0;
     let program: WebGLProgram | null = null;
     let pending: WebGLSync | null = null;
     let frame: WebGLUniformLocation | null,
       anchor: WebGLUniformLocation | null,
+      character: WebGLUniformLocation | null,
       climate: WebGLUniformLocation | null,
       sky: WebGLUniformLocation | null;
     let weatherStart = 0;
@@ -107,7 +109,10 @@ export function Plasma({ light, weather, still, soft }: { light: number[]; weath
         gl.deleteSync(pending);
         pending = null;
       }
-      if (previous && !reduced()) elapsed += delta / 1000;
+      if (previous && !reduced()) {
+        elapsed += delta / 1000;
+        gyroTime += delta / (options.current.slowGyro ? 2000 : 1000);
+      }
       previous = now;
       const k = reduced()
         ? 1
@@ -132,6 +137,7 @@ export function Plasma({ light, weather, still, soft }: { light: number[]; weath
       const radius = mark ? mark.width * 0.45 * scale : 0;
       const x = mark ? (mark.x + mark.width / 2) / w : 0.5;
       const y = mark ? (mark.y + mark.height / 2) / h : 0.35;
+      gl.uniform4f(character, gyroTime, options.current.pearl ? .82 : 0, 0, 0);
       gl.uniform4f(frame, width, height, elapsed, radius);
       gl.uniform4f(anchor, x, y, current[0]!, current[1]!);
       gl.uniform4f(sky, current[2]!, current[3]!, current[4]!, current[5]!);
@@ -179,6 +185,7 @@ export function Plasma({ light, weather, still, soft }: { light: number[]; weath
       }
       program = next;
       gl.useProgram(program);
+      character = gl.getUniformLocation(program, 'character');
       frame = gl.getUniformLocation(program, 'frame');
       anchor = gl.getUniformLocation(program, 'anchor');
       sky = gl.getUniformLocation(program, 'sky');
@@ -235,9 +242,9 @@ export function Plasma({ light, weather, still, soft }: { light: number[]; weath
     };
   }, []);
   useEffect(() => {
-    options.current = { still, soft };
+    options.current = { still, soft, slowGyro, pearl };
     redraw.current();
-  }, [still, soft]);
+  }, [still, soft, slowGyro, pearl]);
   useEffect(() => {
     update.current(light);
   }, [light]);

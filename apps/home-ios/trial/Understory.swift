@@ -116,7 +116,7 @@ struct Understory: UIViewRepresentable {
   var lighting = LightingStyle.night
   var weather = GardenWeather.clear
   var orbit = false
-  var still = false, soft = false
+  var still = false, soft = false, slowGyro = false, pearl = false
   @Environment(\.scenePhase) private var phase
   @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -140,6 +140,8 @@ struct Understory: UIViewRepresentable {
     renderer.targetLight = lighting.light
     renderer.weather = weather
     renderer.soft = soft
+    renderer.slowGyro = slowGyro
+    renderer.pearl = pearl
     let reduced = self.reduced || still
     renderer.reduced = reduced
     let pause = reduced || phase != .active || view.delegate == nil
@@ -167,7 +169,8 @@ struct Understory: UIViewRepresentable {
     var light = LightingStyle.night.light
     var weather = GardenWeather.clear
     private var climate = SIMD4<Float>.zero
-    private var elapsed: Float = 0
+    var slowGyro = false, pearl = false
+    private var elapsed: Float = 0, gyroTime: Float = 0
     private var visibility: Float = 0
     private var queue: MTLCommandQueue?
     private var pipeline: MTLRenderPipelineState?
@@ -201,7 +204,10 @@ struct Understory: UIViewRepresentable {
       let target: Float = hero ? 1 : 0
       visibility =
         reduced || last == nil ? target : visibility + (target - visibility) * (1 - exp(-14 * dt))
-      if !reduced { elapsed += dt }
+      if !reduced {
+        elapsed += dt
+        gyroTime += dt * (slowGyro ? 0.5 : 1)
+      }
       for i in light.indices {
         light[i] =
           reduced || last == nil
@@ -237,6 +243,7 @@ struct Understory: UIViewRepresentable {
         SIMD4<Float>(0.5, y, light[0], light[1]),
         SIMD4<Float>(light[2], light[3], light[4], light[5]),
         climate,
+        SIMD4<Float>(gyroTime, pearl ? 0.82 : 0, 0, 0),
       ]
       if let forest, let orbitPipeline {
         encoder.setRenderPipelineState(orbitPipeline)

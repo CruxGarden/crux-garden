@@ -122,7 +122,7 @@ struct PanelRoute {
 struct PhoneProfile: Decodable, Equatable {
   struct Mood: Decodable, Equatable {
     let light, weather: String?
-    var still, soft: Bool?
+    var still, soft, slowGyro, pearl, rareCalls: Bool?
     var air, water, leaves, rain, wildlife: Int?
     var levels: [Int] { [air, water, leaves, rain, wildlife].map { min(100, max(0, $0 ?? 100)) } }
   }

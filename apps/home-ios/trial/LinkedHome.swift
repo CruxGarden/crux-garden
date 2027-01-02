@@ -1253,6 +1253,15 @@ struct LinkedHome: View {
         Toggle("Still", isOn: Binding(get: { profile.mood.still == true }, set: {
           savePreferences(["op": "preferences", "mood": ["still": $0]])
         }))
+        Toggle("Slow Gyro", isOn: Binding(get: { profile.mood.slowGyro == true }, set: {
+          savePreferences(["op": "preferences", "mood": ["slowGyro": $0]])
+        }))
+        Toggle("Rare calls", isOn: Binding(get: { profile.mood.rareCalls == true }, set: {
+          savePreferences(["op": "preferences", "mood": ["rareCalls": $0]])
+        }))
+        Toggle("Pearl", isOn: Binding(get: { profile.mood.pearl == true }, set: {
+          savePreferences(["op": "preferences", "mood": ["pearl": $0]])
+        }))
         Toggle("Soft", isOn: Binding(get: { profile.mood.soft == true }, set: {
           savePreferences(["op": "preferences", "mood": ["soft": $0]])
         }))
@@ -1260,7 +1269,7 @@ struct LinkedHome: View {
     }
     Button(forest.active ? "Mute forest" : "Ambient sound", systemImage: forest.active ? "speaker.slash" : "speaker.wave.2") {
       if forest.active { forest.stop() }
-      else if !forest.start(forestLevels) { notice = "Sound unavailable" }
+      else if !forest.start(forestLevels, rare: profile?.mood.rareCalls == true) { notice = "Sound unavailable" }
     }
     if forest.active, let profile {
       Menu("Mix", systemImage: "slider.horizontal.3") {
@@ -2193,6 +2202,7 @@ struct LinkedHome: View {
           do { try await Task.sleep(for: .seconds(15)) } catch { return }
         }
       }
+      .onChange(of: profile?.mood.rareCalls) { forest.rare = $0 == true }
       .onChange(of: forestLevels) { forest.mix(forestLevels) }
       .onChange(of: forestBlocked) { if forestBlocked { forest.stop() } }
       .onChange(of: profile?.id) { forest.stop() }
@@ -2584,7 +2594,12 @@ private final class ForestAudio: ObservableObject {
   @Published private(set) var active = false
   private var players: [AVAudioPlayer] = []
 
-  func start(_ levels: [Float]) -> Bool {
+  var rare = false
+  private var calling = true
+  private var gain: Float = 0
+  private var calls: Task<Void, Never>?
+
+  func start(_ levels: [Float], rare: Bool) -> Bool {
     do {
       let session = AVAudioSession.sharedInstance()
       try session.setCategory(.ambient)
@@ -2600,19 +2615,34 @@ private final class ForestAudio: ObservableObject {
         return player
       }
       for player in players where !player.play() { throw CocoaError(.fileReadUnknown) }
+      self.rare = rare
       active = true
+      calling = true
       mix(levels)
+      calls = Task { [weak self] in
+        while !Task.isCancelled {
+          let gap = Double.random(in: 45...155) * (self?.rare == true ? 3 : 1)
+          let delay = self?.calling == true ? 6.5 : gap
+          do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+          guard let self, !Task.isCancelled else { return }
+          self.calling.toggle()
+          self.players.last?.setVolume(self.calling ? self.gain : 0, fadeDuration: 0.35)
+        }
+      }
       return true
     } catch { stop(); return false }
   }
 
   func mix(_ levels: [Float]) {
+    gain = levels.last ?? 0
     for (player, volume) in zip(players, levels) {
-      player.setVolume(volume, fadeDuration: 0.35)
+      player.setVolume(!calling && player === players.last ? 0 : volume, fadeDuration: 0.35)
     }
   }
 
   func stop() {
+    calls?.cancel()
+    calls = nil
     for player in players { player.stop() }
     players.removeAll()
     if active { active = false }

@@ -4,6 +4,7 @@ out vec4 fragColor;
 uniform vec4 frame; // pixels, active seconds, Gyro radius in pixels
 uniform vec4 anchor; // normalized top-left origin, light and warmth
 uniform vec4 sky; // canopy tint, night phase (0 green, 1 blue, 2 silver)
+uniform vec4 character; // Gyro seconds and pearl finish, independent of the forest
 uniform vec4 climate; // manual rain, storm and snow weights, reserved
 // Single-pass portrait composition. The membrane, calyx and stalk below
 // are adapted from the Qt Home Understory shader (night and daylight).
@@ -225,6 +226,7 @@ vec3 gyro(vec3 bg,vec2 p,float unit,float time){
     float fold=angle*2.+float(id)*1.37+.48*sin(rim);
     float path=-.43+1.63*dir.y+1.26*dir.x+.93*sin(fold)+.59*u;
     vec3 film=.56+.44*cos(vec3(2.57,1.07,-.42)+path);
+    film=mix(film,vec3(dot(film,vec3(.2126,.7152,.0722))),character.y);
     float lip=gauss((abs(u)-.76)*5.);
     float ribs=pow(.5+.5*cos(angle*143.+u*2.),5.)*smoothstep(65.,160.,unit);
     float shine=gauss((u-.24*cos(fold))*4.);
@@ -330,7 +332,7 @@ void main(){
     }
     c*=.64+.36*gauss(length(uv-.5)*2.);
     c+=(hash(gl_FragCoord.xy)-.5)/255.;
-    if(frame.w>0.)c=gyro(c,view*unit/frame.w,frame.w,t);
+    if(frame.w>0.)c=gyro(c,view*unit/frame.w,frame.w,character.x);
     // Grade Gyro and its surroundings together. Keep the day's light
     // beneath cool rain, darker slate storms and diffuse silver snow.
     float grey=dot(c,vec3(.2126,.7152,.0722));

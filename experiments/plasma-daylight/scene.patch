@@ -559,7 +559,7 @@
      required property real bloom
 --- a/tv/gyro.frag
 +++ b/tv/gyro.frag
-@@ -46,6 +46,13 @@
+@@ -46,6 +46,14 @@
      float plasmaReturn;
      float showUI;
 +    float framing;
@@ -571,9 +571,10 @@
 +    float readingShade;
 +    vec4 weatherLight;
 +    float monochrome;
++    float pearlMix;
  };
  layout(binding=1) uniform sampler2D panorama;
-@@ -398,11 +405,20 @@
+@@ -398,11 +406,21 @@
  }
  vec3 opal(float t){
 -    vec3 color=.545+.455*cos(vec3(2.53,.91,-.065)+t);
@@ -582,7 +583,8 @@
 +    vec3 film=.51+.49*cos(vec3(2.57,1.07,-.42)+t*1.07);
 +    vec3 night=.545+.455*cos(vec3(2.53,.91,-.065)+t);
 +    night=mix(night,night*vec3(.56,.92,.7),.57);
-+    return mix(night,film*vec3(1.02,.98,1.11)+vec3(.084,.102,.13),smoothstep(.11,.84,dawn));
++    vec3 tint=mix(night,film*vec3(1.02,.98,1.11)+vec3(.084,.102,.13),smoothstep(.11,.84,dawn));
++    return mix(tint,vec3(dot(tint,vec3(.2126,.7152,.0722))),pearlMix);
  }
 
 +// Apply the same diffuse light once to the entire composition, including
@@ -597,7 +599,7 @@
 +    if(presenceMix<=0.0001){fragColor=vec4(atmosphere(sceneColor),1.)*qt_Opacity;return;}
      int material=int(design.x);
      int core=int(design.y);
-@@ -450,7 +466,20 @@
+@@ -450,7 +468,20 @@
      if(!flatLook&&!toon&&!compact&&!cutout){
          vec2 frame=(qt_TexCoord0-.5)*vec2(3.06,-3.06);
 -        float shade=1.-smoothstep(.1,.72,qt_TexCoord0.x);
@@ -621,7 +623,7 @@
 +        bg*=1.-.64*focusTravel*smoothstep(.61,.9,h.y);
          bg+=c*.028*exp(-1.8*l*l);
          if(paletteStyle>1.5)bg-=vec3(.13,.093,.052)*exp(-2.8*l*l);
-@@ -485,6 +514,6 @@
+@@ -485,6 +516,6 @@
      radii=ringGeometry.xyz;
      if(fixedLogo){
 -        // No optical size matching. Keep a constant clear gap at every crossing.
@@ -630,7 +632,7 @@
 +        radii=vec3(ringGeometry.z)-vec3(2.,1.,0.)*.116;
          if(solo>=0)for(int i=0;i<3;++i)if(i!=solo)radii[i]=4.;
      }else radii.xy=mix(radii.xy,vec2(radii.z-.114),alignment);
-@@ -492,5 +521,6 @@
+@@ -492,5 +523,6 @@
      if(form.y<1.5)radii.y=4.;
      wire=compact?clamp(1.05/unit,.042,.092):ringGeometry.w;
 -    if(fixedLogo)wire=solo>=0?.049:.037;
@@ -638,7 +640,7 @@
 +    if(fixedLogo)wire=solo>=0?.049:mix(.046,.037,smoothstep(19.,45.,unit));
      else wire*=1.-.14*alignment;
      if(compact)wire=mix(wire,clamp(.73/unit,.036,.067),activity.x);
-@@ -776,9 +806,12 @@
+@@ -776,9 +808,12 @@
  float lip=exp(-sq((abs(u)-.82)*7.5));
  float openingLight=mix(.62,1.08,opening);
 -vec3 membrane=bg*.60+petal*(.22+.28*opening+.25*ridge+.17*ribs);
@@ -653,14 +655,14 @@
 +membrane+=highlight.rgb*.28*lip*sunlit;
  ringColor=mix(membrane,mat,.16);
 
-@@ -904,4 +937,6 @@
+@@ -904,4 +939,6 @@
      }
      if(paletteStyle>1.5)ringColor=ringColor*.70+vec3(.04,.035,.02)*clamp(p.z,0.,1.);
 +    // Let the glass catch a little more pearl light at TV header size.
 +    if(fixedLogo) ringColor=mix(ringColor,tint.rgb,.28*(1.-smoothstep(19.,45.,unit)));
      rgb=mix(rgb,ringColor,coverage);
      if(trails.w>0. && l<1.05 && glow)
-@@ -957,4 +992,4 @@
+@@ -957,4 +994,4 @@
      rgb+=(hash(floor(qt_TexCoord0*viewport.xy))-.5)*heart.z*.16;
      float cut=solo>=0?1.-smoothstep(1.325,1.45,l):1.;
 -    fragColor=vec4(mix(sceneColor,rgb,presenceMix),1.)*(qt_Opacity*cut);
@@ -1616,11 +1618,12 @@
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,11 +987,179 @@
+@@ -281,11 +987,180 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property vector4d weatherLight: win.finishColors.light
 +        property real monochrome: win.sunlight.midnight
++        property real pearlMix: win.hasOwnProperty("pearl") && win.pearl ? .82 : 0
 +        property real dawn: win.dawn
          property real showUI: win.showUI
 +        property real framing: win.side
@@ -1796,13 +1799,13 @@
 +        textFormat: Text.PlainText
          color: win.ink
          font.family: outfitFamily
-@@ -305,4 +1179,5 @@
+@@ -305,4 +1180,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,24 +1191,21 @@
+@@ -316,24 +1192,21 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
@@ -1837,14 +1840,14 @@
 -        formIn: false
      }
      PlasmaProvider {
-@@ -344,5 +1216,5 @@
+@@ -344,5 +1217,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +1222,6 @@
+@@ -350,6 +1223,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -1853,7 +1856,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +1232,6 @@
+@@ -360,6 +1233,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -1862,7 +1865,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,93 +1244,297 @@
+@@ -372,93 +1245,297 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -2243,7 +2246,7 @@
 +            }
          }
      }
-@@ -469,7 +1545,126 @@
+@@ -469,7 +1546,126 @@
          onClicked: win.toggleHome()
      }
 +    // Reserve the space between tiles so a miss never dismisses the header.
@@ -2371,7 +2374,7 @@
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -479,6 +1674,7 @@
+@@ -479,6 +1675,7 @@
 
      MouseArea {
 -        enabled: !win.engaged && !win.quiet
@@ -2381,7 +2384,7 @@
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,8 +1683,39 @@
+@@ -487,8 +1684,39 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -2423,7 +2426,7 @@
 +        sourceComponent: Customize {}
      }
      Item {
-@@ -496,20 +1723,308 @@
+@@ -496,20 +1724,308 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
 +        enabled: win.engaged && !win.menuOpen
@@ -2743,7 +2746,7 @@
 +            y: 66+193*(1-win.cueTravel); spacing: 12
              Row {
                  spacing: 3; height: 24
-@@ -525,9 +2040,9 @@
+@@ -525,9 +2041,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -2758,7 +2761,7 @@
 +            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -539,10 +2054,9 @@
+@@ -539,10 +2055,9 @@
              Label {
                  required property var modelData
                  anchors.horizontalCenter: parent.horizontalCenter

@@ -717,6 +717,9 @@ test("Only admins add profiles or change another role. Private names and Moods s
     { mood: { ai: true } },
     { mood: { light: "fake" } },
     { mood: { ambient: "true" } },
+    { mood: { slowGyro: 1 } },
+    { mood: { rareCalls: [] } },
+    { mood: { pearl: "false" } },
     { mood: { air: -25 } },
     { mood: { rain: 125 } },
     { mood: { water: "25" } },
@@ -726,7 +729,7 @@ test("Only admins add profiles or change another role. Private names and Moods s
     { webGuide: null },
   ])
     assert.ok(prefs(member, change).error);
-  const mix = { light: "evening", ambient: false, air: 25, rain: 0, wildlife: 50, water: 100, leaves: 75 };
+  const mix = { light: "evening", slowGyro: true, pearl: true, rareCalls: true, ambient: false, air: 25, rain: 0, wildlife: 50, water: 100, leaves: 75 };
   assert.deepEqual(prefs(member, { mood: mix }).profile.mood, { ...mix, weather: "snow" });
   const a = p.control({ op: "unlock", id: admin.id, pin: "312843" });
   assert.equal(a.profile.desktopGuide, "welcome");

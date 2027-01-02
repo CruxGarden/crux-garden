@@ -60,14 +60,17 @@ C.Popup {
             }
             Repeater {
                 id: rows
-                model: ["Light","Weather","Icons","Ambient sound","Interface","Templates","Air","Water","Leaves","Rain","Wildlife","Motion","Detail","Idle garden","Done"]
+                model: ["Light","Weather","Icons","Ambient sound","Interface","Templates","Air","Water","Leaves","Rain","Wildlife","Motion","Detail","Idle garden","Gyro pace","Shimmer","Bird calls","Done"]
                 delegate: C.Button {
                     id: row
                     required property string modelData
                     required property int index
                     objectName:"mood"+modelData
                     readonly property int category: [2,4,3][index] ?? -1
-                    enabled: index>=11 && index<14 ? !mood.host.custom && (index===12 || !systemStill) :
+                    enabled: index===16 ? !mood.host.custom && !mood.host.muted :
+                             index===14 ? !mood.host.custom && !mood.host.frozen && !systemStill :
+                             index===15 ? !mood.host.custom :
+                             index>=11 && index<14 ? !mood.host.custom && (index===12 || !systemStill) :
                              index>=6 && index<11 ? !mood.host.muted && !mood.host.custom :
                              index===5 ? localMoodGallery.length>0 : !mood.host.custom || category<0
                     readonly property string value: category>=0 ?
@@ -78,7 +81,10 @@ C.Popup {
                         index<11 ? mood.host.forestTrims[index-6]+"%" :
                         index===11 ? (mood.host.frozen ? "Still" : "Live") :
                         index===12 ? (mood.host.softerForest ? "Soft" : "Full") :
-                        index===13 ? (mood.host.idleGarden ? "On" : "Off") : ""
+                        index===13 ? (mood.host.idleGarden ? "On" : "Off") :
+                        index===14 ? (mood.host.slowGyro ? "Slow" : "Normal") :
+                        index===15 ? (mood.host.pearl ? "Pearl" : "Prism") :
+                        index===16 ? (mood.host.rareCalls ? "Rare" : "Occasional") : ""
                     function step(direction) {
                         if (category<0) {
                             if (index===3 && !mood.host.args.includes("--silent")) mood.host.muted=!mood.host.muted
@@ -86,6 +92,9 @@ C.Popup {
                             if (index===11) mood.host.frozen=!mood.host.frozen
                             if (index===12) mood.host.changeDetail()
                             if (index===13) mood.host.changeIdle()
+                            if (index===14) mood.host.changePace()
+                            if (index===15) mood.host.changeSheen()
+                            if (index===16) mood.host.changeCalls()
                             if (index===4) mood.host.setInterface(mood.host.custom ? "Plasma" : "Classic")
                             if (index===5) gallery.open()
                             return
@@ -117,7 +126,7 @@ C.Popup {
                     Keys.onReturnPressed:event=>{if(!event.isAutoRepeat) click()}
                     Keys.onEnterPressed:event=>{if(!event.isAutoRepeat) click()}
                     Keys.onSelectPressed:event=>{if(!event.isAutoRepeat) click()}
-                    onClicked: if (index===14) mood.close(); else step(1)
+                    onClicked: if (index===rows.count-1) mood.close(); else step(1)
                     background: ControlFrost {
                         id: surface
                         bright: false

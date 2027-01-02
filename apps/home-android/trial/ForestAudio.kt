@@ -23,17 +23,30 @@ internal class ForestAudio(private val host: Activity) {
     private var target = FloatArray(5)
     val active get() = player != null
 
+    private var calling = true
+    private var rare = false
+    private val calls = object : Runnable {
+        override fun run() {
+            if (!active) return
+            calling = !calling
+            handler.removeCallbacks(fade)
+            handler.post(fade)
+            val gap = kotlin.random.Random.nextLong(45000,155000) * (if (rare) 3 else 1)
+            handler.postDelayed(this, if (calling) 6500L else gap)
+        }
+    }
     private val fade = object : Runnable {
         override fun run() {
             val pool = player ?: return
             var settling = false
             for (i in streams.indices) {
                 if (streams[i] == 0) continue
-                val distance = target[i]-current[i]
+                val gain = if (!calling && i == 4) 0f else target[i]
+                val distance = gain-current[i]
                 if (kotlin.math.abs(distance) > .001f) {
                     current[i] += .12f*distance
                     settling = true
-                } else current[i] = target[i]
+                } else current[i] = gain
                 pool.setVolume(streams[i], current[i], current[i])
             }
             if (settling) handler.postDelayed(this, 32)
@@ -41,6 +54,7 @@ internal class ForestAudio(private val host: Activity) {
     }
 
     fun mix(style: LightingStyle, profile: PhoneProfile?) {
+        rare = profile?.rareCalls == true
         target = FloatArray(5) { style.forest[it] * (profile?.levels?.get(it) ?: 100) / 125f }
         handler.removeCallbacks(fade)
         if (active) handler.post(fade)
@@ -57,6 +71,8 @@ internal class ForestAudio(private val host: Activity) {
             if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return failed()
             val pool = SoundPool.Builder().setMaxStreams(5).setAudioAttributes(attributes).build()
             player = pool
+            calling = true
+            handler.postDelayed(calls, 6500L)
             mix(style, profile)
             val pending = mutableMapOf<Int, Int>()
             pool.setOnLoadCompleteListener { sender, id, status ->
@@ -77,6 +93,7 @@ internal class ForestAudio(private val host: Activity) {
     }
 
     fun stop() {
+        handler.removeCallbacks(calls)
         handler.removeCallbacks(fade)
         val old = player
         player = null

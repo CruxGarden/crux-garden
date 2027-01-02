@@ -18,7 +18,7 @@ type Member = Person & {
 export const presets: Record<Lighting, string> = {
   'Local time': 'local', Dawn: 'dawn', Daylight: 'day', Twilight: 'twilight', Evening: 'evening', Night: 'night', Midnight: 'midnight',
 };
-type Preferences = { webGuide?: GuideStep; homeName?: string; mood?: Trims & { still?: boolean; soft?: boolean; light?: string; weather?: string } };
+type Preferences = { webGuide?: GuideStep; homeName?: string; mood?: Trims & { still?: boolean; soft?: boolean; slowGyro?: boolean; pearl?: boolean; light?: string; weather?: string } };
 export type HomeProfile = Member & Preferences & { external: boolean; admins?: Person[] };
 
 export function useProfile(token: string, owner: boolean) {
@@ -219,10 +219,10 @@ export function ProfileButton({token, profile, busy, update, error, place, trigg
         {saved && <small role="status">Name saved.</small>}
       </form>
       <div className="actions">
-        {(['still', 'soft'] as const).map(key =>
+        {(['still', 'soft', 'slowGyro', 'pearl', 'rareCalls'] as const).map(key =>
           <button key={key} disabled={busy} aria-pressed={!!profile.mood?.[key]}
             onClick={() => void update({mood:{[key]:!profile.mood?.[key]}})}>
-            {key === 'still' ? 'Still' : 'Soft'}
+            {({still:'Still', soft:'Soft', slowGyro:'Slow Gyro', pearl:'Pearl', rareCalls:'Rare calls'})[key]}
           </button>)}
       </div>
       {forest}

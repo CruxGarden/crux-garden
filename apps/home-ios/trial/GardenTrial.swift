@@ -269,7 +269,8 @@ private struct Explorer: View {
             ZStack {
                 GardenSky()
                 Understory(hero: scene.hero, center: scene.center, lighting: style, weather: weather,
-                           orbit: scene.orbit, still: profile?.mood.still == true, soft: profile?.mood.soft == true)
+                           orbit: scene.orbit, still: profile?.mood.still == true, soft: profile?.mood.soft == true,
+                           slowGyro: profile?.mood.slowGyro == true, pearl: profile?.mood.pearl == true)
             }.ignoresSafeArea().allowsHitTesting(false)
         }
         .modifier(LocalLightingClock(mood: mood, hour: $localHour))

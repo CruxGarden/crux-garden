@@ -55,7 +55,7 @@
 +    title: homeName
      readonly property var tokens: catalog.mood
      readonly property var sw: Palette.swatches[1]
-@@ -28,5 +71,56 @@
+@@ -28,5 +71,69 @@
      readonly property int corner:classic ? 0 : art ? ({office:10,research:16,boardroom:3,pop:38,chart:26,radio:4,pocket:6,journal:2,cathedral:18})[art.layout] || 0 : Palette.daylight.sheetRadius
      readonly property var sky:custom ? Object.assign({},Palette.daylight,{sheetRadius:corner,chatRadius:corner}) : Palette.daylight
 +    readonly property bool systemAccess: !profiles || profiles.profile.role==="admin"
@@ -76,6 +76,19 @@
 +    }
 +    property bool loadedForest: false
 +    property bool softerForest: false
++    property bool rareCalls: false
++    function changeCalls() {
++        if (saveMood({rareCalls:!rareCalls})) rareCalls=!rareCalls
++    }
++    property bool slowGyro: false
++    property bool pearl: false
++    property real gyroTime: 0
++    function changePace() {
++        if (saveMood({slowGyro:!slowGyro})) slowGyro=!slowGyro
++    }
++    function changeSheen() {
++        if (saveMood({pearl:!pearl})) pearl=!pearl
++    }
 +    property bool idleGarden: idleSeconds>0
 +    readonly property real idleDelay: idleGarden ? idleSeconds || 90 : 0
 +    readonly property bool idleBlocked: pauseForest || household.visible || companions.visible ||
@@ -112,21 +125,21 @@
 +        if (!saveMood({theme:key})) return
          interfaceId=key
          if (rememberMode) {
-@@ -129,5 +223,5 @@
+@@ -129,5 +236,5 @@
          else if(index===settingsRows.length+1) {
              customizing=false
 -            if(television) deviceOverlay.item.openMenu()
 +            if(television) deviceOverlay.item?.openMenu()
              else if(visibility===Window.FullScreen) showNormal()
              else showFullScreen()
-@@ -148,5 +242,5 @@
+@@ -148,5 +255,5 @@
      Settings {
          id: memory
 -        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-home-study.ini"
 +        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-home-study"+(profiles?.settingsSuffix || "")+".ini"
      }
      Component.onCompleted: {
-@@ -164,5 +258,21 @@
+@@ -164,5 +271,24 @@
          if (rememberMode) {
              nerdMode=String(memory.value("nerdMode",false))==="true"
 -            interfaceId=memory.value("interfaceMood","Plasma")
@@ -143,13 +156,16 @@
 +            const weather=weatherIds.indexOf(saved.weather)
 +            if (weather>=0 && !noWeather && !weatherIds.some(id=>args.includes("--"+id)))
 +                climateChoice=weather
++            rareCalls=!!saved.rareCalls
++            slowGyro=!!saved.slowGyro
++            pearl=!!saved.pearl
 +            softerForest=!!saved.soft
 +            if (!systemStill && saved.still!==undefined) frozen=saved.still
 +            if (saved.idle!==undefined && !args.includes("--idle-seconds")) idleGarden=saved.idle
 +            loadedForest=true
          }
          if (storeEnabled) {
-@@ -201,6 +311,6 @@
+@@ -201,6 +327,6 @@
              return
          }
 -        if(row===4) { climateChoice=value; return }
@@ -158,14 +174,14 @@
 +        if(row===2) { if (saveMood({light:lightIds[value]})) lightChoice=value; return }
          showSection(0)
          if(row===0) arrangement=value
-@@ -231,5 +341,5 @@
+@@ -231,5 +357,5 @@
              if(settingsDetail) { if(step<0) settingsDetail=false; else openSetting(detailIndex); return }
              if(choiceRow>=settingsRows.length) {
 -                choiceRow=settingsRows.length+(step<0 && (linked || !frozen) ? 0 : 1)
 +                choiceRow=settingsRows.length+(television && !systemAccess || step<0 && (linked || !frozen) ? 0 : 1)
                  return
              }
-@@ -372,11 +482,11 @@
+@@ -372,11 +498,11 @@
      readonly property real columnOffset: 224
      readonly property real contentWidth: 380
 -    readonly property real contentX: (960-contentWidth)/2-direction*columnOffset
@@ -180,14 +196,14 @@
 +    readonly property real homeY: .53+(headerCenter/homeStage.height-.53)*dock
      readonly property real homeScale: .68+(sky.headerScale-.68)*dock
      readonly property real tabAlpha: ease(tabVisibility)
-@@ -453,5 +563,5 @@
+@@ -453,5 +579,5 @@
      Controls.ToolTip {
          id: visitError
 -        x: (win.width-width)/2
 +        x: (workPane.width-width)/2
          y: win.height-height-16
          timeout: 4000
-@@ -509,10 +619,10 @@
+@@ -509,10 +635,10 @@
          appIndex=-1
      }
 -    Shortcut { sequence: "D"; autoRepeat: false; enabled: !studio.visible && !win.filesOpen && !win.mapOpen && (win.headerEnabled || (win.customizing && !win.menuOpen)); onActivated: win.lightChoice=win.dawn>.5 ? 4 : 2 }
@@ -200,19 +216,19 @@
 +                choiceRow=Math.max(0,Math.min(settingsRows.length+(television && !systemAccess ? 0 : 1),choiceRow+step))
                  if(choiceRow===settingsRows.length && !linked && frozen) choiceRow+=step
              }
-@@ -749,4 +859,5 @@
+@@ -749,4 +875,5 @@
          !engaged && !customizing && preview<0 && !deviceOverlay.item?.opened && !measuring
      RouteLoader {
 +        parent: workPane
          id:interfaceShell
          anchors.fill:parent; z:50
-@@ -762,4 +873,5 @@
+@@ -762,4 +889,5 @@
      }
      MoodArt {
 +        parent: workPane
          anchors.fill:parent
          z:-2
-@@ -778,5 +890,9 @@
+@@ -778,5 +906,9 @@
      // The API owns both the identity and the parent. Back uncovers the
      // original presentation, while Up follows the owning Garden.
 -    readonly property var places: linked && !gardenNav.privateAtlas ? gardenNav.destinations.places || ({}) : ({})
@@ -223,7 +239,7 @@
 +    }
      function addressOf(id,parentId) {
          if (!linked || gardenNav.privateAtlas) return ""
-@@ -798,12 +914,49 @@
+@@ -798,12 +930,49 @@
          companions.visible ? companions.role :
          customizing ? "settings" : engaged ? "gyro" : ""
 +    // Private panels do not push ordinary Atlas history or expose a
@@ -276,28 +292,28 @@
 -
 +
      // A full-screen tool covers Atlas. Keep both panes mounted, including
-@@ -955,5 +1108,5 @@
+@@ -955,5 +1124,5 @@
          else if(menuOpen) deviceOverlay.item.cancel()
          else if (customizing) customizing=false
 -        else if (television) deviceOverlay.item.openMenu()
 +        else if (television) deviceOverlay.item?.openMenu()
          else Qt.quit()
      }
-@@ -1069,5 +1222,5 @@
+@@ -1069,5 +1238,5 @@
      property real chatTime: chatPreview ? 1 : 0
      readonly property real paper: ease(chatTime)
 -    readonly property bool editingText: studio.visible || guide.visible || household.visible || inCompanions || localChat.choosing || naming.visible || composer.activeFocus || titleField.activeFocus || finder.activeFocus
 +    readonly property bool editingText: chatRail.typing || shared.visible || studio.visible || guide.visible || household.visible || inCompanions || localChat.choosing || naming.visible || composer.activeFocus || titleField.activeFocus || finder.activeFocus
      property bool renaming: false
      property var positions: ({})
-@@ -1076,5 +1229,5 @@
+@@ -1076,5 +1245,5 @@
      Settings {
          id: notebook
 -        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-chat-study.ini"
 +        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-chat-study"+(profiles?.settingsSuffix || "")+".ini"
      }
      function saveTopics() {
-@@ -1426,5 +1579,7 @@
+@@ -1426,5 +1595,7 @@
      }
      readonly property real tabStart: railInset+(linked ? railHeight+14 : 0)
 -    readonly property var tabs: linked && gardenNav.destinations.tabs ? gardenNav.destinations.tabs : ["Home","Library","Apps"]
@@ -306,19 +322,19 @@
 +        [homeName,"Library","Apps"]
      readonly property bool headerEnabled: !studio.visible && !filesOpen && !mapOpen && preview<0 && !customizing && !menuOpen && !engaged && !quiet && homeLevel>.8 && panelReveal>.85
      property int activeTab: startTab
-@@ -1522,4 +1677,5 @@
+@@ -1522,4 +1693,5 @@
      }
      RouteLoader {
 +        parent: workPane
          id: atlas
          anchors.fill:parent; z:201
-@@ -1611,4 +1767,5 @@
+@@ -1611,4 +1783,5 @@
      }
      RouteLoader {
 +        parent: workPane
          id: filesPane
          anchors.fill: parent
-@@ -1652,12 +1809,17 @@
+@@ -1652,12 +1825,17 @@
          return filesOpen ? "waiting" : "Find from Gyro failed"
      }
 -    // Preserve the TV composition on other aspect ratios.
@@ -340,14 +356,14 @@
 +        height: Math.max(1,workPane.height/scale)
          clip: true
      // Use the same scaled stage as the settings icon and the rest of Home.
-@@ -1667,5 +1829,5 @@
+@@ -1667,5 +1845,5 @@
          z: 100
          Component.onCompleted: {
 -            if (television) setSource("OsPanel.qml", { home: win })
 +            if (television && win.systemAccess) setSource("OsPanel.qml", { home: win })
          }
      }
-@@ -1750,6 +1912,7 @@
+@@ -1750,6 +1928,7 @@
          smooth: true
          live: !win.custom
 -        readonly property int pixels: Math.round(Math.min(maxGardenWidth, width * Screen.devicePixelRatio * parent.scale))
@@ -357,7 +373,7 @@
 +        textureSize: Qt.size(Math.max(4,Math.round(width*density)), Math.max(4,Math.round(height*density)))
          anchors.fill: parent
      }
-@@ -1760,5 +1923,7 @@
+@@ -1760,5 +1939,7 @@
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
 -        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
@@ -366,14 +382,14 @@
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale*(1-win.dock*(1-headerFit))*(1-win.shot)+win.speakerSize*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -1917,5 +2082,5 @@
+@@ -1917,5 +2098,5 @@
          }
          Repeater {
 -            model: win.settingsDetail ? 0 : 2
 +            model: win.settingsDetail ? 0 : television && !win.systemAccess ? 1 : 2
              delegate: ControlFrost {
                  id: action
-@@ -2719,5 +2884,5 @@
+@@ -2719,5 +2900,5 @@
      MouseArea {
          enabled: win.headerEnabled
 -        width: Math.max(48,376*win.homeScale); height: width

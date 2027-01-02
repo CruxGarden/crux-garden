@@ -1893,6 +1893,18 @@ class GardenTrial : Activity() {
                                     savePreferences(JSONObject().put("op","preferences")
                                         .put("mood",JSONObject().put("soft",look?.soft != true)))
                                 }
+                                item("Slow Gyro", look?.slowGyro == true) {
+                                    savePreferences(JSONObject().put("op","preferences")
+                                        .put("mood",JSONObject().put("slowGyro",look?.slowGyro != true)))
+                                }
+                                item("Pearl", look?.pearl == true) {
+                                    savePreferences(JSONObject().put("op","preferences")
+                                        .put("mood",JSONObject().put("pearl",look?.pearl != true)))
+                                }
+                                item("Rare calls", look?.rareCalls == true) {
+                                    savePreferences(JSONObject().put("op","preferences")
+                                        .put("mood",JSONObject().put("rareCalls",look?.rareCalls != true)))
+                                }
                             }
                         }
                         item("Ambient sound", forest.active) {

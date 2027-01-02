@@ -114,7 +114,7 @@ function profilePolicy(db, checkPin, content) {
           Array.isArray(mood) ||
           !Object.entries(mood).every(([key, value]) => {
             if (key === 'theme') return label(value, 80);
-            if (['ambient', 'still', 'soft', 'idle'].includes(key)) return typeof value === 'boolean';
+            if (['ambient', 'still', 'soft', 'idle', 'slowGyro', 'pearl', 'rareCalls'].includes(key)) return typeof value === 'boolean';
             if (channels.includes(key)) return [0, 25, 50, 75, 100].includes(value);
             return Object.hasOwn(choices, key) && choices[key].includes(value);
           })

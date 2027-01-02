@@ -1,5 +1,6 @@
 #pragma once
 #include <QElapsedTimer>
+#include <QRandomGenerator>
 #include <QJSValue>
 #include <QFile>
 #include <QSoundEffect>
@@ -162,7 +163,7 @@ static std::pair<QSoundEffect *, QSoundEffect *> soundscape(QQuickWindow *window
     storm->setSource(QUrl("qrc:/storm.wav"));
     const bool checking = QCoreApplication::arguments().contains("--audio-check");
     auto update = new QTimer(effect);
-    QObject::connect(update,&QTimer::timeout,effect,[checking,layers,storm,window,previous=25.,
+    QObject::connect(update,&QTimer::timeout,effect,[checking,layers,storm,window,previous=25.,calls=true,interval=6500,callWindow=QElapsedTimer(),
             bell=QPointer<QAudioSink>(),lastCue=0]() mutable {
         const bool muted = window->property("muted").toBool();
         const bool quiet = muted || !window->isVisible() || window->property("clientForeground").toBool()
@@ -179,13 +180,23 @@ static std::pair<QSoundEffect *, QSoundEffect *> soundscape(QQuickWindow *window
             if (allowBell && !bell) bell = playTimerBell(window);
         }
         const auto levels = window->property("forestLevels").value<QJSValue>().toVariant().toList();
+        // Let the wildlife track run under silence between short, irregular
+        // windows. No restart at a weather change or at the 24-second seam.
+        if (quiet) callWindow.invalidate();
+        else if (!callWindow.isValid()) { calls=true; interval=6500; callWindow.start(); }
+        else if (callWindow.hasExpired(interval)) {
+            calls=!calls;
+            interval=calls ? 6500 : QRandomGenerator::global()->bounded(45000,155000) *
+                (window->property("rareCalls").toBool() ? 3 : 1);
+            callWindow.start();
+        }
         const float volume = quiet ? 0.f : bell ? .10f : .8f-.55f*window->property("shot").toFloat();
         for (int i=0; i<layers.size(); ++i) {
             auto layer = layers[i];
             if (layer->status()!=QSoundEffect::Ready) continue;
             if (!layer->isPlaying() && (!quiet || checking))
                 layer->play();
-            const float target = volume * levels.value(i).toFloat();
+            const float target = i==4 && !calls ? 0.f : volume * levels.value(i).toFloat();
             layer->setVolume(quiet ? 0.f : layer->volume() + (target-layer->volume())*.08f);
             if (quiet && layer->isPlaying() && !checking)
                 layer->stop();

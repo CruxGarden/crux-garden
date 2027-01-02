@@ -744,7 +744,8 @@ function App() {
       }}
     >
       <PlasmaFinishes />
-      <Plasma light={light.scene} weather={weather} still={profile?.mood?.still} soft={profile?.mood?.soft} />
+      <Plasma light={light.scene} weather={weather} still={profile?.mood?.still} soft={profile?.mood?.soft}
+        slowGyro={profile?.mood?.slowGyro} pearl={profile?.mood?.pearl} />
       {over && (
         <div className="drop-hint">
           {folder?.canCreate && !editing && !atlas && !uploading
