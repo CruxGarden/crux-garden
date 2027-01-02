@@ -1,3 +1,5 @@
+import { useForestSound, type Trims } from './ForestSound';
+import type { lightingAt } from './Plasma';
 import type { GuideStep } from './QuickStart';
 import { GyroButton } from './GyroButton';
 import { useEffect, useRef, useState } from 'react';
@@ -16,7 +18,7 @@ type Member = Person & {
 export const presets: Record<Lighting, string> = {
   'Local time': 'local', Dawn: 'dawn', Daylight: 'day', Twilight: 'twilight', Evening: 'evening', Night: 'night', Midnight: 'midnight',
 };
-type Preferences = { webGuide?: GuideStep; homeName?: string; mood?: { light?: string; weather?: string } };
+type Preferences = { webGuide?: GuideStep; homeName?: string; mood?: Trims & { still?: boolean; soft?: boolean; light?: string; weather?: string } };
 export type HomeProfile = Member & Preferences & { external: boolean; admins?: Person[] };
 
 export function useProfile(token: string, owner: boolean) {
@@ -183,10 +185,13 @@ function Manage({ token, me }: { token: string; me: string }) {
   </section>;
 }
 
-export function ProfileButton({token, profile, busy, update, error, place, trigger, guide}: ReturnType<typeof useProfile> & {
+export function ProfileButton({token, profile, busy, update, error, place, trigger, guide, sky, condition, paused}: ReturnType<typeof useProfile> & {
+  sky: ReturnType<typeof lightingAt>; condition: Weather; paused: boolean;
   token:string; trigger?: React.Ref<HTMLButtonElement>; guide?: (replay: boolean) => void;
 }) {
   const [open, show] = useState(false);
+  const forest = useForestSound({sky, weather: condition, trims: profile?.mood ?? {}, busy,
+    paused: paused || !profile, save: mood => void update({mood})});
   const panel = useRef<HTMLDialogElement>(null);
   const [saved, note] = useState(false);
   useEffect(() => { if (open) panel.current?.showModal(); },[open]);
@@ -213,6 +218,14 @@ export function ProfileButton({token, profile, busy, update, error, place, trigg
         <button disabled={busy}>Save name</button>
         {saved && <small role="status">Name saved.</small>}
       </form>
+      <div className="actions">
+        {(['still', 'soft'] as const).map(key =>
+          <button key={key} disabled={busy} aria-pressed={!!profile.mood?.[key]}
+            onClick={() => void update({mood:{[key]:!profile.mood?.[key]}})}>
+            {key === 'still' ? 'Still' : 'Soft'}
+          </button>)}
+      </div>
+      {forest}
       {guide && <section aria-label="Settings">
         <h3>Settings</h3>
         <div className="actions">

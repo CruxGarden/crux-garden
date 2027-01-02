@@ -59,6 +59,28 @@ TestCase {
         }
     }
 
+    function test_forestMix() {
+        const full=[100,100,100,100,100]
+        const day=Palette.solar(12.5)
+        const clear=Palette.forest(day,0,0,0,full)
+        const rain=Palette.forest(day,1,0,0,full)
+        const storm=Palette.forest(day,0,1,0,full)
+        compare(clear[3],0)
+        verify(rain[3]>0 && storm[0]>clear[0])
+        verify(rain[1]<clear[1] && rain[2]<clear[2])
+        compare(rain[4],0)
+        const night=Palette.forest(Palette.solar(0),0,0,0,full)
+        compare(night[4],0)
+        verify(night[0]<clear[0])
+        const off=Palette.forest(day,0,1,0,[0,0,0,0,0])
+        compare(off,[0,0,0,0,0,0])
+        for (let minute=0;minute<1440;minute++) {
+            const sun=Palette.solar(minute/60)
+            const mix=Palette.forest(sun,0,1,0,full)
+            verify(mix.every(v=>v>=0 && v<=1))
+        }
+    }
+
     function test_windResponse() {
         const wind = Palette.atmosphere.wind
         verify(0 < wind.snow && wind.snow < wind.rain && wind.rain < wind.storm)

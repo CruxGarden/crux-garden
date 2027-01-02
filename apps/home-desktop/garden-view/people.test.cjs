@@ -716,12 +716,18 @@ test("Only admins add profiles or change another role. Private names and Moods s
     { homeName: "\u202eSpoof" },
     { mood: { ai: true } },
     { mood: { light: "fake" } },
+    { mood: { ambient: "true" } },
+    { mood: { air: -25 } },
+    { mood: { rain: 125 } },
+    { mood: { water: "25" } },
     { desktopGuide: "123456" },
     { desktopGuide: { pin: "123456" } },
     { webGuide: "network" },
     { webGuide: null },
   ])
     assert.ok(prefs(member, change).error);
+  const mix = { light: "evening", ambient: false, air: 25, rain: 0, wildlife: 50, water: 100, leaves: 75 };
+  assert.deepEqual(prefs(member, { mood: mix }).profile.mood, { ...mix, weather: "snow" });
   const a = p.control({ op: "unlock", id: admin.id, pin: "312843" });
   assert.equal(a.profile.desktopGuide, "welcome");
   assert.equal(a.profile.webGuide, undefined);
@@ -743,7 +749,7 @@ test("Only admins add profiles or change another role. Private names and Moods s
   assert.equal(b.profile.desktopGuide, "find");
   assert.equal(b.profile.webGuide, "talk");
   assert.equal(b.profile.homeName, "Will's House");
-  assert.deepEqual(b.profile.mood, { light: "night", weather: "snow" });
+  assert.deepEqual(b.profile.mood, { ...mix, weather: "snow" });
   assert.equal(b.profile.ai, false);
   assert.equal(b.profile.external, false);
   assert.equal(b.profile.shared, false);

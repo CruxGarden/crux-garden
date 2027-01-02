@@ -767,6 +767,13 @@ async function startHome(
     }
     if (!phone && path === '/visit-display')
       res.setHeader('Permissions-Policy', 'camera=(), microphone=(), display-capture=()');
+    // Load synthetic tracks only when requested. Keep the phone API and
+    // the guest/TV route allowlists separate from owner browser assets.
+    if (!phone && personal && !tv && req.method === 'GET' &&
+        /^\/forest\/(air|water|leaves|rain|wildlife)\.wav$/.test(req.url)) {
+      const file = join(runtime, 'web', req.url.slice('/forest/'.length));
+      return send(200, await require('node:fs/promises').readFile(file), 'audio/wav');
+    }
     if (!phone && req.method === 'GET' && assets.has(req.url))
       return send(200, ...assets.get(req.url));
     if (phone) {

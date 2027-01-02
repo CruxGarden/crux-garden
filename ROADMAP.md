@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**January 1 · Plasma implementation on [#16](https://github.com/CruxGarden/crux-garden/pull/16).** Six lights, profile motion, detail and independent Air, Water, Leaves, Rain and Wildlife levels now reach Qt, bundled web and both phone trials. The daily curve and weather shape the balance. Sound starts off. Desktop idle exploration is opt-in. Story, music and choir are excluded. Root verify, 20 Qt control tests, Classic navigation and the bundled browser playback test passed locally. Both phone test builds package the five layers. The iOS lighting trial passed all 24 combinations on the prior lighting commit. Android paired capture still needs confirmation. The package demo check reproduced exit 18 locally because Midnight moved from slot five to six. It now checks Evening, Night and Midnight and the six mixer values including thunder. Recheck hosted packaging, paired trials and physical output separately. Home 478 remains public pending the release gates.
+
 **January 1 · Plasma in Home.** The [six times of day](docs/projects/home/design/README.md#six-times-of-day) were a study in Home 478. The feature branch now has six fixed lights plus Local time in Qt, bundled web, iOS and Android. Green Evening at 20:30 and blue Night at 22:00 lead to monochrome Midnight. The [Qt export](tools/parity/palette.py) checks 96 clock samples and all four weather conditions. Root verify, 16/16 lighting logic assignments, the Qt picker and four bundled browser journeys passed locally. The browser observed 24 combinations each on Calendar and Smart Home. Native paired pixels and hosted packaging still need fresh results. The desktop already has a forest loop and timed storms. Bring the natural channels and profile controls into Plasma, excluding Story and music. Keep private phone trials and physical TV checks distinct from release.
 
 **Coverage correction.** The [baseline](tools/parity/BASELINE.md) counts required assignments. Four proposals have no assignment, so they cannot substantiate full coverage. Check interrupted lighting with reduced motion, independent networks and changing addresses, ordered cross-client message recovery and third-party access denial separately. The person card and Visit tests exercise a narrower flow. Do not count a proposal or a mock service as a production result.
@@ -1635,7 +1637,7 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Decision · December 12, 2026.** Plasma is the default Mood for Crux Garden. Use the [Gyro mark and motion](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) and [Pearl panel study](https://github.com/CruxGarden/plasma-ui/blob/09ecfb73c589634b108802287496139591a5b886/plasma-native/README.md#pearl-rim-study) as visual references. Preserve a recognizable identity from the smallest avatar to a full display.
 
-**MVP proposal.** Ship one customizable Plasma Mood. Let people tune a small set of controls while keeping the experience coherent. Candidates include palette and iridescence, background detail, glass finish, motion and Gyro appearance or pace. The launch scope and exact controls remain open.
+**MVP implementation · [#16](https://github.com/CruxGarden/crux-garden/pull/16).** One Plasma Mood with six lighting palettes plus Local time, weather, motion, detail and natural sound. Desktop also offers icon finishes and idle exploration. Independent Gyro pace and iridescence are still design candidates.
 
 **Later.** Let people design, save and share their own Moods through deeper editing in the Mood Builder. Keep the shared Theme Tokens and Mood package model intact. A simpler launch surface should preserve the existing ability to edit, export and import those values. Keep legibility, focus and reduced motion available in every configuration.
 
@@ -2004,7 +2006,7 @@ December 19 review of *Atlas — Universal navigation for Crux Garden OS*, draft
 
 ## Home visual direction
 
-**December 25 · [Six times of day](docs/projects/home/design/README.md#six-times-of-day).** Design preview for the daily cycle. Retain rose Dawn, green Daylight and amber Twilight. Move deep green to Evening and blue to Night. Midnight becomes near-black and silver with muted iridescence on Gyro. Compare native and shared scene renders before implementing the clock and material changes together. Plan one continuous soundscape with natural layers and a changing balance of Afterglow and Hush. Start with the quietest hours and first light. No change to the shipped themes or audio yet.
+**December 25 · [Six times of day](docs/projects/home/design/README.md#six-times-of-day).** Design preview for the daily cycle. Retain rose Dawn, green Daylight and amber Twilight. Move deep green to Evening and blue to Night. Midnight becomes near-black and silver with muted iridescence on Gyro. Compare native and shared scene renders before implementing the clock and material changes together. Plan one continuous soundscape with natural layers and a changing balance of Afterglow and Hush. Start with the quietest hours and first light. The six lighting choices and natural sound layers are implemented in #16. Story, Afterglow and Hush are excluded.
 
 Use [the platform decision](docs/adr/0101-home-platform.md) for the device host and the [Home stories](docs/projects/home/README.md#mvp-stories-to-prove) for functional scope.
 

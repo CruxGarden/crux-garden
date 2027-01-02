@@ -60,22 +60,32 @@ C.Popup {
             }
             Repeater {
                 id: rows
-                model: ["Light","Weather","Icons","Ambient sound","Interface","Templates","Done"]
+                model: ["Light","Weather","Icons","Ambient sound","Interface","Templates","Air","Water","Leaves","Rain","Wildlife","Motion","Detail","Idle garden","Done"]
                 delegate: C.Button {
                     id: row
                     required property string modelData
                     required property int index
                     objectName:"mood"+modelData
-                    readonly property int category: [2,4,3,-1,-1,-1,-1][index]
-                    enabled: index===5 ? localMoodGallery.length>0 : !mood.host.custom || category<0
+                    readonly property int category: [2,4,3][index] ?? -1
+                    enabled: index>=11 && index<14 ? !mood.host.custom && (index===12 || !systemStill) :
+                             index>=6 && index<11 ? !mood.host.muted && !mood.host.custom :
+                             index===5 ? localMoodGallery.length>0 : !mood.host.custom || category<0
                     readonly property string value: category>=0 ?
                         mood.host.settingsRows[category][mood.host.settingsValues[category]] :
                         index===3 ? (mood.host.muted ? "Off" : "On") :
                         index===4 ? (mood.host.art?.name || (mood.host.classic ? "Classic" : "Plasma")) :
-                        index===5 ? String(localMoodGallery.length) : ""
+                        index===5 ? String(localMoodGallery.length) :
+                        index<11 ? mood.host.forestTrims[index-6]+"%" :
+                        index===11 ? (mood.host.frozen ? "Still" : "Live") :
+                        index===12 ? (mood.host.softerForest ? "Soft" : "Full") :
+                        index===13 ? (mood.host.idleGarden ? "On" : "Off") : ""
                     function step(direction) {
                         if (category<0) {
-                            if (index===3) mood.host.muted=!mood.host.muted
+                            if (index===3 && !mood.host.args.includes("--silent")) mood.host.muted=!mood.host.muted
+                            if (index>=6 && index<11) mood.host.adjustChannel(index-6,direction)
+                            if (index===11) mood.host.frozen=!mood.host.frozen
+                            if (index===12) mood.host.changeDetail()
+                            if (index===13) mood.host.changeIdle()
                             if (index===4) mood.host.setInterface(mood.host.custom ? "Plasma" : "Classic")
                             if (index===5) gallery.open()
                             return
@@ -107,7 +117,7 @@ C.Popup {
                     Keys.onReturnPressed:event=>{if(!event.isAutoRepeat) click()}
                     Keys.onEnterPressed:event=>{if(!event.isAutoRepeat) click()}
                     Keys.onSelectPressed:event=>{if(!event.isAutoRepeat) click()}
-                    onClicked: if (index===6) mood.close(); else step(1)
+                    onClicked: if (index===14) mood.close(); else step(1)
                     background: ControlFrost {
                         id: surface
                         bright: false

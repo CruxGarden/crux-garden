@@ -5,7 +5,9 @@ import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const root = resolve(process.argv[2]);
+import { writeForest } from '../../home-scene/forest.mjs';
 const target = process.argv[3];
+writeForest(target);
 const { build } = createRequire(join(root, 'package.json'))('esbuild');
 const { outputFiles } = await build({
   absWorkingDir: root,

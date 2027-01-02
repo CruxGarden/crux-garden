@@ -33,7 +33,7 @@ def project(runtime):
         shutil.copytree("apps/home-ios", ios)
         sample = ios.parent / "home-desktop/garden-view"
         (ios.parent / "home-scene").mkdir()
-        for name in ("lighting.json", "solar.json", "plasma-icons.json"):
+        for name in ("forest.mjs", "lighting.json", "solar.json", "plasma-icons.json"):
             shutil.copy(Path("apps/home-scene") / name, ios.parent / "home-scene")
         sample.mkdir(parents=True)
         shutil.copy("apps/home-desktop/garden-view/sample.json", sample)

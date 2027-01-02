@@ -646,7 +646,7 @@ Rectangle {
             id: backdrop
             anchors.fill:parent; sourceItem:understory; hideSource:true; smooth:true
             visible: false
-            readonly property int pixels: Math.max(1,Math.round(Math.min(maxGardenWidth,width*Screen.devicePixelRatio)))
+            readonly property int pixels: Math.max(1,Math.round(Math.min(win.embedded && win.homeScene.softerForest ? Math.min(640,maxGardenWidth) : maxGardenWidth,width*Screen.devicePixelRatio)))
             textureSize: Qt.size(pixels,Math.max(1,Math.round(pixels*height/Math.max(1,width))))
         }
         // Home applies the weather grade in Gyro's final composite. Graph routes

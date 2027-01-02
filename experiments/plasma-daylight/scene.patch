@@ -675,7 +675,7 @@
 +import QtCore
  import Crux.Plasma 1.0
  import "Palettes.js" as Palette
-@@ -16,18 +16,45 @@
+@@ -16,18 +16,47 @@
      readonly property var tokens: catalog.mood
      readonly property var sw: Palette.swatches[1]
 -    readonly property color ink: sw[10]
@@ -706,6 +706,8 @@
 +        clockTour || seasonTour ? tourHour : weatherTour ? cycle : !sunrise ? targetHour :
 +        systemStill ? 12.5 : 3+9.5*smooth((fieldTime-sky.firstLight)/(sky.fullSun-sky.firstLight))
 +    readonly property var sunlight: Palette.solar(skyHour)
++    property var forestTrims: [100,100,100,100,100]
++    readonly property var forestLevels: Palette.forest(sunlight,drizzle,squall,snowfall,forestTrims)
 +    readonly property real dawn: sunlight.level
 +    readonly property real glassLight: smooth(dawn)
 +    function material(low, high) { return low + (high-low)*glassLight }
@@ -730,7 +732,7 @@
 +    Timer { interval: 1000; running: !controlled && !capture; repeat: true; onTriggered: win.wallTime=new Date() }
      property real elapsed: 0
          property bool lit: !noLamp
-@@ -37,13 +64,244 @@
+@@ -37,13 +66,244 @@
      Behavior on intensity { NumberAnimation { duration: 850 } }
      Behavior on presenceMix { NumberAnimation { duration: 950 } }
 +    // Home remembers the layout, content and icon finish. Recordings and
@@ -980,27 +982,27 @@
 +    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "G"; onActivated: win.hidden=!win.hidden }
      // Only automatic idle consumes the wake gesture. A deliberate H or
      // background click still leaves the manual ambient controls available.
-@@ -53,4 +311,5 @@
+@@ -53,4 +313,5 @@
      function activity() {
          inactive = 0
 +        if (showingDemo) { stopDemo(); return }
          if (!exploring) return
          exploring = false
-@@ -61,5 +320,5 @@
+@@ -61,5 +322,5 @@
          if (idleTour && cycle >= 19.5) {
              activity()
 -        } else if (menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
 +        } else if (preview>=0 || customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
                     frozen || systemStill || !visible) {
              inactive = 0
-@@ -79,5 +338,5 @@
+@@ -79,5 +340,5 @@
      // Gyro leads. The same timeline runs backwards on dismissal.
      readonly property real showUI: smooth(visibilityMix/.72)
 -    readonly property real panelReveal: smooth((visibilityMix-.21)/.38)
 +    readonly property real panelReveal: smooth((visibilityMix-.08)/.74)
      function arriving(start, span) {
          return systemStill ? 0 : 1-smooth((visibilityMix-start)/span)
-@@ -88,26 +347,100 @@
+@@ -88,26 +349,100 @@
          return smooth((cycle-t+2.5)/2.5) * (1-smooth((cycle-t)/3.6))
      }
 -    // Real use follows local civil time. A 24 s lighting study is opt-in.
@@ -1110,14 +1112,14 @@
 +        if (!showingDemo && idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
          if (weatherTour && !startHome && !noGyro) {
              quiet = cycle<8.25 || cycle>=19.75
-@@ -117,5 +450,5 @@
+@@ -117,5 +452,5 @@
              else if (engaged) leave()
          }
 -        const duration = exploring ? 3.6 : returning ? 1.45 : 2.78
 +        const duration = exploring ? 3.6 : showingDemo || tour || weatherTour ? 2.78 : sky.returnSeconds
          visibilityMix = systemStill ? (quiet?0:1) :
              Math.min(1,Math.max(0,visibilityMix+(quiet?-1:1)*dt/duration))
-@@ -123,25 +456,45 @@
+@@ -123,25 +458,45 @@
      }
      function toggleHome() {
 +        if(preview>=0) { preview=-1; return }
@@ -1173,7 +1175,7 @@
 +        else if (television) deviceOverlay.item.openMenu()
          else Qt.quit()
      }
-@@ -151,19 +504,207 @@
+@@ -151,19 +506,207 @@
      property bool engaged: false
      readonly property bool demoPath: controlled && !exerciseInteraction
 +    // The study never records audio or contacts a provider. Captures and
@@ -1388,7 +1390,7 @@
 +    readonly property real navTravel: Math.max(travel(0,.419), arriving(0.395,0.46))
      readonly property real homeLevel: systemStill ? 1-smooth(advance/.48) : 1-travel(.59,.06)
      readonly property real overlay: systemStill ? smooth((advance-.52)/.48) : smooth((advance-.61)/.29)
-@@ -174,6 +715,7 @@
+@@ -174,6 +717,7 @@
      readonly property real speak: smooth((localTime-6.95)/.46)*(1-smooth((localTime-13.35)/.6))*shot
      readonly property real wake: !systemStill && engaged ? smooth(localTime/.19)*(1-smooth((localTime-.19)/.88)) : 0
 -    readonly property real level: systemStill?0:rhythm(localTime)*shot
@@ -1397,7 +1399,7 @@
 +    function ease(t) { return t*t*(3-2*t) }
      function smooth(p) {
          let x = Math.min(1,Math.max(0,p))
-@@ -200,9 +742,100 @@
+@@ -200,9 +744,100 @@
      }
      function leave() {
 +        micPreview=false
@@ -1498,7 +1500,7 @@
 +        chatTick(dt)
          sceneTick(dt)
          elapsed += dt
-@@ -210,16 +843,26 @@
+@@ -210,16 +845,26 @@
          if(demoPath && elapsed>=17.1)leave()
          if(engaged)localTime+=dt
 -        advance=Math.min(1,Math.max(0,advance+(engaged?1:-1)*dt/(systemStill?.18:2.32)))
@@ -1534,7 +1536,7 @@
 +    Shortcut { sequence: "Q"; enabled: !win.editingText; autoRepeat: false; onActivated: win.quitOrMenu() }
      Presence { id: soul; mood: win.tokens; manual: true }
      // Preserve the TV composition on other aspect ratios.
-@@ -237,6 +880,66 @@
+@@ -237,6 +882,66 @@
          }
      }
 +    Rectangle {
@@ -1601,20 +1603,20 @@
 +        farField: distant
          anchors.fill: parent
          clockTime: win.cycle
-@@ -247,4 +950,5 @@
+@@ -247,4 +952,5 @@
                            win.intensity*win.presenceMix*(.83+.12*Math.sin(3*win.angle)+.33*win.flowering+.32*win.level),
                            win.showUI)
 +        framing: win.side*win.showUI
          resolution: Qt.vector2d(gardenBuffer.textureSize.width, gardenBuffer.textureSize.height)
      }
-@@ -265,5 +969,5 @@
+@@ -265,5 +971,5 @@
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
 -        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (.733+.179*win.shot)*win.showUI
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,11 +985,179 @@
+@@ -281,11 +987,179 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property vector4d weatherLight: win.finishColors.light
@@ -1794,13 +1796,13 @@
 +        textFormat: Text.PlainText
          color: win.ink
          font.family: outfitFamily
-@@ -305,4 +1177,5 @@
+@@ -305,4 +1179,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,24 +1189,21 @@
+@@ -316,24 +1191,21 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
@@ -1835,14 +1837,14 @@
 -        formIn: false
      }
      PlasmaProvider {
-@@ -344,5 +1214,5 @@
+@@ -344,5 +1216,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +1220,6 @@
+@@ -350,6 +1222,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -1851,7 +1853,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +1230,6 @@
+@@ -360,6 +1232,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -1860,7 +1862,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,93 +1242,297 @@
+@@ -372,93 +1244,297 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -2241,7 +2243,7 @@
 +            }
          }
      }
-@@ -469,7 +1543,126 @@
+@@ -469,7 +1545,126 @@
          onClicked: win.toggleHome()
      }
 +    // Reserve the space between tiles so a miss never dismisses the header.
@@ -2369,7 +2371,7 @@
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -479,6 +1672,7 @@
+@@ -479,6 +1674,7 @@
 
      MouseArea {
 -        enabled: !win.engaged && !win.quiet
@@ -2379,7 +2381,7 @@
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,8 +1681,39 @@
+@@ -487,8 +1683,39 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -2421,7 +2423,7 @@
 +        sourceComponent: Customize {}
      }
      Item {
-@@ -496,20 +1721,308 @@
+@@ -496,20 +1723,308 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
 +        enabled: win.engaged && !win.menuOpen
@@ -2741,7 +2743,7 @@
 +            y: 66+193*(1-win.cueTravel); spacing: 12
              Row {
                  spacing: 3; height: 24
-@@ -525,9 +2038,9 @@
+@@ -525,9 +2040,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -2756,7 +2758,7 @@
 +            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -539,10 +2052,9 @@
+@@ -539,10 +2054,9 @@
              Label {
                  required property var modelData
                  anchors.horizontalCenter: parent.horizontalCenter
@@ -2992,7 +2994,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,292 @@
+@@ -5,2 +5,311 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -3199,6 +3201,25 @@
 +        [0x514439,0x755637,0xece0ca,0xfffbf4,0x302923],
 +        [0x161616,0x494949,0xcacaca,0xf7f7f7,0x101010]
 +    ]
++}
++// Natural channels from garden_mixes.json, in the same order as tones.
++// Air, stream, foliage, rain and wildlife. The last output is timed thunder.
++var forestMix = [
++    [0.22, 0.15, 0.07, 0.44, 0.085],
++    [0.27, 0.1, 0.28, 0.51, 0.075],
++    [0.32, 0.23, 0.14, 0.59, 0.19],
++    [0.46, 0.37, 0.26, 0.64, 0.12],
++    [0.24, 0.17, 0.12, 0.55, 0.11],
++    [0.135, 0.055, 0.045, 0.35, 0]
++]
++function forest(sun, rain, storm, snow, trims) {
++    const wet=Math.min(1,rain+storm)
++    const start=forestMix[sun.first], end=forestMix[sun.last]
++    const gain=[1+.28*storm,1-.56*wet,1-.42*wet,wet,1-wet]
++    const mix=start.map((value,i)=> (value+(end[i]-value)*sun.mix) *
++                         gain[i]*(1-.64*snow)*trims[i]/100)
++    mix.push(.74*trims[3]/100)
++    return mix
 +}
 +function solar(hour) {
 +    const h=((hour%24)+24)%24

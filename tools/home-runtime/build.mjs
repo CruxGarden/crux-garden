@@ -1,4 +1,5 @@
 // Built once on the source runner. CMake installs the target's native addon.
+import { writeForest } from '../../apps/home-scene/forest.mjs';
 import { build } from 'esbuild';
 import { writeReaderSamples } from './reader-samples.mjs';
 import { execFileSync } from 'node:child_process';
@@ -162,6 +163,7 @@ writeFileSync(join(web, 'display.html'), `<!doctype html>
 <title>Visit</title><link rel="stylesheet" href="/home.css">
 <script defer src="/display.js"></script></head>
 <body><main class="call-screen"></main><div id="display"></div></body></html>`);
+writeForest(web);
 cpSync('apps/home-web/index.html', join(web, 'index.html'));
 cpSync(join(kit, 'tv/mark.png'), join(web, 'mark.png'));
 const fonts = join(kit, 'plasma-src/plasma-native/qml/fonts');

@@ -24,6 +24,17 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
     private val first = data.getJSONObject(blend.first)
     private val last = data.getJSONObject(blend.last)
     val light = blend.scene(inputs(first), inputs(last))
+    private fun natural(row: JSONObject) = FloatArray(5) { row.getJSONArray("forest").getDouble(it).toFloat() }
+    val forest = blend.scene(natural(first), natural(last)).also { mix ->
+        val wet = weather == GardenWeather.STORM || weather == GardenWeather.RAIN
+        if (weather == GardenWeather.STORM) mix[0] *= 1.28f
+        if (wet) {
+            mix[1] *= .44f
+            mix[2] *= .58f
+            mix[4] = 0f
+        } else mix[3] = 0f
+        if (weather == GardenWeather.SNOW) for (i in mix.indices) mix[i] *= .36f
+    }
     private val start = palette(first, weather)
     private val end = palette(last, weather)
     private fun color(key: String) = Color.BLACK or blend.rgb(

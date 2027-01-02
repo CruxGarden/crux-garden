@@ -153,3 +153,29 @@ test('Home scene source and lighting stay in step across client builds', async (
     }
   }
 });
+
+test('Plasma exports the same five natural layers to each client', async () => {
+  const { channels, forestWave } = await import('../../apps/home-scene/forest.mjs');
+  const lights = JSON.parse(readFileSync('apps/home-scene/lighting.json', 'utf8'));
+  const balances = JSON.parse(readFileSync('tools/ambience/garden_mixes.json', 'utf8'));
+  assert.deepEqual(channels, ['air', 'water', 'leaves', 'rain', 'wildlife']);
+  for (const [id, preset] of Object.entries(lights)) {
+    const mix = balances[id === 'day' ? 'daylight' : id];
+    assert.deepEqual(preset.forest, channels.map(name => mix[name]));
+  }
+  assert.equal(lights.midnight.forest[4], 0);
+  for (const name of channels) {
+    const wave = forestWave(name);
+    assert.equal(wave.toString('ascii', 8, 12), 'WAVE');
+    const bytes = wave.readUInt32LE(40);
+    assert.equal(bytes, wave.length - 44);
+    assert.equal(bytes, 24 * wave.readUInt32LE(24) * 2);
+    assert.ok(bytes < 1024 * 1024);
+    assert.equal(wave.readInt16LE(44), 0);
+    assert.equal(wave.readInt16LE(wave.length-2), 0);
+    let peak = 0;
+    for (let offset=44; offset<wave.length; offset+=2)
+      peak = Math.max(peak, Math.abs(wave.readInt16LE(offset)));
+    assert.equal(peak, 5800);
+  }
+});
