@@ -1,3 +1,4 @@
+import AVFoundation
 import CryptoKit
 import Network
 import Security
@@ -615,6 +616,10 @@ extension Link {
 struct LinkedHome: View {
   @EnvironmentObject private var visits: VisitExchange
   @Environment(\.accessibilityReduceMotion) private var reduced
+  @StateObject private var forest = ForestAudio()
+  private var forestLevels: [Float] {
+    zip(style.forest, profile?.mood.levels ?? Array(repeating: 100, count: 5)).map { $0 * Float($1) / 125 }
+  }
   @AppStorage("home.light") private var storedMood = "night"
   @AppStorage("home.weather") private var storedWeather = GardenWeather.clear
   @AppStorage("home.guide") private var guide = ""
@@ -685,6 +690,9 @@ struct LinkedHome: View {
   @State private var notice = ""
   private enum Connection: String { case offline, revoked, unavailable }
   @State private var interruption: Connection?
+  private var forestBlocked: Bool {
+    phase != .active || household != nil || playing || visits.presented || interruption != nil
+  }
   @State private var playing = false
   @State private var playerChat = false
   @State private var playerTitle = ""
@@ -1239,6 +1247,43 @@ struct LinkedHome: View {
     return link?.profileName == nil
   }
 
+  @ViewBuilder private var soundOptions: some View {
+    if let profile {
+      Menu("Forest", systemImage: "leaf") {
+        Toggle("Still", isOn: Binding(get: { profile.mood.still == true }, set: {
+          savePreferences(["op": "preferences", "mood": ["still": $0]])
+        }))
+        Toggle("Slow Gyro", isOn: Binding(get: { profile.mood.slowGyro == true }, set: {
+          savePreferences(["op": "preferences", "mood": ["slowGyro": $0]])
+        }))
+        Toggle("Rare calls", isOn: Binding(get: { profile.mood.rareCalls == true }, set: {
+          savePreferences(["op": "preferences", "mood": ["rareCalls": $0]])
+        }))
+        Toggle("Pearl", isOn: Binding(get: { profile.mood.pearl == true }, set: {
+          savePreferences(["op": "preferences", "mood": ["pearl": $0]])
+        }))
+        Toggle("Soft", isOn: Binding(get: { profile.mood.soft == true }, set: {
+          savePreferences(["op": "preferences", "mood": ["soft": $0]])
+        }))
+      }
+    }
+    Button(forest.active ? "Mute forest" : "Ambient sound", systemImage: forest.active ? "speaker.slash" : "speaker.wave.2") {
+      if forest.active { forest.stop() }
+      else if !forest.start(forestLevels, rare: profile?.mood.rareCalls == true) { notice = "Sound unavailable" }
+    }
+    if forest.active, let profile {
+      Menu("Mix", systemImage: "slider.horizontal.3") {
+        ForEach(ForestAudio.names.indices, id: \.self) { index in
+          let name = ForestAudio.names[index]
+          let level = profile.mood.levels[index]
+          Button(name.capitalized + " · " + String(level) + "%") {
+            savePreferences(["op": "preferences", "mood": [name: (level+25)%125]])
+          }
+        }
+      }
+    }
+  }
+
   @ViewBuilder private var moodOptions: some View {
     Menu("Lighting", systemImage: "sun.max") {
       Picker("Lighting", selection: Binding(get: { mood }, set: { next in
@@ -1274,7 +1319,7 @@ struct LinkedHome: View {
     Button("Find in Atlas", systemImage: "magnifyingglass") { showFinder(true) }
     visitOptions
     Button("Smart Home", systemImage: "house") { household = .appliances }
-    if canChangeMood { moodOptions }
+    if canChangeMood { moodOptions; soundOptions }
     Button("Refresh", systemImage: "arrow.clockwise") {
       if let link, let visit = location { perform { try await readVisit(link, visit) } }
     }
@@ -1327,7 +1372,7 @@ struct LinkedHome: View {
     case "settings":
       Menu("Phone settings", systemImage: "gearshape") { phoneOptions }
     case "mood":
-      if canChangeMood { moodOptions }
+      if canChangeMood { moodOptions; soundOptions }
     default:
       EmptyView()
     }
@@ -2017,7 +2062,7 @@ struct LinkedHome: View {
       }
     }.padding(.horizontal, 16)
   }
-  var body: some View {
+  private var homeContent: some View {
     GeometryReader { box in
       let hero = box.size.height > 540 && browsing && (mode == 0 || mode == 2) && !searching
       let orbit = mode == 3 && browsing && interruption == nil && data?.current?.garden == true
@@ -2093,6 +2138,10 @@ struct LinkedHome: View {
           household = startChat.party == .person || profile?.ai == false ? .people : .gyro
         }
       }
+  }
+
+  var body: some View {
+    homeContent
       .sheet(item: $household) { area in
         if let link, interruption == nil {
           // Each area has its own grant. A denial here never unpairs Files.
@@ -2153,7 +2202,12 @@ struct LinkedHome: View {
           do { try await Task.sleep(for: .seconds(15)) } catch { return }
         }
       }
-      .onDisappear { due.enabled = false }
+      .onChange(of: profile?.mood.rareCalls) { forest.rare = $0 == true }
+      .onChange(of: forestLevels) { forest.mix(forestLevels) }
+      .onChange(of: forestBlocked) { if forestBlocked { forest.stop() } }
+      .onChange(of: profile?.id) { forest.stop() }
+      .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in forest.stop() }
+      .onDisappear { due.enabled = false; forest.stop() }
       .onChange(of: link?.token) {
         due.enabled = false
         household = nil
@@ -2530,5 +2584,67 @@ private struct PairedReader: View {
           if wiki { encyclopedia } else { conversation }
         }.disabled(pending != nil)
       }.id(offline.article.map { $0.page ?? 1 }).scrollDismissesKeyboard(.interactively)
+  }
+}
+
+// Only an explicit tap starts sound. Ambient respects Silent Mode and other apps.
+@MainActor
+private final class ForestAudio: ObservableObject {
+  static let names = ["air", "water", "leaves", "rain", "wildlife"]
+  @Published private(set) var active = false
+  private var players: [AVAudioPlayer] = []
+
+  var rare = false
+  private var calling = true
+  private var gain: Float = 0
+  private var calls: Task<Void, Never>?
+
+  func start(_ levels: [Float], rare: Bool) -> Bool {
+    do {
+      let session = AVAudioSession.sharedInstance()
+      try session.setCategory(.ambient)
+      try session.setActive(true)
+      players = try Self.names.map { name in
+        guard let url = Bundle.main.url(forResource: name, withExtension: "wav") else {
+          throw CocoaError(.fileNoSuchFile)
+        }
+        let player = try AVAudioPlayer(contentsOf: url)
+        player.numberOfLoops = -1
+        player.volume = 0
+        guard player.prepareToPlay() else { throw CocoaError(.fileReadUnknown) }
+        return player
+      }
+      for player in players where !player.play() { throw CocoaError(.fileReadUnknown) }
+      self.rare = rare
+      active = true
+      calling = true
+      mix(levels)
+      calls = Task { [weak self] in
+        while !Task.isCancelled {
+          let gap = Double.random(in: 45...155) * (self?.rare == true ? 3 : 1)
+          let delay = self?.calling == true ? 6.5 : gap
+          do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+          guard let self, !Task.isCancelled else { return }
+          self.calling.toggle()
+          self.players.last?.setVolume(self.calling ? self.gain : 0, fadeDuration: 0.35)
+        }
+      }
+      return true
+    } catch { stop(); return false }
+  }
+
+  func mix(_ levels: [Float]) {
+    gain = levels.last ?? 0
+    for (player, volume) in zip(players, levels) {
+      player.setVolume(!calling && player === players.last ? 0 : volume, fadeDuration: 0.35)
+    }
+  }
+
+  func stop() {
+    calls?.cancel()
+    calls = nil
+    for player in players { player.stop() }
+    players.removeAll()
+    if active { active = false }
   }
 }

@@ -7,6 +7,7 @@ ShaderEffect {
     id: grade
     required property variant panorama
     required property vector4d weatherLight
+    required property real monochrome
     required property vector2d orbitAmount
     readonly property real orbitBrightness: Palette.daylight.orbitBrightness
     readonly property bool filtering: visible && (orbitAmount.x>0 || orbitAmount.y>0)

@@ -23,6 +23,7 @@ class GardenTrial : Activity() {
     private val nav get() = state.nav
     private val items get() = nav.entries
     private lateinit var sample: JSONArray
+    private val forest by lazy { ForestAudio(this) }
     private var scene: Understory? = null
     private val marks by lazy { PlasmaMarks(assets) }
     private val palettes by lazy {
@@ -54,6 +55,7 @@ class GardenTrial : Activity() {
         pairedStyle = next
         household?.style = next
         next.replace(previous, stage)
+        forest.mix(next, link?.profile)
         scene?.light(next, weather) ?: stage.rootView.invalidate()
     }
     private val clock = object : BroadcastReceiver() {
@@ -89,7 +91,9 @@ class GardenTrial : Activity() {
 
     private fun applyProfile(profile: PhoneProfile?) {
         val owner = link ?: return
+        if (owner.profile?.id != profile?.id) forest.stop()
         owner.profile = profile
+        scene?.appearance(profile)
         if (owner.profileName != null || profile != null) {
             lighting = GardenLighting.entries.firstOrNull { it.key == profile?.light } ?: GardenLighting.NIGHT
             weather = GardenWeather.entries.firstOrNull { it.name.lowercase() == profile?.weather } ?: GardenWeather.CLEAR
@@ -131,6 +135,7 @@ class GardenTrial : Activity() {
                 pairedStyle = next
                 household?.style = next
                 next.replace(old, stage)
+                forest.mix(next, link?.profile)
                 scene?.light(next, weather) ?: stage.rootView.invalidate()
             }
         }.start()
@@ -168,6 +173,7 @@ class GardenTrial : Activity() {
         updateDueCount()
     }
     override fun onPause() {
+        forest.stop()
         resumed = false
         returnToPlayer = null
         playerTitle = null
@@ -331,7 +337,7 @@ class GardenTrial : Activity() {
     private fun visitFromGyro() {
         // The isolated Visit dialog takes focus. HouseholdPanel clears private
         // content, then revalidates its own grant on return.
-        familyVisits?.open()
+        forest.stop(); familyVisits?.open()
     }
 
     private fun openGyro() {
@@ -378,6 +384,7 @@ class GardenTrial : Activity() {
         SmartHomePanel(host, owner, colors, close, ask)
     }
     private fun openPanel(route: String = "household", factory: (Activity,HomeLink,LightingStyle,() -> Unit) -> HouseholdPanel) {
+        forest.stop()
         val owner = link ?: return
         if(pending || !exploring || household != null) return
         hideDueCount()
@@ -529,8 +536,8 @@ class GardenTrial : Activity() {
         val destinations = items.filter { nav.propose("move", nav.selection, it.id) != null }
         style.choices(anchor) {
             item("Connect to Home") { connect() }
-            item("Visit family") { familyVisits?.open() }
-            familyVisits?.let { item(it.assistedLabel) { familyVisits?.chooseMeeting() } }
+            item("Visit family") { forest.stop(); familyVisits?.open() }
+            familyVisits?.let { item(it.assistedLabel) { forest.stop(); familyVisits?.chooseMeeting() } }
             item("Search Files") {
                 val query = EditText(this@GardenTrial).apply { hint = "Title, text or #tag"; setSingleLine() }
                 android.app.AlertDialog.Builder(this@GardenTrial).setTitle("Search Files").setView(query)
@@ -568,7 +575,7 @@ class GardenTrial : Activity() {
             style.choices(gyro) {
                 item("Agent") { connect { if (link?.profile?.ai == false) openProfile(false) else openReader(false) } }
                 item(ChatChoice.nearby.title) { connect { openProfile(false) } }
-                item(ChatChoice.connected.title) { familyVisits?.open() }
+                item(ChatChoice.connected.title) { forest.stop(); familyVisits?.open() }
             }
         }
         header.addView(gyro, dp(48), dp(48))
@@ -660,6 +667,7 @@ class GardenTrial : Activity() {
                 }
             }
         }
+        scene?.appearance(null)
         scene?.light(style) ?: stage.rootView.invalidate()
         layoutForest()
         val view = if (nav.previewing) "preview" else if (state.map) nav.atlasMode.name else "browse"
@@ -787,6 +795,7 @@ class GardenTrial : Activity() {
     }
 
     private fun forget() {
+        forest.stop()
         motion.clear()
         playbackPositions.clear()
         noteCopy = null
@@ -1775,6 +1784,8 @@ class GardenTrial : Activity() {
         var guide: PhoneGuide? = null
         val map = exploring && liveMode in listOf("Graph","Orbit","Browse")
         hero = exploring && !map && resources.configuration.screenHeightDp > 610 && scene!=null
+        if (interruption != null || snapshot == null) forest.stop()
+        forest.mix(style, link?.profile)
         scene?.light(style,weather) ?: stage.rootView.invalidate()
         layoutForest(exploring && liveMode == "Orbit")
         val page=column().apply {
@@ -1840,8 +1851,8 @@ class GardenTrial : Activity() {
                             item("People") { openProfile(false) }
                             if (link?.edit == true) item("Home name") { changeHomeName() }
                         }
-                        if (familyVisits != null) item("Visit family") { familyVisits?.open() }
-                        familyVisits?.let { item(it.assistedLabel) { familyVisits?.chooseMeeting() } }
+                        if (familyVisits != null) item("Visit family") { forest.stop(); familyVisits?.open() }
+                        familyVisits?.let { item(it.assistedLabel) { forest.stop(); familyVisits?.chooseMeeting() } }
                         item("Smart Home") { openDevices() }
                         val canChangeMood = if (link?.profile != null) link?.edit == true else link?.profileName == null
                         if (canChangeMood) item("Lighting") {
@@ -1871,6 +1882,45 @@ class GardenTrial : Activity() {
                             }
                         }
                         item("Refresh") { refreshVisit() }
+                        if (canChangeMood && link?.profile != null) item("Forest") {
+                            val look = link?.profile
+                            style.choices(options) {
+                                item("Still", look?.still == true) {
+                                    savePreferences(JSONObject().put("op","preferences")
+                                        .put("mood",JSONObject().put("still",look?.still != true)))
+                                }
+                                item("Soft", look?.soft == true) {
+                                    savePreferences(JSONObject().put("op","preferences")
+                                        .put("mood",JSONObject().put("soft",look?.soft != true)))
+                                }
+                                item("Slow Gyro", look?.slowGyro == true) {
+                                    savePreferences(JSONObject().put("op","preferences")
+                                        .put("mood",JSONObject().put("slowGyro",look?.slowGyro != true)))
+                                }
+                                item("Pearl", look?.pearl == true) {
+                                    savePreferences(JSONObject().put("op","preferences")
+                                        .put("mood",JSONObject().put("pearl",look?.pearl != true)))
+                                }
+                                item("Rare calls", look?.rareCalls == true) {
+                                    savePreferences(JSONObject().put("op","preferences")
+                                        .put("mood",JSONObject().put("rareCalls",look?.rareCalls != true)))
+                                }
+                            }
+                        }
+                        item("Ambient sound", forest.active) {
+                            if (forest.active) forest.stop() else if (interruption == null) forest.start(style, link?.profile)
+                        }
+                        if (forest.active && canChangeMood && link?.profile != null) item("Mix") {
+                            style.choices(options) {
+                                PhoneProfile.channels.forEachIndexed { index, name ->
+                                    val level = link?.profile?.levels?.get(index) ?: 100
+                                    item(name.replaceFirstChar { it.uppercase() } + " · $level%") {
+                                        savePreferences(JSONObject().put("op","preferences")
+                                            .put("mood",JSONObject().put(name,(level+25)%125)))
+                                    }
+                                }
+                            }
+                        }
                         if (link?.manage == true) item("Trash") { trash() }
                         item("Forget on this phone") { if (!pending) forget() }
                         if (snapshot != null && liveMode == "Files" && filter.isEmpty()) {
@@ -2191,6 +2241,7 @@ class GardenTrial : Activity() {
                         val home = link
                         if (home != null && !pending && resumed) {
                             closePreview()
+                            forest.stop()
                             val preview = PhonePreview(this, style, home, item, revision) {
                                 connected && resumed && !isFinishing && !isDestroyed && !pending &&
                                     home === link && liveId == item.id && liveMode == previewMode && data === snapshot
@@ -2247,7 +2298,7 @@ class GardenTrial : Activity() {
                         }
                         "calendar" -> control("Open Calendar") { openCalendar() }
                         "smartHome" -> control("Open Smart Home") { openDevices() }
-                        "visit" -> if (familyVisits != null) control("Visit family") { familyVisits?.open() }
+                        "visit" -> if (familyVisits != null) control("Visit family") { forest.stop(); familyVisits?.open() }
                         "settings" -> control("Phone settings") { homeOptions?.performClick() }
                         "mood" -> control("Lighting and weather") { homeOptions?.performClick() }
                     }

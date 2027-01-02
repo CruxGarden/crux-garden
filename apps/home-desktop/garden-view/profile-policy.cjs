@@ -1,9 +1,10 @@
 // Only the installation's profile index owns policy. The session ticket
 // chooses the current person. No browser or phone can select another owner.
+const channels = ['air', 'water', 'leaves', 'rain', 'wildlife'];
 const flags = ['shared', 'homeChat', 'ai'];
 const roles = ['admin', 'member', 'child'];
 const choices = {
-  light: ['night', 'dawn', 'day', 'twilight', 'midnight', 'local'],
+  light: ['night', 'dawn', 'day', 'twilight', 'evening', 'midnight', 'local'],
   weather: ['local', 'clear', 'rain', 'storm', 'snow'],
 };
 const label = (value, length) =>
@@ -111,11 +112,12 @@ function profilePolicy(db, checkPin, content) {
           !mood ||
           typeof mood !== 'object' ||
           Array.isArray(mood) ||
-          !Object.entries(mood).every(([key, value]) =>
-            key === 'theme'
-              ? label(value, 80)
-              : Object.hasOwn(choices, key) && choices[key].includes(value),
-          )
+          !Object.entries(mood).every(([key, value]) => {
+            if (key === 'theme') return label(value, 80);
+            if (['ambient', 'still', 'soft', 'idle', 'slowGyro', 'pearl', 'rareCalls'].includes(key)) return typeof value === 'boolean';
+            if (channels.includes(key)) return [0, 25, 50, 75, 100].includes(value);
+            return Object.hasOwn(choices, key) && choices[key].includes(value);
+          })
         )
           return invalid;
         content.saveProfile(id, {

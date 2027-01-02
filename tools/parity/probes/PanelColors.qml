@@ -26,6 +26,7 @@ QtObject {
             const sun = Palette.solar(h)
             return sun.mix === 0 ? sun.first : sun.last
         })
+        const levels = indices.map(index => Palette.forestMix[index])
         const stops = Palette.solarPath.map(row => [row[0], indices.indexOf(row[1])])
         // Qt tints before rounding. The clients blend exported 8-bit tones,
         // so a channel may differ from the live Qt surface by one step.
@@ -55,11 +56,11 @@ QtObject {
                 }
             }
         }
-        const samples = [1.5, 4.375, 6.4375, 7.125, 12.5, 18.5625, 20.625, 23.0].map(hour => {
+        const samples = [1.5, 3.75, 5.125, 6.4375, 7.125, 12.5, 18.5625, 19.875, 21.25, 23.0].map(hour => {
             const sun = Palette.solar(hour)
             return [indices.indexOf(sun.first), indices.indexOf(sun.last), sun.mix]
         })
-        console.log("PALETTE",JSON.stringify({results, stops, samples}))
+        console.log("PALETTE",JSON.stringify({results, stops, samples, levels}))
         Qt.quit()
     }
 }

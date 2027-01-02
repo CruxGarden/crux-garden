@@ -92,7 +92,7 @@ static bool checkDemo(QQmlApplicationEngine &engine, QQuickWindow *window) {
         qInfo().noquote() << "HOME_WEATHER" << QJsonDocument(rows).toJson(QJsonDocument::Compact);
         return true;
     }
-    for (auto mode : {"Daylight", "Midnight", "Local time"}) {
+    for (auto mode : {"Daylight", "Evening", "Night", "Midnight", "Local time"}) {
         if (!click("Light") || !click(mode)) return false;
         // Inject only the civil clock. Selection must come through the actual mouse handler.
         if (!window->setProperty("wallTime", QDateTime(QDate(2026, 1, 15), QTime(12, 30))))

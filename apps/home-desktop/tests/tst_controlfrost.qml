@@ -29,12 +29,27 @@ TestCase {
         return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
     }
 
+    function test_interruptedLight() {
+        const a=Palette.solar(22), b=Palette.solar(0), c=Palette.solar(5.75)
+        const visible=Palette.blendSun(a,b,.4)
+        const next=Palette.blendSun(visible,c,.5)
+        compare(Palette.blendSun(visible,c,0),visible)
+        compare(Palette.blendSun(visible,c,1),c)
+        fuzzyCompare(next.midnight,.2,.0001)
+        fuzzyCompare(next.blue,.5,.0001)
+        fuzzyCompare(next.weights.reduce((n,w)=>n+w,0),1,.0001)
+        const surface=s=>Palette.surfaces(s,.3,0,0).panel
+        const air=s=>Palette.forest(s,0,0,0,[100,100,100,100,100])[0]
+        fuzzyCompare(surface(next).r,(surface(visible).r+surface(c).r)/2,.0001)
+        fuzzyCompare(air(next),(air(visible)+air(c))/2,.0001)
+    }
+
     function test_civilClock() {
         const dawn = Palette.solar(5.75)
         const dusk = Palette.solar(19.25)
         compare(dawn.level, dusk.level)
         verify(dawn.bearing < 0 && dusk.bearing > 0)
-        compare(Palette.lightHours.slice(1), [5.75, 12.5, 19.25, 22, 0])
+        compare(Palette.lightHours.slice(1), [5.75, 12.5, 19.25, 20.5, 22, 0])
         compare(Palette.solar(0), Palette.solar(24))
         compare(Palette.solar(-1), Palette.solar(23))
         compare(Palette.solar(12.5).level, 1)
@@ -42,6 +57,11 @@ TestCase {
         const midnight = Palette.surfaces(Palette.solar(0), 0, 0, 0)
         const night = Palette.surfaces(Palette.solar(22), 0, 0, 0)
         verify(luminance(midnight.panel) < luminance(night.panel))
+        const evening = Palette.surfaces(Palette.solar(20.5), 0, 0, 0)
+        verify(evening.panel.g > evening.panel.b)
+        verify(night.panel.b > night.panel.g)
+        compare(midnight.panel.r, midnight.panel.g)
+        compare(midnight.panel.g, midnight.panel.b)
         for (const entry of Palette.solarPath) {
             const before = Palette.solar(entry[0] - .0001)
             const after = Palette.solar(entry[0] + .0001)
@@ -51,6 +71,28 @@ TestCase {
             const b = Palette.surfaces(after, 0, 0, 0)
             compare(a.panel, b.panel)
             compare(a.nightSelectedInk, b.nightSelectedInk)
+        }
+    }
+
+    function test_forestMix() {
+        const full=[100,100,100,100,100]
+        const day=Palette.solar(12.5)
+        const clear=Palette.forest(day,0,0,0,full)
+        const rain=Palette.forest(day,1,0,0,full)
+        const storm=Palette.forest(day,0,1,0,full)
+        compare(clear[3],0)
+        verify(rain[3]>0 && storm[0]>clear[0])
+        verify(rain[1]<clear[1] && rain[2]<clear[2])
+        compare(rain[4],0)
+        const night=Palette.forest(Palette.solar(0),0,0,0,full)
+        compare(night[4],0)
+        verify(night[0]<clear[0])
+        const off=Palette.forest(day,0,1,0,[0,0,0,0,0])
+        compare(off,[0,0,0,0,0,0])
+        for (let minute=0;minute<1440;minute++) {
+            const sun=Palette.solar(minute/60)
+            const mix=Palette.forest(sun,0,1,0,full)
+            verify(mix.every(v=>v>=0 && v<=1))
         }
     }
 

@@ -133,7 +133,9 @@ def wait_for_screen(name, heading, context, *, timeout=15, ready=None):
     # observations together in the new view. Never tap Save a second time.
     deadline = time.monotonic() + timeout
     while True:
-        time.sleep(.45)
+        # The lighting tour visits 72 panels. UIAutomator already waits
+        # for idle. Keep the readiness checks and retry the observation.
+        time.sleep(.1 if LIGHTING_ONLY else .45)
         nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
         if has_label(nodes, heading) and has_label(nodes, context) and (ready is None or ready(nodes)):
             return nodes
@@ -282,7 +284,7 @@ def action(label, nodes=None):
     while True:
         tree = nodes
         if tree is None:
-            time.sleep(.5)
+            time.sleep(.1 if LIGHTING_ONLY else .5)
             tree = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
         match = next((n for n in tree if label.lower() in
                       (n.get('text', '').lower(), n.get('content-desc', '').lower())), None)
@@ -1110,7 +1112,7 @@ def connected(runtime, screen):
             smart_panels = set()
             conditions = ('Clear', 'Rain', 'Storm', 'Snow')
             weather = 'Clear'
-            for key in ('night', 'dawn', 'twilight', 'midnight', 'day'):
+            for key in ('night', 'dawn', 'twilight', 'evening', 'midnight', 'day'):
                 action('Lighting', home_menu('Calendar'))
                 action(palettes[key]['name'])
                 for choice in conditions:
@@ -1119,7 +1121,10 @@ def connected(runtime, screen):
                         action(choice)
                         weather = choice
                     suffix = '' if choice == 'Clear' else '-' + choice.lower()
-                    screen('lighting-' + key + suffix, 'Library', 'Dewdrop')
+                    # check_colors captures the actual display immediately below.
+                    # Retain a second PNG only for explicitly requested diagnostics.
+                    observe = screen if os.environ.get('GARDEN_ANDROID_OUTPUT') else wait_for_screen
+                    observe('lighting-' + key + suffix, 'Library', 'Dewdrop', timeout=35)
                     check_colors(key, choice)
                     checked.add((key, choice))
                     menu = home_menu('Calendar')
@@ -1284,7 +1289,7 @@ def connected(runtime, screen):
         check_colors('night')
         # Keep the manual tour intact. The household gate needs Daylight on
         # Calendar and Smart Home, without running every weather combination.
-        lights = ('day',) if HOUSEHOLD_ONLY else ('dawn', 'twilight', 'midnight', 'local', 'day')
+        lights = ('day',) if HOUSEHOLD_ONLY else ('dawn', 'twilight', 'evening', 'midnight', 'local', 'day')
         for key in lights:
             action('Home options')
             action('Lighting')
@@ -1656,7 +1661,7 @@ def clock_fixture(work):
     for source in ('apps/home-web', 'packages', 'node_modules'):
         (work / source).symlink_to(ROOT / source, target_is_directory=True)
     for name in ('home-desktop/garden-view/sample.json', 'home-scene/plasma.frag',
-                 'home-scene/lighting.json', 'home-scene/solar.json', 'home-scene/plasma-icons.json'):
+                 'home-scene/forest.mjs', 'home-scene/lighting.json', 'home-scene/solar.json', 'home-scene/plasma-icons.json'):
         (apps / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / 'apps' / name, apps / name)
     panel = apps / 'home-android/trial/CalendarPanel.kt'

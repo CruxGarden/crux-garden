@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { LightingPicker, skyHour, type Lighting } from '../../../apps/home-web/src/GardenLighting';
 import { lightingAt } from '../../../apps/home-web/src/Plasma';
 
-const samples = [1.5, 4.375, 6.4375, 7.125, 12.5, 18.5625, 20.625, 23.0].map(hour => {
+const samples = [1.5, 3.75, 5.125, 6.4375, 7.125, 12.5, 18.5625, 19.875, 21.25, 23.0].map(hour => {
   const sky = lightingAt(hour);
   return [sky.first, sky.last, sky.blend(0, 1)];
 });

@@ -160,6 +160,31 @@ test(
     const first = await open(unlock(anna.id));
     await click(first, 'Home profile');
     const profile = first.getByRole('dialog', { name: 'Home profile' });
+    const forest = profile.getByRole('region', {name:'Forest'});
+    for (const option of ['Slow Gyro', 'Pearl', 'Rare calls']) {
+      for (const pressed of ['true', 'false']) {
+        await click(profile, option);
+        await profile.locator('button[aria-pressed="' + pressed + '"]').filter({hasText:option}).waitFor();
+      }
+    }
+    await first.evaluate(() => {
+      const start = AudioBufferSourceNode.prototype.start;
+      window.forestLoops = [];
+      AudioBufferSourceNode.prototype.start = function(...args) {
+        if (this.loop) window.forestLoops.push(this);
+        return start.apply(this, args);
+      };
+    });
+    assert.equal(await first.evaluate(() => window.forestLoops.length), 0);
+    await click(forest, 'Ambient sound');
+    await first.waitForFunction(() => window.forestLoops.length === 5);
+    assert.ok(await first.evaluate(() => window.forestLoops.every(track =>
+      track.buffer.duration === 24 && track.buffer.getChannelData(0).some(x => Math.abs(x) > .001))));
+    await forest.getByLabel('Water').selectOption('25');
+    await first.waitForFunction(() => document.querySelector('[aria-label="Forest"] select:nth-of-type(1)') &&
+      [...document.querySelectorAll('[aria-label="Forest"] select')].some(s => !s.disabled && s.value === '25'));
+    await click(forest, 'Ambient sound');
+    await first.waitForFunction(() => window.forestLoops.every(track => track.context.state === 'closed'));
     await profile.getByLabel('Home name').fill('Willow Grove');
     await click(profile, 'Save name');
     await profile.getByText('Name saved.').waitFor();

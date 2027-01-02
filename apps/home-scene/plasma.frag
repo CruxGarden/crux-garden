@@ -3,7 +3,8 @@ precision highp float;
 out vec4 fragColor;
 uniform vec4 frame; // pixels, active seconds, Gyro radius in pixels
 uniform vec4 anchor; // normalized top-left origin, light and warmth
-uniform vec4 sky; // canopy tint, midnight weight
+uniform vec4 sky; // canopy tint, night phase (0 green, 1 blue, 2 silver)
+uniform vec4 character; // Gyro seconds and pearl finish, independent of the forest
 uniform vec4 climate; // manual rain, storm and snow weights, reserved
 // Single-pass portrait composition. The membrane, calyx and stalk below
 // are adapted from the Qt Home Understory shader (night and daylight).
@@ -225,6 +226,7 @@ vec3 gyro(vec3 bg,vec2 p,float unit,float time){
     float fold=angle*2.+float(id)*1.37+.48*sin(rim);
     float path=-.43+1.63*dir.y+1.26*dir.x+.93*sin(fold)+.59*u;
     vec3 film=.56+.44*cos(vec3(2.57,1.07,-.42)+path);
+    film=mix(film,vec3(dot(film,vec3(.2126,.7152,.0722))),character.y);
     float lip=gauss((abs(u)-.76)*5.);
     float ribs=pow(.5+.5*cos(angle*143.+u*2.),5.)*smoothstep(65.,160.,unit);
     float shine=gauss((u-.24*cos(fold))*4.);
@@ -298,7 +300,7 @@ void main(){
     float fog=haze(q);
     sift=smoothstep(.14,.88,fog);
     float sun=gauss((uv.y-.25)*2.72)*(.34+.95*sift);
-    vec3 c=mix(vec3(.013,.044,.043),vec3(.004,.012,.026),sky.w);
+    vec3 c=mix(vec3(.013,.044,.043),vec3(.004,.012,.026),min(sky.w,1.));
     c+=sky.rgb*(sun+.28*fog)*(.42+.54*dawn);
     c+=jade*.042*gauss(length(view)*3.);
     vec2 bed=vec2(uv.x,1.-uv.y)*frame.xy/unit;
@@ -314,6 +316,10 @@ void main(){
     vec3 reflected=vec3(.36,.47,.55)*(.55+.38*sift+.17*dawn)+jade*.13*incident;
     if(wet>0.) c+=reflected*wet*.22*shower(rainRay,5.4,.106,.006);
     if(climate.z>0.) c+=reflected*climate.z*.42*flurry(bed,17.,6.,.035);
+    // Neutral sky behind the petals. Preserve their color and Gyro's glass.
+    float silver=max(0.,sky.w-1.);
+    c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))*.66),silver);
+    reflected=mix(reflected,vec3(dot(reflected,vec3(.2126,.7152,.0722))),silver);
     vec3 forest=c;
     float portrait=1.-wide;
     c=spire(c,bed-vec2(size.x-.064-.10*wide,size.y*(.61-.43*wide)),.27,.40,.33,.009,-.35);
@@ -326,17 +332,20 @@ void main(){
     }
     if(climate.z>0.){
         float flakes=.61*flurry(bed+2.,9.,9.,.028)+.17*flurry(bed-1.,5.,7.,.052);
-        c+=climate.z*flakes*(vec3(.70,.80,.88)+.2*jade*incident);
+        vec3 ice=vec3(.70,.80,.88)+.2*jade*incident;
+        c+=climate.z*flakes*mix(ice,vec3(dot(ice,vec3(.2126,.7152,.0722))),silver);
     }
     c*=.64+.36*gauss(length(uv-.5)*2.);
     c+=(hash(gl_FragCoord.xy)-.5)/255.;
-    if(frame.w>0.)c=gyro(c,view*unit/frame.w,frame.w,t);
+    if(frame.w>0.)c=gyro(c,view*unit/frame.w,frame.w,character.x);
     // Grade Gyro and its surroundings together. Keep the day's light
     // beneath cool rain, darker slate storms and diffuse silver snow.
     float grey=dot(c,vec3(.2126,.7152,.0722));
     vec3 cloud=vec3(grey*.87,grey,grey*1.12)+vec3(.012,.023,.042);
     vec3 storm=vec3(.74,.78,.84)*grey+vec3(.006,.009,.015);
     vec3 snow=vec3(grey+.058,grey+.065,grey+.078);
-    c+=climate.x*.46*(cloud-c)+climate.y*.71*(storm-c)+climate.z*.62*(snow-c);
+    vec3 tint=climate.x*.46*(cloud-c)+climate.y*.71*(storm-c)+climate.z*.62*(snow-c);
+    c+=mix(tint,vec3(dot(tint,vec3(.2126,.7152,.0722))),silver);
+    c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.42*silver);
     fragColor=vec4(c,1.);
 }

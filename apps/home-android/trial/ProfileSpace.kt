@@ -46,8 +46,12 @@ internal enum class PhoneGuide(val title: String, val help: String) {
 
 /** Paired phones can update presentation only. The owner authorizes all actions. */
 internal data class PhoneProfile(val id: String, val homeName: String, val light: String, val weather: String,
-                                val shared: Boolean, val homeChat: Boolean, val ai: Boolean, val visits: Boolean) {
+                                val shared: Boolean, val homeChat: Boolean, val ai: Boolean, val visits: Boolean,
+                                val levels: List<Int> = List(5) { 100 },
+                                val still: Boolean = false, val soft: Boolean = false,
+                                val slowGyro: Boolean = false, val pearl: Boolean = false, val rareCalls: Boolean = false) {
     companion object {
+        val channels = listOf("air","water","leaves","rain","wildlife")
         fun read(row: JSONObject?): PhoneProfile? {
             val id = (row?.opt("id") as? String)?.takeIf { it.isNotEmpty() } ?: return null
             val mood = row.optJSONObject("mood")
@@ -55,7 +59,10 @@ internal data class PhoneProfile(val id: String, val homeName: String, val light
             return PhoneProfile(id, (row.opt("homeName") as? String)?.takeIf { it.isNotBlank() } ?: "Home",
                 mood?.optString("light", "night") ?: "night", mood?.optString("weather", "clear") ?: "clear",
                 row.opt("shared") == true, row.opt("homeChat") == true, row.opt("ai") == true,
-                adult && row.opt("external") == true)
+                adult && row.opt("external") == true,
+                channels.map { mood?.optInt(it, 100)?.coerceIn(0,100) ?: 100 },
+                mood?.opt("still") == true, mood?.opt("soft") == true,
+                mood?.opt("slowGyro") == true, mood?.opt("pearl") == true, mood?.opt("rareCalls") == true)
         }
 
         fun name(value: String) = value.trim().takeIf { it.length in 1..40 && it.none { c -> c.isISOControl() || c.category == CharCategory.FORMAT } }

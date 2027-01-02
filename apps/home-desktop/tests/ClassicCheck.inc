@@ -37,7 +37,12 @@ auto *mood=window->findChild<QObject *>("homeMoodPanel");
 const auto opened=[&]{return mood->property("opened").toBool();};
 const auto atDesk=[&]{return item("classicBuilder") && item("classicBuilder")->isEnabled();};
 if (!mood || !studio || !wait([&]{return window->property("headerEnabled").toBool();},"Home controls") ||
-    !call("openMood") || !wait(opened,"Mood") || !press("moodInterface")) return 201;
+    !call("openMood") || !wait(opened,"Mood")) return 201;
+if (!press("moodShimmer") || !window->property("pearl").toBool() ||
+    !press("moodShimmer") || window->property("pearl").toBool()) return 221;
+if (item("moodGyro pace") && (!press("moodGyro pace") || !window->property("slowGyro").toBool() ||
+    !press("moodGyro pace") || window->property("slowGyro").toBool())) return 222;
+if (!press("moodInterface")) return 201;
 if (!window->property("classic").toBool() || !engine.rootContext()->contextProperty("systemStill").toBool()) return 202;
 capture("ClassicMood.png",20);
 if (!press("moodDone") || !wait(atDesk,"Classic desktop") ||

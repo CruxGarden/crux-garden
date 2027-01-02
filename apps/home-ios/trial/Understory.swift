@@ -9,16 +9,17 @@ struct LightingStyle: Decodable {
     let rain, storm, snow: Palette
   }
   let name: String
-  private(set) var light: [Float]
+  private(set) var light, forest: [Float]
   private var colors: Palette
   private var transition: (SolarBlend, Palette)?
   private let weather: Weather
-  private enum CodingKeys: CodingKey { case name, light, weather }
+  private enum CodingKeys: CodingKey { case name, light, weather, forest }
 
   init(from decoder: Decoder) throws {
     let data = try decoder.container(keyedBy: CodingKeys.self)
     name = try data.decode(String.self, forKey: .name)
     light = try data.decode([Float].self, forKey: .light)
+    forest = try data.decode([Float].self, forKey: .forest)
     colors = try Palette(from: decoder)
     weather = try data.decode(Weather.self, forKey: .weather)
   }
@@ -33,12 +34,12 @@ struct LightingStyle: Decodable {
     else { preconditionFailure("The app requires a complete solar.json") }
     return rows
   }()
-  private static let keys = ["dawn", "day", "twilight", "night", "midnight"]
+  private static let keys = ["dawn", "day", "twilight", "evening", "night", "midnight"]
   static let all: [String: LightingStyle] = {
     guard let url = Bundle.main.url(forResource: "lighting", withExtension: "json"),
       let source = try? Data(contentsOf: url),
       let styles = try? JSONDecoder().decode([String: LightingStyle].self, from: source),
-      keys.allSatisfy({ styles[$0]?.light.count == 6 })
+      keys.allSatisfy({ styles[$0]?.light.count == 6 && styles[$0]?.forest.count == 5 })
     else { preconditionFailure("The app requires a complete lighting.json") }
     return styles
   }()
@@ -66,8 +67,16 @@ struct LightingStyle: Decodable {
     style.colors = style.palette(weather)
     if blend.first != blend.last && blend.fraction > 0 && blend.fraction < 1 {
       style.light = blend.scene(style.light, end.light)
+      style.forest = blend.scene(style.forest, end.forest)
       style.transition = (blend, end.palette(weather))
     }
+    if weather == .rain || weather == .storm {
+      if weather == .storm { style.forest[0] *= 1.28 }
+      style.forest[1] *= 0.44
+      style.forest[2] *= 0.58
+      style.forest[4] = 0
+    } else { style.forest[3] = 0 }
+    if weather == .snow { style.forest = style.forest.map { $0 * 0.36 } }
     return style
   }
 
@@ -107,6 +116,7 @@ struct Understory: UIViewRepresentable {
   var lighting = LightingStyle.night
   var weather = GardenWeather.clear
   var orbit = false
+  var still = false, soft = false, slowGyro = false, pearl = false
   @Environment(\.scenePhase) private var phase
   @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -129,6 +139,10 @@ struct Understory: UIViewRepresentable {
     renderer.center = center
     renderer.targetLight = lighting.light
     renderer.weather = weather
+    renderer.soft = soft
+    renderer.slowGyro = slowGyro
+    renderer.pearl = pearl
+    let reduced = self.reduced || still
     renderer.reduced = reduced
     let pause = reduced || phase != .active || view.delegate == nil
     if view.isPaused != pause { view.isPaused = pause }
@@ -146,6 +160,7 @@ struct Understory: UIViewRepresentable {
 
   @MainActor final class Renderer: NSObject, MTKViewDelegate {
     var last: CFTimeInterval?
+    var soft = false
     var hero = false
     var orbit = false
     var center: CGFloat = 0
@@ -154,7 +169,8 @@ struct Understory: UIViewRepresentable {
     var light = LightingStyle.night.light
     var weather = GardenWeather.clear
     private var climate = SIMD4<Float>.zero
-    private var elapsed: Float = 0
+    var slowGyro = false, pearl = false
+    private var elapsed: Float = 0, gyroTime: Float = 0
     private var visibility: Float = 0
     private var queue: MTLCommandQueue?
     private var pipeline: MTLRenderPipelineState?
@@ -182,13 +198,16 @@ struct Understory: UIViewRepresentable {
     func draw(in view: MTKView) {
       let bounds = view.bounds.size
       guard bounds.width > 0 && bounds.height > 0, let pipeline else { return }
-      let scale = min(view.contentScaleFactor, sqrt(900000 / (bounds.height * bounds.width)))
+      let scale = min(view.contentScaleFactor, sqrt((soft ? 260000 : 900000) / (bounds.height * bounds.width)))
       let now = CACurrentMediaTime()
       let dt = Float(min(0.08, now - (last ?? now)))
       let target: Float = hero ? 1 : 0
       visibility =
         reduced || last == nil ? target : visibility + (target - visibility) * (1 - exp(-14 * dt))
-      if !reduced { elapsed += dt }
+      if !reduced {
+        elapsed += dt
+        gyroTime += dt * (slowGyro ? 0.5 : 1)
+      }
       for i in light.indices {
         light[i] =
           reduced || last == nil
@@ -224,6 +243,7 @@ struct Understory: UIViewRepresentable {
         SIMD4<Float>(0.5, y, light[0], light[1]),
         SIMD4<Float>(light[2], light[3], light[4], light[5]),
         climate,
+        SIMD4<Float>(gyroTime, pearl ? 0.82 : 0, 0, 0),
       ]
       if let forest, let orbitPipeline {
         encoder.setRenderPipelineState(orbitPipeline)

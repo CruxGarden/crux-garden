@@ -744,7 +744,8 @@ function App() {
       }}
     >
       <PlasmaFinishes />
-      <Plasma light={light.scene} weather={weather} />
+      <Plasma light={light.scene} weather={weather} still={profile?.mood?.still} soft={profile?.mood?.soft}
+        slowGyro={profile?.mood?.slowGyro} pearl={profile?.mood?.pearl} />
       {over && (
         <div className="drop-hint">
           {folder?.canCreate && !editing && !atlas && !uploading
@@ -786,7 +787,7 @@ function App() {
           </nav>
         )}
         <header>
-          {snapshot && watching && <ProfileButton token={key} {...preferences} trigger={profileButton}
+          {snapshot && watching && <ProfileButton key={profile?.id} sky={light} condition={weather} paused={visiting || !!gyro} token={key} {...preferences} trigger={profileButton}
             guide={guideAvailable && !holdingDraft && !saving ? startGuide : undefined} />}
           <div ref={lightingControl} className="atmosphere">
             <div className="scene-picker">

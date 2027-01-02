@@ -1,5 +1,7 @@
 #pragma once
 #include <QElapsedTimer>
+#include <QRandomGenerator>
+#include <QJSValue>
 #include <QFile>
 #include <QSoundEffect>
 #include <QAudioSink>
@@ -8,6 +10,7 @@
 #include <QPointer>
 #include <QQuickWindow>
 #include <QTimer>
+#include <QThread>
 #include <QDebug>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
@@ -55,6 +58,23 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
         return QMetaObject::invokeMethod(window,"tick",Q_ARG(QVariant,QVariant(dt)));
     };
     QElapsedTimer time;
+    // Local SVG data URLs still decode asynchronously. Wait before the
+    // first frame so capture and benchmarks do not record empty app tiles.
+    if (args.contains("--apps") || args.contains("--app-tour")) {
+        time.start();
+        for (;;) {
+            QCoreApplication::processEvents();
+            QVariant ready;
+            if (!QMetaObject::invokeMethod(window,"appMasksReady",Q_RETURN_ARG(QVariant,ready)))
+                return 9;
+            if (ready.toBool()) break;
+            if (time.elapsed()>10000) {
+                qWarning() << "App artwork did not load";
+                return 10;
+            }
+            QThread::msleep(5);
+        }
+    }
     QVector<qint64> times;
     for(int i=bench?-12:-3;i<count;++i) {
         if(!step(i<0?0.:i==0?start:bench?double(duration)/count:1./fps)) return 9;
@@ -145,18 +165,27 @@ static void startCalendarClock(QQuickWindow *window) {
 
 static std::pair<QSoundEffect *, QSoundEffect *> soundscape(QQuickWindow *window) {
     startCalendarClock(window);
-    auto effect = new QSoundEffect(window);
-    effect->setLoopCount(QSoundEffect::Infinite);
-    effect->setVolume(0);
-    effect->setSource(QUrl("qrc:/understory.wav"));
+    // Keep all five seamless loops on the same timeline. Only gain changes
+    // during a weather front or a change of light. No microphone or network.
+    QVector<QSoundEffect *> layers;
+    for (const auto &name : {"air", "water", "leaves", "rain", "wildlife"}) {
+        auto layer = new QSoundEffect(window);
+        layer->setLoopCount(QSoundEffect::Infinite);
+        layer->setVolume(0);
+        layer->setSource(QUrl("qrc:/" + QString::fromLatin1(name) + ".wav"));
+        layers.append(layer);
+    }
+    auto effect = layers.first();
     auto storm = new QSoundEffect(window);
     storm->setVolume(0);
     storm->setSource(QUrl("qrc:/storm.wav"));
+    const bool checking = QCoreApplication::arguments().contains("--audio-check");
     auto update = new QTimer(effect);
-    QObject::connect(update,&QTimer::timeout,effect,[effect,storm,window,previous=25.,
+    QObject::connect(update,&QTimer::timeout,effect,[checking,layers,storm,window,previous=25.,calls=true,interval=6500,callWindow=QElapsedTimer(),
             bell=QPointer<QAudioSink>(),lastCue=0]() mutable {
         const bool muted = window->property("muted").toBool();
-        const bool quiet = muted || !window->isVisible() || window->property("clientForeground").toBool();
+        const bool quiet = muted || !window->isVisible() || window->property("clientForeground").toBool()
+            || window->property("pauseForest").toBool();
         const bool allowBell = !muted && window->property("linked").toBool();
         const int cue = window->property("timerChimeCount").toInt();
         if (!allowBell && bell) {
@@ -168,12 +197,27 @@ static std::pair<QSoundEffect *, QSoundEffect *> soundscape(QQuickWindow *window
             lastCue = cue;
             if (allowBell && !bell) bell = playTimerBell(window);
         }
-        if (effect->status()!=QSoundEffect::Ready) return;
-        const float volume = quiet ? 0 : .68f-.38f*window->property("shot").toFloat();
-        if (!effect->isPlaying()) {
-            const auto stamp = window->property("fieldTime");
-            if (stamp.toDouble()<1.) window->setProperty("fieldTime",0.);
-            effect->play();
+        const auto levels = window->property("forestLevels").value<QJSValue>().toVariant().toList();
+        // Let the wildlife track run under silence between short, irregular
+        // windows. No restart at a weather change or at the 24-second seam.
+        if (quiet) callWindow.invalidate();
+        else if (!callWindow.isValid()) { calls=true; interval=6500; callWindow.start(); }
+        else if (callWindow.hasExpired(interval)) {
+            calls=!calls;
+            interval=calls ? 6500 : QRandomGenerator::global()->bounded(45000,155000) *
+                (window->property("rareCalls").toBool() ? 3 : 1);
+            callWindow.start();
+        }
+        const float volume = quiet ? 0.f : bell ? .10f : .8f-.55f*window->property("shot").toFloat();
+        for (int i=0; i<layers.size(); ++i) {
+            auto layer = layers[i];
+            if (layer->status()!=QSoundEffect::Ready) continue;
+            if (!layer->isPlaying() && (!quiet || checking))
+                layer->play();
+            const float target = i==4 && !calls ? 0.f : volume * levels.value(i).toFloat();
+            layer->setVolume(quiet ? 0.f : layer->volume() + (target-layer->volume())*.08f);
+            if (quiet && layer->isPlaying() && !checking)
+                layer->stop();
         }
         const double second = window->property("weatherTime").toDouble();
         if (storm->status()==QSoundEffect::Ready) {
@@ -181,8 +225,8 @@ static std::pair<QSoundEffect *, QSoundEffect *> soundscape(QQuickWindow *window
             if (second>=24. && storm->isPlaying()) storm->stop();
             previous=second;
         }
-        storm->setVolume(storm->volume() + (.80f/.68f*volume-storm->volume())*.14f);
-        effect->setVolume(effect->volume() + (volume-effect->volume())*.14f);
+        const float thunder = volume * levels.value(5).toFloat();
+        storm->setVolume(quiet ? 0.f : storm->volume() + (thunder-storm->volume())*.14f);
     });
     update->start(32);
     return {effect,storm};

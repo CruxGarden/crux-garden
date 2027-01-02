@@ -1,6 +1,6 @@
 const choices = [
   ['Local time', null], ['Dawn', 5.75], ['Daylight', 12.5],
-  ['Twilight', 19.25], ['Night', 22], ['Midnight', 0],
+  ['Twilight', 19.25], ['Evening', 20.5], ['Night', 22], ['Midnight', 0],
 ] as const;
 
 export type Lighting = (typeof choices)[number][0];

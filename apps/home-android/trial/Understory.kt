@@ -18,6 +18,25 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
     private val scene = Scene()
     private var running = false
     private var previous = 0L
+    private var still = false
+    private var soft = false
+
+    fun appearance(profile: PhoneProfile?) {
+        scene.slowGyro = profile?.slowGyro == true
+        if (scene.pearl != (profile?.pearl == true)) {
+            scene.pearl = profile?.pearl == true
+            requestRender()
+        }
+        val newSoft = profile?.soft == true
+        val newStill = profile?.still == true
+        if (newSoft == soft && newStill == still) return
+        soft = newSoft
+        still = newStill
+        resize(width, height)
+        clock.removeFrameCallback(this)
+        if (running && hasWindowFocus() && !scene.still) clock.postFrameCallback(this)
+    }
+
     fun light(style: LightingStyle, weather: GardenWeather = GardenWeather.CLEAR) {
         scene.target = style.light
         scene.weather = weather
@@ -45,14 +64,18 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
         val d = resources.displayMetrics.density
         scene.center = (inset + 130*d) / height
         scene.radius = if (hero) min(.18f*width,74*d)/width else 0f
-        scene.still = !ValueAnimator.areAnimatorsEnabled()
+        scene.still = still || !ValueAnimator.areAnimatorsEnabled()
         requestRender()
     }
 
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
         super.onSizeChanged(w,h,oldw,oldh)
+        resize(w,h)
+    }
+
+    private fun resize(w: Int, h: Int) {
         if (w<=0 || h<=0) return
-        val scale=min(1.0,sqrt(900000.0/w/h))
+        val scale=min(1.0,sqrt((if (soft) 260000.0 else 900000.0)/w/h))
         holder.setFixedSize((w*scale).toInt(),(h*scale).toInt())
         update()
     }
@@ -82,7 +105,7 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
         if(!running)return
         if(ns-previous>=32000000L) {
             previous=ns
-            scene.still=!ValueAnimator.areAnimatorsEnabled()
+            scene.still=still || !ValueAnimator.areAnimatorsEnabled()
             requestRender()
         }
         if(!scene.still)clock.postFrameCallback(this)
@@ -97,6 +120,10 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
         private var width=0
         private var height=0
         private var last=0L
+        @Volatile var slowGyro=false
+        @Volatile var pearl=false
+        private var character=0
+        private var gyroTime=0f
         private var elapsed=0f
         private var size=0f
         private var program=0
@@ -144,6 +171,7 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
             if (program == 0) return
             frame=GL.glGetUniformLocation(program,"frame")
             anchor=GL.glGetUniformLocation(program,"anchor")
+            character=GL.glGetUniformLocation(program,"character")
             sky=GL.glGetUniformLocation(program,"sky")
             climate=GL.glGetUniformLocation(program,"climate")
             last=0L
@@ -161,6 +189,7 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
             val dt=if(last==0L||still)0f else min(.08f,(now-last)*1e-9f)
             last=now
             elapsed+=dt
+            gyroTime+=dt*(if(slowGyro) .5f else 1f)
             val inOrbit = orbit
             if (inOrbit && forest == null) forest = OrbitForest(link(OrbitForest.fragment))
             val blur = if (inOrbit) forest?.takeIf { it.begin(width, height) } else null
@@ -172,6 +201,7 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
             for(i in current.indices)current[i]=if(dt==0f)light[i] else
                 current[i]+(light[i]-current[i])*(1f-exp(-7f*dt))
             GL.glUniform4f(anchor,.5f,center,current[0],current[1])
+            GL.glUniform4f(character,gyroTime,if(pearl) .82f else 0f,0f,0f)
             GL.glUniform4fv(sky,1,current,2)
             weather.advance(precipitation, dt, dt == 0f)
             GL.glUniform4fv(climate,1,precipitation,0)

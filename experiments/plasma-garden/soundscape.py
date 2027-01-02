@@ -40,20 +40,40 @@ def soft(z):
     return np.exp(-z*z)
 
 
+# Keep the original preview intact. Export the natural sources separately
+# so Home can change the balance without synthesizing sound on the UI thread.
+folder = Path(sys.argv[1]).parent
+def layer(name, samples):
+    signal = samples - samples.mean(axis=1, keepdims=True)
+    # A short reflection wraps around the loop. Bound the sum even at full gain.
+    signal += .16 * np.roll(signal[::-1], int(.093*rate), axis=1)
+    signal *= min(.18/np.max(np.abs(signal)), .038/np.sqrt(np.mean(signal**2)))
+    with wave.open(str(folder / (name + ".wav")), "wb") as output:
+        output.setparams((2, 2, rate, n, "NONE", "PCM"))
+        output.writeframes((32767*signal.T).astype("<i2").tobytes())
+
+
 # Low air under the valley, passing winds in reeds and fine spray close by.
 breath = soft((t-7.7)/1.55)+.78*soft((t-18.75)/1.7)
 ripple = np.sin(4*w+.55*np.sin(3*w))
 place(.017*band(44,132)*(.78+.13*np.cos(2*w)+.33*breath))
+foliage = np.zeros_like(mix)
 for side in (-1,1):
     wind = .5+.16*np.sin(3*w+side*1.2)+.14*np.cos(7*w+side)+.22*breath
     place(.015*band(100,440)*wind,pan=.89*side)
     place(.006*band(510,2450)*wind*(.91+.14*np.cos(24*w)),pan=.78*side)
     place(.0017*band(1860,8900)*(.92+.24*ripple+.19*np.cos(13*w+side)),pan=.97*side)
+    before = mix.copy()
     # Waves of wind pass through either side of the canopy.
     for i in range(8):
         a = (3*i+rng.uniform(-.61,.61)+.52*side) % length
         level = soft((((t-a+12)%24)-12)/rng.uniform(.29,.67))
         place(.005*level*band(440,3450),pan=.69*side)
+
+    foliage += mix - before
+layer("leaves", foliage)
+layer("air", mix - foliage)
+before = mix.copy()
 
 # Several sizes of small resonating air bubbles in the flowing water.
 for i in range(185):
@@ -76,6 +96,9 @@ for a,pitch,pan in [(1.64,440,-.36),(5.22,715,.6),(8.13,330,-.3),
         env = np.exp(-x*(21+j*12))*(1-np.exp(-x*650))
         place(.018*z*env/(1+j),a+j*.066,pan)
 
+layer("water", mix - before)
+before = mix.copy()
+
 # Insect trills, two distant answering calls from different parts of the garden.
 for a,pan in [(1.18,-.7),(4.41,.75),(11.9,-.44),(16.52,.69),(21.19,-.79)]:
     x = grain(1.42)
@@ -89,6 +112,24 @@ for a,pitch,pan in [(2.82,1420,-.71),(4.02,1060,.65),(12.35,1280,.71),(21.53,113
         phase = np.cumsum(hz)*tau/rate
         env = soft((x-.122)/.067)*np.sin(np.pi*x/.41)
         place(.0055*(1.-.22*j)*env*(np.sin(phase)+.11*np.sin(2*phase)),a+j*.196,pan)
+
+layer("wildlife", mix - before)
+# Unscheduled rain has no thunder or lightning. Use a separate generator
+# to leave the storm and preview repeatable.
+preview = mix.copy()
+mix.fill(0)
+rain_rng = np.random.default_rng(329)
+for side in (-1, 1):
+    shower = rain_rng.standard_normal(n)
+    shower = np.fft.irfft(np.fft.rfft(shower) * np.minimum(1, f/500) * np.exp(-(f/5200)**2))
+    place(.022*shower*(.9+.1*np.sin(w*3+side)), pan=.8*side)
+for _ in range(740):
+    x = grain(.08)
+    pitch = rain_rng.uniform(680, 3820)
+    drop = np.sin(tau*pitch*x*(1+2*x))*np.exp(-98*x)*(1-np.exp(-680*x))
+    place(.024*drop, rain_rng.uniform(0,length), rain_rng.uniform(-1,1))
+layer("rain", mix)
+mix = preview
 
 # Flowering resonates in the deep forest. No backing music.
 for peak,side,level in [(8,-1,1),(19,1,.78)]:

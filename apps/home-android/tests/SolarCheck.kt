@@ -10,7 +10,7 @@ fun main(args: Array<String>) {
         check(observed == mode.key && (held.fraction == 1.0 || held.fraction == 0.0))
         check(mode.hour(4.5) == mode.hour(23.0))
     }
-    val samples = listOf(1.5, 4.375, 6.4375, 7.125, 12.5, 18.5625, 20.625, 23.0).map { hour ->
+    val samples = listOf(1.5, 3.75, 5.125, 6.4375, 7.125, 12.5, 18.5625, 19.875, 21.25, 23.0).map { hour ->
         val value = sky(hour)
         """["${value.first}","${value.last}",${value.fraction}]"""
     }

@@ -119,7 +119,7 @@ test('Home scene source and lighting stay in step across client builds', async (
   assert.ok(metal.includes('plasma.frag SHA256 ' + digest),
     'Regenerate the Metal shader with apps/home-scene/metal');
   const styles = JSON.parse(readFileSync('apps/home-scene/lighting.json', 'utf8'));
-  assert.deepEqual(Object.keys(styles), ['dawn', 'day', 'twilight', 'night', 'midnight']);
+  assert.deepEqual(Object.keys(styles), ['dawn', 'day', 'twilight', 'evening', 'night', 'midnight']);
   const luminance = hex => {
     assert.match(hex, /^[a-f0-9]{6}$/);
     const linear = hex.match(/../g).map(v => parseInt(v, 16) / 255)
@@ -131,6 +131,10 @@ test('Home scene source and lighting stay in step across client builds', async (
     assert.ok(style.light.every(Number.isFinite));
     assert.deepEqual(Object.keys(style.weather), ['rain', 'storm', 'snow']);
     for (const [weather, tones] of Object.entries({clear: style, ...style.weather})) {
+      if (style.name === 'Midnight') {
+        for (const value of Object.values(tones).filter(v => typeof v === 'string' && v !== 'Midnight'))
+          assert.equal(new Set(value.match(/../g)).size, 1, weather + ' ' + value);
+      }
       function check(foreground, background, minimum = 4.5) {
         const a = luminance(tones[foreground]), b = luminance(tones[background]);
         const ratio = (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
@@ -147,5 +151,31 @@ test('Home scene source and lighting stay in step across client builds', async (
       check('quiet', 'panel');
       check('activeInk', 'active');
     }
+  }
+});
+
+test('Plasma exports the same five natural layers to each client', async () => {
+  const { channels, forestWave } = await import('../../apps/home-scene/forest.mjs');
+  const lights = JSON.parse(readFileSync('apps/home-scene/lighting.json', 'utf8'));
+  const balances = JSON.parse(readFileSync('tools/ambience/garden_mixes.json', 'utf8'));
+  assert.deepEqual(channels, ['air', 'water', 'leaves', 'rain', 'wildlife']);
+  for (const [id, preset] of Object.entries(lights)) {
+    const mix = balances[id === 'day' ? 'daylight' : id];
+    assert.deepEqual(preset.forest, channels.map(name => mix[name]));
+  }
+  assert.equal(lights.midnight.forest[4], 0);
+  for (const name of channels) {
+    const wave = forestWave(name);
+    assert.equal(wave.toString('ascii', 8, 12), 'WAVE');
+    const bytes = wave.readUInt32LE(40);
+    assert.equal(bytes, wave.length - 44);
+    assert.equal(bytes, 24 * wave.readUInt32LE(24) * 2);
+    assert.ok(bytes < 1024 * 1024);
+    assert.equal(wave.readInt16LE(44), 0);
+    assert.equal(wave.readInt16LE(wave.length-2), 0);
+    let peak = 0;
+    for (let offset=44; offset<wave.length; offset+=2)
+      peak = Math.max(peak, Math.abs(wave.readInt16LE(offset)));
+    assert.equal(peak, 5800);
   }
 });

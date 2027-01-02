@@ -33,7 +33,7 @@ def project(runtime):
         shutil.copytree("apps/home-ios", ios)
         sample = ios.parent / "home-desktop/garden-view"
         (ios.parent / "home-scene").mkdir()
-        for name in ("lighting.json", "solar.json", "plasma-icons.json"):
+        for name in ("forest.mjs", "lighting.json", "solar.json", "plasma-icons.json"):
             shutil.copy(Path("apps/home-scene") / name, ios.parent / "home-scene")
         sample.mkdir(parents=True)
         shutil.copy("apps/home-desktop/garden-view/sample.json", sample)
@@ -131,7 +131,7 @@ def main():
     if runtime:
         pending = {"library", "persist", "tags", "dawn", "offline", "revoked", "file-replay",
                    "calendar-month", "calendar-counts", "weather-Rain", "weather-Storm",
-                   "lighting-Dawn", "lighting-Daylight", "lighting-Twilight",
+                   "lighting-Dawn", "lighting-Daylight", "lighting-Twilight", "lighting-Evening",
                    "lighting-Midnight", "lighting-Local time", "lighting-Night",
                    "weather-Snow", "weather-Clear", "atlas-detail"}
     if runtime and apps_only:

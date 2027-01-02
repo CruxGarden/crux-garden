@@ -423,15 +423,20 @@
      // Only automatic idle consumes the wake gesture. A deliberate H or
      // background click still leaves the manual ambient controls available.
      property bool exploring: false
-@@ -375,7 +563,7 @@
+@@ -375,11 +563,11 @@
      function idleTick(dt) {
          if (idleTour && cycle >= 19.5) {
              activity()
 -        } else if (preview>=0 || customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
-+        } else if (studio.visible || preview>=0 || customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
++        } else if (idleBlocked || preview>=0 || customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
                     frozen || systemStill || !visible) {
              inactive = 0
          } else {
+             inactive += dt
+-            if (inactive >= idleSeconds) {
++            if (inactive >= idleDelay) {
+                 exploring = true
+                 quiet = true
 @@ -438,11 +626,10 @@
          (conditions[2]+.10*squall*Math.pow(.5+.5*Math.cos(2*angle+.7),6))*(1-shot))
      Shortcut {
@@ -450,7 +455,8 @@
              highlightPosition=systemStill || Math.abs(distance)<.0001 ? highlightPosition+distance :
                  highlightPosition+distance*(1-Math.exp(-dt/sky.tabSeconds))
 -        if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
-         if (!showingDemo && idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
+-        if (!showingDemo && idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
++        if (!showingDemo && idleDelay > 0 && !tour && !weatherTour) idleTick(dt)
          if (weatherTour && !startHome && !noGyro) {
              quiet = cycle<8.25 || cycle>=19.75
 @@ -518,12 +704,260 @@
@@ -998,13 +1004,17 @@
          if(showingDemo) demoTick(dt)
          chatTick(dt)
          sceneTick(dt)
-@@ -908,31 +1451,262 @@
+@@ -908,31 +1451,265 @@
          if(demoPath && elapsed>=1.8 && departure===0)enter()
          if(demoPath && elapsed>=17.1)leave()
          if(engaged)localTime+=dt
 -        advance=Math.min(1,Math.max(0,advance+(engaged?1:-1)*dt/(systemStill?.18:sky.conversationSeconds)))
 +        advance=classic ? (engaged?1:0) : Math.min(1,Math.max(0,advance+(engaged?1:-1)*dt/(systemStill?.18:sky.conversationSeconds)))
-         if(!systemStill)soul.sync(elapsed*4/3)
+-        if(!systemStill)soul.sync(elapsed*4/3)
++        if (!systemStill && !frozen) {
++            gyroTime += dt * (slowGyro ? .5 : 1)
++            soul.sync(gyroTime*4/3)
++        }
 -        board.snapshot(dt)
 +        if (!custom) board.snapshot(dt)
      }
@@ -1272,7 +1282,7 @@
          width: 960; height: 540
          anchors.centerIn: parent
          scale: Math.min(win.width/width,win.height/height)
-@@ -991,7 +1765,7 @@
+@@ -991,7 +1768,7 @@
          anchors.fill: parent
          visible: false
          sourceItem: deep
@@ -1281,7 +1291,7 @@
          hideSource: true
          smooth: true
          textureSize: Qt.size(Math.round(gardenBuffer.textureSize.width/4),
-@@ -1025,13 +1799,14 @@
+@@ -1025,13 +1802,14 @@
          hideSource: true
          visible: false
          smooth: true
@@ -1297,7 +1307,7 @@
          driver: soul
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
-@@ -1074,11 +1849,18 @@
+@@ -1074,11 +1852,18 @@
          implicitHeight: win.settingsDetail ? 100+win.settingsRows[win.choiceRow].length*54 : 138+sheet.names.length*54
          color: win.fieldTint; radius: win.sky.sheetRadius
          border.color: win.rule
@@ -1317,7 +1327,7 @@
              x: win.settingsDetail ? 57 : 26; y: 20
              text: win.settingsDetail ? sheet.names[win.choiceRow] : "Settings"
              font.pixelSize: win.sky.topicTitle
-@@ -1189,7 +1971,7 @@
+@@ -1189,7 +1974,7 @@
              delegate: ControlFrost {
                  id: action
                  required property int index
@@ -1326,7 +1336,7 @@
                  x: 14+index*140; y: sheet.height-53; width: 140; height: 39; radius: height/2
                  bright: false; mood: win.finishColors
                  chosen: win.choiceRow===index+sheet.names.length
-@@ -1199,14 +1981,14 @@
+@@ -1199,14 +1984,14 @@
                      anchors.centerIn: parent; spacing: 8
                      Icon {
                          width: 16; anchors.verticalCenter: parent.verticalCenter
@@ -1343,7 +1353,7 @@
                              win.visibility===Window.FullScreen ? "Window" : "Full screen"
                      }
                  }
-@@ -1279,7 +2061,9 @@
+@@ -1279,7 +2064,9 @@
      }
      PlasmaProvider {
          id: board
@@ -1354,7 +1364,7 @@
          anchors.fill: parent
          sourceItem: vista
          ground: "clear"
-@@ -1312,24 +2096,24 @@
+@@ -1312,24 +2099,24 @@
          Item {
          anchors.fill: parent
          visible: !unframed
@@ -1383,7 +1393,7 @@
                  y: selection.y
                  width: selection.width; height: selection.height
                  color: Math.abs(index-win.highlightPosition)<.46 ? selection.ink : win.ink
-@@ -1527,12 +2311,13 @@
+@@ -1527,12 +2314,13 @@
                          id: appTile
                          required property int index
                          required property var modelData
@@ -1401,7 +1411,7 @@
                          y: row*height+win.sky.lift*(1-opacity)
                          Image {
                              id: mark
-@@ -1545,7 +2330,23 @@
+@@ -1545,7 +2333,27 @@
                              width: win.icons.focus.iconSize; height: width
                              y: 20-win.icons.focus.lift*appTile.emphasis
                              scale: 1+win.icons.focus.focusScale*appTile.emphasis
@@ -1414,7 +1424,11 @@
 +                                    readonly property real tilt: appTile.emphasis
 +                                    function refresh() {
 +                                        const a=Palette.swatches[0], b=Palette.swatches[1]
-+                                        pose("app",12-tilt*20,tilt,[a[9],a[5],b[9],a[7],b[6]])
++                                        pose("app",12-tilt*20,tilt,[a[9],a[5],b[9],a[7],b[6]].map(c=>Palette.iconColor(c,silver)))
++                                    }
++                                    readonly property real silver: win.sunlight.midnight
++                                    onSilverChanged: {
++                                        refresh()
 +                                    }
 +                                    onTiltChanged: refresh()
 +                                    Component.onCompleted: refresh()
@@ -1425,7 +1439,7 @@
                                  origin: Qt.point(0,0); corner: 0
                                  panorama: mark
                                  artwork: 20+appTile.emphasis
-@@ -1561,7 +2361,8 @@
+@@ -1561,7 +2369,8 @@
                          Item {
                              id: caption
                              anchors.horizontalCenter: parent.horizontalCenter
@@ -1435,7 +1449,7 @@
                              ControlFrost {
                                  anchors.fill: parent
                                  bright: false; mood: win.finishColors
-@@ -1572,6 +2373,12 @@
+@@ -1572,6 +2381,12 @@
                              Label {
                                  id: appLabel
                                  anchors.centerIn: parent
@@ -1448,7 +1462,7 @@
                                  text: appTile.modelData.title
                                  color: appTile.emphasis>.54 ? win.selectedInk : win.ink
                                  font.pixelSize: win.sky.appLabelSize
-@@ -1655,29 +2462,25 @@
+@@ -1655,29 +2470,25 @@
          width: gallery.width; height: gallery.height
          readonly property var page: win.linked ? gardenNav.page : ({})
          readonly property bool detail: !!page.cruxId
@@ -1485,7 +1499,7 @@
                  NavAction { text: "Next"; visible: !!destinations.page.next; onTriggered: gardenNav.nextPage() }
                  NavAction { text: "Forward"; visible: win.linked && gardenNav.canForward; onTriggered: gardenNav.forward() }
              }
-@@ -1695,7 +2498,7 @@
+@@ -1695,7 +2506,7 @@
                  opacity: win.shelfEntry(index+1)
                  Silver {
                      origin: Qt.point(destinations.x+tile.x,destinations.y+tile.y)
@@ -1494,7 +1508,7 @@
                      corner: tile.index===0 ? win.sky.displayRadius : win.sky.tileRadius
                      gauge: win.sky.railGauge
                  }
-@@ -1706,14 +2509,14 @@
+@@ -1706,14 +2517,14 @@
                  }
                  Label {
                      x: tile.index===0 ? 34 : 20; y: tile.index===0 ? 56 : 71
@@ -1511,7 +1525,7 @@
                      font.pixelSize: tile.index===0 ? win.sky.featureSize : win.sky.coverSize
                  }
                  Tap {
-@@ -1731,21 +2534,22 @@
+@@ -1731,21 +2542,22 @@
              Silver {
                  origin: Qt.point(destinations.x,destinations.y+parent.y)
                  corner: win.sky.displayRadius; gauge: win.sky.railGauge
@@ -1538,7 +1552,7 @@
              }
          }
      }
-@@ -1758,14 +2562,6 @@
+@@ -1758,14 +2570,6 @@
          hovered: tap.containsMouse
          Label { id: caption; text: action.text; anchors.centerIn: parent; font.pixelSize: win.sky.railLabelSize }
          Tap { id: tap; label: action.text; onClicked: action.triggered() }
@@ -1553,7 +1567,7 @@
      }
      NavAction {
          z: 4
-@@ -1827,7 +2623,8 @@
+@@ -1827,7 +2631,8 @@
              function onPreviewChanged() { if(win.preview>=0) card.retained=win.preview }
          }
          id: card
@@ -1563,7 +1577,7 @@
          Rectangle { anchors.fill: parent; color: win.sky.surface }
          Tap { label: "Back to "+win.tabs[win.activeTab]; onClicked: win.preview=-1 }
          Item {
-@@ -1861,8 +2658,8 @@
+@@ -1861,8 +2666,8 @@
                  chosen: true
                  hovered: discussTap.containsMouse
                  pressed: discussTap.pressed
@@ -1574,7 +1588,7 @@
              }
          }
      }
-@@ -1872,12 +2669,13 @@
+@@ -1872,12 +2677,13 @@
          delegate: MouseArea {
              required property int index
              required property var modelData
@@ -1592,7 +1606,7 @@
              cursorShape: Qt.PointingHandCursor
              onClicked: win.openExample(index+4)
              Accessible.role: Accessible.ListItem
-@@ -1885,13 +2683,71 @@
+@@ -1885,13 +2691,71 @@
              Accessible.selected: win.appIndex===index
              Accessible.onPressAction: win.openExample(index+4)
          }
@@ -1666,7 +1680,7 @@
              y: selection.y; width: selection.width; height: selection.height
              enabled: win.headerEnabled
              cursorShape: Qt.PointingHandCursor
-@@ -1916,7 +2772,7 @@
+@@ -1916,7 +2780,7 @@
          width: Math.max(48,376*win.homeScale); height: width
          x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
@@ -1675,7 +1689,7 @@
          Accessible.role: Accessible.Button
          Accessible.name: "Talk to Gyro"
      }
-@@ -1927,7 +2783,7 @@
+@@ -1927,7 +2791,7 @@
          Accessible.role: Accessible.Button
          Accessible.name: "Ask Gyro or search"
          cursorShape: Qt.PointingHandCursor
@@ -1684,7 +1698,7 @@
      }
      MouseArea {
          enabled: win.headerEnabled && win.activeTab===0 && win.carousel && win.populated
-@@ -1944,8 +2800,8 @@
+@@ -1944,8 +2808,8 @@
          cursorShape: Qt.PointingHandCursor
          Accessible.role: Accessible.Button
          Accessible.name: "Customize Home"
@@ -1695,7 +1709,7 @@
      }
      MouseArea {
          z: 5; visible: win.customizing; enabled: win.customizing; anchors.fill: parent
-@@ -1967,11 +2823,27 @@
+@@ -1967,11 +2831,27 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
          enabled: win.engaged && !win.menuOpen
@@ -1726,7 +1740,7 @@
              Tap { label: "Return to "+win.tabs[win.activeTab]; onClicked: win.leave() }
          }
          Item {
-@@ -2186,11 +3058,11 @@
+@@ -2186,11 +3066,11 @@
                          text: "What’s on your mind?"
                      }
                      Shortcut {
@@ -1740,7 +1754,7 @@
                          onActivated: logView.contentY=Math.min(logView.endY,logView.contentY+65)
                      }
                  }
-@@ -2219,6 +3091,7 @@
+@@ -2219,6 +3099,7 @@
              TextInput {
                  id: composer
                  objectName: "composer"
@@ -1748,7 +1762,7 @@
                  x: 22; width: parent.width-126; height: parent.height
                  font.family: outfitFamily; font.pixelSize: win.sky.chatText
                  clip: true; maximumLength: 2000
-@@ -2227,13 +3100,20 @@
+@@ -2227,13 +3108,20 @@
                  Label {
                      visible: !composer.text && !composer.activeFocus
                      anchors.verticalCenter: parent.verticalCenter
@@ -1770,7 +1784,7 @@
                  chosen: win.micPreview
                  Icon {
                      anchors.centerIn: parent; width: 21
-@@ -2241,15 +3121,15 @@
+@@ -2241,15 +3129,15 @@
                      inkColor: win.mint
                  }
                  Tap {

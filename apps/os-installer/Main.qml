@@ -28,7 +28,7 @@ Window {
     }
     // Crossfade only the two lights the installer offers. Let Home compute
     // the foreground and control states for the same blend as the panel.
-    readonly property var night: Palettes.solar(Palettes.lightHours[4])
+    readonly property var night: Palettes.solar(Palettes.lightHours[5])
     readonly property var day: Palettes.solar(Palettes.lightHours[2])
     readonly property var finish: Palettes.surfaces(
         {first: night.last, last: day.last, mix: light}, 0, 0, 0)
@@ -173,6 +173,7 @@ Window {
             rear: 1
             framing: forest.framing
             dawn: forest.dawn
+            midnight: forest.midnight
             clockTime: forest.clockTime
             weather: forest.weather
             bloom: forest.bloom
@@ -194,6 +195,7 @@ Window {
             farField: distant
             framing: 1
             dawn: win.light
+            midnight: 1-win.light
             anchors.fill: parent
             clockTime: soul.elapsed
             weather: Qt.vector4d(.11, 0, 0, 0)
@@ -232,6 +234,7 @@ Window {
             property variant panorama: forestBuffer
             property real framing: forest.framing
             property real dawn: win.light
+            property real monochrome: 0
             property vector4d weatherLight: Qt.vector4d(0,0,0,0)
             property real headerShade: win.sky.headerShade
             property real appShade: 0

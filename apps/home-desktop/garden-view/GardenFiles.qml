@@ -2419,6 +2419,7 @@ Item {
         property color pearl:ui.theme.focus
         property color dark:host.sw[1]
         property vector4d weatherLight:host.finishColors.light
+        property real silver:host.finishColors.silver || 0
         property real artwork:ui.rows[which]?.art || 12
         fragmentShader:"qrc:/silver.frag.qsb"
     }

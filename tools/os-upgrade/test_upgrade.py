@@ -5,7 +5,7 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import host
 
@@ -56,6 +56,12 @@ class Upgrade(unittest.TestCase):
             exercise_guest({"console_signals": lambda: (set(), {"1"})})
 
     def test_remote_only_once_on_confirm(self):
+        self.check_remote(new_profile=True)
+
+    def test_upgrade_without_profiles_opens_menu_directly(self):
+        self.check_remote(new_profile=False)
+
+    def check_remote(self, new_profile):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             image = root / "upgrade.iso"
@@ -67,7 +73,8 @@ class Upgrade(unittest.TestCase):
             @contextlib.contextmanager
             def vm(phase, args):
                 log = root / (phase + ".log")
-                log.write_bytes(b"CG staged" if phase == "stage" else b"CG profile required")
+                confirm = b"CG profile required" if new_profile else b"CG confirmed"
+                log.write_bytes(b"CG staged" if phase == "stage" else confirm)
                 yield process, None
 
             log = root / "confirm.log"
@@ -80,10 +87,21 @@ class Upgrade(unittest.TestCase):
                     patch.object(host.time, "sleep", side_effect=advance) as sleep:
                 host.exercise(dict(cpu="x86_64", evidence=root, install=Mock(), vm=vm, monitor=Mock(),
                                    press=press, enter_profile=enter, wait_for_screen=screen))
+            if not new_profile:
+                enter.assert_not_called()
+                press.assert_called_once_with("f12")
+                self.assertEqual(screen.call_args.args[0], "upgraded")
+                return
             enter.assert_called_once()
             saved, expect, remote = enter.call_args.args
             self.assertFalse(saved)
             self.assertIs(remote, press)
             expect("profile-create", "PIN", timeout=180)
             screen.assert_called_with("profile-create", process, "PIN", 180)
-            press.assert_called_once_with("f12")
+            self.assertEqual(press.call_args_list, [call("esc"), call("f12")])
+            welcome, menu = screen.call_args_list[:2]
+            self.assertEqual(welcome.args[0], "profile-welcome")
+            self.assertRegex("Welcome\nExplore Home", welcome.args[2])
+            self.assertEqual(menu.args[0], "upgraded")
+            self.assertRegex("F8 Performance", menu.args[2])
+            self.assertNotRegex("Welcome\nExplore Home", menu.args[2])

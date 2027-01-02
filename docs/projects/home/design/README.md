@@ -44,6 +44,10 @@ The 40 selected images are HTML/CSS design mockups using native Gyro artwork and
 
 ### Six times of day
 
+**Midnight.** A charcoal sky and neutral panels frame softly colored flowers, Gyro and Plasma icons. Keep color in the glass even at midnight. Apply this lighting to the scene and icon artwork only. Photos and other user content keep their original colors.
+
+**Home [#16](https://github.com/CruxGarden/crux-garden/pull/16).** The six lighting choices and natural layers are implemented. Local time blends between them. Profile settings include still motion, softer detail, a slower Gyro, Pearl finish, rare calls and independent Air, Water, Leaves, Rain and Wildlife levels. Desktop also offers idle exploration. Music, choir and Story stay outside Home. The listening studies below document the earlier design exploration.
+
 The first listening test is whether closing your eyes tells you the time while you can still recognize the same garden. Start with air in the canopy, an occasional close leaf and water somewhere well behind the listener. Preserve that distance and the slow underwater sway all day. A faint, sustained human hum lends the place a sense of life. Give each hour one thing to listen for, then leave plenty of room.
 
 | Light | What you hear | What changes in the hum |

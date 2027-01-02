@@ -2,7 +2,9 @@ import { build } from 'esbuild';
 import { copyFileSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { writeForest } from '../../home-scene/forest.mjs';
 const out = process.argv[2];
+writeForest(out);
 await build({
   define: { __TV_PROBE__: 'true', __MOBILE_VISIT__: 'true' },
   external: ['/*.ttf', '/mark.png'],

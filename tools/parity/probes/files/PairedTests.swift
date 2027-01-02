@@ -994,7 +994,7 @@ final class NavigationTests: XCTestCase {
       _ = try await step("lighting-calendar")
       for weather in ["Clear", "Rain", "Storm", "Snow"] {
         if weather != priorWeather { try await chooseWeather(weather) }
-        for light in ["Dawn", "Daylight", "Twilight", "Night", "Midnight"] {
+        for light in ["Dawn", "Daylight", "Twilight", "Evening", "Night", "Midnight"] {
           try await chooseLighting(light)
           let suffix = "-" + light + "-" + weather
           captureLibrary("lighting" + suffix)
@@ -1008,7 +1008,7 @@ final class NavigationTests: XCTestCase {
     }
     captureLibrary("library")
     // Restore Night before the independent weather and household checks.
-    for choice in ["Dawn", "Daylight", "Twilight", "Midnight", "Local time", "Night"] {
+    for choice in ["Dawn", "Daylight", "Twilight", "Evening", "Midnight", "Local time", "Night"] {
       try await chooseLighting(choice)
       captureLibrary("lighting-" + choice)
     }

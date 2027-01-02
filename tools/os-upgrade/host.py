@@ -64,6 +64,12 @@ def exercise(h):
                 raise RuntimeError(f"Missing update evidence at {phase}")
             print(phase, "OK", flush=True)
             if phase == "confirm":
+                if entered:
+                    # A new profile starts the setup guide. Its modal owns the
+                    # remote until dismissed, even after Home reports healthy.
+                    h["wait_for_screen"]("profile-welcome", process,
+                                         r"\bWelcome\b[\s\S]*Explore Home", 60)
+                    h["press"]("esc")
                 h["press"]("f12")
                 h["wait_for_screen"]("upgraded", process, r"Shut down|Show stats|F8\s+Performance", 60)
             h["monitor"]({"execute": "system_powerdown"})

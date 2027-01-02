@@ -10,7 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 TABLE = ROOT / 'apps/home-scene/lighting.json'
 CLOCK = ROOT / 'apps/home-scene/solar.json'
-ORDER = ('dawn', 'day', 'twilight', 'night', 'midnight')
+ORDER = ('dawn', 'day', 'twilight', 'evening', 'night', 'midnight')
 
 
 def read_qt(source):
@@ -27,6 +27,11 @@ def read_qt(source):
             raise ValueError(f'Qt color probe failed: {output[-500:]}')
     record, = [line.split('PALETTE ', 1)[1] for line in output.splitlines() if 'PALETTE ' in line]
     data = json.loads(record)
+    mixes = json.loads((ROOT / 'tools/ambience/garden_mixes.json').read_text())
+    for key, levels in zip(ORDER, data['levels'], strict=True):
+        preset = mixes['daylight' if key == 'day' else key]
+        if levels != [preset[channel] for channel in ('air','water','leaves','rain','wildlife')]:
+            raise ValueError(f'Qt forest mix differs for {key}')
     if any(i < 0 for _, i in data['stops']):
         raise ValueError('Qt uses a solar material with no matching preset')
     return (dict(zip(ORDER, data['results'], strict=True)),
@@ -38,8 +43,12 @@ def sync(source, *, write=False):
     current = json.loads(TABLE.read_text())
     # Keep the independent WebGL/Metal scene inputs. Only Qt owns the UI colors.
     surfaces, stops, samples = read_qt(source)
+    mixes = json.loads((ROOT / 'tools/ambience/garden_mixes.json').read_text())
+    def mix(key):
+        preset = mixes['daylight' if key == 'day' else key]
+        return [preset[channel] for channel in ('air', 'water', 'leaves', 'rain', 'wildlife')]
     expected = {
-        key: dict(name=current[key]['name'], light=current[key]['light'], **colors)
+        key: dict(name=current[key]['name'], light=current[key]['light'], forest=mix(key), **colors)
         for key, colors in surfaces.items()
     }
     if write:

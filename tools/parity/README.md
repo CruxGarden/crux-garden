@@ -523,7 +523,9 @@ from the Files logic results.
    tag and its matches. Look for clipped labels and motion behind text.
 2. In the upper menu choose **Lighting** and then **Dawn**. Compare the
    flowers and panel color with Home in a browser. Switch to Night and
-   Midnight. Select **Local time** to follow the device clock, then
+   Midnight. The sky and panels should become neutral. Check that the
+   flowers, Gyro and Plasma icons still show soft color. Check all eight
+   app marks in the native capture. Select **Local time** to follow the device clock, then
    relaunch the phone app to check that your selection persists.
 3. Check reduced motion on the host. Rotate a phone, bring up the keyboard,
    scroll and return from the background. Verify no display work continues
@@ -564,7 +566,7 @@ appears. When a test already checked a frame, it uses that frame for the tap.
 Each pairing must show Library and Dewdrop together within 35 seconds.
 A delayed response never triggers a second tap or a second submission.
 On a busy Mac, let the other simulator finish before repeating a timed-out
-lighting run. Both platforms still check all 20 lighting and weather pairs.
+lighting run. Both platforms still check all 24 lighting and weather pairs.
 
 ```sh
 GARDEN_AVD_HOST_GPU=1 npm run --silent parity -- check --level pair \
@@ -580,7 +582,7 @@ accessibility tree. Never repeat the tap to make the assertion pass.
 
 Desktop and OS Home define the colors in the source kit's `tv/Palettes.js`.
 The [Qt probe](probes/PanelColors.qml) samples ten sRGB colors for every
-combination of the five lights and four weather conditions. The browser
+combination of the six lights and four weather conditions. The browser
 and paired phones read those values from the [lighting table](../../apps/home-scene/lighting.json).
 The installer calls the same Qt function for Night and Daylight. The
 browser and both paired phone trials interpolate between presets on the
@@ -609,9 +611,9 @@ a search draft and then the Home menu are open. Both controls must update
 without losing the draft, focus or menu choices. The host clock and personal
 devices stay untouched.
 
-AC-lighting-8 opens Calendar on those same two phones for each of the 20 combinations. The disposable Home grants Calendar access separately after pairing. Check the heading and its backdrop within Calendar and sample the selected Agenda tab separately. A match elsewhere in the Library must not count. Require a complete set of samples from this run and an empty schedule and history afterward.
+AC-lighting-8 opens Calendar on those same two phones for each of the 24 combinations. The disposable Home grants Calendar access separately after pairing. Check the heading and its backdrop within Calendar and sample the selected Agenda tab separately. A match elsewhere in the Library must not count. Require a complete set of samples from this run and an empty schedule and history afterward.
 
-AC-lighting-9 checks Smart Home on those same visits. Confirm that granting Calendar left appliance access off, then grant just the simulated Study light. Capture the heading, lamp name and unpressed switch separately. Require all 20 sets of colors on each phone and zero commands to the simulated appliance. The [owner fixture](probes/files/linked.cjs) listens only on loopback.
+AC-lighting-9 checks Smart Home on those same visits. Confirm that granting Calendar left appliance access off, then grant just the simulated Study light. Capture the heading, lamp name and unpressed switch separately. Require all 24 sets of colors on each phone and zero commands to the simulated appliance. The [owner fixture](probes/files/linked.cjs) listens only on loopback.
 
 AC-calendar-10 uses the [Calendar UI command](#check-smart-home-and-calendar)
 to check the open Calendar panel and selected Agenda tab under those same
@@ -651,7 +653,7 @@ and the paired trials check pixels on the Library screen. Native system menus
 and pickers follow platform appearance.
 
 The table's six independent shader inputs per light are daylight, signed
-warmth, canopy red, green, blue and Midnight weight.
+warmth, canopy red, green, blue and night phase (0 green, 1 blue, 2 silver).
 WebGL 2 and Android GLES 3 consume the fragment shader directly. Run
 `apps/home-scene/metal` with Qt 6.9.3 qsb on PATH to regenerate
 [Metal source](../../apps/home-ios/trial/Plasma.msl) for Xcode. Commit

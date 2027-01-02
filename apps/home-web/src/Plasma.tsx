@@ -37,6 +37,7 @@ export function surfaceStyle(sky: ReturnType<typeof lightingAt>, weather: Weathe
     return 'rgb(' + rgb.join(', ') + ')';
   }
   return {
+    '--plasma-silver': Math.max(0, sky.scene[5]! - 1) * 100 + '%',
     '--panel': color('panel'),
     '--action': color('action'),
     '--field': color('field'),
@@ -56,9 +57,11 @@ void main(){
 }`;
 
 // Stay mounted across route changes. No canvas input or access to Home data.
-export function Plasma({ light, weather }: { light: number[]; weather: Weather }) {
+export function Plasma({ light, weather, still, soft, slowGyro, pearl }: { light: number[]; weather: Weather; still?: boolean; soft?: boolean; slowGyro?: boolean; pearl?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const initial = useRef(light);
+  const options = useRef({ still, soft, slowGyro, pearl });
+  const redraw = useRef<() => void>(() => {});
   const update = useRef<(values: number[]) => void>(() => {});
   const setClimate = useRef<(name: Weather) => void>(() => {});
   useEffect(() => {
@@ -71,14 +74,17 @@ export function Plasma({ light, weather }: { light: number[]; weather: Weather }
     });
     if (!gl) return;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    const reduced = () => motion.matches || options.current.still;
     let handle = 0,
       start = 0,
       previous = 0,
+      gyroTime = 0,
       elapsed = 0;
     let program: WebGLProgram | null = null;
     let pending: WebGLSync | null = null;
     let frame: WebGLUniformLocation | null,
       anchor: WebGLUniformLocation | null,
+      character: WebGLUniformLocation | null,
       climate: WebGLUniformLocation | null,
       sky: WebGLUniformLocation | null;
     let weatherStart = 0;
@@ -92,21 +98,24 @@ export function Plasma({ light, weather }: { light: number[]; weather: Weather }
       handle = 0;
       if (document.hidden || !program || !gl) return;
       const delta = Math.min(80, Math.max(0, now - previous));
-      if (!motion.matches) handle = requestAnimationFrame(draw);
-      if (previous && delta < 30 && !motion.matches) return;
+      if (!reduced()) handle = requestAnimationFrame(draw);
+      if (previous && delta < 30 && !reduced()) return;
       // Never queue a backlog behind a slow integrated or software GPU.
       if (pending) {
         if (
-          !motion.matches &&
+          !reduced() &&
           gl.clientWaitSync(pending, 0, 0) === gl.TIMEOUT_EXPIRED
         )
           return;
         gl.deleteSync(pending);
         pending = null;
       }
-      if (previous && !motion.matches) elapsed += delta / 1000;
+      if (previous && !reduced()) {
+        elapsed += delta / 1000;
+        gyroTime += delta / (options.current.slowGyro ? 2000 : 1000);
+      }
       previous = now;
-      const k = motion.matches
+      const k = reduced()
         ? 1
         : Math.min(1, Math.max(0, (now - start) / 620));
       current =
@@ -115,7 +124,7 @@ export function Plasma({ light, weather }: { light: number[]; weather: Weather }
           : from.map((a, i) => a + (target[i]! - a) * k * k * (3 - 2 * k));
       const { width: w, height: h } = canvas.getBoundingClientRect();
       if (!w || !h) return;
-      const scale = Math.min(devicePixelRatio, Math.sqrt(1550000 / (w * h)));
+      const scale = Math.min(devicePixelRatio, Math.sqrt((options.current.soft ? 350000 : 1550000) / (w * h)));
       const width = Math.round(w * scale),
         height = Math.round(h * scale);
       if (canvas.width !== width || canvas.height !== height) {
@@ -129,11 +138,12 @@ export function Plasma({ light, weather }: { light: number[]; weather: Weather }
       const radius = mark ? mark.width * 0.45 * scale : 0;
       const x = mark ? (mark.x + mark.width / 2) / w : 0.5;
       const y = mark ? (mark.y + mark.height / 2) / h : 0.35;
+      gl.uniform4f(character, gyroTime, options.current.pearl ? .82 : 0, 0, 0);
       gl.uniform4f(frame, width, height, elapsed, radius);
       gl.uniform4f(anchor, x, y, current[0]!, current[1]!);
       gl.uniform4f(sky, current[2]!, current[3]!, current[4]!, current[5]!);
       // Interrupt either transition without restarting the other one.
-      const fraction = motion.matches
+      const fraction = reduced()
         ? 1
         : Math.min(1, Math.max(0, (now - weatherStart) / 1000));
       currentWeather = fraction === 1 ? goal : lastWeather.map(
@@ -141,7 +151,7 @@ export function Plasma({ light, weather }: { light: number[]; weather: Weather }
       );
       gl.uniform4f(climate, currentWeather[0]!, currentWeather[1]!, currentWeather[2]!, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      if (!motion.matches)
+      if (!reduced())
         pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (!canvas.dataset.ready) canvas.dataset.ready = 'true';
     }
@@ -176,6 +186,7 @@ export function Plasma({ light, weather }: { light: number[]; weather: Weather }
       }
       program = next;
       gl.useProgram(program);
+      character = gl.getUniformLocation(program, 'character');
       frame = gl.getUniformLocation(program, 'frame');
       anchor = gl.getUniformLocation(program, 'anchor');
       sky = gl.getUniformLocation(program, 'sky');
@@ -205,7 +216,7 @@ export function Plasma({ light, weather }: { light: number[]; weather: Weather }
     observer.observe(canvas);
     observer.observe(canvas.parentElement!);
     const scroll = () => {
-      if (motion.matches) repaint();
+      if (reduced()) repaint();
     };
     // Reduced motion has no continuous frame loop. A route change can
     // remove the pearl slot without resizing the outer document.
@@ -216,6 +227,7 @@ export function Plasma({ light, weather }: { light: number[]; weather: Weather }
     motion.addEventListener('change', repaint);
     canvas.addEventListener('webglcontextlost', lost);
     canvas.addEventListener('webglcontextrestored', setup);
+    redraw.current = repaint;
     setup();
     return () => {
       cancelAnimationFrame(handle);
@@ -230,6 +242,10 @@ export function Plasma({ light, weather }: { light: number[]; weather: Weather }
       if (program) gl.deleteProgram(program);
     };
   }, []);
+  useEffect(() => {
+    options.current = { still, soft, slowGyro, pearl };
+    redraw.current();
+  }, [still, soft, slowGyro, pearl]);
   useEffect(() => {
     update.current(light);
   }, [light]);

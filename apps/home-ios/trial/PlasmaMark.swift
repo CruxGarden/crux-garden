@@ -103,5 +103,6 @@ struct PlasmaMark: View {
                        style: StrokeStyle(lineWidth: layer.width, lineCap: .round, lineJoin: .round))
       }
     }
+    .saturation(1 - 0.42 * max(0, Double(style.light[5]) - 1))
   }
 }
