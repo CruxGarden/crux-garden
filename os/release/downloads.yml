@@ -118,6 +118,10 @@ Resources:
               - !Sub '${Images.Arn}/testing/home/0.1.401/*'
               - !Sub '${Images.Arn}/testing/home/0.1.455/*'
               - !Sub '${Images.Arn}/testing/installer/0.1.64/*'
+              - !Sub '${Images.Arn}/testing/home/0.1.463/*'
+              - !Sub '${Images.Arn}/testing/installer/0.1.67/*'
+              - !Sub '${Images.Arn}/testing/home/0.1.478/*'
+              - !Sub '${Images.Arn}/testing/installer/0.1.81/*'
               - !Sub '${Images.Arn}/testing/latest.json'
             Condition:
               StringEquals:
